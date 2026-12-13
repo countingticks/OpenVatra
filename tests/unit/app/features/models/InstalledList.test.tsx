@@ -749,6 +749,16 @@ describe('the installed list', () => {
       expect(within(group).getByLabelText('Thinking budget in tokens')).toHaveValue('3000')
     })
 
+    it('keeps one Context and one Thinking budget field after the options close and open again', async () => {
+      const { group } = await openOptionsOf(thinker('toggle'))
+      const toggle = screen.getByRole('button', { name: `Options for ${qwen.name}` })
+
+      for (let click = 0; click < 4; click++) fireEvent.click(toggle)
+
+      expect(within(group).getAllByRole('radiogroup', { name: 'Context' })).toHaveLength(1)
+      expect(within(group).getAllByRole('radiogroup', { name: 'Thinking budget' })).toHaveLength(1)
+    })
+
     it('sends no new fit query when it changes', async () => {
       const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
       await within(group).findByText(/ GB GPU$/)

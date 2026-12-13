@@ -132,7 +132,7 @@ export function ModelOptionsForm({
         <div className="grid grid-cols-2 gap-x-4 gap-y-3">
           <ContextField
             // Closing the options forgets that the user was in Custom: a stored 32k reads as 32k when reopened.
-            key={String(expanded)}
+            key={`context-${expanded}`}
             value={options?.context}
             auto={model.context?.context ?? fallbackContext}
             onCommit={(context) => onChange(withFields(options, { context }))}
@@ -156,7 +156,7 @@ export function ModelOptionsForm({
           />
           {(model.thinking?.mode === 'toggle' || model.thinking?.mode === 'always') && (
             <ThinkingBudgetField
-              key={String(expanded)}
+              key={`thinking-${expanded}`}
               value={options?.thinkingBudget}
               onCommit={(thinkingBudget) => onChange(withFields(options, { thinkingBudget }))}
             />
