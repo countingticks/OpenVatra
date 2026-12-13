@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@app/ui/button'
-import { DownloadsCard, EmbeddingSelect, GpuCard } from '@app/features/models'
+import { DownloadsCard, EmbeddingSelect, GpuCard, VramHeadroom } from '@app/features/models'
 import { ModelsTabs } from './ModelsTabs'
 import { PathRow } from './PathRow'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
@@ -129,6 +129,7 @@ export function ModelsSection(): React.JSX.Element {
                 </Button>
               )}
             </PathRow>
+            <VramHeadroom />
             <EmbeddingSelect />
             {(core.openLog || core.restart) && (
               <SettingRow label="Models service" hint="Its log, and a fresh start if it misbehaves.">

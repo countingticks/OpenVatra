@@ -350,6 +350,74 @@ describe('Settings → Models', () => {
   })
 })
 
+describe('VRAM to keep free', () => {
+  const boxName = 'VRAM to keep free in MB'
+
+  it('shows 384 with nothing stored, and a stored 2048', async () => {
+    const empty = await openAdvanced(chosen, { coreState: ready })
+    expect(await screen.findByRole('textbox', { name: boxName })).toHaveValue('384')
+    empty.unmount()
+
+    await openAdvanced({ ...chosen, vramHeadroomMiB: 2048 }, { coreState: ready })
+    expect(await screen.findByRole('textbox', { name: boxName })).toHaveValue('2048')
+  })
+
+  it('saves a number and keeps the other fields, 384 as null and 0 as 0', async () => {
+    const { coreHttp } = await openAdvanced({ ...chosen, idleUnloadMinutes: 60 }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: boxName })
+
+    fireEvent.change(input, { target: { value: '1024' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+    expect(putValues(coreHttp)[0]).toMatchObject({ vramHeadroomMiB: 1024, idleUnloadMinutes: 60 })
+    await waitFor(() => expect(screen.getByRole('textbox', { name: boxName })).toHaveValue('1024'))
+
+    const again = screen.getByRole('textbox', { name: boxName })
+    fireEvent.change(again, { target: { value: '384' } })
+    fireEvent.keyDown(again, { key: 'Enter' })
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+    expect(putValues(coreHttp)[1]?.vramHeadroomMiB).toBeNull()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: boxName })).toHaveValue('384'))
+
+    const last = screen.getByRole('textbox', { name: boxName })
+    fireEvent.change(last, { target: { value: '0' } })
+    fireEvent.keyDown(last, { key: 'Enter' })
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(3))
+    expect(putValues(coreHttp)[2]?.vramHeadroomMiB).toBe(0)
+  })
+
+  it('explains a number out of range and saves nothing', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: boxName })
+
+    fireEvent.change(input, { target: { value: '9000' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(input).toHaveAccessibleDescription('A whole number from 0 to 8192.')
+    expect(putValues(coreHttp)).toEqual([])
+  })
+
+  it("shows core's message when it refuses the save", async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: boxName })
+    coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+      status: 400,
+      body: { error: 'invalid_config', message: 'vramHeadroomMiB is too large' }
+    }))
+
+    fireEvent.change(input, { target: { value: '4096' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('vramHeadroomMiB is too large')
+  })
+
+  it('is not there while Advanced is shut', async () => {
+    await openModels({ ...chosen, showAdvanced: false }, { coreState: ready })
+
+    expect(screen.queryByRole('textbox', { name: boxName })).not.toBeInTheDocument()
+  })
+})
+
 describe('opening before core answered', () => {
   it('shows no values until core answered, then the saved ones at once', async () => {
     let release = (): void => {}
