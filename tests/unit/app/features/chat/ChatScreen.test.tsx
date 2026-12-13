@@ -724,6 +724,45 @@ describe('ChatScreen', () => {
     )
   })
 
+  it('opens the custom style from the model popover, and a saved one marks the button and rides the first send', async () => {
+    const { coreHttp } = show()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+
+    fireEvent.click(screen.getByRole('button', { name: /^Model:/ }))
+    const popover = await screen.findByRole('dialog', { name: 'Models service' })
+    fireEvent.click(await within(popover).findByRole('button', { name: 'Style: Default' }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Custom…/ }))
+
+    const box = await screen.findByRole('dialog', { name: 'Custom style' })
+    expect(screen.queryByRole('dialog', { name: 'Models service' })).not.toBeInTheDocument()
+
+    fireEvent.change(within(box).getByRole('slider', { name: 'Temperature' }), { target: { value: '0.4' } })
+    fireEvent.click(within(box).getByRole('button', { name: 'Save' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Model: tiny, not loaded, custom style. Change model' })
+    ).toBeInTheDocument()
+    await type('hi')
+    enter()
+    await waitFor(() =>
+      expect(runPosts(coreHttp)).toEqual([
+        {
+          requestId: expect.any(String),
+          text: 'hi',
+          model: 'tiny',
+          options: {
+            thinking: true,
+            effort: 'medium',
+            preset: 'custom',
+            instructions: '',
+            search: true,
+            sampling: { temperature: 0.4 }
+          }
+        }
+      ])
+    )
+  })
+
   it("sets a saved chat's model through core, and shows why it could not", async () => {
     const { coreHttp } = show({ open: {}, models: [model('tiny'), model('m2')] })
     coreHttp.respond('PATCH', '/api/chats/c1', () => ({

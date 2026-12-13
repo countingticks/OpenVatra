@@ -1,0 +1,179 @@
+import { useState } from 'react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import type { ChatOptions } from '@app/core/generated'
+import { CustomStyleDialog } from '@app/features/chat/CustomStyleDialog'
+import { coreWrites } from '../../../fakeCoreHttp'
+import { renderWithStore } from '../../../renderWithStore'
+
+const defaults: ChatOptions = { thinking: true, effort: 'medium', preset: 'default', instructions: '' }
+
+function Harness({ chatId }: { chatId: string | undefined }): React.JSX.Element {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Reopen</button>
+      <CustomStyleDialog chatId={chatId} open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+function show(
+  options: ChatOptions = defaults,
+  chatId: string | null = 'c1'
+): ReturnType<typeof renderWithStore> {
+  const rendered = renderWithStore(<Harness chatId={chatId ?? undefined} />)
+  rendered.coreHttp.answer('/api/chats/c1', {
+    seq: 0,
+    chat: { id: 'c1', title: 'Hello', titleSource: 'auto', model: 'm', updatedAt: 0, options }
+  })
+  rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({ status: 200, body: { seq: 1, chat: {} } }))
+  return rendered
+}
+
+const patches = (http: ReturnType<typeof renderWithStore>['coreHttp']): unknown[] =>
+  coreWrites(http)
+    .filter((write) => write.method === 'PATCH')
+    .map((write) => write.body)
+
+// The thumbs mount a moment after the dialog does.
+async function dialog(): Promise<HTMLElement> {
+  const box = await screen.findByRole('dialog', { name: 'Custom style' })
+  await screen.findByRole('slider', { name: 'Temperature' })
+  return box
+}
+const slider = (name: string): HTMLElement => screen.getByRole('slider', { name })
+const click = (name: string): boolean => fireEvent.click(screen.getByRole('button', { name }))
+const gone = async (): Promise<void> => {
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Custom style' })).not.toBeInTheDocument())
+}
+
+describe('CustomStyleDialog', () => {
+  it('shows "Model\'s own" for each of the five sliders of a chat with no sampling', async () => {
+    show()
+    const box = await dialog()
+
+    await waitFor(() => expect(within(box).getAllByText("Model's own")).toHaveLength(5))
+    expect(within(box).getAllByRole('slider')).toHaveLength(5)
+  })
+
+  it('saves a moved slider as the custom preset, keeping the other options, and closes', async () => {
+    const { coreHttp } = show({ ...defaults, effort: 'high', instructions: 'Be brief' })
+    await dialog()
+
+    fireEvent.change(slider('Temperature'), { target: { value: '0.4' } })
+    expect(screen.getByText('0.4')).toBeInTheDocument()
+    click('Save')
+
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([
+        {
+          options: {
+            ...defaults,
+            effort: 'high',
+            instructions: 'Be brief',
+            preset: 'custom',
+            sampling: { temperature: 0.4 }
+          }
+        }
+      ])
+    )
+    await gone()
+  })
+
+  it('leaves out a slider that was reset', async () => {
+    const { coreHttp } = show({ ...defaults, preset: 'custom', sampling: { temperature: 0.4, topK: 10 } })
+    await dialog()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset Temperature' }))
+    click('Save')
+
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([
+        { options: { ...defaults, preset: 'custom', sampling: { topK: 10 } } }
+      ])
+    )
+  })
+
+  it('saves no sampling when nothing is set, and Reset all unsets everything', async () => {
+    const { coreHttp } = show({ ...defaults, preset: 'custom', sampling: { temperature: 0.4, seed: 7 } })
+    await dialog()
+
+    click('Reset all')
+    expect(screen.getByRole('textbox', { name: 'Seed' })).toHaveValue('')
+    click('Save')
+
+    await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
+  })
+
+  it('refuses a Longest answer out of range and sends nothing', async () => {
+    const { coreHttp } = show()
+    await dialog()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Longest answer' }), { target: { value: '8' } })
+    click('Save')
+
+    const box = screen.getByRole('textbox', { name: 'Longest answer' })
+    expect(await screen.findByText('A whole number from 16 to 32768.')).toBeInTheDocument()
+    expect(box).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('dialog', { name: 'Custom style' })).toBeInTheDocument()
+    expect(patches(coreHttp)).toEqual([])
+  })
+
+  it('sends a Seed of 0 as 0', async () => {
+    const { coreHttp } = show()
+    await dialog()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Seed' }), { target: { value: '0' } })
+    click('Save')
+
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([
+        { options: { ...defaults, preset: 'custom', sampling: { seed: 0 } } }
+      ])
+    )
+  })
+
+  it('discards on Cancel and starts from the stored values when reopened', async () => {
+    const { coreHttp } = show({ ...defaults, preset: 'custom', sampling: { topK: 10 } })
+    await dialog()
+
+    fireEvent.change(slider('Top K'), { target: { value: '99' } })
+    click('Cancel')
+    await gone()
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+
+    await dialog()
+    expect(slider('Top K')).toHaveValue('10')
+    expect(patches(coreHttp)).toEqual([])
+  })
+
+  it('stays open with an alert when core refuses the save', async () => {
+    const { coreHttp } = show()
+    coreHttp.respond('PATCH', '/api/chats/c1', () => ({
+      status: 400,
+      body: { error: 'invalid_options', message: 'no' }
+    }))
+    await dialog()
+
+    click('Save')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
+    expect(screen.getByRole('dialog', { name: 'Custom style' })).toBeInTheDocument()
+  })
+
+  it('keeps a new chat in storage and sends nothing', async () => {
+    const { coreHttp, platform } = show(defaults, null)
+    await dialog()
+
+    fireEvent.change(slider('Top P'), { target: { value: '0.9' } })
+    click('Save')
+
+    await gone()
+    expect(JSON.parse(platform.storage.values.get('chat.options:new') ?? 'null')).toMatchObject({
+      preset: 'custom',
+      sampling: { topP: 0.9 }
+    })
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+})

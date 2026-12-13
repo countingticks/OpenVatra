@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ChatOptions, Thinking } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { AnswerOptions } from '@app/features/chat/AnswerOptions'
@@ -31,14 +31,23 @@ interface Setup {
   chatId?: string | undefined
   model?: string | null
   storage?: Record<string, string>
+  onCustom?: () => void
 }
 
-function Harness({ chatId, model }: { chatId: string | undefined; model: string }): React.JSX.Element {
+function Harness({
+  chatId,
+  model,
+  onCustom = () => {}
+}: {
+  chatId: string | undefined
+  model: string
+  onCustom?: () => void
+}): React.JSX.Element {
   return (
     <ModelButton
       model={model}
       onPick={async () => {}}
-      options={<AnswerOptions chatId={chatId} model={model} />}
+      options={<AnswerOptions chatId={chatId} model={model} onCustom={onCustom} />}
     />
   )
 }
@@ -46,7 +55,7 @@ function Harness({ chatId, model }: { chatId: string | undefined; model: string 
 function show(setup: Setup = {}): ReturnType<typeof renderWithStore> {
   const chatId = 'chatId' in setup ? setup.chatId : 'c1'
   const rendered = renderWithStore(
-    <Harness chatId={chatId} model={setup.model ?? 'm'} />,
+    <Harness chatId={chatId} model={setup.model ?? 'm'} onCustom={setup.onCustom} />,
     {},
     { models: [model('m', setup.thinking)], storage: setup.storage }
   )
@@ -189,6 +198,35 @@ describe('AnswerOptions', () => {
     await pick(dialog, 'Style: Default', /Precise/)
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
+  })
+
+  it.each([
+    ['default', 'Style: Default'],
+    ['custom', 'Style: Custom']
+  ] as const)(
+    'calls onCustom from Custom… and patches nothing when the preset is %s',
+    async (preset, row) => {
+      const onCustom = vi.fn()
+      const { coreHttp } = show({ options: { ...defaults, preset }, onCustom })
+      const dialog = await open()
+
+      await pick(dialog, row, /Custom…/)
+
+      expect(onCustom).toHaveBeenCalledTimes(1)
+      expect(patches(coreHttp)).toEqual([])
+    }
+  )
+
+  it('picking Precise on a custom chat keeps the sampling', async () => {
+    const sampling = { temperature: 0.4 }
+    const { coreHttp } = show({ options: { ...defaults, preset: 'custom', sampling } })
+    const dialog = await open()
+
+    await pick(dialog, 'Style: Custom', /Precise/)
+
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'precise', sampling } }])
+    )
   })
 
   it('keeps a new chat’s change in storage and sends no request', async () => {
