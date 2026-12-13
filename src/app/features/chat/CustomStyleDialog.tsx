@@ -4,6 +4,7 @@ import { Button } from '@app/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
 import { Label } from '@app/ui/label'
 import { Slider } from '@app/ui/slider'
+import { cn } from '@app/lib/utils'
 import { samplingRanges } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
 
@@ -42,14 +43,15 @@ function isSeed(text: string): boolean {
 function SliderRow({
   name,
   shown,
+  isSet,
   onReset,
   onMove,
   ...slider
 }: {
   name: string
   shown: string
-  /** Absent while the setting is not set. */
-  onReset: (() => void) | undefined
+  isSet: boolean
+  onReset(): void
   onMove(value: number): void
   min: number
   max: number
@@ -61,14 +63,28 @@ function SliderRow({
       {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
       <div className="flex h-6 items-center justify-between gap-2 text-[13px]">
         <span>{name}</span>
-        <span className="flex items-center gap-2 text-muted-foreground">
-          <span>{shown}</span>
-          {onReset && (
-            <Button variant="ghost" size="xs" onClick={onReset}>
-              <span className="sr-only">Reset {name}</span>
-              <span aria-hidden>Reset</span>
-            </Button>
-          )}
+        <span className="flex items-center text-muted-foreground">
+          {/* A new key when the value is set or unset, so the text fades in then and not on every step of a drag. */}
+          <span key={String(isSet)} className="tabular-nums duration-200 animate-in fade-in-0">
+            {shown}
+          </span>
+          {/* Always mounted so it can fold open and shut, as a model's options do. */}
+          <span
+            aria-hidden={!isSet}
+            inert={!isSet}
+            className={cn(
+              'grid transition-[grid-template-columns,opacity] duration-200 ease-out',
+              isSet ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0'
+            )}
+          >
+            {/* relative: the label for screen readers is positioned, and would escape the clip and add a scrollbar. */}
+            <span className="relative min-w-0 overflow-hidden">
+              <Button variant="ghost" size="xs" className="ml-2 focus-visible:ring-inset" onClick={onReset}>
+                <span className="sr-only">Reset {name}</span>
+                <span aria-hidden>Reset</span>
+              </Button>
+            </span>
+          </span>
         </span>
       </div>
       <Slider
@@ -141,7 +157,8 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
               key={key}
               name={name}
               shown={value === null ? 'Default' : String(round2(value))}
-              onReset={value === null ? undefined : () => setValues({ ...values, [key]: null })}
+              isSet={value !== null}
+              onReset={() => setValues({ ...values, [key]: null })}
               onMove={(next) => setValues({ ...values, [key]: orDefault(round2(next), start) })}
               min={min}
               max={max}
@@ -153,14 +170,15 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
         <SliderRow
           name="Longest answer"
           shown={maxTokens === null ? 'No limit' : `${maxTokens.toLocaleString('en-US')} tokens`}
-          onReset={maxTokens === null ? undefined : () => setMaxTokens(null)}
+          isSet={maxTokens !== null}
+          onReset={() => setMaxTokens(null)}
           onMove={(stop) => setMaxTokens(tokenStops[stop] ?? null)}
           min={0}
           max={tokenStops.length}
           step={1}
           value={stopOf(maxTokens)}
         />
-        <div className="flex h-6 items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <Label htmlFor={seedId} className="text-[13px] font-normal">
             Seed
           </Label>
@@ -174,7 +192,7 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
               const text = event.target.value.trim()
               if (isSeed(text)) setSeed(text)
             }}
-            className="h-6 w-28 rounded-md border border-input bg-background px-2 text-right text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-8 w-44 rounded-md border border-input bg-background px-2.5 text-right text-[13px] tabular-nums outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       </div>
