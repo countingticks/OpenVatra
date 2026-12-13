@@ -49,13 +49,19 @@ const gone = async (): Promise<void> => {
 }
 
 describe('CustomStyleDialog', () => {
-  it('shows "Default" for each of the five sliders of a chat with no sampling', async () => {
+  it('shows the default numbers of a chat with no sampling, with nothing to reset', async () => {
     show()
     const box = await dialog()
 
-    await waitFor(() => expect(within(box).getAllByText('Default')).toHaveLength(5))
     expect(within(box).getAllByRole('slider')).toHaveLength(6)
-    expect(within(box).getByText('No limit')).toBeInTheDocument()
+    for (const text of ['0.80', '0.95', '0.05', '40', '1.00', 'No limit']) {
+      expect(within(box).getByText(text)).toBeInTheDocument()
+    }
+    expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.80, default')
+    for (const reset of within(box).getAllByRole('button', { name: /^Reset (?!all)/ })) {
+      expect(reset).toBeDisabled()
+    }
+    expect(within(box).getByRole('button', { name: 'Reset all' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('saves a moved slider as the custom preset, keeping the other options, and closes', async () => {
@@ -108,18 +114,31 @@ describe('CustomStyleDialog', () => {
     await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
   })
 
-  it('shows Default again when a slider is moved back to its start, and saves nothing for it', async () => {
+  it('is not set any more when a slider is moved back to its default, and saves nothing for it', async () => {
     const { coreHttp } = show()
     await dialog()
+    const reset = screen.getByRole('button', { name: 'Reset Temperature' })
 
     fireEvent.change(slider('Temperature'), { target: { value: '0.4' } })
-    expect(screen.getByRole('button', { name: 'Reset Temperature' })).toBeInTheDocument()
+    expect(reset).toBeEnabled()
     fireEvent.change(slider('Temperature'), { target: { value: '0.8' } })
 
-    expect(screen.getAllByText('Default')).toHaveLength(5)
-    expect(screen.queryByRole('button', { name: 'Reset Temperature' })).toBeNull()
+    expect(reset).toBeDisabled()
+    expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.80, default')
     click('Save')
     await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
+  })
+
+  it('keeps the focus in the row after its Reset', async () => {
+    show({ ...defaults, preset: 'custom', sampling: { temperature: 0.4, seed: 7 } })
+    await dialog()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reset Seed' })).toBeEnabled())
+
+    click('Reset Temperature')
+    expect(slider('Temperature')).toHaveFocus()
+    click('Reset Seed')
+    expect(screen.getByRole('textbox', { name: 'Seed' })).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Seed' })).toHaveValue('')
   })
 
   it('sets Longest answer in doublings, with no limit at the end', async () => {

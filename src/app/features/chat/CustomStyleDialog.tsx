@@ -1,8 +1,10 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { RotateCcw } from 'lucide-react'
 import type { ChatOptions, ChatSampling } from '@app/core/generated'
 import { Button } from '@app/ui/button'
 import { CountingNumber } from '@app/ui/CountingNumber'
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@app/ui/dialog'
+import { Hint } from '@app/ui/Hint'
 import { Label } from '@app/ui/label'
 import { Slider } from '@app/ui/slider'
 import { cn } from '@app/lib/utils'
@@ -40,69 +42,97 @@ function isSeed(text: string): boolean {
   return text === '' || (/^\d+$/.test(text) && Number(text) <= samplingRanges.seed.max)
 }
 
-/** One setting: its name and value, "Reset" while it is set, and its slider. */
+/** A row's Reset, in its own column beside the values: always there, and faint while there is nothing to reset. */
+function ResetButton({
+  name,
+  disabled,
+  className,
+  onClick
+}: {
+  name: string
+  disabled: boolean
+  className: string
+  onClick(): void
+}): React.JSX.Element {
+  return (
+    <Hint label="Reset">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={`Reset ${name}`}
+        disabled={disabled}
+        className={cn('absolute -right-2 duration-200 ease-out disabled:opacity-40', className)}
+        onClick={onClick}
+      >
+        <RotateCcw aria-hidden />
+      </Button>
+    </Hint>
+  )
+}
+
+/** One setting: its name, its value (muted while it is the default), its slider and its Reset. */
 function SliderRow({
   name,
-  unset,
   set,
-  from,
+  start,
+  unset,
   format,
   onReset,
   onMove,
+  apart = false,
   ...slider
 }: {
   name: string
-  /** What it reads while not set. */
-  unset: string
   set: number | null
-  /** The value its number counts from when it gets set. */
-  from: number
+  /** The default: what the number reads while not set, and where it counts from. */
+  start: number
+  /** What it reads while not set, when the default is not a number. */
+  unset?: string
   format(value: number): string
   onReset(): void
   onMove(value: number): void
+  /** Under a line, as the first of another group. */
+  apart?: boolean
   min: number
   max: number
   step: number
   value: number
 }): React.JSX.Element {
+  const row = useRef<HTMLDivElement>(null)
   const isSet = set !== null
   return (
-    <div className="flex flex-col gap-1">
-      {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
-      <div className="flex h-6 items-center justify-between gap-2 text-[13px]">
+    <div ref={row} className={cn('relative pr-5', apart && 'mt-1 border-t border-border pt-3')}>
+      <div className="flex h-6 items-center justify-between text-[13px] font-medium">
         <span>{name}</span>
-        <span className="flex items-center text-muted-foreground">
-          {/* A new key when the value is set or unset, so the text fades in then and not on every step of a drag. */}
-          <span key={String(isSet)} className="tabular-nums duration-200 animate-in fade-in-0">
-            {isSet ? <CountingNumber value={set} from={from} format={format} /> : unset}
-          </span>
-          {/* Always mounted so it can fold open and shut, as a model's options do. */}
-          <span
-            aria-hidden={!isSet}
-            inert={!isSet}
-            className={cn(
-              'grid transition-[grid-template-columns,opacity] duration-200 ease-out',
-              isSet ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0'
-            )}
-          >
-            {/* relative: the label for screen readers is positioned, and would escape the clip and add a scrollbar. */}
-            <span className="relative min-w-0 overflow-hidden">
-              <Button variant="ghost" size="xs" className="ml-2 focus-visible:ring-inset" onClick={onReset}>
-                <span className="sr-only">Reset {name}</span>
-                <span aria-hidden>Reset</span>
-              </Button>
-            </span>
-          </span>
+        <span
+          className={cn(
+            'tabular-nums transition-colors duration-200 ease-out',
+            !isSet && 'text-muted-foreground'
+          )}
+        >
+          {!isSet && unset !== undefined ? (
+            unset
+          ) : (
+            <CountingNumber value={set ?? start} from={start} format={format} />
+          )}
         </span>
       </div>
       <Slider
         {...slider}
         label={name}
-        valueText={isSet ? format(set) : unset}
-        value={[slider.value]}
-        // Edge alignment hides the thumb until it is measured, which a test without layout never does.
-        thumbAlignment="center"
-        onValueChange={(next) => onMove(Array.isArray(next) ? next[0] : next)}
+        valueText={isSet ? format(set) : (unset ?? `${format(start)}, default`)}
+        quiet={!isSet}
+        onValueChange={onMove}
+      />
+      <ResetButton
+        name={name}
+        disabled={!isSet}
+        className={apart ? 'top-3' : 'top-0'}
+        onClick={() => {
+          onReset()
+          // The button is about to be disabled, which would drop the keyboard's place in the dialog.
+          row.current?.querySelector('input')?.focus()
+        }}
       />
     </div>
   )
@@ -122,6 +152,9 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const seedId = useId()
+  const seedBox = useRef<HTMLInputElement>(null)
+  const nothingSet =
+    maxTokens === null && seed === '' && Object.values(values).every((value) => value === null)
 
   function save(): void {
     const sampling: ChatSampling = {}
@@ -155,8 +188,8 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
 
   return (
     <>
-      <DialogTitle>Custom style</DialogTitle>
-      <div className="flex flex-col gap-3">
+      <DialogTitle className="flex h-7 items-center font-semibold">Custom style</DialogTitle>
+      <div className="mt-3 flex flex-col gap-2">
         {sliders.map(({ key, name, step, start }) => {
           const value = values[key]
           const { min, max } = samplingRanges[key]
@@ -164,9 +197,8 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
             <SliderRow
               key={key}
               name={name}
-              unset="Default"
               set={value}
-              from={start}
+              start={start}
               format={(shown) => shown.toFixed(step < 1 ? 2 : 0)}
               onReset={() => setValues({ ...values, [key]: null })}
               onMove={(next) => setValues({ ...values, [key]: orDefault(round2(next), start) })}
@@ -179,9 +211,10 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
         })}
         <SliderRow
           name="Longest answer"
-          unset="No limit"
+          apart
           set={maxTokens}
-          from={samplingRanges.maxTokens.max}
+          start={samplingRanges.maxTokens.max}
+          unset="No limit"
           format={(shown) => `${Math.round(shown).toLocaleString('en-US')} tokens`}
           onReset={() => setMaxTokens(null)}
           onMove={(stop) => setMaxTokens(tokenStops[stop] ?? null)}
@@ -190,11 +223,12 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
           step={1}
           value={stopOf(maxTokens)}
         />
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor={seedId} className="text-[13px] font-normal">
+        <div className="relative mt-1 flex h-8 items-center justify-between pr-5">
+          <Label htmlFor={seedId} className="text-[13px]">
             Seed
           </Label>
           <input
+            ref={seedBox}
             id={seedId}
             type="text"
             inputMode="numeric"
@@ -204,24 +238,41 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
               const text = event.target.value.trim()
               if (isSeed(text)) setSeed(text)
             }}
-            className="h-8 w-44 rounded-md border border-input bg-background px-2.5 text-right text-[13px] tabular-nums outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            // As wide as its number, up to the longest seed. No focus ring: the owner wants only the caret here.
+            className="h-8 max-w-[104px] min-w-[74px] rounded-md border border-input bg-background px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content placeholder:text-muted-foreground"
+          />
+          <ResetButton
+            name="Seed"
+            disabled={seed === ''}
+            className="top-1"
+            onClick={() => {
+              setSeed('')
+              seedBox.current?.focus()
+            }}
           />
         </div>
       </div>
-      {failed && (
-        <p role="alert" className="text-xs text-destructive">
-          {"Couldn't save. Try again."}
-        </p>
-      )}
-      <DialogFooter className="mx-0 mb-0 border-t-0 bg-transparent p-0">
-        <Button variant="ghost" className="mr-auto" onClick={resetAll}>
+      <div className="mt-6 flex items-center gap-2">
+        {/* Focusable while disabled, so the keyboard keeps its place after it did its work. */}
+        <Button
+          variant="ghost"
+          focusableWhenDisabled
+          disabled={nothingSet}
+          className="mr-auto -ml-[11px] text-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50"
+          onClick={resetAll}
+        >
           Reset all
         </Button>
+        {failed && (
+          <p role="alert" className="text-xs text-destructive">
+            {"Couldn't save. Try again."}
+          </p>
+        )}
         <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
         <Button disabled={saving} onClick={save}>
           Save
         </Button>
-      </DialogFooter>
+      </div>
     </>
   )
 }
@@ -247,7 +298,7 @@ export function CustomStyleDialog({
 }): React.JSX.Element {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[420px]">
+      <DialogContent className="max-h-[calc(100%-2rem)] gap-0 overflow-y-auto rounded-[14px] px-6 pt-4 pb-6 shadow-2xl ring-border sm:max-w-[440px] *:data-[slot=dialog-close]:top-4 *:data-[slot=dialog-close]:right-3.5">
         <Keyed chatId={chatId} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
