@@ -42,18 +42,6 @@ describe('model button', () => {
     await waitFor(() => expect(button()).toHaveAccessibleName('Model: Qwen3-8B, loaded. Change model'))
   })
 
-  it('puts a note in the accessible name', async () => {
-    renderWithStore(
-      <ModelButton model="Qwen3-8B" onPick={async () => {}} note="custom style" />,
-      {},
-      { coreState: ready, models: [qwen] }
-    )
-
-    await waitFor(() =>
-      expect(button()).toHaveAccessibleName('Model: Qwen3-8B, not loaded, custom style. Change model')
-    )
-  })
-
   it('gives options a close that closes the popover', async () => {
     renderWithStore(
       <ModelButton

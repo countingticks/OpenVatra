@@ -724,14 +724,14 @@ describe('ChatScreen', () => {
     )
   })
 
-  it('opens the custom style from the model popover, and a saved one marks the button and rides the first send', async () => {
+  it('opens the custom style from the model popover, and a saved one rides the first send', async () => {
     const { coreHttp } = show()
     await screen.findByRole('button', { name: /^Model: tiny,/ })
 
     fireEvent.click(screen.getByRole('button', { name: /^Model:/ }))
     const popover = await screen.findByRole('dialog', { name: 'Models service' })
     fireEvent.click(await within(popover).findByRole('button', { name: 'Style: Default' }))
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Custom…/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Custom/ }))
 
     const box = await screen.findByRole('dialog', { name: 'Custom style' })
     expect(screen.queryByRole('dialog', { name: 'Models service' })).not.toBeInTheDocument()
@@ -739,9 +739,9 @@ describe('ChatScreen', () => {
     fireEvent.change(within(box).getByRole('slider', { name: 'Temperature' }), { target: { value: '0.4' } })
     fireEvent.click(within(box).getByRole('button', { name: 'Save' }))
 
-    expect(
-      await screen.findByRole('button', { name: 'Model: tiny, not loaded, custom style. Change model' })
-    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Custom style' })).not.toBeInTheDocument()
+    )
     await type('hi')
     enter()
     await waitFor(() =>

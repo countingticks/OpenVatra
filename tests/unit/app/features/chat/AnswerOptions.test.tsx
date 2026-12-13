@@ -177,11 +177,10 @@ describe('AnswerOptions', () => {
     expect(within(dialog).queryByRole('button', { name: /^Effort/ })).not.toBeInTheDocument()
   })
 
-  it('patches the Style, and each choice has its hint', async () => {
+  it('patches the Style', async () => {
     const { coreHttp } = show({ options: defaults })
     const dialog = await open()
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Style: Default' }))
-    expect(await screen.findByText('Looser, more varied answers')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Creative/ }))
 
     await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'creative' } }]))
@@ -203,20 +202,17 @@ describe('AnswerOptions', () => {
   it.each([
     ['default', 'Style: Default'],
     ['custom', 'Style: Custom']
-  ] as const)(
-    'calls onCustom from Custom… and patches nothing when the preset is %s',
-    async (preset, row) => {
-      const onCustom = vi.fn()
-      const { coreHttp } = show({ options: { ...defaults, preset }, onCustom })
-      const dialog = await open()
+  ] as const)('calls onCustom from Custom and patches nothing when the preset is %s', async (preset, row) => {
+    const onCustom = vi.fn()
+    const { coreHttp } = show({ options: { ...defaults, preset }, onCustom })
+    const dialog = await open()
 
-      await pick(dialog, row, /Custom…/)
+    await pick(dialog, row, /Custom/)
 
-      expect(onCustom).toHaveBeenCalledTimes(1)
-      expect(patches(coreHttp)).toEqual([])
-      await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: /Custom…/ })).toBeNull())
-    }
-  )
+    expect(onCustom).toHaveBeenCalledTimes(1)
+    expect(patches(coreHttp)).toEqual([])
+    await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: /Custom/ })).toBeNull())
+  })
 
   it('picking Precise on a custom chat keeps the sampling', async () => {
     const sampling = { temperature: 0.4 }

@@ -46,15 +46,12 @@ function describe(
 export function ModelButton({
   model,
   onPick,
-  options,
-  note
+  options
 }: {
   model: string | null
   onPick(id: string): Promise<void>
   /** Extra rows under "Manage models…", whatever core's state; a function gets a way to close the popover. */
   options?: React.ReactNode | ((close: () => void) => React.ReactNode)
-  /** Marks the button (a dot, and its accessible name) while something about the model's setup is not the default. */
-  note?: string
 }): React.JSX.Element {
   const state = useCoreState()
   const dispatch = useAppDispatch()
@@ -68,14 +65,13 @@ export function ModelButton({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`Model: ${name ?? 'no model'}, ${status}${note ? `, ${note}` : ''}. Change model`}
+        aria-label={`Model: ${name ?? 'no model'}, ${status}. Change model`}
         className="flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
       >
         <span aria-hidden className={cn('size-[7px] rounded-full', dot)} />
         <span className="max-w-[120px] truncate" title={model ?? undefined}>
           {name ?? 'No model'}
         </span>
-        {note && <span aria-hidden className="size-1.5 rounded-full bg-brand" />}
       </PopoverTrigger>
       <PopoverContent side="top" align="end" aria-label="Models service" className="w-[290px] gap-1 p-1.5">
         {detail && <p>{detail}</p>}

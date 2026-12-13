@@ -1,57 +1,27 @@
 import { useId, useState } from 'react'
 import type { ChatOptions, ChatSampling } from '@app/core/generated'
 import { Button } from '@app/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle
-} from '@app/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
 import { Label } from '@app/ui/label'
 import { Slider } from '@app/ui/slider'
+import { cn } from '@app/lib/utils'
 import { samplingRanges } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
 
 type SliderKey = 'temperature' | 'topP' | 'minP' | 'topK' | 'repeatPenalty'
 type BoxKey = 'maxTokens' | 'seed'
 
-const sliders: readonly { key: SliderKey; name: string; step: number; start: number; hint: string }[] = [
-  {
-    key: 'temperature',
-    name: 'Temperature',
-    step: 0.05,
-    start: 0.8,
-    hint: 'Higher is more varied, lower is more predictable.'
-  },
-  {
-    key: 'topP',
-    name: 'Top P',
-    step: 0.01,
-    start: 0.95,
-    hint: 'Keeps only the likeliest words that add up to this share.'
-  },
-  {
-    key: 'minP',
-    name: 'Min P',
-    step: 0.01,
-    start: 0.05,
-    hint: 'Drops words much less likely than the best one.'
-  },
-  { key: 'topK', name: 'Top K', step: 1, start: 40, hint: 'Picks from this many words; 0 turns it off.' },
-  {
-    key: 'repeatPenalty',
-    name: 'Repeat penalty',
-    step: 0.05,
-    start: 1,
-    hint: 'Above 1, the model avoids words it just used.'
-  }
+const sliders: readonly { key: SliderKey; name: string; step: number; start: number }[] = [
+  { key: 'temperature', name: 'Temperature', step: 0.05, start: 0.8 },
+  { key: 'topP', name: 'Top P', step: 0.01, start: 0.95 },
+  { key: 'minP', name: 'Min P', step: 0.01, start: 0.05 },
+  { key: 'topK', name: 'Top K', step: 1, start: 40 },
+  { key: 'repeatPenalty', name: 'Repeat penalty', step: 0.05, start: 1 }
 ]
 
 const boxes: readonly { key: BoxKey; name: string; hint: string }[] = [
-  { key: 'maxTokens', name: 'Longest answer', hint: 'Thinking counts too. Empty = no limit.' },
-  { key: 'seed', name: 'Seed', hint: 'The same seed repeats an answer. Empty = a new one each time.' }
+  { key: 'maxTokens', name: 'Longest answer', hint: 'In tokens, thinking included. Empty = no limit.' },
+  { key: 'seed', name: 'Seed', hint: 'Same seed, same answer. Empty = random.' }
 ]
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
@@ -123,19 +93,17 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
   return (
     <>
       <DialogTitle>Custom style</DialogTitle>
-      <DialogDescription>
-        {"How the model picks its words in this chat. What you don't set stays the model's own."}
-      </DialogDescription>
       <div className="flex flex-col gap-3">
-        {sliders.map(({ key, name, step, start, hint }) => {
+        {sliders.map(({ key, name, step, start }) => {
           const value = values[key]
           const { min, max } = samplingRanges[key]
           return (
             <div key={key} className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-[13px]">
+              {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
+              <div className="flex h-6 items-center justify-between gap-2 text-[13px]">
                 <span>{name}</span>
                 <span className="flex items-center gap-2 text-muted-foreground">
-                  <span>{value === null ? "Model's own" : round2(value)}</span>
+                  <span>{value === null ? 'Default' : round2(value)}</span>
                   {value !== null && (
                     <Button variant="ghost" size="xs" onClick={() => setValues({ ...values, [key]: null })}>
                       <span className="sr-only">Reset {name}</span>
@@ -157,7 +125,6 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
                   setValues({ ...values, [key]: round2(picked) })
                 }}
               />
-              <p className="text-xs text-muted-foreground">{hint}</p>
             </div>
           )
         })}
@@ -179,17 +146,15 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
                   setInvalid({ ...invalid, [key]: false })
                 }}
                 aria-invalid={invalid[key] ? true : undefined}
-                aria-describedby={`${inputId}-hint${invalid[key] ? ` ${inputId}-message` : ''}`}
+                aria-describedby={`${inputId}-hint`}
                 className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
               />
-              <p id={`${inputId}-hint`} className="text-xs text-muted-foreground">
-                {hint}
+              <p
+                id={`${inputId}-hint`}
+                className={cn('text-xs', invalid[key] ? 'text-destructive' : 'text-muted-foreground')}
+              >
+                {invalid[key] ? `A whole number from ${min} to ${max}.` : hint}
               </p>
-              {invalid[key] && (
-                <p id={`${inputId}-message`} className="text-xs text-destructive">
-                  A whole number from {min} to {max}.
-                </p>
-              )}
             </div>
           )
         })}

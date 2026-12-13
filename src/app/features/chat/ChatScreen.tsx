@@ -35,7 +35,6 @@ import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { PixelBackdrop } from '@app/ui/PixelBackdrop'
 import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
-import { useChatOptions } from './useChatOptions'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { Composer, type ComposerHandle } from './Composer'
@@ -111,7 +110,6 @@ function ChatView(): React.JSX.Element {
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick } = useChatModel(chatId)
-  const { options: chatOptions } = useChatOptions(chatId)
   const [customOpen, setCustomOpen] = useState(false)
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
@@ -475,7 +473,6 @@ function ChatView(): React.JSX.Element {
                   <ModelButton
                     model={model}
                     onPick={pick}
-                    note={chatOptions.preset === 'custom' ? 'custom style' : undefined}
                     options={(close) => (
                       <AnswerOptions
                         chatId={chatId}

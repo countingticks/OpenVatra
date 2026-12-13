@@ -49,11 +49,11 @@ const gone = async (): Promise<void> => {
 }
 
 describe('CustomStyleDialog', () => {
-  it('shows "Model\'s own" for each of the five sliders of a chat with no sampling', async () => {
+  it('shows "Default" for each of the five sliders of a chat with no sampling', async () => {
     show()
     const box = await dialog()
 
-    await waitFor(() => expect(within(box).getAllByText("Model's own")).toHaveLength(5))
+    await waitFor(() => expect(within(box).getAllByText('Default')).toHaveLength(5))
     expect(within(box).getAllByRole('slider')).toHaveLength(5)
   })
 
@@ -116,6 +116,7 @@ describe('CustomStyleDialog', () => {
     const box = screen.getByRole('textbox', { name: 'Longest answer' })
     expect(await screen.findByText('A whole number from 16 to 32768.')).toBeInTheDocument()
     expect(box).toHaveAttribute('aria-invalid', 'true')
+    expect(box).toHaveAccessibleDescription('A whole number from 16 to 32768.')
     expect(screen.getByRole('dialog', { name: 'Custom style' })).toBeInTheDocument()
     expect(patches(coreHttp)).toEqual([])
   })
