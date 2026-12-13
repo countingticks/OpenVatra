@@ -563,6 +563,34 @@ describe('Transcript', () => {
     expect(screen.queryByText('Stopped')).toBeNull()
   })
 
+  describe('an answer that reached its longest length', () => {
+    const line = 'Stopped: it reached the longest answer set for this chat'
+
+    it.each([
+      ['partial', { partial: true }],
+      ['partial and looped', { partial: true, stats: stats({ truncated: true, looped: true }) }],
+      ['with only reasoning', { parts: [{ kind: 'reasoning', text: 'Hmm' }] }]
+    ] as const)('says so, and nothing else, when %s', (_name, overrides) => {
+      show(
+        transcript([
+          input(1, 'Hi'),
+          answer(2, { stats: stats({ truncated: true }), ...overrides } as Partial<TranscriptItem>)
+        ])
+      )
+
+      expect(screen.getByText(line)).toBeInTheDocument()
+      expect(screen.queryByText('Stopped')).toBeNull()
+      expect(screen.queryByText(/kept repeating/)).toBeNull()
+    })
+
+    it('leaves a partial answer without it as "Stopped"', () => {
+      show(transcript([input(1, 'Hi'), answer(2, { partial: true })]))
+
+      expect(screen.getByText('Stopped')).toBeInTheDocument()
+      expect(screen.queryByText(line)).toBeNull()
+    })
+  })
+
   it('shows what a summary saved and opens to its text', () => {
     show(
       transcript([

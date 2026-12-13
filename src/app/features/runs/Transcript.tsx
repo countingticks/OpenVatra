@@ -183,7 +183,11 @@ export function Transcript({
             links={entry.search ? sourceUrls(entry.search) : undefined}
           >
             {entry.search && <SourceList search={entry.search} />}
-            {entry.stats?.looped === true ? (
+            {entry.stats?.truncated === true ? (
+              <p className="mt-2 font-sans text-sm text-muted-foreground">
+                Stopped: it reached the longest answer set for this chat
+              </p>
+            ) : entry.stats?.looped === true ? (
               <p className="mt-2 font-sans text-sm text-muted-foreground">
                 {entry.partial
                   ? 'Stopped: the model kept repeating itself'
