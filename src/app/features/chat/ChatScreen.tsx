@@ -34,6 +34,7 @@ import { Hint } from '@app/ui/Hint'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { PixelBackdrop } from '@app/ui/PixelBackdrop'
 import { AnswerOptions } from './AnswerOptions'
+import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { Composer, type ComposerHandle } from './Composer'
@@ -109,6 +110,7 @@ function ChatView(): React.JSX.Element {
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick } = useChatModel(chatId)
+  const [customOpen, setCustomOpen] = useState(false)
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
   const hasLiveEntry = view?.entries.some((entry) => entry.kind === 'live') ?? false
@@ -426,6 +428,7 @@ function ChatView(): React.JSX.Element {
             )}
           </div>
         </OverlayScroll>
+        <CustomStyleDialog chatId={chatId} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
         <div className="px-7 pb-4">
           <div className="relative mx-auto w-full max-w-[720px]">
@@ -470,7 +473,16 @@ function ChatView(): React.JSX.Element {
                   <ModelButton
                     model={model}
                     onPick={pick}
-                    options={<AnswerOptions chatId={chatId} model={model} />}
+                    options={(close) => (
+                      <AnswerOptions
+                        chatId={chatId}
+                        model={model}
+                        onCustom={() => {
+                          close()
+                          setCustomOpen(true)
+                        }}
+                      />
+                    )}
                   />
                   <LiveContextPopover context={context} activeRun={activeRun} />
                 </div>

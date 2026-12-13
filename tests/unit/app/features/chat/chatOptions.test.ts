@@ -60,6 +60,46 @@ describe('fromLastOptions search', () => {
   })
 })
 
+describe('custom sampling', () => {
+  const full = {
+    temperature: 0.4,
+    topP: 0.9,
+    minP: 0.05,
+    topK: 40,
+    repeatPenalty: 1.1,
+    maxTokens: 512,
+    seed: 0
+  }
+  const custom = { ...valid, preset: 'custom' }
+  const parse = (sampling: unknown): unknown => parseChatOptions(JSON.stringify({ ...custom, sampling }))
+
+  it('round-trips every field', () => {
+    expect(parse(full)).toEqual({ ...custom, sampling: full })
+  })
+
+  it.each([{ topK: 1.5 }, { temperature: 3 }, 'x'])('rejects %j', (sampling) => {
+    expect(parse(sampling)).toBeNull()
+  })
+
+  it('drops an unknown key and leaves out an empty sampling', () => {
+    expect(parse({ temperature: 1, extra: 2 })).toEqual({ ...custom, sampling: { temperature: 1 } })
+    expect(parse({})).toEqual(custom)
+  })
+
+  it('compares samplings field by field', () => {
+    const base = { ...custom, sampling: { ...full } } as never
+    expect(sameOptions(base, { ...custom, sampling: { ...full } } as never)).toBe(true)
+    expect(sameOptions(custom as never, { ...custom, sampling: {} } as never)).toBe(true)
+    expect(sameOptions(base, { ...custom, sampling: { ...full, topK: 41 } } as never)).toBe(false)
+  })
+
+  it('is carried from the last options', () => {
+    expect(
+      fromLastOptions({ thinking: true, effort: 'low', preset: 'custom', sampling: { topK: 5 } })
+    ).toEqual({ thinking: true, effort: 'low', preset: 'custom', instructions: '', sampling: { topK: 5 } })
+  })
+})
+
 describe('sameOptions', () => {
   it('treats a missing search and false as the same, and true as different', () => {
     expect(sameOptions(valid as never, { ...valid, search: false } as never)).toBe(true)

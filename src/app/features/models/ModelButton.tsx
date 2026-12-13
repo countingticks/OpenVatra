@@ -50,8 +50,8 @@ export function ModelButton({
 }: {
   model: string | null
   onPick(id: string): Promise<void>
-  /** Extra rows under "Manage models…", whatever core's state. */
-  options?: React.ReactNode
+  /** Extra rows under "Manage models…", whatever core's state; a function gets a way to close the popover. */
+  options?: React.ReactNode | ((close: () => void) => React.ReactNode)
 }): React.JSX.Element {
   const state = useCoreState()
   const dispatch = useAppDispatch()
@@ -90,7 +90,7 @@ export function ModelButton({
         {options && (
           <>
             {state?.status === 'ready' && <div role="separator" className="h-px bg-border" />}
-            {options}
+            {typeof options === 'function' ? options(() => setOpen(false)) : options}
           </>
         )}
       </PopoverContent>

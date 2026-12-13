@@ -23,9 +23,10 @@ const effortLabels: Record<ChatOptions['effort'], string> = {
 }
 
 const presets = [
-  { value: 'default', label: 'Default', hint: "The model's own settings" },
-  { value: 'precise', label: 'Precise', hint: 'Steadier, more literal answers' },
-  { value: 'creative', label: 'Creative', hint: 'Looser, more varied answers' }
+  { value: 'default', label: 'Default' },
+  { value: 'precise', label: 'Precise' },
+  { value: 'creative', label: 'Creative' },
+  { value: 'custom', label: 'Custom' }
 ] as const
 
 const row = 'flex h-7 w-full items-center justify-between gap-3 rounded-sm px-2.5 text-[13px]'
@@ -37,12 +38,18 @@ function ChoiceRow<T extends string>({
   label,
   value,
   choices,
-  onChange
+  onChange,
+  onItemClick,
+  closeOnClick = []
 }: {
   label: string
   value: T
-  choices: readonly { value: T; label: string; hint?: string }[]
+  choices: readonly { value: T; label: string }[]
   onChange(value: T): void
+  /** Called for every click on an item, also on the checked one (onChange is not). */
+  onItemClick?(value: T): void
+  /** The items that close the menu when clicked; the others keep it open. */
+  closeOnClick?: readonly T[]
 }): React.JSX.Element {
   const shown = choices.find((choice) => choice.value === value)?.label ?? ''
   return (
@@ -66,11 +73,13 @@ function ChoiceRow<T extends string>({
           }}
         >
           {choices.map((choice) => (
-            <DropdownMenuRadioItem key={choice.value} value={choice.value}>
-              <span className="flex flex-col">
-                <span className="text-[13px]">{choice.label}</span>
-                {choice.hint && <span className="text-xs text-muted-foreground">{choice.hint}</span>}
-              </span>
+            <DropdownMenuRadioItem
+              key={choice.value}
+              value={choice.value}
+              closeOnClick={closeOnClick.includes(choice.value)}
+              onClick={onItemClick && (() => onItemClick(choice.value))}
+            >
+              <span className="text-[13px]">{choice.label}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -82,10 +91,13 @@ function ChoiceRow<T extends string>({
 /** How this chat answers (thinking, effort, style): the rows under the model list in the model button's menu. */
 export function AnswerOptions({
   chatId,
-  model
+  model,
+  onCustom
 }: {
   chatId: string | undefined
   model: string | null
+  /** Custom was clicked: the caller closes the menu and opens the dialog. */
+  onCustom(): void
 }): React.JSX.Element {
   const thinkingId = useId()
   const { options, set } = useChatOptions(chatId)
@@ -140,7 +152,13 @@ export function AnswerOptions({
         label="Style"
         value={options.preset}
         choices={presets}
-        onChange={(preset) => change({ ...options, preset })}
+        onChange={(preset) => {
+          if (preset !== 'custom') change({ ...options, preset })
+        }}
+        closeOnClick={['custom']}
+        onItemClick={(preset) => {
+          if (preset === 'custom') onCustom()
+        }}
       />
       {failed && (
         <p role="alert" className="px-2 text-xs text-destructive">

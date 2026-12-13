@@ -1,4 +1,4 @@
-import type { ChatOptions, LastOptions } from '@app/core/generated'
+import type { ChatOptions, ChatSampling, LastOptions } from '@app/core/generated'
 
 /** What a chat uses until its options are changed (core's chats default). */
 export const defaultChatOptions: Readonly<ChatOptions> = {
@@ -14,7 +14,51 @@ export const newChatOptionsKey = 'chat.options:new'
 /** Every effort a chat can ask for, lowest first; a model takes some of them (its thinking.efforts). */
 export const effortLevels: readonly ChatOptions['effort'][] = ['low', 'medium', 'high', 'xhigh', 'max']
 const efforts: readonly string[] = effortLevels
-const presets: readonly string[] = ['default', 'precise', 'creative']
+const presets: readonly string[] = ['default', 'precise', 'creative', 'custom']
+
+/** The range of each sampling field, as core's checkSampling takes them. */
+export const samplingRanges: Readonly<
+  Record<keyof ChatSampling, { min: number; max: number; whole: boolean }>
+> = {
+  temperature: { min: 0, max: 2, whole: false },
+  topP: { min: 0, max: 1, whole: false },
+  minP: { min: 0, max: 1, whole: false },
+  topK: { min: 0, max: 200, whole: true },
+  repeatPenalty: { min: 1, max: 2, whole: false },
+  maxTokens: { min: 16, max: 32768, whole: true },
+  seed: { min: 0, max: 4294967295, whole: true }
+}
+const samplingKeys = Object.keys(samplingRanges) as (keyof ChatSampling)[]
+
+/** The known keys of a stored sampling, or null when one is not a number in its range. Unknown keys are dropped. */
+function parseSampling(value: unknown): ChatSampling | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const out: ChatSampling = {}
+  for (const key of samplingKeys) {
+    const field = record[key]
+    if (field === undefined || field === null) continue
+    const range = samplingRanges[key]
+    if (
+      typeof field !== 'number' ||
+      !Number.isFinite(field) ||
+      field < range.min ||
+      field > range.max ||
+      (range.whole && !Number.isInteger(field))
+    ) {
+      return null
+    }
+    out[key] = field
+  }
+  return out
+}
+
+function setFields(sampling: ChatSampling | null | undefined): [string, number][] {
+  return samplingKeys.flatMap((key) => {
+    const field = sampling?.[key]
+    return typeof field === 'number' ? [[key, field] as [string, number]] : []
+  })
+}
 
 /** The four keys and an optional search flag, or null for anything else: storage can hold what an older or hand-edited build wrote. */
 export function parseChatOptions(raw: string | null): ChatOptions | null {
@@ -26,7 +70,7 @@ export function parseChatOptions(raw: string | null): ChatOptions | null {
     return null
   }
   if (typeof value !== 'object' || value === null) return null
-  const { thinking, effort, preset, instructions, search } = value as Record<string, unknown>
+  const { thinking, effort, preset, instructions, search, sampling } = value as Record<string, unknown>
   if (
     typeof thinking !== 'boolean' ||
     typeof effort !== 'string' ||
@@ -38,12 +82,18 @@ export function parseChatOptions(raw: string | null): ChatOptions | null {
   ) {
     return null
   }
+  let parsed: ChatSampling | null = null
+  if (sampling !== undefined && sampling !== null) {
+    parsed = parseSampling(sampling)
+    if (parsed === null) return null
+  }
   return {
     thinking,
     effort,
     preset,
     instructions,
-    ...(search === undefined ? {} : { search })
+    ...(search === undefined ? {} : { search }),
+    ...(parsed !== null && setFields(parsed).length > 0 ? { sampling: parsed } : {})
   } as ChatOptions
 }
 
@@ -72,8 +122,17 @@ export function sameOptions(a: ChatOptions, b: ChatOptions): boolean {
     a.effort === b.effort &&
     a.preset === b.preset &&
     a.instructions === b.instructions &&
-    (a.search ?? false) === (b.search ?? false)
+    (a.search ?? false) === (b.search ?? false) &&
+    sameSampling(a.sampling, b.sampling)
   )
+}
+
+function sameSampling(a: ChatSampling | null | undefined, b: ChatSampling | null | undefined): boolean {
+  return samplingKeys.every((key) => {
+    const x = a?.[key]
+    const y = b?.[key]
+    return (typeof x === 'number' ? x : null) === (typeof y === 'number' ? y : null)
+  })
 }
 
 /** A new chat starts from what the last chat used, without its instructions; the very first one searches the web. */
@@ -84,6 +143,7 @@ export function fromLastOptions(last: LastOptions | null | undefined): ChatOptio
     effort: last.effort,
     preset: last.preset,
     instructions: '',
-    ...(last.search === true ? { search: true } : {})
+    ...(last.search === true ? { search: true } : {}),
+    ...(last.sampling ? { sampling: last.sampling } : {})
   }
 }

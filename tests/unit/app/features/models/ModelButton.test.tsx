@@ -42,6 +42,25 @@ describe('model button', () => {
     await waitFor(() => expect(button()).toHaveAccessibleName('Model: Qwen3-8B, loaded. Change model'))
   })
 
+  it('gives options a close that closes the popover', async () => {
+    renderWithStore(
+      <ModelButton
+        model="Qwen3-8B"
+        onPick={async () => {}}
+        options={(close) => <button onClick={close}>Close it</button>}
+      />,
+      {},
+      { coreState: ready, models: [qwen] }
+    )
+    const popover = await openPopover()
+
+    fireEvent.click(within(popover).getByRole('button', { name: 'Close it' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Models service' })).not.toBeInTheDocument()
+    )
+  })
+
   it('reads starting, then follows every state change', async () => {
     const { core } = renderWithStore(<Shell />)
     expect(button()).toHaveAccessibleName('Model: no model, starting. Change model')

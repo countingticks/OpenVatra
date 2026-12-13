@@ -1,4 +1,4 @@
-import { useReducer } from 'react'
+import { useEffect, useReducer } from 'react'
 import { useGetChatQuery, useGetConfigChatQuery, useUpdateChatMutation } from '@app/core/generated'
 import type { ChatOptions } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -9,6 +9,9 @@ import {
   parseChatOptions,
   sameOptions
 } from './chatOptions'
+
+// A new chat's options live in storage, which is not reactive: every mounted hook hears a write.
+const newChatListeners = new Set<() => void>()
 
 /**
  * A chat's answer options and the way to change them. A saved chat's are core's (`chat.options`); a new chat's wait
@@ -25,6 +28,12 @@ export function useChatOptions(chatId: string | undefined): {
   const [updateChat] = useUpdateChatMutation()
   // Storage is not reactive: a write here bumps this so the screen shows it at once.
   const [, refresh] = useReducer((count: number) => count + 1, 0)
+  useEffect(() => {
+    newChatListeners.add(refresh)
+    return () => {
+      newChatListeners.delete(refresh)
+    }
+  }, [])
 
   const fromConfig = fromLastOptions(config?.value.lastOptions)
   const options = saved
@@ -38,7 +47,7 @@ export function useChatOptions(chatId: string | undefined): {
       return
     }
     storage.set(newChatOptionsKey, sameOptions(next, fromConfig) ? null : JSON.stringify(next))
-    refresh()
+    newChatListeners.forEach((listener) => listener())
   }
 
   return { options, set }
