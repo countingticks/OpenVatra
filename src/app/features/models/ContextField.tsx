@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
-import { contextMax, contextMin, parseContext } from './modelText'
+import { contextMax, contextMin } from './modelText'
+import { WholeNumberInput } from './WholeNumberInput'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
 
 const suggestions = [8192, 16384, 32768, 65536, 131072, 262144]
@@ -57,8 +58,12 @@ export function ContextField({ value, auto, onCommit, onDraft }: ContextFieldPro
       </span>
       <SegmentedControl labelledBy={labelId} value={mode} options={modes} onChange={pick} />
       {mode === 'custom' && (
-        <ContextInput
+        <WholeNumberInput
           key={stored ?? 'auto'}
+          label="Context size in tokens"
+          min={contextMin}
+          max={contextMax}
+          suggestions={suggestions}
           stored={stored}
           initial={stored ?? auto}
           onCommit={(size) => {
@@ -69,74 +74,5 @@ export function ContextField({ value, auto, onCommit, onDraft }: ContextFieldPro
         />
       )}
     </div>
-  )
-}
-
-function ContextInput({
-  stored,
-  initial,
-  onCommit,
-  onDraft
-}: {
-  stored: number | undefined
-  /** What the box starts with: the stored size, else the size Auto picks. */
-  initial: number
-  onCommit: ContextFieldProps['onCommit']
-  onDraft: ContextFieldProps['onDraft']
-}): React.JSX.Element {
-  const [draft, setDraft] = useState(String(initial))
-  const [invalid, setInvalid] = useState(false)
-  const inputId = useId()
-  const listId = `${inputId}-sizes`
-  const messageId = `${inputId}-message`
-
-  function change(text: string): void {
-    setDraft(text)
-    setInvalid(false)
-    onDraft?.(parseContext(text))
-  }
-
-  /** Leaving the box untouched saves nothing; Enter saves what is shown. */
-  function commit(explicit: boolean): void {
-    const size = parseContext(draft)
-    setInvalid(size === undefined)
-    if (size === undefined || size === stored) return
-    if (explicit || String(size) !== String(initial)) onCommit(size)
-  }
-
-  return (
-    <>
-      <input
-        id={inputId}
-        type="text"
-        inputMode="numeric"
-        aria-label="Context size in tokens"
-        list={listId}
-        value={draft}
-        onChange={(event) => change(event.target.value)}
-        onBlur={() => commit(false)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') commit(true)
-          if (event.key === 'Escape') {
-            // The dialog would close on Escape; here it only undoes the typing.
-            event.stopPropagation()
-            change(String(initial))
-          }
-        }}
-        aria-invalid={invalid ? true : undefined}
-        aria-describedby={invalid ? messageId : undefined}
-        className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
-      />
-      <datalist id={listId}>
-        {suggestions.map((size) => (
-          <option key={size} value={size} />
-        ))}
-      </datalist>
-      {invalid && (
-        <p id={messageId} className="text-xs text-destructive">
-          A whole number from {contextMin} to {contextMax}.
-        </p>
-      )}
-    </>
   )
 }

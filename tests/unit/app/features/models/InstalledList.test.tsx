@@ -622,6 +622,158 @@ describe('the installed list', () => {
     })
   })
 
+  describe('KV cache', () => {
+    const sized: ModelInfo = { ...qwen, context: choice(32768) }
+    const cacheGroup = (group: HTMLElement): HTMLElement =>
+      within(group).getByRole('radiogroup', { name: 'KV cache' })
+
+    it('shows Auto on a chat model, and nothing on an embedding model', async () => {
+      const { group } = await openOptionsOf(sized)
+
+      expect(within(cacheGroup(group)).getByRole('radio', { name: 'Auto' })).toBeChecked()
+
+      fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+      const embedding = screen.getByRole('group', { name: `Options for ${nomic.name}` })
+      expect(within(embedding).queryByText('KV cache')).not.toBeInTheDocument()
+    })
+
+    it('saves Half and asks core about it, and Auto removes the key and the question', async () => {
+      const { coreHttp, group } = await openOptionsOf(sized, { [qwen.id]: { args: '--jinja' } })
+      await within(group).findByText(/ GB GPU$/)
+
+      fireEvent.click(within(cacheGroup(group)).getByRole('radio', { name: 'Half' }))
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { args: '--jinja', kvCache: 'q8_0' } })
+      await waitFor(() => expect(fitQueries(coreHttp).at(-1)?.kvCache).toBe('q8_0'))
+
+      await waitFor(() =>
+        expect(within(cacheGroup(group)).getByRole('radio', { name: 'Half' })).toBeChecked()
+      )
+      fireEvent.click(within(cacheGroup(group)).getByRole('radio', { name: 'Auto' }))
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+      expect(putValues(coreHttp)[1]?.options).toEqual({ [qwen.id]: { args: '--jinja' } })
+      // Core's first answer (no kvCache) is still cached, so Auto asks nothing new; the question is the cached one.
+      expect(await within(group).findByText(/^A smaller cache leaves room/)).toBeInTheDocument()
+      expect(fitQueries(coreHttp).filter((query) => query.kvCache === undefined)).toHaveLength(1)
+    })
+
+    it('shows a stored q4_0 as Quarter', async () => {
+      const { group } = await openOptionsOf(sized, { [qwen.id]: { kvCache: 'q4_0' } })
+
+      expect(within(cacheGroup(group)).getByRole('radio', { name: 'Quarter' })).toBeChecked()
+    })
+
+    it('sends one fit query for one open form', async () => {
+      const { coreHttp, group } = await openOptionsOf(sized)
+      await within(group).findByText(/ GB GPU$/)
+
+      expect(fitQueries(coreHttp)).toHaveLength(1)
+    })
+  })
+
+  describe('Thinking budget', () => {
+    const thinker = (mode: 'none' | 'toggle' | 'always'): ModelInfo => ({
+      ...qwen,
+      context: choice(32768),
+      thinking: { mode, efforts: [] }
+    })
+    const budgetGroup = (group: HTMLElement): HTMLElement =>
+      within(group).getByRole('radiogroup', { name: 'Thinking budget' })
+
+    it('shows for a model that thinks, and not for one that does not', async () => {
+      const none = await openOptionsOf({ ...qwen, context: choice(32768) })
+      expect(within(none.group).queryByText('Thinking budget')).not.toBeInTheDocument()
+      none.unmount()
+
+      const off = await openOptionsOf(thinker('none'))
+      expect(within(off.group).queryByText('Thinking budget')).not.toBeInTheDocument()
+      off.unmount()
+
+      const toggle = await openOptionsOf(thinker('toggle'))
+      expect(within(toggle.group).getByRole('radiogroup', { name: 'Thinking budget' })).toBeInTheDocument()
+      toggle.unmount()
+
+      const always = await openOptionsOf(thinker('always'))
+      expect(
+        within(within(always.group).getByRole('radiogroup', { name: 'Thinking budget' })).getByRole('radio', {
+          name: 'Unlimited'
+        })
+      ).toBeChecked()
+    })
+
+    it('saves 4k, and Unlimited removes the key', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: '4k' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 4096 } })
+
+      await waitFor(() => expect(within(budgetGroup(group)).getByRole('radio', { name: '4k' })).toBeChecked())
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Unlimited' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+      expect(putValues(coreHttp)[1]?.options).toEqual({})
+    })
+
+    it('saves 0 from Custom on Enter, and nothing before', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' }))
+      const input = await within(group).findByLabelText('Thinking budget in tokens')
+      expect(input).toHaveValue('2048')
+      fireEvent.change(input, { target: { value: '0' } })
+      expect(putValues(coreHttp)).toEqual([])
+      fireEvent.keyDown(input, { key: 'Enter' })
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 0 } })
+    })
+
+    it('explains a number out of range and saves nothing', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' }))
+      const input = await within(group).findByLabelText('Thinking budget in tokens')
+      fireEvent.change(input, { target: { value: '40000' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+
+      expect(input).toHaveAccessibleDescription('A whole number from 0 to 32768.')
+      expect(putValues(coreHttp)).toEqual([])
+    })
+
+    it('shows a stored number that is no preset as Custom with that number', async () => {
+      const { group } = await openOptionsOf(thinker('toggle'), { [qwen.id]: { thinkingBudget: 3000 } })
+
+      expect(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' })).toBeChecked()
+      expect(within(group).getByLabelText('Thinking budget in tokens')).toHaveValue('3000')
+    })
+
+    it('keeps one Context and one Thinking budget field after the options close and open again', async () => {
+      const { group } = await openOptionsOf(thinker('toggle'))
+      const toggle = screen.getByRole('button', { name: `Options for ${qwen.name}` })
+
+      for (let click = 0; click < 4; click++) fireEvent.click(toggle)
+
+      expect(within(group).getAllByRole('radiogroup', { name: 'Context' })).toHaveLength(1)
+      expect(within(group).getAllByRole('radiogroup', { name: 'Thinking budget' })).toHaveLength(1)
+    })
+
+    it('sends no new fit query when it changes', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+      await within(group).findByText(/ GB GPU$/)
+      const before = fitQueries(coreHttp).length
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: '16k' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      await waitFor(() =>
+        expect(within(budgetGroup(group)).getByRole('radio', { name: '16k' })).toBeChecked()
+      )
+
+      expect(fitQueries(coreHttp)).toHaveLength(before)
+    })
+  })
+
   describe('empty states', () => {
     it('says the service is starting', async () => {
       await openModels(chosen, { coreState: { status: 'starting' } })

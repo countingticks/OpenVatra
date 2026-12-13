@@ -23,6 +23,9 @@ export const defaultLlamacppSettings: Readonly<LlamaCppSettings> = {
   options: {}
 }
 
+/** The VRAM headroom core uses when none is stored, in MiB (llamacpp.DefaultVRAMHeadroomMiB). */
+export const defaultVramHeadroomMiB = 384
+
 const engineSection: ConfigSectionWriter<LlamaServerSettings, GetConfigEngineLlamaserverApiResponse> = {
   name: 'engine.llamaserver',
   cached: (getState) => coreApi.endpoints.getConfigEngineLlamaserver.select()(getState()).data,
@@ -52,7 +55,7 @@ export type EngineChange = Partial<Pick<LlamaServerSettings, 'build'>> & { path?
 
 /** What the window may change in provider.llamacpp: `modelsDir` only back to null; `options` replaces the map. */
 export type LlamacppChange = Partial<
-  Pick<LlamaCppSettings, 'embeddingModel' | 'idleUnloadMinutes' | 'options'>
+  Pick<LlamaCppSettings, 'embeddingModel' | 'idleUnloadMinutes' | 'options' | 'vramHeadroomMiB'>
 > & {
   modelsDir?: null
 }

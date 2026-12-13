@@ -56,14 +56,20 @@ export interface FakeCoreHttp {
   hello: { log: string; head: number; reset: boolean }
 }
 
-/** The query of each GET /api/models/{id}/fit seen, as context and placement: what the window asked about. */
-export const fitQueries = (fake: FakeCoreHttp): { context: string | null; placement: string | null }[] =>
+/**
+ * The query of each GET /api/models/{id}/fit seen, as context and placement (and kvCache when the request had it):
+ * what the window asked about.
+ */
+export const fitQueries = (
+  fake: FakeCoreHttp
+): { context: string | null; placement: string | null; kvCache?: string }[] =>
   fake.requests
     .map((request) => new URL(request.url))
     .filter((url) => /^\/api\/models\/[^/]+\/fit$/.test(url.pathname))
     .map((url) => ({
       context: url.searchParams.get('context'),
-      placement: url.searchParams.get('placement')
+      placement: url.searchParams.get('placement'),
+      ...(url.searchParams.has('kvCache') && { kvCache: url.searchParams.get('kvCache') ?? '' })
     }))
 
 /** The requests that change something (not GET), as method, path and body: what tests assert the window sent. */
