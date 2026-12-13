@@ -8,8 +8,9 @@ function Slider({
   min = 0,
   max = 100,
   label,
+  valueText,
   ...props
-}: SliderPrimitive.Root.Props & { label?: string }): React.JSX.Element {
+}: SliderPrimitive.Root.Props & { label?: string; valueText?: string }): React.JSX.Element {
   const _values = Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max]
 
   return (
@@ -38,6 +39,7 @@ function Slider({
             data-slot="slider-thumb"
             key={index}
             getAriaLabel={label === undefined ? undefined : () => label}
+            getAriaValueText={valueText === undefined ? undefined : () => valueText}
             className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
           />
         ))}

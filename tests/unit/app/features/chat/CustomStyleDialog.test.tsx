@@ -54,7 +54,8 @@ describe('CustomStyleDialog', () => {
     const box = await dialog()
 
     await waitFor(() => expect(within(box).getAllByText('Default')).toHaveLength(5))
-    expect(within(box).getAllByRole('slider')).toHaveLength(5)
+    expect(within(box).getAllByRole('slider')).toHaveLength(6)
+    expect(within(box).getByText('No limit')).toBeInTheDocument()
   })
 
   it('saves a moved slider as the custom preset, keeping the other options, and closes', async () => {
@@ -106,19 +107,63 @@ describe('CustomStyleDialog', () => {
     await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
   })
 
-  it('refuses a Longest answer out of range and sends nothing', async () => {
+  it('shows Default again when a slider is moved back to its start, and saves nothing for it', async () => {
     const { coreHttp } = show()
     await dialog()
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Longest answer' }), { target: { value: '8' } })
+    fireEvent.change(slider('Temperature'), { target: { value: '0.4' } })
+    expect(screen.getByRole('button', { name: 'Reset Temperature' })).toBeInTheDocument()
+    fireEvent.change(slider('Temperature'), { target: { value: '0.8' } })
+
+    expect(screen.getAllByText('Default')).toHaveLength(5)
+    expect(screen.queryByRole('button', { name: 'Reset Temperature' })).toBeNull()
+    click('Save')
+    await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
+  })
+
+  it('sets Longest answer in doublings, with no limit at the end', async () => {
+    const { coreHttp } = show()
+    await dialog()
+
+    fireEvent.change(slider('Longest answer'), { target: { value: '8' } })
+    expect(screen.getByText('No limit')).toBeInTheDocument()
+    fireEvent.change(slider('Longest answer'), { target: { value: '4' } })
+    expect(screen.getByText('4,096 tokens')).toBeInTheDocument()
+    expect(slider('Longest answer')).toHaveAttribute('aria-valuetext', '4,096 tokens')
     click('Save')
 
-    const box = screen.getByRole('textbox', { name: 'Longest answer' })
-    expect(await screen.findByText('A whole number from 16 to 32768.')).toBeInTheDocument()
-    expect(box).toHaveAttribute('aria-invalid', 'true')
-    expect(box).toHaveAccessibleDescription('A whole number from 16 to 32768.')
-    expect(screen.getByRole('dialog', { name: 'Custom style' })).toBeInTheDocument()
-    expect(patches(coreHttp)).toEqual([])
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([
+        { options: { ...defaults, preset: 'custom', sampling: { maxTokens: 4096 } } }
+      ])
+    )
+  })
+
+  it('keeps a saved Longest answer that is between two stops', async () => {
+    const sampling = { maxTokens: 3000 }
+    const { coreHttp } = show({ ...defaults, preset: 'custom', sampling })
+    await dialog()
+
+    expect(await screen.findByText('3,000 tokens')).toBeInTheDocument()
+    fireEvent.change(slider('Top K'), { target: { value: '10' } })
+    click('Save')
+
+    await waitFor(() =>
+      expect(patches(coreHttp)).toEqual([
+        { options: { ...defaults, preset: 'custom', sampling: { topK: 10, maxTokens: 3000 } } }
+      ])
+    )
+  })
+
+  it('takes only a whole number in range as the Seed', async () => {
+    show()
+    await dialog()
+    const box = screen.getByRole('textbox', { name: 'Seed' })
+
+    fireEvent.change(box, { target: { value: '4294967295' } })
+    for (const value of ['4294967296', '-1', '1.5', 'abc']) fireEvent.change(box, { target: { value } })
+
+    expect(box).toHaveValue('4294967295')
   })
 
   it('sends a Seed of 0 as 0', async () => {

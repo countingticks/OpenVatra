@@ -4,12 +4,10 @@ import { Button } from '@app/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
 import { Label } from '@app/ui/label'
 import { Slider } from '@app/ui/slider'
-import { cn } from '@app/lib/utils'
 import { samplingRanges } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
 
 type SliderKey = 'temperature' | 'topP' | 'minP' | 'topK' | 'repeatPenalty'
-type BoxKey = 'maxTokens' | 'seed'
 
 const sliders: readonly { key: SliderKey; name: string; step: number; start: number }[] = [
   { key: 'temperature', name: 'Temperature', step: 0.05, start: 0.8 },
@@ -19,55 +17,96 @@ const sliders: readonly { key: SliderKey; name: string; step: number; start: num
   { key: 'repeatPenalty', name: 'Repeat penalty', step: 0.05, start: 1 }
 ]
 
-const boxes: readonly { key: BoxKey; name: string; hint: string }[] = [
-  { key: 'maxTokens', name: 'Longest answer', hint: 'In tokens, thinking included. Empty = no limit.' },
-  { key: 'seed', name: 'Seed', hint: 'Same seed, same answer. Empty = random.' }
-]
+// Longest answer moves in doublings, since a step that suits 256 tokens is far too small at 32,768. The stop after
+// the last one is no limit.
+const tokenStops = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768] as const
+
+/** Where a limit stands on the slider; one saved between two stops stands at the nearest. */
+function stopOf(tokens: number | null): number {
+  if (tokens === null) return tokenStops.length
+  const distances = tokenStops.map((stop) => Math.abs(Math.log2(stop / tokens)))
+  return distances.indexOf(Math.min(...distances))
+}
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
-/** The text of a box as a whole number in its range, null when empty, undefined when it is neither. */
-function parseBox(text: string, key: BoxKey): number | null | undefined {
-  const trimmed = text.trim()
-  if (trimmed === '') return null
-  if (!/^\d+$/.test(trimmed)) return undefined
-  const value = Number(trimmed)
-  const { min, max } = samplingRanges[key]
-  return value >= min && value <= max ? value : undefined
+/** A slider standing at its start is not set, however it got there. */
+const orDefault = (value: number | null, start: number): number | null => (value === start ? null : value)
+
+/** Whether the Seed field takes this text: empty, or a whole number in range. */
+function isSeed(text: string): boolean {
+  return text === '' || (/^\d+$/.test(text) && Number(text) <= samplingRanges.seed.max)
+}
+
+/** One setting: its name and value, "Reset" while it is set, and its slider. */
+function SliderRow({
+  name,
+  shown,
+  onReset,
+  onMove,
+  ...slider
+}: {
+  name: string
+  shown: string
+  /** Absent while the setting is not set. */
+  onReset: (() => void) | undefined
+  onMove(value: number): void
+  min: number
+  max: number
+  step: number
+  value: number
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
+      <div className="flex h-6 items-center justify-between gap-2 text-[13px]">
+        <span>{name}</span>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <span>{shown}</span>
+          {onReset && (
+            <Button variant="ghost" size="xs" onClick={onReset}>
+              <span className="sr-only">Reset {name}</span>
+              <span aria-hidden>Reset</span>
+            </Button>
+          )}
+        </span>
+      </div>
+      <Slider
+        {...slider}
+        label={name}
+        valueText={shown}
+        value={[slider.value]}
+        // Edge alignment hides the thumb until it is measured, which a test without layout never does.
+        thumbAlignment="center"
+        onValueChange={(next) => onMove(Array.isArray(next) ? next[0] : next)}
+      />
+    </div>
+  )
 }
 
 function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void }): React.JSX.Element {
   const { options, set } = useChatOptions(chatId)
   const stored = options.sampling
-  const [values, setValues] = useState<Record<SliderKey, number | null>>(() => ({
-    temperature: stored?.temperature ?? null,
-    topP: stored?.topP ?? null,
-    minP: stored?.minP ?? null,
-    topK: stored?.topK ?? null,
-    repeatPenalty: stored?.repeatPenalty ?? null
-  }))
-  const [texts, setTexts] = useState<Record<BoxKey, string>>(() => ({
-    maxTokens: stored?.maxTokens == null ? '' : String(stored.maxTokens),
-    seed: stored?.seed == null ? '' : String(stored.seed)
-  }))
-  const [invalid, setInvalid] = useState<Record<BoxKey, boolean>>({ maxTokens: false, seed: false })
+  const [values, setValues] = useState(
+    () =>
+      Object.fromEntries(
+        sliders.map(({ key, start }) => [key, orDefault(stored?.[key] ?? null, start)])
+      ) as Record<SliderKey, number | null>
+  )
+  const [maxTokens, setMaxTokens] = useState(stored?.maxTokens ?? null)
+  const [seed, setSeed] = useState(stored?.seed == null ? '' : String(stored.seed))
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
-  const ids = useId()
+  const seedId = useId()
 
   function save(): void {
-    const checked = { maxTokens: parseBox(texts.maxTokens, 'maxTokens'), seed: parseBox(texts.seed, 'seed') }
-    const bad = { maxTokens: checked.maxTokens === undefined, seed: checked.seed === undefined }
-    setInvalid(bad)
-    if (bad.maxTokens || bad.seed) return
-
     const sampling: ChatSampling = {}
     for (const { key } of sliders) {
       const value = values[key]
       if (value !== null) sampling[key] = round2(value)
     }
-    if (typeof checked.maxTokens === 'number') sampling.maxTokens = checked.maxTokens
-    if (typeof checked.seed === 'number') sampling.seed = checked.seed
+    if (maxTokens !== null) sampling.maxTokens = maxTokens
+    if (seed !== '') sampling.seed = Number(seed)
 
     const next: ChatOptions = { ...options, preset: 'custom' }
     if (Object.keys(sampling).length > 0) next.sampling = sampling
@@ -86,8 +125,8 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
 
   function resetAll(): void {
     setValues({ temperature: null, topP: null, minP: null, topK: null, repeatPenalty: null })
-    setTexts({ maxTokens: '', seed: '' })
-    setInvalid({ maxTokens: false, seed: false })
+    setMaxTokens(null)
+    setSeed('')
   }
 
   return (
@@ -98,66 +137,46 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
           const value = values[key]
           const { min, max } = samplingRanges[key]
           return (
-            <div key={key} className="flex flex-col gap-1">
-              {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
-              <div className="flex h-6 items-center justify-between gap-2 text-[13px]">
-                <span>{name}</span>
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <span>{value === null ? 'Default' : round2(value)}</span>
-                  {value !== null && (
-                    <Button variant="ghost" size="xs" onClick={() => setValues({ ...values, [key]: null })}>
-                      <span className="sr-only">Reset {name}</span>
-                      <span aria-hidden>Reset</span>
-                    </Button>
-                  )}
-                </span>
-              </div>
-              <Slider
-                label={name}
-                min={min}
-                max={max}
-                step={step}
-                value={[value ?? start]}
-                // Edge alignment hides the thumb until it is measured, which a test without layout never does.
-                thumbAlignment="center"
-                onValueChange={(next) => {
-                  const picked = Array.isArray(next) ? next[0] : next
-                  setValues({ ...values, [key]: round2(picked) })
-                }}
-              />
-            </div>
+            <SliderRow
+              key={key}
+              name={name}
+              shown={value === null ? 'Default' : String(round2(value))}
+              onReset={value === null ? undefined : () => setValues({ ...values, [key]: null })}
+              onMove={(next) => setValues({ ...values, [key]: orDefault(round2(next), start) })}
+              min={min}
+              max={max}
+              step={step}
+              value={value ?? start}
+            />
           )
         })}
-        {boxes.map(({ key, name, hint }) => {
-          const { min, max } = samplingRanges[key]
-          const inputId = `${ids}-${key}`
-          return (
-            <div key={key} className="flex flex-col gap-1">
-              <Label htmlFor={inputId} className="text-[13px] font-normal">
-                {name}
-              </Label>
-              <input
-                id={inputId}
-                type="text"
-                inputMode="numeric"
-                value={texts[key]}
-                onChange={(event) => {
-                  setTexts({ ...texts, [key]: event.target.value })
-                  setInvalid({ ...invalid, [key]: false })
-                }}
-                aria-invalid={invalid[key] ? true : undefined}
-                aria-describedby={`${inputId}-hint`}
-                className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
-              />
-              <p
-                id={`${inputId}-hint`}
-                className={cn('text-xs', invalid[key] ? 'text-destructive' : 'text-muted-foreground')}
-              >
-                {invalid[key] ? `A whole number from ${min} to ${max}.` : hint}
-              </p>
-            </div>
-          )
-        })}
+        <SliderRow
+          name="Longest answer"
+          shown={maxTokens === null ? 'No limit' : `${maxTokens.toLocaleString('en-US')} tokens`}
+          onReset={maxTokens === null ? undefined : () => setMaxTokens(null)}
+          onMove={(stop) => setMaxTokens(tokenStops[stop] ?? null)}
+          min={0}
+          max={tokenStops.length}
+          step={1}
+          value={stopOf(maxTokens)}
+        />
+        <div className="flex h-6 items-center justify-between gap-2">
+          <Label htmlFor={seedId} className="text-[13px] font-normal">
+            Seed
+          </Label>
+          <input
+            id={seedId}
+            type="text"
+            inputMode="numeric"
+            placeholder="Random"
+            value={seed}
+            onChange={(event) => {
+              const text = event.target.value.trim()
+              if (isSeed(text)) setSeed(text)
+            }}
+            className="h-6 w-28 rounded-md border border-input bg-background px-2 text-right text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
       </div>
       {failed && (
         <p role="alert" className="text-xs text-destructive">
