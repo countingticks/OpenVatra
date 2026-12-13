@@ -673,6 +673,97 @@ describe('the installed list', () => {
     })
   })
 
+  describe('Thinking budget', () => {
+    const thinker = (mode: 'none' | 'toggle' | 'always'): ModelInfo => ({
+      ...qwen,
+      context: choice(32768),
+      thinking: { mode, efforts: [] }
+    })
+    const budgetGroup = (group: HTMLElement): HTMLElement =>
+      within(group).getByRole('radiogroup', { name: 'Thinking budget' })
+
+    it('shows for a model that thinks, and not for one that does not', async () => {
+      const none = await openOptionsOf({ ...qwen, context: choice(32768) })
+      expect(within(none.group).queryByText('Thinking budget')).not.toBeInTheDocument()
+      none.unmount()
+
+      const off = await openOptionsOf(thinker('none'))
+      expect(within(off.group).queryByText('Thinking budget')).not.toBeInTheDocument()
+      off.unmount()
+
+      const toggle = await openOptionsOf(thinker('toggle'))
+      expect(within(toggle.group).getByRole('radiogroup', { name: 'Thinking budget' })).toBeInTheDocument()
+      toggle.unmount()
+
+      const always = await openOptionsOf(thinker('always'))
+      expect(
+        within(within(always.group).getByRole('radiogroup', { name: 'Thinking budget' })).getByRole('radio', {
+          name: 'Unlimited'
+        })
+      ).toBeChecked()
+    })
+
+    it('saves 4k, and Unlimited removes the key', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: '4k' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 4096 } })
+
+      await waitFor(() => expect(within(budgetGroup(group)).getByRole('radio', { name: '4k' })).toBeChecked())
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Unlimited' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+      expect(putValues(coreHttp)[1]?.options).toEqual({})
+    })
+
+    it('saves 0 from Custom on Enter, and nothing before', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' }))
+      const input = await within(group).findByLabelText('Thinking budget in tokens')
+      expect(input).toHaveValue('2048')
+      fireEvent.change(input, { target: { value: '0' } })
+      expect(putValues(coreHttp)).toEqual([])
+      fireEvent.keyDown(input, { key: 'Enter' })
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 0 } })
+    })
+
+    it('explains a number out of range and saves nothing', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' }))
+      const input = await within(group).findByLabelText('Thinking budget in tokens')
+      fireEvent.change(input, { target: { value: '40000' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+
+      expect(input).toHaveAccessibleDescription('A whole number from 0 to 32768.')
+      expect(putValues(coreHttp)).toEqual([])
+    })
+
+    it('shows a stored number that is no preset as Custom with that number', async () => {
+      const { group } = await openOptionsOf(thinker('toggle'), { [qwen.id]: { thinkingBudget: 3000 } })
+
+      expect(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' })).toBeChecked()
+      expect(within(group).getByLabelText('Thinking budget in tokens')).toHaveValue('3000')
+    })
+
+    it('sends no new fit query when it changes', async () => {
+      const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
+      await within(group).findByText(/ GB GPU$/)
+      const before = fitQueries(coreHttp).length
+
+      fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: '16k' }))
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      await waitFor(() =>
+        expect(within(budgetGroup(group)).getByRole('radio', { name: '16k' })).toBeChecked()
+      )
+
+      expect(fitQueries(coreHttp)).toHaveLength(before)
+    })
+  })
+
   describe('empty states', () => {
     it('says the service is starting', async () => {
       await openModels(chosen, { coreState: { status: 'starting' } })

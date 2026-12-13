@@ -56,11 +56,11 @@ export function kvCacheHint(value: ModelOptions['kvCache'], choice: Choice | und
 export const contextMin = 2048
 export const contextMax = 1048576
 
-/** A context size typed by the user: a whole number inside the allowed range, or undefined. */
-export function parseContext(text: string): number | undefined {
+/** A whole number typed in digits only (spaces around it allowed) inside min to max, both included; else undefined. */
+export function parseWhole(text: string, min: number, max: number): number | undefined {
   if (!/^\d+$/.test(text.trim())) return undefined
-  const size = Number(text)
-  return size >= contextMin && size <= contextMax ? size : undefined
+  const value = Number(text)
+  return value >= min && value <= max ? value : undefined
 }
 
 /** "Fits", "Slower", "Too big" or null for unknown: the word the fit line shows before fitHint's sentence. */

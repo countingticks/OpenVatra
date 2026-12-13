@@ -3,6 +3,7 @@ import { ArgsField } from './ArgsField'
 import { ContextField } from './ContextField'
 import { FasterAnswers } from './FasterAnswers'
 import { PlacementSelect } from './PlacementSelect'
+import { ThinkingBudgetField } from './ThinkingBudgetField'
 import { KVCacheField } from './KVCacheField'
 import { useGetHardwareQuery, useGetModelFitQuery, type Choice, type ModelOptions } from '@app/core/generated'
 import { fitFacts, fitLook, fitWords, kvCacheHint } from './modelText'
@@ -153,6 +154,13 @@ export function ModelOptionsForm({
             onChange={(speculative) => onChange(withFields(options, { speculative }))}
             turnedOff={model.context?.speculativeOff === true}
           />
+          {(model.thinking?.mode === 'toggle' || model.thinking?.mode === 'always') && (
+            <ThinkingBudgetField
+              key={String(expanded)}
+              value={options?.thinkingBudget}
+              onCommit={(thinkingBudget) => onChange(withFields(options, { thinkingBudget }))}
+            />
+          )}
         </div>
       )}
       <ArgsField

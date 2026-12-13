@@ -6,6 +6,7 @@ import {
   fitFacts,
   formatContext,
   kvCacheHint,
+  parseWhole,
   pickerDetail,
   shortContext,
   stateDot
@@ -42,6 +43,27 @@ describe('formatContext', () => {
     [40000, '40,000']
   ])('writes %i as %s', (tokens, text) => {
     expect(formatContext(tokens)).toBe(text)
+  })
+})
+
+describe('parseWhole', () => {
+  it.each([
+    ['the lower end', '0', 0],
+    ['the upper end', '32768', 32768],
+    ['one below the range', '-1', undefined],
+    ['one above the range', '32769', undefined],
+    ['nothing', '', undefined],
+    ['a fraction', '1.5', undefined],
+    ['a sign', '-1', undefined],
+    ['an exponent', '1e3', undefined],
+    ['spaces around digits', ' 42 ', 42]
+  ])('reads %s', (_case, text, expected) => {
+    expect(parseWhole(text, 0, 32768)).toBe(expected)
+  })
+
+  it('keeps a range that does not start at 0', () => {
+    expect(parseWhole('2047', 2048, 4096)).toBeUndefined()
+    expect(parseWhole('2048', 2048, 4096)).toBe(2048)
   })
 })
 
