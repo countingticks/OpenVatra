@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChatOptions, Thinking } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { AnswerOptions } from '@app/features/chat/AnswerOptions'
+import { useChatOptions } from '@app/features/chat/useChatOptions'
 import { ModelButton } from '@app/features/models'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
@@ -204,5 +205,28 @@ describe('AnswerOptions', () => {
       })
     )
     expect(coreWrites(coreHttp)).toEqual([])
+  })
+})
+
+function PresetReader(): React.JSX.Element {
+  return <p>Preset: {useChatOptions(undefined).options.preset}</p>
+}
+
+describe('useChatOptions on a new chat', () => {
+  it('shows a change made through one component in another', async () => {
+    renderWithStore(
+      <>
+        <PresetReader />
+        <Harness chatId={undefined} model="m" />
+      </>,
+      {},
+      { models: [model('m')] }
+    )
+    expect(await screen.findByText('Preset: default')).toBeInTheDocument()
+
+    const dialog = await open()
+    await pick(dialog, 'Style: Default', /Precise/)
+
+    expect(await screen.findByText('Preset: precise')).toBeInTheDocument()
   })
 })
