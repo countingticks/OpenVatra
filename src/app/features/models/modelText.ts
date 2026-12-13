@@ -1,6 +1,6 @@
 // Words and the status dot for models, used by the model button and its popover.
 import { CircleCheck, Gauge, TriangleAlert, type LucideIcon } from 'lucide-react'
-import type { Choice } from '@app/core/generated'
+import type { Choice, ModelOptions } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 
 /** The icon and colour of each fit; always shown next to its word (fitWords), so colour is never the only signal. */
@@ -22,6 +22,35 @@ export function formatSize(bytes: number): string {
 /** A context size in tokens: 32768 → "32K"; a size that is not a multiple of 1024 keeps its digits. */
 export function formatContext(tokens: number): string {
   return tokens % 1024 === 0 ? `${tokens / 1024}K` : tokens.toLocaleString('en-US')
+}
+
+const cacheNames: Record<string, string> = { f16: 'Full', q8_0: 'Half', q4_0: 'Quarter' }
+
+/** The hint under the KV cache choice: what it means, then the context the chosen setup loads with. */
+export function kvCacheHint(value: ModelOptions['kvCache'], choice: Choice | undefined): string {
+  const { cacheK, cacheV } = choice ?? {}
+  const set = value === 'f16' || value === 'q8_0' || value === 'q4_0' ? value : undefined
+  let first: string
+  if (set && cacheK && cacheV && (cacheK !== set || cacheV !== set)) {
+    first = 'Your extra arguments set the cache for this model.'
+  } else if (set === 'f16') {
+    first = 'The most exact, and the most memory.'
+  } else if (set === 'q8_0') {
+    first = 'About half the memory of Full, with almost no loss.'
+  } else if (set === 'q4_0') {
+    first = 'About a quarter of the memory of Full. Long chats may lose some detail.'
+  } else if (cacheK && cacheK === cacheV && cacheNames[cacheK]) {
+    first = `Auto uses ${cacheNames[cacheK]} here.`
+  } else if (cacheK === 'q8_0' && cacheV === 'q4_0') {
+    first = 'Auto uses Half for keys and Quarter for values here.'
+  } else {
+    first = 'A smaller cache leaves room for a longer context.'
+  }
+  const loads =
+    choice && (choice.fit === 'fits' || choice.fit === 'slower')
+      ? ` Loads with ${formatContext(choice.context)} tokens of context.`
+      : ''
+  return first + loads
 }
 
 export const contextMin = 2048

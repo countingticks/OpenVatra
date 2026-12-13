@@ -5,6 +5,7 @@ import {
   failureReason,
   fitFacts,
   formatContext,
+  kvCacheHint,
   pickerDetail,
   shortContext,
   stateDot
@@ -41,6 +42,73 @@ describe('formatContext', () => {
     [40000, '40,000']
   ])('writes %i as %s', (tokens, text) => {
     expect(formatContext(tokens)).toBe(text)
+  })
+})
+
+describe('kvCacheHint', () => {
+  const base: Choice = {
+    context: 32768,
+    capped: false,
+    fit: 'tooBig',
+    placement: 'gpu',
+    ramBytes: 0,
+    vramBytes: 0,
+    tokensPerSecond: 0,
+    source: 'estimate'
+  }
+  const types = (cacheK: string, cacheV: string, fit: Choice['fit'] = 'tooBig'): Choice => ({
+    ...base,
+    cacheK,
+    cacheV,
+    fit
+  })
+
+  it.each([
+    [
+      'extra arguments that set another cache',
+      'q8_0' as const,
+      types('q4_0', 'q4_0'),
+      'Your extra arguments set the cache for this model.'
+    ],
+    ['auto with Full', undefined, types('f16', 'f16'), 'Auto uses Full here.'],
+    ['auto with Half', undefined, types('q8_0', 'q8_0'), 'Auto uses Half here.'],
+    ['auto with Quarter', undefined, types('q4_0', 'q4_0'), 'Auto uses Quarter here.'],
+    [
+      'auto with mixed types',
+      undefined,
+      types('q8_0', 'q4_0'),
+      'Auto uses Half for keys and Quarter for values here.'
+    ],
+    ['auto with another type', undefined, types('iq4_nl', 'iq4_nl'), generic()],
+    ['auto with no choice', undefined, undefined, generic()],
+    ['auto with no types', undefined, base, generic()],
+    ['Full', 'f16' as const, types('f16', 'f16'), 'The most exact, and the most memory.'],
+    ['Half', 'q8_0' as const, types('q8_0', 'q8_0'), 'About half the memory of Full, with almost no loss.'],
+    [
+      'Quarter',
+      'q4_0' as const,
+      undefined,
+      'About a quarter of the memory of Full. Long chats may lose some detail.'
+    ]
+  ])('%s', (_case, value, choice, expected) => {
+    expect(kvCacheHint(value, choice)).toBe(expected)
+  })
+
+  function generic(): string {
+    return 'A smaller cache leaves room for a longer context.'
+  }
+
+  it.each([
+    ['fits', 'fits' as const, ' Loads with 32K tokens of context.'],
+    ['slower', 'slower' as const, ' Loads with 32K tokens of context.'],
+    ['tooBig', 'tooBig' as const, ''],
+    ['unknown', 'unknown' as const, '']
+  ])('adds the loaded context for %s', (_case, fit, second) => {
+    expect(kvCacheHint('f16', types('f16', 'f16', fit))).toBe(`The most exact, and the most memory.${second}`)
+  })
+
+  it('adds nothing without a choice', () => {
+    expect(kvCacheHint('f16', undefined)).toBe('The most exact, and the most memory.')
   })
 })
 

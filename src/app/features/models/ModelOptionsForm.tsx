@@ -3,8 +3,9 @@ import { ArgsField } from './ArgsField'
 import { ContextField } from './ContextField'
 import { FasterAnswers } from './FasterAnswers'
 import { PlacementSelect } from './PlacementSelect'
-import { useGetHardwareQuery, useGetModelFitQuery, type ModelOptions } from '@app/core/generated'
-import { fitFacts, fitLook, fitWords } from './modelText'
+import { KVCacheField } from './KVCacheField'
+import { useGetHardwareQuery, useGetModelFitQuery, type Choice, type ModelOptions } from '@app/core/generated'
+import { fitFacts, fitLook, fitWords, kvCacheHint } from './modelText'
 import type { ModelInfo } from '@app/core/types'
 
 interface ModelOptionsFormProps {
@@ -42,30 +43,15 @@ interface TypedSize {
   size: number
 }
 
-/** What the chosen size and placement mean for this PC, asked of core as they change: a word, then the details. */
+/** What the chosen size and placement mean for this PC, as core answered: a word, then the details. */
 function FitLine({
-  modelId,
-  context,
-  placement,
-  speculative,
-  expanded
+  choice,
+  speculative
 }: {
+  choice: Choice | undefined
   speculative: boolean
-  modelId: string
-  expanded: boolean
-  context: number | null | undefined
-  placement: ModelOptions['placement']
 }): React.JSX.Element {
-  const fit = useGetModelFitQuery(
-    {
-      id: modelId,
-      context: typeof context === 'number' ? String(context) : 'auto',
-      placement: placement ?? 'auto'
-    },
-    { skip: !expanded }
-  )
   const hardware = useGetHardwareQuery()
-  const choice = fit.currentData
   const parts = choice ? fitFacts(choice, hardware.data?.gpu?.totalBytes ?? null, speculative) : null
   const words = choice ? fitWords(choice.fit) : null
   const look = choice && choice.fit !== 'unknown' ? fitLook[choice.fit] : null
@@ -122,6 +108,17 @@ export function ModelOptionsForm({
     return () => clearTimeout(timer)
   }, [typed])
   const asked = settled && settled.stored === stored ? settled.size : stored
+  const kvCache = options?.kvCache && options.kvCache !== 'auto' ? options.kvCache : undefined
+  const fit = useGetModelFitQuery(
+    {
+      id: model.id,
+      context: typeof asked === 'number' ? String(asked) : 'auto',
+      placement: options?.placement ?? 'auto',
+      ...(kvCache && { kvCache })
+    },
+    { skip: !expanded || model.kind !== 'chat' }
+  )
+  const choice = fit.currentData
 
   return (
     <div
@@ -145,12 +142,11 @@ export function ModelOptionsForm({
             moe={model.moe}
             onChange={(placement) => onChange(withFields(options, { placement }))}
           />
-          <FitLine
-            modelId={model.id}
-            context={asked}
-            placement={options?.placement}
-            speculative={options?.speculative !== 'off'}
-            expanded={expanded}
+          <FitLine choice={choice} speculative={options?.speculative !== 'off'} />
+          <KVCacheField
+            value={options?.kvCache}
+            hint={kvCacheHint(options?.kvCache, choice)}
+            onChange={(next) => onChange(withFields(options, { kvCache: next }))}
           />
           <FasterAnswers
             value={options?.speculative}

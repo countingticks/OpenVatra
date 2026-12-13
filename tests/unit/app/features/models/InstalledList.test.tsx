@@ -622,6 +622,57 @@ describe('the installed list', () => {
     })
   })
 
+  describe('KV cache', () => {
+    const sized: ModelInfo = { ...qwen, context: choice(32768) }
+    const cacheGroup = (group: HTMLElement): HTMLElement =>
+      within(group).getByRole('radiogroup', { name: 'KV cache' })
+
+    it('shows Auto on a chat model, and nothing on an embedding model', async () => {
+      const { group } = await openOptionsOf(sized)
+
+      expect(within(cacheGroup(group)).getByRole('radio', { name: 'Auto' })).toBeChecked()
+
+      fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+      const embedding = screen.getByRole('group', { name: `Options for ${nomic.name}` })
+      expect(within(embedding).queryByText('KV cache')).not.toBeInTheDocument()
+    })
+
+    it('saves Half and asks core about it, and Auto removes the key and the question', async () => {
+      const { coreHttp, group } = await openOptionsOf(sized, { [qwen.id]: { args: '--jinja' } })
+      await within(group).findByText(/ GB GPU$/)
+
+      fireEvent.click(within(cacheGroup(group)).getByRole('radio', { name: 'Half' }))
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { args: '--jinja', kvCache: 'q8_0' } })
+      await waitFor(() => expect(fitQueries(coreHttp).at(-1)?.kvCache).toBe('q8_0'))
+
+      await waitFor(() =>
+        expect(within(cacheGroup(group)).getByRole('radio', { name: 'Half' })).toBeChecked()
+      )
+      fireEvent.click(within(cacheGroup(group)).getByRole('radio', { name: 'Auto' }))
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+      expect(putValues(coreHttp)[1]?.options).toEqual({ [qwen.id]: { args: '--jinja' } })
+      // Core's first answer (no kvCache) is still cached, so Auto asks nothing new; the question is the cached one.
+      expect(await within(group).findByText(/^A smaller cache leaves room/)).toBeInTheDocument()
+      expect(fitQueries(coreHttp).filter((query) => query.kvCache === undefined)).toHaveLength(1)
+    })
+
+    it('shows a stored q4_0 as Quarter', async () => {
+      const { group } = await openOptionsOf(sized, { [qwen.id]: { kvCache: 'q4_0' } })
+
+      expect(within(cacheGroup(group)).getByRole('radio', { name: 'Quarter' })).toBeChecked()
+    })
+
+    it('sends one fit query for one open form', async () => {
+      const { coreHttp, group } = await openOptionsOf(sized)
+      await within(group).findByText(/ GB GPU$/)
+
+      expect(fitQueries(coreHttp)).toHaveLength(1)
+    })
+  })
+
   describe('empty states', () => {
     it('says the service is starting', async () => {
       await openModels(chosen, { coreState: { status: 'starting' } })
