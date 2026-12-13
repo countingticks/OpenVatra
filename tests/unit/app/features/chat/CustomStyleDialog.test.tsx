@@ -160,6 +160,11 @@ describe('CustomStyleDialog', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
     expect(screen.getByRole('dialog', { name: 'Custom style' })).toBeInTheDocument()
+
+    coreHttp.respond('PATCH', '/api/chats/c1', () => ({ status: 200, body: { seq: 1, chat: {} } }))
+    click('Save')
+
+    await gone()
   })
 
   it('keeps a new chat in storage and sends nothing', async () => {

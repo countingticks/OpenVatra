@@ -39,7 +39,8 @@ function ChoiceRow<T extends string>({
   value,
   choices,
   onChange,
-  onItemClick
+  onItemClick,
+  closeOnClick = []
 }: {
   label: string
   value: T
@@ -47,6 +48,8 @@ function ChoiceRow<T extends string>({
   onChange(value: T): void
   /** Called for every click on an item, also on the checked one (onChange is not). */
   onItemClick?(value: T): void
+  /** The items that close the menu when clicked; the others keep it open. */
+  closeOnClick?: readonly T[]
 }): React.JSX.Element {
   const found = choices.find((choice) => choice.value === value)
   const shown = found?.short ?? found?.label ?? ''
@@ -74,6 +77,7 @@ function ChoiceRow<T extends string>({
             <DropdownMenuRadioItem
               key={choice.value}
               value={choice.value}
+              closeOnClick={closeOnClick.includes(choice.value)}
               onClick={onItemClick && (() => onItemClick(choice.value))}
             >
               <span className="flex flex-col">
@@ -155,6 +159,7 @@ export function AnswerOptions({
         onChange={(preset) => {
           if (preset !== 'custom') change({ ...options, preset })
         }}
+        closeOnClick={['custom']}
         onItemClick={(preset) => {
           if (preset === 'custom') onCustom()
         }}

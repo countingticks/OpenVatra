@@ -214,6 +214,7 @@ describe('AnswerOptions', () => {
 
       expect(onCustom).toHaveBeenCalledTimes(1)
       expect(patches(coreHttp)).toEqual([])
+      await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: /Custom…/ })).toBeNull())
     }
   )
 

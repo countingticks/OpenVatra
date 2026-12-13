@@ -103,6 +103,7 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
     if (Object.keys(sampling).length > 0) next.sampling = sampling
     else delete next.sampling
 
+    setFailed(false)
     setSaving(true)
     set(next).then(
       () => onClose(),
@@ -214,7 +215,7 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
 /** The form starts from the stored sampling, so it starts over if that arrives after the dialog opened. */
 function Keyed(props: { chatId: string | undefined; onClose(): void }): React.JSX.Element {
   const { options } = useChatOptions(props.chatId)
-  return <Form key={JSON.stringify(options.sampling ?? null)} {...props} />
+  return <Form key={`${props.chatId ?? ''}:${JSON.stringify(options.sampling ?? null)}`} {...props} />
 }
 
 /**
