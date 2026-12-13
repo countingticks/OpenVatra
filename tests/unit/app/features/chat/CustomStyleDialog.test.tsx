@@ -63,7 +63,8 @@ describe('CustomStyleDialog', () => {
     await dialog()
 
     fireEvent.change(slider('Temperature'), { target: { value: '0.4' } })
-    expect(screen.getByText('0.4')).toBeInTheDocument()
+    expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.40')
+    expect(await screen.findByText('0.40')).toBeInTheDocument()
     click('Save')
 
     await waitFor(() =>
@@ -128,7 +129,7 @@ describe('CustomStyleDialog', () => {
     fireEvent.change(slider('Longest answer'), { target: { value: '8' } })
     expect(screen.getByText('No limit')).toBeInTheDocument()
     fireEvent.change(slider('Longest answer'), { target: { value: '4' } })
-    expect(screen.getByText('4,096 tokens')).toBeInTheDocument()
+    expect(await screen.findByText('4,096 tokens')).toBeInTheDocument()
     expect(slider('Longest answer')).toHaveAttribute('aria-valuetext', '4,096 tokens')
     click('Save')
 

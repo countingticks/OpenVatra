@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import type { ChatOptions, ChatSampling } from '@app/core/generated'
 import { Button } from '@app/ui/button'
+import { CountingNumber } from '@app/ui/CountingNumber'
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
 import { Label } from '@app/ui/label'
 import { Slider } from '@app/ui/slider'
@@ -42,15 +43,21 @@ function isSeed(text: string): boolean {
 /** One setting: its name and value, "Reset" while it is set, and its slider. */
 function SliderRow({
   name,
-  shown,
-  isSet,
+  unset,
+  set,
+  from,
+  format,
   onReset,
   onMove,
   ...slider
 }: {
   name: string
-  shown: string
-  isSet: boolean
+  /** What it reads while not set. */
+  unset: string
+  set: number | null
+  /** The value its number counts from when it gets set. */
+  from: number
+  format(value: number): string
   onReset(): void
   onMove(value: number): void
   min: number
@@ -58,6 +65,7 @@ function SliderRow({
   step: number
   value: number
 }): React.JSX.Element {
+  const isSet = set !== null
   return (
     <div className="flex flex-col gap-1">
       {/* As tall as the Reset button, so setting a value doesn't move the rows below. */}
@@ -66,7 +74,7 @@ function SliderRow({
         <span className="flex items-center text-muted-foreground">
           {/* A new key when the value is set or unset, so the text fades in then and not on every step of a drag. */}
           <span key={String(isSet)} className="tabular-nums duration-200 animate-in fade-in-0">
-            {shown}
+            {isSet ? <CountingNumber value={set} from={from} format={format} /> : unset}
           </span>
           {/* Always mounted so it can fold open and shut, as a model's options do. */}
           <span
@@ -90,7 +98,7 @@ function SliderRow({
       <Slider
         {...slider}
         label={name}
-        valueText={shown}
+        valueText={isSet ? format(set) : unset}
         value={[slider.value]}
         // Edge alignment hides the thumb until it is measured, which a test without layout never does.
         thumbAlignment="center"
@@ -156,8 +164,10 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
             <SliderRow
               key={key}
               name={name}
-              shown={value === null ? 'Default' : String(round2(value))}
-              isSet={value !== null}
+              unset="Default"
+              set={value}
+              from={start}
+              format={(shown) => shown.toFixed(step < 1 ? 2 : 0)}
               onReset={() => setValues({ ...values, [key]: null })}
               onMove={(next) => setValues({ ...values, [key]: orDefault(round2(next), start) })}
               min={min}
@@ -169,8 +179,10 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
         })}
         <SliderRow
           name="Longest answer"
-          shown={maxTokens === null ? 'No limit' : `${maxTokens.toLocaleString('en-US')} tokens`}
-          isSet={maxTokens !== null}
+          unset="No limit"
+          set={maxTokens}
+          from={samplingRanges.maxTokens.max}
+          format={(shown) => `${Math.round(shown).toLocaleString('en-US')} tokens`}
           onReset={() => setMaxTokens(null)}
           onMove={(stop) => setMaxTokens(tokenStops[stop] ?? null)}
           min={0}
