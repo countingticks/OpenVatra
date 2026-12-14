@@ -63,7 +63,7 @@ describe('Settings dialog', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     })
 
-    it('opens on General, switches to Models, and shows where later sections will go', async () => {
+    it('opens on General and switches to Models', async () => {
       renderWithStore(<Shell />)
       const open = await openSettings()
       const sections = within(open).getByRole('navigation', { name: 'Settings sections' })
@@ -73,11 +73,11 @@ describe('Settings dialog', () => {
         'page'
       )
       expect(within(open).getByRole('heading', { level: 2, name: 'General' })).toBeInTheDocument()
-      for (const later of [/Services/, /About/]) {
-        const button = within(sections).getByRole('button', { name: later })
-        expect(button).toBeDisabled()
-        expect(button).toHaveTextContent('Later')
-      }
+      expect(
+        within(sections)
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+      ).toEqual(['General', 'Models', 'Chat'])
 
       fireEvent.click(within(sections).getByRole('button', { name: 'Models' }))
 
@@ -103,15 +103,10 @@ describe('Settings dialog', () => {
     })
   })
 
-  it('lists Chat after Models and opens a section headed Chat', async () => {
+  it('opens a section headed Chat', async () => {
     renderWithStore(<Shell />)
     const open = await openSettings()
     const sections = within(open).getByRole('navigation', { name: 'Settings sections' })
-
-    const names = within(sections)
-      .getAllByRole('button')
-      .map((button) => button.textContent)
-    expect(names.indexOf('Chat')).toBe(names.indexOf('Models') + 1)
 
     fireEvent.click(within(sections).getByRole('button', { name: 'Chat' }))
 
