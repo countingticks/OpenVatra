@@ -10,14 +10,13 @@ import { sameRoute, type Route } from './route'
 export const settingsSections = ['general', 'models', 'chat'] as const
 export type SettingsSection = (typeof settingsSections)[number]
 
-/** The tabs of Settings › Models. */
-export const modelsTabs = ['installed', 'more'] as const
-export type ModelsTab = (typeof modelsTabs)[number]
+/** What Settings › Models shows: its list, or the page opened from it. */
+export type ModelsPage = { page: 'list' } | { page: 'more' }
 
-/** Where Settings opens: a section, and for Models its tab. */
+/** Where Settings opens: a section, and for Models the page opened from its list. */
 export interface SettingsTarget {
   section?: SettingsSection
-  tab?: ModelsTab
+  page?: 'more'
 }
 
 export interface UiState {
@@ -35,8 +34,8 @@ export interface UiState {
   settingsOpen: boolean
   /** Which section the dialog shows. */
   settingsSection: SettingsSection
-  /** Which tab Settings › Models shows. */
-  modelsTab: ModelsTab
+  /** Which page Settings › Models shows. */
+  modelsPage: ModelsPage
   /** The command palette (Ctrl+K) is open. Not saved. */
   paletteOpen: boolean
 }
@@ -52,7 +51,7 @@ export const initialUiState: UiState = {
   tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
   settingsOpen: false,
   settingsSection: 'general',
-  modelsTab: 'installed',
+  modelsPage: { page: 'list' },
   paletteOpen: false
 }
 
@@ -101,17 +100,18 @@ export const uiSlice = createSlice({
     sidebarToggled(state) {
       state.sidebarOpen = !state.sidebarOpen
     },
-    /** Opens on General and the Installed tab unless a target says otherwise. */
+    /** Opens on General and the Models list unless a target says otherwise. */
     settingsOpened(state, action: PayloadAction<SettingsTarget | undefined>) {
       state.settingsOpen = true
       state.settingsSection = action.payload?.section ?? 'general'
-      state.modelsTab = action.payload?.tab ?? 'installed'
+      state.modelsPage = action.payload?.page === 'more' ? { page: 'more' } : { page: 'list' }
     },
-    modelsTabSelected(state, action: PayloadAction<ModelsTab>) {
-      state.modelsTab = action.payload
+    modelsPageOpened(state, action: PayloadAction<ModelsPage>) {
+      state.modelsPage = action.payload
     },
     settingsSectionSelected(state, action: PayloadAction<SettingsSection>) {
       state.settingsSection = action.payload
+      state.modelsPage = { page: 'list' }
     },
     paletteToggled(state) {
       state.paletteOpen = !state.paletteOpen
@@ -131,7 +131,7 @@ export const uiSlice = createSlice({
     selectCanGoForward: (state) => state.forward.length > 0,
     selectSettingsOpen: (state) => state.settingsOpen,
     selectSettingsSection: (state) => state.settingsSection,
-    selectModelsTab: (state) => state.modelsTab,
+    selectModelsPage: (state) => state.modelsPage,
     selectPaletteOpen: (state) => state.paletteOpen
   }
 })
@@ -146,7 +146,7 @@ export const {
   settingsOpened,
   settingsSectionSelected,
   settingsClosed,
-  modelsTabSelected,
+  modelsPageOpened,
   paletteToggled,
   paletteClosed
 } = uiSlice.actions
@@ -158,6 +158,6 @@ export const {
   selectCanGoForward,
   selectSettingsOpen,
   selectSettingsSection,
-  selectModelsTab,
+  selectModelsPage,
   selectPaletteOpen
 } = uiSlice.selectors

@@ -40,7 +40,7 @@ const noCard = (): void => {
   expect(screen.queryByRole('region', { name: 'Downloading' })).not.toBeInTheDocument()
 }
 
-describe('the Downloading card', () => {
+describe('the Downloading group', () => {
   it('is not there while nothing is downloading, or only the engine or finished items are', async () => {
     await open([
       item({ id: 'engine-cuda', name: 'CUDA engine' }),
@@ -94,6 +94,7 @@ describe('the Downloading card', () => {
     // A queue that starts paused opens the resume dialog; a download that pauses in this run does not.
     setup.emitDownloads([item({ state: 'paused', speed: 0 })])
     await within(region).findByText(/^Paused/)
+    expect(within(region).getByRole('progressbar', { name: 'Download progress' })).toBeInTheDocument()
     fireEvent.click(within(region).getByRole('button', { name: 'Resume Qwen3 8B' }))
     await waitFor(() =>
       expect(coreWrites(coreHttp).filter((write) => write.path.endsWith('/resume'))).toEqual([
@@ -103,6 +104,7 @@ describe('the Downloading card', () => {
 
     setup.emitDownloads([item({ state: 'error', error: 'disk full', speed: 0 })])
     await within(region).findByText(/The download stopped: disk full/)
+    expect(within(region).queryByRole('progressbar')).not.toBeInTheDocument()
     expect(within(region).getByRole('button', { name: 'Resume Qwen3 8B' })).toHaveTextContent('Try again')
   })
 
@@ -137,25 +139,25 @@ describe('the Downloading card', () => {
     await waitFor(noCard)
   })
 
-  it('is there on the Installed tab and on Get more models', async () => {
+  it('is on the list page only', async () => {
     await open([item({})])
     await screen.findByRole('region', { name: 'Downloading' })
 
-    fireEvent.click(screen.getByRole('tab', { name: /Get more models/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Get more models' }))
     await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
-    expect(card()).toBeInTheDocument()
+    noCard()
 
-    fireEvent.click(screen.getByRole('tab', { name: /Installed/ }))
-    expect(card()).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+    expect(await screen.findByRole('region', { name: 'Downloading' })).toBeInTheDocument()
   })
 
-  it('comes after the Graphics card and before the Models folder', async () => {
+  it('comes after the Graphics card and before the Installed models', async () => {
     await open([item({})])
     const region = await screen.findByRole('region', { name: 'Downloading' })
     const gpu = screen.getByRole('group', { name: 'Graphics card' })
-    const folder = screen.getByText('Models folder')
+    const installed = screen.getByRole('region', { name: 'Installed' })
 
     expect(gpu.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(region.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(region.compareDocumentPosition(installed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

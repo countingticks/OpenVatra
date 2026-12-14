@@ -4,7 +4,6 @@ import type { LlamaCppSettings } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { coreWrites, fitQueries } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
-import { showHint } from '../../../showHint'
 import { Shell } from '@app/shell/Shell'
 import { settingsOpened } from '@app/store/uiSlice'
 import { chosen, nomic, openModels, putValues, qwen, ready } from './openModelsSection'
@@ -22,6 +21,16 @@ const choice = (context: number): NonNullable<ModelInfo['context']> => ({
   source: 'estimate'
 })
 
+const stateWords: Record<ModelInfo['state'], string> = {
+  ready: 'loaded',
+  loading: 'loading',
+  error: 'failed',
+  stopped: 'not loaded'
+}
+
+/** A model row's accessible name. */
+const rowName = (model: ModelInfo): string => `${model.name}, ${stateWords[model.state]}. Settings`
+
 /** The writes that are about models, not the GPU card's refresh of the hardware numbers. */
 const modelWrites = (rendered: Rendered): { method: string; path: string; body: unknown }[] =>
   coreWrites(rendered.coreHttp).filter((write) => write.path !== '/api/hardware/refresh')
@@ -36,7 +45,7 @@ async function openOptionsOf(
   const rendered = await openModels({ ...chosen, options }, { coreState: ready, models, ...extra })
   // The arguments box starts from what core has, so wait for core's answer (its folder shows) first.
   await screen.findByText('D:\\models')
-  const toggle = await screen.findByRole('button', { name: `Options for ${model.name}` })
+  const toggle = await screen.findByRole('button', { name: rowName(model) })
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
   fireEvent.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -44,28 +53,20 @@ async function openOptionsOf(
 }
 
 describe('the installed list', () => {
-  it('hints its chevron as Options, then Hide options once expanded', async () => {
-    await openModels({ ...chosen, options: {} }, { coreState: ready, models: [qwen, nomic] })
-    const toggle = await screen.findByRole('button', { name: `Options for ${qwen.name}` })
-    expect(toggle).not.toHaveAttribute('title')
-    expect(await showHint(toggle)).toHaveTextContent(/^Options$/)
-
-    fireEvent.click(toggle)
-
-    await waitFor(() => expect(document.querySelector('[data-hint]')).toBeNull())
-    expect(await showHint(toggle)).toHaveTextContent('Hide options')
-  })
-
   it('lists chat models, then embedding models, each by name, with no Load, Unload pill or description', async () => {
     const alpha: ModelInfo = { ...qwen, id: 'zzz-file', name: 'alpha model' }
     await openModels(chosen, { coreState: ready, models: [nomic, qwen, alpha] })
 
     await screen.findByRole('list', { name: 'Installed models' })
     expect(
-      screen
-        .getAllByRole('button', { name: /^Options for / })
+      within(screen.getByRole('list', { name: 'Installed models' }))
+        .getAllByRole('button', { name: /Settings$/ })
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['Options for alpha model', 'Options for Qwen3 8B', 'Options for nomic-embed'])
+    ).toEqual([
+      'alpha model, not loaded. Settings',
+      'Qwen3 8B, not loaded. Settings',
+      'nomic-embed, loaded. Settings'
+    ])
     expect(screen.queryByRole('button', { name: /^(Load|Unload)/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/^(Loaded|Not loaded)$/)).not.toBeInTheDocument()
   })
@@ -86,18 +87,16 @@ describe('the installed list', () => {
     expect(within(list).getAllByTitle(/^Loads with/)).toHaveLength(1)
   })
 
-  it('has the dot’s state word in the row’s accessible text', async () => {
+  it('names the model’s state in its row', async () => {
     await openModels(chosen, { coreState: ready, models: [{ ...qwen, state: 'ready' }] })
 
-    const list = await screen.findByRole('list', { name: 'Installed models' })
-    const row = within(list).getByTitle(qwen.id).closest('li') as HTMLElement
-    expect(within(row).getByText('loaded')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Qwen3 8B, loaded. Settings' })).toBeInTheDocument()
   })
 
   it('keeps one model’s options open at a time', async () => {
     await openModels(chosen, { coreState: ready, models: [qwen, nomic] })
-    const first = await screen.findByRole('button', { name: `Options for ${qwen.name}` })
-    const second = screen.getByRole('button', { name: `Options for ${nomic.name}` })
+    const first = await screen.findByRole('button', { name: rowName(qwen) })
+    const second = screen.getByRole('button', { name: rowName(nomic) })
 
     fireEvent.click(first)
     fireEvent.click(second)
@@ -117,7 +116,7 @@ describe('the installed list', () => {
         ramBytes: 6 * 1024 ** 3
       }
       await screen.findByText('D:\\models')
-      fireEvent.click(await screen.findByRole('button', { name: `Options for ${qwen.name}` }))
+      fireEvent.click(await screen.findByRole('button', { name: rowName(qwen) }))
       const group = screen.getByRole('group', { name: `Options for ${qwen.name}` })
 
       expect(await within(group).findByText('Slower')).toHaveClass('text-warning')
@@ -133,7 +132,7 @@ describe('the installed list', () => {
       const rendered = await openModels(chosen, { coreState: ready, models: [qwen, nomic] })
       rendered.coreHttp.fit = { ...rendered.coreHttp.fit, fit: 'unknown' }
       await screen.findByText('D:\\models')
-      fireEvent.click(await screen.findByRole('button', { name: `Options for ${qwen.name}` }))
+      fireEvent.click(await screen.findByRole('button', { name: rowName(qwen) }))
       const group = screen.getByRole('group', { name: `Options for ${qwen.name}` })
 
       expect(await within(group).findByText("Memory use can't be estimated")).toBeInTheDocument()
@@ -147,10 +146,10 @@ describe('the installed list', () => {
       const idle: ModelInfo = { ...qwen, id: 'idle-file', name: 'Idle model' }
       const rendered = await openModels(chosen, { coreState: ready, models: [loaded, idle] })
 
-      fireEvent.click(await screen.findByRole('button', { name: `Options for ${idle.name}` }))
+      fireEvent.click(await screen.findByRole('button', { name: rowName(idle) }))
       expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: `Options for ${loaded.name}` }))
+      fireEvent.click(screen.getByRole('button', { name: rowName(loaded) }))
       fireEvent.click(await screen.findByRole('button', { name: 'Unload' }))
 
       await waitFor(() =>
@@ -186,7 +185,7 @@ describe('the installed list', () => {
       { llamacppSettings: chosen, coreState: ready, models: [qwen, nomic] }
     )
     act(() => {
-      rendered.store.dispatch(settingsOpened({ section: 'models', tab: 'installed' }))
+      rendered.store.dispatch(settingsOpened({ section: 'models' }))
     })
 
     expect(await screen.findByRole('list', { name: 'Installed models' })).toBeVisible()
@@ -263,7 +262,7 @@ describe('the installed list', () => {
       const list = await screen.findByRole('list', { name: 'Installed models' })
 
       expect(within(list).getByText('not a GGUF file')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Options for broken.gguf' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^broken.gguf, .*Settings$/ })).not.toBeInTheDocument()
 
       fireEvent.click(within(list).getByRole('button', { name: 'Remove…' }))
       expect(within(list).getByRole('alert')).toHaveTextContent(
@@ -367,7 +366,7 @@ describe('the installed list', () => {
         expect(await within(group).findByText(/^4\.0 of .* GB GPU$/)).toBeInTheDocument()
         expect(fitQueries(coreHttp)).toEqual([{ context: 'auto', placement: 'auto' }])
 
-        fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+        fireEvent.click(screen.getByRole('button', { name: rowName(nomic) }))
         await screen.findByRole('group', { name: `Options for ${nomic.name}` })
         expect(fitQueries(coreHttp)).toHaveLength(1)
       })
@@ -430,7 +429,7 @@ describe('the installed list', () => {
       expect(within(group).getByRole('combobox', { name: 'Placement' })).toHaveTextContent('Automatic')
       expect(within(group).queryByLabelText('Context size in tokens')).not.toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+      fireEvent.click(screen.getByRole('button', { name: rowName(nomic) }))
       const embedding = screen.getByRole('group', { name: `Options for ${nomic.name}` })
       expect(within(embedding).queryByText('Context')).not.toBeInTheDocument()
       expect(within(embedding).queryByText('Placement')).not.toBeInTheDocument()
@@ -593,7 +592,7 @@ describe('the installed list', () => {
         expect(within(fasterGroup(group)).getByRole('radio', { name: 'Auto' })).toBeChecked()
         expect(within(group).getByText(/Guesses the next words and checks them/)).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+        fireEvent.click(screen.getByRole('button', { name: rowName(nomic) }))
         const embedding = screen.getByRole('group', { name: `Options for ${nomic.name}` })
         expect(
           within(embedding).queryByRole('radiogroup', { name: 'Faster answers' })
@@ -715,7 +714,7 @@ describe('the installed list', () => {
 
       expect(within(cacheGroup(group)).getByRole('radio', { name: 'Auto' })).toBeChecked()
 
-      fireEvent.click(screen.getByRole('button', { name: `Options for ${nomic.name}` }))
+      fireEvent.click(screen.getByRole('button', { name: rowName(nomic) }))
       const embedding = screen.getByRole('group', { name: `Options for ${nomic.name}` })
       expect(within(embedding).queryByText('KV cache')).not.toBeInTheDocument()
     })
@@ -834,7 +833,7 @@ describe('the installed list', () => {
 
     it('keeps one Context and one Thinking budget field after the options close and open again', async () => {
       const { group } = await openOptionsOf(thinker('toggle'))
-      const toggle = screen.getByRole('button', { name: `Options for ${qwen.name}` })
+      const toggle = screen.getByRole('button', { name: rowName(qwen) })
 
       for (let click = 0; click < 4; click++) fireEvent.click(toggle)
 
@@ -857,6 +856,60 @@ describe('the installed list', () => {
     })
   })
 
+  describe('pages', () => {
+    const many = (count: number): ModelInfo[] =>
+      Array.from({ length: count }, (_, index) => ({
+        ...qwen,
+        id: `model-${index + 1}`,
+        name: `Model ${index + 1}`
+      }))
+    const names = (): (string | null)[] =>
+      within(screen.getByRole('list', { name: 'Installed models' }))
+        .getAllByRole('button', { name: /Settings$/ })
+        .map((button) => button.getAttribute('aria-label')?.split(',')[0] ?? null)
+
+    it('shows five of seven, then the last two', async () => {
+      await openModels(chosen, { coreState: ready, models: many(7) })
+      const pages = await screen.findByRole('navigation', { name: 'Pages' })
+
+      expect(names()).toEqual(['Model 1', 'Model 2', 'Model 3', 'Model 4', 'Model 5'])
+      expect(within(pages).getByText('1–5 of 7')).toBeInTheDocument()
+
+      fireEvent.click(within(pages).getByRole('button', { name: 'Next page' }))
+
+      expect(names()).toEqual(['Model 6', 'Model 7'])
+      expect(within(pages).getByText('6–7 of 7')).toBeInTheDocument()
+    })
+
+    it('shows no pager for five models', async () => {
+      await openModels(chosen, { coreState: ready, models: many(5) })
+
+      await screen.findByRole('list', { name: 'Installed models' })
+      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
+    })
+
+    it('is still on page 2 after Get more models and Back', async () => {
+      await openModels(chosen, { coreState: ready, models: many(7) })
+      fireEvent.click(await screen.findByRole('button', { name: 'Next page' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+
+      await screen.findByRole('list', { name: 'Installed models' })
+      expect(names()).toEqual(['Model 6', 'Model 7'])
+    })
+
+    it('shows a model that failed to load with its error as a title', async () => {
+      await openModels(chosen, {
+        coreState: ready,
+        models: [{ ...qwen, state: 'error', error: 'out of memory' }]
+      })
+
+      expect(await screen.findByText('Failed to load')).toHaveAttribute('title', 'out of memory')
+    })
+  })
+
   describe('empty states', () => {
     it('says the service is starting', async () => {
       await openModels(chosen, { coreState: { status: 'starting' } })
@@ -875,7 +928,7 @@ describe('the installed list', () => {
     it('says when the folder has no models', async () => {
       await openModels(chosen, { coreState: ready })
 
-      expect(await screen.findByText(/^No models found/)).toHaveAttribute('role', 'status')
+      expect(await screen.findByText('No models yet')).toHaveAttribute('role', 'status')
     })
   })
 })

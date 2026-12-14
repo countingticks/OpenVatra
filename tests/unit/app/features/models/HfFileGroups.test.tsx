@@ -56,8 +56,9 @@ const fileRequests = (http: FakeCoreHttp): number =>
 const writes = (http: FakeCoreHttp): ReturnType<typeof coreWrites> =>
   coreWrites(http).filter((write) => write.path !== '/api/hardware/refresh')
 
-/** The tab's own content: the Downloading card above the tabs shows the same controls. */
-const panel = (dialog: HTMLElement): Promise<HTMLElement> => within(dialog).findByRole('tabpanel')
+/** The Get more models page: the Settings region named by its title. */
+const panel = (dialog: HTMLElement): Promise<HTMLElement> =>
+  within(dialog).findByRole('region', { name: 'Get more models' })
 
 /** Get more models with a search for "r" answered, and the files of o/r answered with the listing (or a refusal). */
 async function openRepo(
@@ -76,7 +77,7 @@ async function openRepo(
   else rendered.coreHttp.answer(filesPath, answer)
   rendered.coreHttp.answer('/api/hf/search', { repos: [repo] })
   act(() => {
-    rendered.store.dispatch(settingsOpened({ section: 'models', tab: 'more' }))
+    rendered.store.dispatch(settingsOpened({ section: 'models', page: 'more' }))
   })
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
   const field = await within(dialog).findByRole('searchbox', { name: 'Search Hugging Face' })

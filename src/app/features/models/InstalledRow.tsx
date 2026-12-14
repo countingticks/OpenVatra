@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { ModelOptionsForm } from './ModelOptionsForm'
 import { Button } from '@app/ui/button'
-import { Hint } from '@app/ui/Hint'
+import { Fold } from '@app/ui/Fold'
 import { failureReason, formatSize, shortContext, stateDot } from './modelText'
 import { useRemoveModelMutation, useUnloadModelMutation, type ModelOptions } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
@@ -16,6 +16,8 @@ export interface InstalledRowProps {
   expanded: boolean
   onToggle: () => void
 }
+
+const detail = 'shrink-0 text-[12.5px] tabular-nums text-muted-foreground'
 
 const stateWords: Record<ModelInfo['state'], string> = {
   ready: 'loaded',
@@ -92,38 +94,47 @@ export function UnreadableRow({ model }: { model: ModelInfo }): React.JSX.Elemen
   const removeButton = useRef<HTMLButtonElement>(null)
 
   return (
-    <li className="flex flex-col gap-1.5 border-b border-border px-3 py-2.5 last:border-b-0">
-      <div className="flex items-center gap-2.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={model.id}>
+    <li className="flex flex-col">
+      <div className="flex h-11 items-center gap-2.5">
+        <span className="max-w-[40%] shrink-0 truncate font-mono text-[13px]" title={model.id}>
           {model.id}
         </span>
-        <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">
+        <span
+          className="min-w-0 flex-1 truncate text-xs text-destructive"
+          title={model.error ?? 'The file could not be read.'}
+        >
+          {model.error ?? 'The file could not be read.'}
+        </span>
+        <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
           {formatSize(model.sizeBytes)}
         </span>
         <Button
           ref={removeButton}
           variant="ghost"
           size="sm"
-          className="text-destructive"
+          className="shrink-0 text-destructive"
           onClick={remove.ask}
         >
           Remove…
         </Button>
       </div>
-      <p className="text-xs text-destructive">{model.error ?? 'The file could not be read.'}</p>
-      {remove.asking && (
-        <RemoveConfirm
-          model={model}
-          removing={remove.removing}
-          onRemove={remove.remove}
-          onKeep={() => {
-            remove.keep()
-            removeButton.current?.focus()
-          }}
-        />
-      )}
+      <Fold open={remove.asking}>
+        {remove.asking ? (
+          <div className="pb-2.5">
+            <RemoveConfirm
+              model={model}
+              removing={remove.removing}
+              onRemove={remove.remove}
+              onKeep={() => {
+                remove.keep()
+                removeButton.current?.focus()
+              }}
+            />
+          </div>
+        ) : null}
+      </Fold>
       {remove.problem && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="pb-2.5 text-xs text-destructive">
           {remove.problem}
         </p>
       )}
@@ -159,43 +170,54 @@ export function InstalledRow({
   }
 
   return (
-    <li className="flex flex-col border-b border-border px-3 py-2.5 last:border-b-0">
-      <div className="flex items-center gap-2.5">
-        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', stateDot(model.state))} />
-        <span className="sr-only">{stateWords[model.state]}</span>
-        <span className="min-w-0 truncate text-[13px]" title={model.id}>
+    <li className="flex flex-col">
+      <button
+        type="button"
+        aria-label={`${model.name}, ${stateWords[model.state]}. Settings`}
+        aria-expanded={expanded}
+        aria-controls={optionsId}
+        onClick={onToggle}
+        className="-mx-2.5 flex h-11 w-[calc(100%+20px)] items-center gap-2.5 rounded-md px-2.5 text-left text-[13.5px] hover:bg-hover-fill focus-visible:bg-focus-fill focus-visible:outline-hidden"
+      >
+        <span className="min-w-0 truncate" title={model.id}>
           {model.name}
         </span>
+        {model.state !== 'stopped' && (
+          <span aria-hidden className={cn('size-[7px] shrink-0 rounded-full', stateDot(model.state))} />
+        )}
+        {model.state === 'loading' && (
+          <span className="shrink-0 text-xs text-muted-foreground">Loading…</span>
+        )}
+        {model.state === 'error' && (
+          <span className="shrink-0 text-xs text-destructive" title={model.error ?? undefined}>
+            Failed to load
+          </span>
+        )}
         {model.tags.map((tag) => (
-          <span key={tag} className="shrink-0 rounded-full bg-accent px-1.5 py-px text-[11px]">
+          <span key={tag} className="shrink-0 text-xs text-muted-foreground">
             {tag}
           </span>
         ))}
         <span aria-hidden className="min-w-0 flex-1" />
-        {model.context && (
-          <span
-            className="shrink-0 text-xs text-muted-foreground"
-            title={`Loads with ${model.context.context.toLocaleString('en-US')} tokens of context`}
-          >
-            {shortContext(model.context.context)}
-          </span>
-        )}
-        <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">
-          {formatSize(model.sizeBytes)}
+        <span
+          className={cn(detail, 'min-w-[52px] text-right')}
+          title={
+            model.context
+              ? `Loads with ${model.context.context.toLocaleString('en-US')} tokens of context`
+              : undefined
+          }
+        >
+          {model.context ? shortContext(model.context.context) : ''}
         </span>
-        <Hint label={expanded ? 'Hide options' : 'Options'}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Options for ${model.name}`}
-            aria-expanded={expanded}
-            aria-controls={optionsId}
-            onClick={onToggle}
-          >
-            <ChevronDown aria-hidden className={cn('transition-transform', expanded && 'rotate-180')} />
-          </Button>
-        </Hint>
-      </div>
+        <span className={cn(detail, 'min-w-[52px] text-right')}>{formatSize(model.sizeBytes)}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+            expanded && 'rotate-90'
+          )}
+        />
+      </button>
 
       {/* Always mounted so it can animate shut: grid rows go 0fr <-> 1fr. While closed it is hidden from assistive
           technology and can't take focus (inert). */}
@@ -264,7 +286,7 @@ export function InstalledRow({
         </div>
       </div>
       {remove.problem && (
-        <p role="alert" className="pt-2 text-xs text-destructive">
+        <p role="alert" className="pb-2.5 text-xs text-destructive">
           {remove.problem}
         </p>
       )}

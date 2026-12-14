@@ -1814,7 +1814,7 @@ describe('ChatScreen image warning', () => {
     const ui = store.getState().ui
     expect(ui.settingsOpen).toBe(true)
     expect(ui.settingsSection).toBe('models')
-    expect(ui.modelsTab).toBe('more')
+    expect(ui.modelsPage).toEqual({ page: 'more' })
   })
 
   it('shows no warning when the chat model can see images', async () => {

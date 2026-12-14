@@ -37,6 +37,24 @@ export function speedProgress(item: DownloadItem): string {
   return `${sizes} · ${Math.max(1, Math.round(item.speed / 1024 ** 2))} MB/s`
 }
 
+/** A download's state in words, for its row: the speed while it runs, why it stopped when it failed. */
+export function downloadText(item: DownloadItem): string {
+  switch (item.state) {
+    case 'downloading':
+      return speedProgress(item)
+    case 'queued':
+      return 'Waiting to start…'
+    case 'verifying':
+      return 'Checking the download…'
+    case 'paused':
+      return `Paused · ${speedProgress(item)}`
+    case 'error':
+      return `The download stopped: ${item.error ?? 'something went wrong'}`
+    case 'done':
+      return ''
+  }
+}
+
 /** Whole percent 0–100 of a download; 0 when total is 0. */
 export function downloadPercent(item: DownloadItem): number {
   if (item.total <= 0) return 0

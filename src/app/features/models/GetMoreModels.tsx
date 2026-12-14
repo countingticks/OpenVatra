@@ -21,10 +21,10 @@ const sorts: readonly { value: Sort; label: string }[] = [
 
 /**
  * The models we suggest, and a search of Hugging Face that runs 400 ms after the last key, or at once on Enter.
- * Its own component so the catalog is read only while its tab is open; the search and the open results are local
+ * Its own component so the catalog is read only while its page is open; the search and the open results are local
  * and reset with it.
  */
-export function GetMoreModels(): React.JSX.Element {
+export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }): React.JSX.Element {
   const { catalog, downloads } = useSetup()
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
@@ -34,6 +34,11 @@ export function GetMoreModels(): React.JSX.Element {
   const [attempt, setAttempt] = useState(0)
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const field = useRef<HTMLInputElement>(null)
+  // Only when the page was opened from the list; opened directly, the dialog's own first focus stays.
+  useEffect(() => {
+    if (focusSearch) field.current?.focus()
+  }, [focusSearch])
 
   function stopTimer(): void {
     clearTimeout(timer.current)
@@ -76,6 +81,7 @@ export function GetMoreModels(): React.JSX.Element {
           />
           <input
             type="search"
+            ref={field}
             aria-label="Search Hugging Face"
             placeholder="Search Hugging Face, e.g. qwen coder"
             value={text}

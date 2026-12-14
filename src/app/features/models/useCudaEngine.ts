@@ -20,7 +20,7 @@ export interface CudaEngine {
 }
 
 /**
- * What the GPU card shows about the faster engine. core decides what actually runs; this only asks it what is
+ * What the Engine row shows about the faster engine. core decides what actually runs; this only asks it what is
  * installed (the event stream asks again when the download finishes) and reads the queue.
  */
 export function useCudaEngine(): CudaEngine {

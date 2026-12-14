@@ -47,17 +47,18 @@ const catalog = (...entries: CatalogEntry[]): CatalogView => ({
   recommended: qwen.id
 })
 
-/** The tab's own content: the Downloading card above the tabs shows the same controls. */
-const panel = (dialog: HTMLElement): Promise<HTMLElement> => within(dialog).findByRole('tabpanel')
+/** The Get more models page: the Settings region named by its title. */
+const panel = (dialog: HTMLElement): Promise<HTMLElement> =>
+  within(dialog).findByRole('region', { name: 'Get more models' })
 
-/** Settings on Models, with its Get more models tab open; `dialog` is the Settings dialog. */
+/** Settings on Models, on its Get more models page; `dialog` is the Settings dialog. */
 async function openDialog(
   view: CatalogView,
   downloads: DownloadItem[] = []
 ): Promise<ReturnType<typeof renderWithStore> & { dialog: HTMLElement }> {
   const rendered = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog: view, downloads } })
   act(() => {
-    rendered.store.dispatch(settingsOpened({ section: 'models', tab: 'more' }))
+    rendered.store.dispatch(settingsOpened({ section: 'models', page: 'more' }))
   })
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
   return { ...rendered, dialog }
@@ -208,16 +209,13 @@ describe('Get more models', () => {
     )
   })
 
-  it("opens Settings on the Get more models tab from the welcome card's See other models", async () => {
+  it("opens Settings on the Get more models page from the welcome card's See other models", async () => {
     renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog: catalog(qwen) } })
 
     fireEvent.click(await screen.findByRole('button', { name: 'See other models' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-    expect(within(dialog).getByRole('tab', { name: 'Get more models' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
+    expect(within(dialog).getByRole('heading', { level: 2, name: 'Get more models' })).toBeInTheDocument()
     expect(await within(dialog).findByText('Qwen3 8B')).toBeInTheDocument()
   })
 })

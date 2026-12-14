@@ -3,6 +3,7 @@ import type { DownloadItem } from '@app/core/types'
 import {
   compactCount,
   downloadPercent,
+  downloadText,
   quantsLabel,
   resultRange,
   speedProgress,
@@ -56,6 +57,20 @@ describe('speedProgress', () => {
     expect(speedProgress(item({ bytes: gb, total: 2 * gb, speed: 0.4 * 1024 ** 2 }))).toBe(
       '1.0 of 2.0 GB · 1 MB/s'
     )
+  })
+})
+
+describe('downloadText', () => {
+  const gb = 1024 ** 3
+  it.each([
+    ['downloading', { speed: 38 * 1024 ** 2 }, '1.0 of 5.0 GB · 38 MB/s'],
+    ['queued', {}, 'Waiting to start…'],
+    ['verifying', {}, 'Checking the download…'],
+    ['paused', {}, 'Paused · 1.0 of 5.0 GB'],
+    ['error', { error: 'disk full' }, 'The download stopped: disk full'],
+    ['error', {}, 'The download stopped: something went wrong']
+  ] as const)('says %s as the row shows it', (state, extra, text) => {
+    expect(downloadText(item({ state, bytes: gb, total: 5 * gb, ...extra }))).toBe(text)
   })
 })
 

@@ -12,7 +12,7 @@ import {
   settingsClosed,
   settingsOpened,
   settingsSectionSelected,
-  modelsTabSelected,
+  modelsPageOpened,
   paletteClosed,
   paletteToggled,
   sidebarToggled,
@@ -48,7 +48,7 @@ describe('ui slice', () => {
       tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
       settingsOpen: false,
       settingsSection: 'general',
-      modelsTab: 'installed',
+      modelsPage: { page: 'list' },
       paletteOpen: false
     })
   })
@@ -75,16 +75,22 @@ describe('ui slice', () => {
     expect(reduce(onModels, settingsOpened()).settingsSection).toBe('general')
   })
 
-  it('settingsOpened() resets the tab; a target sets section and tab', () => {
-    const target = reduce(initialUiState, settingsOpened({ section: 'models', tab: 'more' }))
-    expect(target).toMatchObject({ settingsSection: 'models', modelsTab: 'more' })
+  it('settingsOpened() resets the page; a target sets section and page', () => {
+    const target = reduce(initialUiState, settingsOpened({ section: 'models', page: 'more' }))
+    expect(target).toMatchObject({ settingsSection: 'models', modelsPage: { page: 'more' } })
 
     expect(reduce(target, settingsOpened())).toMatchObject({
       settingsSection: 'general',
-      modelsTab: 'installed',
+      modelsPage: { page: 'list' },
       paletteOpen: false
     })
-    expect(reduce(target, modelsTabSelected('installed')).modelsTab).toBe('installed')
+    expect(reduce(target, modelsPageOpened({ page: 'list' })).modelsPage).toEqual({ page: 'list' })
+  })
+
+  it('goes to the Models list when a section is selected, Models included', () => {
+    const more = reduce(initialUiState, settingsOpened({ section: 'models', page: 'more' }))
+    expect(reduce(more, settingsSectionSelected('models')).modelsPage).toEqual({ page: 'list' })
+    expect(reduce(more, settingsSectionSelected('chat')).modelsPage).toEqual({ page: 'list' })
   })
 
   it('switches to the selected tab', () => {

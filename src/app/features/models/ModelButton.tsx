@@ -104,7 +104,7 @@ export function ModelButton({
             onPick={onPick}
             onManage={() => {
               setOpen(false)
-              dispatch(settingsOpened({ section: 'models', tab: 'installed' }))
+              dispatch(settingsOpened({ section: 'models' }))
             }}
           />
         )}

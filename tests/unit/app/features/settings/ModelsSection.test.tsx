@@ -101,7 +101,7 @@ describe('Settings → Models', () => {
       await openAdvanced({ engineSettings: { path: 'C:\\llama\\llama-server.exe' } }, { coreState: ready })
 
       expect(await screen.findByText('C:\\llama\\llama-server.exe')).toBeInTheDocument()
-      expect(screen.getByText('The OpenVatra\\Models folder in your user folder')).toBeInTheDocument()
+      expect(screen.getByText('C:\\Users\\me\\OpenVatra\\Models')).toBeInTheDocument()
     })
 
     it("shows core's models folder", async () => {
@@ -113,10 +113,8 @@ describe('Settings → Models', () => {
     it('shows the bundled build when no llama-server is chosen, with no "Use bundled" button', async () => {
       await openAdvanced({ engineSettings: { path: null } })
 
-      expect(
-        await screen.findByText('Bundled (b12078, Vulkan). Use your own build to try a newer llama.cpp.')
-      ).toBeInTheDocument()
-      expect(screen.getByText('Using the bundled build')).toBeInTheDocument()
+      expect(await screen.findByText('Bundled (b12078, Vulkan)')).toBeInTheDocument()
+      expect(screen.queryByText('Using the bundled build')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Browse for llama-server.exe' })).toHaveTextContent(
         'Use my own…'
       )
@@ -133,9 +131,7 @@ describe('Settings → Models', () => {
       await waitFor(() =>
         expect(coreApi.endpoints.getEngines.select()(store.getState()).data?.bundled.tag).toBeNull()
       )
-      expect(
-        screen.getByText('Bundled (Vulkan). Use your own build to try a newer llama.cpp.')
-      ).toBeInTheDocument()
+      expect(screen.getByText('Bundled (Vulkan)')).toBeInTheDocument()
     })
 
     it('"Use bundled" asks core to forget the custom path, and shows the bundled build again', async () => {
@@ -146,7 +142,7 @@ describe('Settings → Models', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Use bundled' }))
 
-      expect(await screen.findByText('Using the bundled build')).toBeInTheDocument()
+      expect(await screen.findByText('Bundled (b12078, Vulkan)')).toBeInTheDocument()
       expect(enginePutValues(coreHttp)).toEqual([{ ...defaultEngineSettings, path: null }])
       expect(putValues(coreHttp)).toEqual([])
       expect(screen.queryByRole('button', { name: 'Use bundled' })).not.toBeInTheDocument()
@@ -165,7 +161,8 @@ describe('Settings → Models', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Use bundled' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('path must be absolute')
-      expect(screen.getByText('C:\\llama\\llama-server.exe')).toBeInTheDocument()
+      // The refusal takes the hint's place; the custom path is still set, so the way back is still offered.
+      expect(screen.getByRole('button', { name: 'Use bundled' })).toBeInTheDocument()
     })
 
     it('Browse… asks main to pick, and shows the folder core then reports', async () => {
@@ -207,25 +204,57 @@ describe('Settings → Models', () => {
     })
   })
 
-  describe('the tabs and Advanced', () => {
-    it('shows Installed with the count and Get more models, and ArrowRight opens the catalog', async () => {
+  describe('the pages and Advanced', () => {
+    it('opens Get more models from the Installed heading and comes back', async () => {
       await openModels(
         { showAdvanced: false },
         { coreState: ready, models: [qwen, nomic], setup: { catalog } }
       )
-      const installed = await screen.findByRole('tab', { name: 'Installed 2' })
-      expect(installed).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('tablist', { name: 'Models' })).toBeInTheDocument()
+      const installed = await screen.findByRole('region', { name: 'Installed' })
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument()
       expect(screen.getByRole('list', { name: 'Installed models' })).toBeInTheDocument()
 
-      installed.focus()
-      fireEvent.keyDown(installed, { key: 'ArrowRight' })
+      fireEvent.click(within(installed).getByRole('button', { name: 'Get more models' }))
 
-      const more = screen.getByRole('tab', { name: 'Get more models' })
-      expect(more).toHaveAttribute('aria-selected', 'true')
-      expect(more).toHaveFocus()
+      expect(await screen.findByRole('heading', { level: 2, name: 'Get more models' })).toBeInTheDocument()
       expect(await screen.findByText('Big 9B')).toBeInTheDocument()
+      expect(screen.getByRole('searchbox', { name: 'Search Hugging Face' })).toHaveFocus()
       expect(screen.queryByRole('list', { name: 'Installed models' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Get more models' })).toHaveFocus()
+    })
+
+    it("returns to the list from the nav's Models button and keeps the focus there", async () => {
+      await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen], setup: { catalog } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+
+      const nav = within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', {
+        name: 'Models'
+      })
+      nav.focus()
+      fireEvent.click(nav)
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(nav).toHaveFocus()
+    })
+
+    it("keeps the list's scroll position", async () => {
+      await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen], setup: { catalog } })
+      const body = screen.getByRole('region', { name: 'Settings body' })
+      body.scrollTop = 120
+      fireEvent.scroll(body)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      expect(body.scrollTop).toBe(0)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+      await screen.findByRole('list', { name: 'Installed models' })
+      expect(body.scrollTop).toBe(120)
     })
 
     it('keeps Advanced shut by default, opens it on click, and saves that', async () => {
@@ -248,38 +277,70 @@ describe('Settings → Models', () => {
       expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument()
     })
 
-    it('has no "Show advanced" switch and no "Get more models…" button', async () => {
+    it('shows the memory line at once when it comes back from Get more models, without measuring again', async () => {
+      const { coreHttp } = await openModels(
+        { showAdvanced: false },
+        { coreState: ready, models: [qwen], setup: { catalog } }
+      )
+      const refreshes = (): number =>
+        coreWrites(coreHttp).filter((write) => write.path === '/api/hardware/refresh').length
+      const line = async (): Promise<HTMLElement> => screen.findByRole('img', { name: /^Model / })
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: /^Model / }).closest('.invisible')).toBeNull()
+      )
+      await waitFor(() => expect(refreshes()).toBe(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+
+      expect((await line()).closest('.invisible')).toBeNull()
+      expect(refreshes()).toBe(1)
+    })
+
+    it('has no "Show advanced" switch', async () => {
       await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen] })
 
       expect(screen.queryByRole('switch', { name: 'Show advanced' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Get more models…' })).not.toBeInTheDocument()
     })
   })
 
-  it('puts the GPU card first, then the folder, the unload timer and the tabs', async () => {
-    await openModels(chosen, { coreState: ready })
+  it('puts Graphics card first, then Installed, Storage and the Advanced button', async () => {
+    await openModels({ ...chosen, showAdvanced: false }, { coreState: ready })
     const gpu = screen.getByRole('group', { name: 'Graphics card' })
-    const folder = screen.getByText('Models folder')
-    const unload = screen.getByRole('radiogroup', { name: 'Unload models after' })
-    const tabs = screen.getByRole('tablist', { name: 'Models' })
+    const installed = screen.getByRole('region', { name: 'Installed' })
+    const storage = screen.getByRole('region', { name: 'Storage' })
+    const advanced = screen.getByRole('button', { name: 'Advanced' })
     const before = (a: Element, b: Element): boolean =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-    expect(before(gpu, folder)).toBe(true)
-    expect(before(folder, unload)).toBe(true)
-    expect(before(unload, tabs)).toBe(true)
+    expect(before(gpu, installed)).toBe(true)
+    expect(before(installed, storage)).toBe(true)
+    expect(before(storage, advanced)).toBe(true)
   })
 
-  it('saves "Unload models after" in core, with Never as null', async () => {
+  /** Picks an option of the open dropdown; Base UI selects on the pointer's release, not on a bare click. */
+  async function choose(name: string): Promise<void> {
+    const option = await screen.findByRole('option', { name })
+    fireEvent.pointerDown(option)
+    fireEvent.mouseDown(option)
+    fireEvent.pointerUp(option)
+    fireEvent.mouseUp(option)
+    fireEvent.click(option)
+  }
+
+  it('saves "Unload idle models" in core, with Never as null', async () => {
     const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
-    const group = screen.getByRole('radiogroup', { name: 'Unload models after' })
-    expect(within(group).getByRole('radio', { name: '15 min' })).toBeChecked()
+    const unload = screen.getByRole('combobox', { name: 'Unload idle models' })
+    expect(unload).toHaveTextContent('After 15 min')
 
-    fireEvent.click(within(group).getByRole('radio', { name: '1 hour' }))
-    await waitFor(() => expect(within(group).getByRole('radio', { name: '1 hour' })).toBeChecked())
-    fireEvent.click(within(group).getByRole('radio', { name: 'Never' }))
+    fireEvent.click(unload)
+    await choose('After 1 hour')
+    await waitFor(() => expect(unload).toHaveTextContent('After 1 hour'))
+    fireEvent.click(unload)
+    await choose('Never')
 
-    await waitFor(() => expect(within(group).getByRole('radio', { name: '1 hour' })).toBeChecked())
+    await waitFor(() => expect(unload).toHaveTextContent('Never'))
     expect(putValues(coreHttp).map((value) => value.idleUnloadMinutes)).toEqual([60, null])
     expect(enginePutValues(coreHttp)).toEqual([])
   })
@@ -297,32 +358,33 @@ describe('Settings → Models', () => {
   })
 
   describe('the embedding model', () => {
-    it('offers only embedding models, Automatic first, and saves the choice', async () => {
+    it('offers Auto, then the embedding models, and saves the choice', async () => {
       const second: ModelInfo = { ...nomic, id: 'qwen3-embedding' }
       const { coreHttp } = await openAdvanced(chosen, { coreState: ready, models: [qwen, nomic, second] })
       const select = await screen.findByRole('combobox', { name: 'Embedding model' })
-      expect(select).toHaveValue('')
+      expect(select).toHaveTextContent('Auto')
+      fireEvent.click(select)
       expect(
-        within(select)
-          .getAllByRole('option')
-          .map((option) => option.textContent)
-      ).toEqual(['Automatic (nomic-embed)', 'nomic-embed', 'qwen3-embedding'])
+        (await screen.findAllByRole('option')).map(
+          (option) => option.getAttribute('aria-labelledby') && option.textContent
+        )
+      ).toEqual(['Auto', 'nomic-embed', 'qwen3-embedding'])
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
-      fireEvent.change(select, { target: { value: 'qwen3-embedding' } })
-      await waitFor(() => expect(select).toHaveValue('qwen3-embedding'))
+      await choose('qwen3-embedding')
+      await waitFor(() => expect(select).toHaveTextContent('qwen3-embedding'))
+      fireEvent.click(select)
+      await choose('Auto')
 
-      fireEvent.change(select, { target: { value: '' } })
       await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
       expect(putValues(coreHttp).map((value) => value.embeddingModel)).toEqual(['qwen3-embedding', null])
     })
 
-    it('is disabled with a hint when there is no embedding model', async () => {
+    it('says None installed, with no dropdown, when there is no embedding model', async () => {
       await openAdvanced(chosen, { coreState: ready, models: [qwen] })
-      const select = await screen.findByRole('combobox', { name: 'Embedding model' })
 
-      expect(select).toBeDisabled()
-      expect(select).toHaveDisplayValue('Not found')
+      expect(await screen.findByText('None installed')).toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Embedding model' })).not.toBeInTheDocument()
     })
 
     it('warns about a chat model chosen for embeddings and resets it', async () => {
@@ -333,10 +395,10 @@ describe('Settings → Models', () => {
       const select = await screen.findByRole('combobox', { name: 'Embedding model' })
       const alert = await screen.findByRole('alert')
 
-      expect(alert).toHaveTextContent(`${qwen.id} is a chat model, so Automatic is used`)
-      expect(select).toHaveValue('')
+      expect(alert).toHaveTextContent(`${qwen.id} is a chat model, so Auto is used`)
+      expect(select).toHaveTextContent('Auto')
 
-      fireEvent.click(within(alert).getByRole('button', { name: 'Reset' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
 
       await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
       expect(putValues(coreHttp)[0]?.embeddingModel).toBeNull()
@@ -345,7 +407,9 @@ describe('Settings → Models', () => {
     it('also warns when the chosen model is gone', async () => {
       await openAdvanced({ ...chosen, embeddingModel: 'deleted' }, { coreState: ready, models: [nomic] })
 
-      expect(await screen.findByRole('alert')).toHaveTextContent("deleted isn't an available embedding model")
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "deleted isn't an available embedding model, so Auto is used"
+      )
     })
   })
 })
@@ -443,10 +507,11 @@ describe('opening before core answered', () => {
     rendered.core.emitState(ready)
     await waitFor(() => expect(screen.queryByText('Starting the models service…')).not.toBeInTheDocument())
 
-    expect(screen.queryByRole('radiogroup', { name: 'Unload models after' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Unload idle models' })).not.toBeInTheDocument()
     release()
 
-    const idle = await screen.findByRole('radiogroup', { name: 'Unload models after' })
-    expect(within(idle).getByRole('radio', { name: '1 hour' })).toBeChecked()
+    expect(await screen.findByRole('combobox', { name: 'Unload idle models' })).toHaveTextContent(
+      'After 1 hour'
+    )
   })
 })
