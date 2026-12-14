@@ -22,23 +22,23 @@ export function HfFileGroups({ owner, name, onTags }: HfFileGroupsProps): React.
 
   if (isLoading)
     return (
-      <p role="status" className="pt-2 pl-3 text-[12.5px] text-muted-foreground">
+      <p role="status" className="pb-2 pl-3 text-[12.5px] text-muted-foreground">
         Loading files…
       </p>
     )
   if (!listing) {
     return (
-      <p role="alert" className="pt-2 pl-3 text-[12.5px] text-destructive">
+      <p role="alert" className="pb-2 pl-3 text-[12.5px] text-destructive">
         {failureReason(error)}
       </p>
     )
   }
   if (listing.groups.length === 0) {
-    return <p className="pt-2 pl-3 text-[12.5px] text-muted-foreground">No GGUF files here.</p>
+    return <p className="pb-2 pl-3 text-[12.5px] text-muted-foreground">No GGUF files here.</p>
   }
 
   return (
-    <ul className="flex flex-col pt-2 pl-3">
+    <ul className="flex flex-col pb-2 pl-3">
       {listing.groups.map((group) => {
         const id = `hf:${listing.repo}:${group.quant}`
         return (
