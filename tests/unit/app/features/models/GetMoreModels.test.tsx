@@ -777,6 +777,26 @@ describe('Get more models: pages of results', () => {
     expect(pageParams(coreHttp)).toEqual(['0', '1'])
   })
 
+  it('turns to the page that holds the row it was heading for when the dialog is resized while a page loads', async () => {
+    layoutRoom(222)
+    const { coreHttp, dialog } = await firstPage()
+    for (const page of ['Page 2', 'Page 3']) {
+      fireEvent.click(next(dialog))
+      await within(dialog).findByText(page)
+    }
+    const release = holdBatchOne(coreHttp)
+    fireEvent.click(next(dialog))
+    await waitFor(() => expect(next(dialog)).toHaveAttribute('aria-disabled', 'true'))
+
+    layoutRoom(356)
+    release()
+
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+    for (const name of ['r7', 'r8', 'r9', 'r10', 'r11', 'r12']) {
+      expect(within(dialog).getByText(name)).toBeInTheDocument()
+    }
+  })
+
   it('starts a new query on page 1 and asks for its batch 0', async () => {
     const { coreHttp, dialog } = await firstPage()
     fireEvent.click(next(dialog))

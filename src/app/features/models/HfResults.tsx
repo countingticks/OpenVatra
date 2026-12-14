@@ -28,8 +28,9 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
   const more = batches.length > 0 && batches[batches.length - 1].hasMore
   const { listRef, perPage, page, first, turn } = useListPages({ total: joined.length, rowHeight, more })
   const { rows, short, hasNext } = searchRows(batches, first, perPage)
-  // Next was pressed and the page it leads to needs a batch: where to go once one has arrived.
-  const turnTo = useRef<{ page: number; after: number } | null>(null)
+  // Next was pressed and the page it leads to needs a batch: the row that page starts with, once one has arrived. A row,
+  // not a page number, so a resize while the batch is on its way still lands on the page that holds it.
+  const turnTo = useRef<{ row: number; after: number } | null>(null)
 
   function go(to: number): void {
     setOpenId(null)
@@ -40,9 +41,9 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
     const target = turnTo.current
     if (!target || batches.length <= target.after) return
     turnTo.current = null
-    if (joined.length > target.page * perPage) {
+    if (joined.length > target.row) {
       setOpenId(null)
-      turn(target.page)
+      turn(Math.floor(target.row / perPage))
     }
   }, [batches.length, joined.length, perPage, turn])
 
@@ -54,7 +55,7 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
   function next(): void {
     if (!more || joined.length >= first + 2 * perPage) return go(page + 1)
     // A short page is filled and stays: turning would skip its missing rows.
-    if (rows.length === perPage) turnTo.current = { page: page + 1, after: batches.length }
+    if (rows.length === perPage) turnTo.current = { row: first + perPage, after: batches.length }
     void loadNext().then((ok) => {
       if (!ok) turnTo.current = null
     })
