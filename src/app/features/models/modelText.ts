@@ -1,17 +1,6 @@
 // Words and the status dot for models, used by the model button and its popover.
-import { CircleCheck, Gauge, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { Choice } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
-
-/** The icon and colour of each fit; always shown next to its word (fitWords), so colour is never the only signal. */
-export const fitLook: Record<Exclude<Choice['fit'], 'unknown'>, { icon: LucideIcon; colour: string }> = {
-  fits: { icon: CircleCheck, colour: 'text-success' },
-  slower: { icon: Gauge, colour: 'text-warning' },
-  tooBig: { icon: TriangleAlert, colour: 'text-destructive' }
-}
-
-/** A Download button in the soft brand tint. */
-export const softButton = 'bg-soft text-soft-foreground hover:bg-soft/70'
 
 /** A memory total in whole GB: 12282 MiB → 12. */
 export function wholeGigabytes(bytes: number): number {
@@ -47,20 +36,6 @@ export function parseWhole(text: string, min: number, max: number): number | und
   if (!/^\d+$/.test(text.trim())) return undefined
   const value = Number(text)
   return value >= min && value <= max ? value : undefined
-}
-
-/** "Fits", "Slower", "Too big" or null for unknown: the word Get more models shows for a fit. */
-export function fitWords(fit: Choice['fit']): string | null {
-  switch (fit) {
-    case 'fits':
-      return 'Fits'
-    case 'slower':
-      return 'Slower'
-    case 'tooBig':
-      return 'Too big'
-    case 'unknown':
-      return null
-  }
 }
 
 /** 32768 → "32k", 1048576 → "1M"; a size that is not a multiple of 1024 keeps its digits ("50,000"). */
