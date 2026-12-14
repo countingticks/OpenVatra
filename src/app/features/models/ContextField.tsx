@@ -1,21 +1,18 @@
-import { useId, useState } from 'react'
-import { contextMax, contextMin } from './modelText'
+import { useId, useMemo, useState } from 'react'
+import { contextOptions, shownContext } from './contextOptions'
+import { contextMin } from './modelText'
 import { WholeNumberInput } from './WholeNumberInput'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
 
-const suggestions = [8192, 16384, 32768, 65536, 131072, 262144]
-const modes = [
-  { value: 'auto', label: 'Auto' },
-  { value: '16384', label: '16k' },
-  { value: '32768', label: '32k' },
-  { value: '65536', label: '64k' },
-  { value: 'custom', label: 'Custom' }
-] as const
-type Mode = (typeof modes)[number]['value']
+const suggestionSizes = [8192, 16384, 32768, 65536, 131072, 262144]
+const presetLabels: Record<number, string> = { 16384: '16k', 32768: '32k', 65536: '64k' }
+type Mode = string
 
 interface ContextFieldProps {
   /** The stored size; absent or null means Auto. */
   value: number | null | undefined
+  /** The most the model supports; null when unknown. */
+  maxContext: number | null
   /** The size Auto would pick: what Custom starts from. */
   auto: number
   /** Called with a new size, or undefined for Auto. */
@@ -24,21 +21,40 @@ interface ContextFieldProps {
   onDraft?: (size: number | undefined) => void
 }
 
-/** The mode a stored size is shown as: a preset's segment, or Custom for any other number. */
-function modeOf(value: number | null | undefined): Mode {
-  if (typeof value !== 'number') return 'auto'
-  return modes.find((mode) => mode.value === String(value))?.value ?? 'custom'
+/** The mode a size is shown as: a preset's segment, or Custom for any other number. */
+function modeOf(size: number | undefined, presets: readonly number[]): Mode {
+  if (size === undefined) return 'auto'
+  return presets.includes(size) && size in presetLabels ? String(size) : 'custom'
 }
 
 /**
  * The context size: Auto, a preset, or a number saved when the box commits (so typing "4096" does not save "4"
  * first). Custom stays shown while the user is in it, even when the typed size equals a preset.
  */
-export function ContextField({ value, auto, onCommit, onDraft }: ContextFieldProps): React.JSX.Element {
+export function ContextField({
+  value,
+  maxContext,
+  auto,
+  onCommit,
+  onDraft
+}: ContextFieldProps): React.JSX.Element {
   const labelId = useId()
   const [inCustom, setInCustom] = useState(false)
   const stored = typeof value === 'number' ? value : undefined
-  const mode = inCustom ? 'custom' : modeOf(value)
+  const limits = useMemo(() => contextOptions(maxContext), [maxContext])
+  // The field works from what it shows (the stored size held at the maximum), never rewriting the stored one.
+  const shown = shownContext(value, limits)
+  const mode = inCustom && limits.custom ? 'custom' : modeOf(shown, limits.presets)
+  const options = useMemo(
+    () => [
+      { value: 'auto', label: 'Auto' },
+      ...limits.presets
+        .filter((size) => size in presetLabels)
+        .map((size) => ({ value: String(size), label: presetLabels[size] ?? '' })),
+      ...(limits.custom ? [{ value: 'custom', label: 'Custom' }] : [])
+    ],
+    [limits]
+  )
 
   function pick(next: Mode): void {
     setInCustom(next === 'custom')
@@ -56,16 +72,16 @@ export function ContextField({ value, auto, onCommit, onDraft }: ContextFieldPro
       <span id={labelId} className="text-xs leading-none font-medium">
         Context
       </span>
-      <SegmentedControl labelledBy={labelId} value={mode} options={modes} onChange={pick} />
-      {mode === 'custom' && (
+      <SegmentedControl labelledBy={labelId} value={mode} options={options} onChange={pick} />
+      {mode === 'custom' && limits.custom && (
         <WholeNumberInput
-          key={stored ?? 'auto'}
+          key={shown ?? 'auto'}
           label="Context size in tokens"
           min={contextMin}
-          max={contextMax}
-          suggestions={suggestions}
-          stored={stored}
-          initial={stored ?? auto}
+          max={limits.limit}
+          suggestions={suggestionSizes.filter((size) => size <= limits.limit)}
+          stored={shown}
+          initial={shown ?? Math.min(auto, limits.limit)}
           onCommit={(size) => {
             setInCustom(true)
             onCommit(size)

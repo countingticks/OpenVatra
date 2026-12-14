@@ -488,6 +488,89 @@ describe('the installed list', () => {
       expect(input).not.toHaveAttribute('aria-invalid')
     })
 
+    describe("a model's maximum context", () => {
+      const withMax = (maxContext: number): ModelInfo => ({ ...sized, maxContext })
+      const contextGroup = (group: HTMLElement): HTMLElement =>
+        within(group).getByRole('radiogroup', { name: 'Context' })
+
+      it('offers only the presets up to it', async () => {
+        const { group } = await openOptionsOf(withMax(40960))
+
+        expect(
+          within(contextGroup(group))
+            .getAllByRole('radio')
+            .map((radio) => radio.getAttribute('aria-label') ?? radio.textContent)
+        ).toEqual(['Auto', '16k', '32k', 'Custom'])
+      })
+
+      it('refuses a custom size past it and accepts the maximum itself', async () => {
+        const { coreHttp, group } = await openOptionsOf(withMax(40960))
+        fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
+        const input = await within(group).findByLabelText('Context size in tokens')
+
+        fireEvent.change(input, { target: { value: '99999' } })
+        fireEvent.keyDown(input, { key: 'Enter' })
+
+        expect(input).toHaveAccessibleDescription('A whole number from 2048 to 40960.')
+        expect(putValues(coreHttp)).toEqual([])
+        fireEvent.change(input, { target: { value: '40960' } })
+        fireEvent.keyDown(input, { key: 'Enter' })
+        await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+        expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { context: 40960 } })
+      })
+
+      it('shows a stored size above it as Custom at the maximum, without saving', async () => {
+        const { coreHttp, group } = await openOptionsOf(withMax(40960), { [qwen.id]: { context: 100000 } })
+
+        expect(within(group).getByRole('radio', { name: 'Custom' })).toBeChecked()
+        const input = within(group).getByLabelText('Context size in tokens')
+        expect(input).toHaveValue('40960')
+        fireEvent.keyDown(input, { key: 'Enter' })
+        expect(putValues(coreHttp)).toEqual([])
+      })
+
+      it('shows a stored size above it as the preset at the maximum, and Auto still clears it', async () => {
+        const { coreHttp, group } = await openOptionsOf(withMax(65536), { [qwen.id]: { context: 100000 } })
+
+        expect(within(group).getByRole('radio', { name: '64k' })).toBeChecked()
+        expect(within(group).queryByLabelText('Context size in tokens')).not.toBeInTheDocument()
+        expect(putValues(coreHttp)).toEqual([])
+        fireEvent.click(within(contextGroup(group)).getByRole('radio', { name: 'Auto' }))
+        await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+        expect(putValues(coreHttp)[0]?.options).toEqual({})
+      })
+
+      it('offers Auto alone under 2048', async () => {
+        const { coreHttp, group } = await openOptionsOf(withMax(1024), { [qwen.id]: { context: 4096 } })
+
+        const radios = within(contextGroup(group)).getAllByRole('radio')
+        expect(radios).toHaveLength(1)
+        expect(radios[0]).toBeChecked()
+        expect(putValues(coreHttp)).toEqual([])
+      })
+
+      it('starts Custom from the auto size held at the maximum', async () => {
+        const small: ModelInfo = { ...withMax(8192), context: choice(16384) }
+        const { group } = await openOptionsOf(small)
+        fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
+
+        expect(await within(group).findByLabelText('Context size in tokens')).toHaveValue('8192')
+      })
+
+      it('suggests only the sizes up to it', async () => {
+        const { group } = await openOptionsOf(withMax(40960))
+        fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
+
+        const input = await within(group).findByLabelText('Context size in tokens')
+        const list = document.getElementById(input.getAttribute('list') ?? '')
+        expect([...(list?.querySelectorAll('option') ?? [])].map((option) => option.value)).toEqual([
+          '8192',
+          '16384',
+          '32768'
+        ])
+      })
+    })
+
     it('Auto drops the size and keeps the arguments', async () => {
       const { coreHttp, group } = await openOptionsOf(sized, {
         [qwen.id]: { args: '--jinja', context: 8192 }

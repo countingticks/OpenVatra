@@ -938,6 +938,8 @@ export type Model = {
   error?: string
   id: string
   kind: 'chat' | 'embedding' | 'unreadable'
+  /** the most context the model supports, as its file says; not what fits this PC (context) nor the stored option; null when unknown and for a model that is not a chat model */
+  maxContext: number | null
   /** null unless the model is ready; measured, else the fit estimate */
   memory: Memory | null
   moe: boolean

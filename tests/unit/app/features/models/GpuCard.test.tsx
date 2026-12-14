@@ -17,6 +17,7 @@ const model = (state: ModelInfo['state'], id = 'Qwen3-8B', vramGib: number | nul
   sizeBytes: 1,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: id,
   quant: null,

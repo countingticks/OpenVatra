@@ -16,6 +16,7 @@ const model = (id: string): ModelInfo => ({
   sizeBytes: 1024 ** 3,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: id,
   quant: null,

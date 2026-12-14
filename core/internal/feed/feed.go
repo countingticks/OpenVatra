@@ -36,7 +36,8 @@ type Model struct {
 	Error string      `json:"error,omitempty"`
 	// Context is the size and placement the model loads with (fit's choice or the user's own); null for a model that
 	// is not a chat model.
-	Context *fit.Choice `json:"context"`
+	Context    *fit.Choice `json:"context"`
+	MaxContext *int        `json:"maxContext" doc:"the most context the model supports, as its file says; not what fits this PC (context) nor the stored option; null when unknown and for a model that is not a chat model"`
 	// MoE is true for a chat model with expert tensors: only those can place experts on the CPU.
 	MoE bool `json:"moe"`
 	// Name is the catalog's name, the header's general.name or the file name, in that order.
@@ -112,6 +113,10 @@ func State(res provider.Resident, list func() ([]models.Model, error), choose fu
 		if m.Quant != "" {
 			quant = &m.Quant
 		}
+		var maxContext *int
+		if m.Kind == models.KindChat && m.Shape.MaxContext > 0 {
+			maxContext = &m.Shape.MaxContext
+		}
 		tags := m.Tags
 		if tags == nil {
 			tags = []string{} // [] rather than null
@@ -128,7 +133,7 @@ func State(res provider.Resident, list func() ([]models.Model, error), choose fu
 			thinking = &t
 		}
 		out = append(out, Model{ModelState: st, SizeBytes: m.SizeBytes, Projector: projector, Vision: m.Vision, Kind: m.Kind, Error: errText,
-			Context: choice, MoE: m.Kind == models.KindChat && fit.MoE(m.Shape), Name: m.Name, Quant: quant, Tags: tags,
+			Context: choice, MaxContext: maxContext, MoE: m.Kind == models.KindChat && fit.MoE(m.Shape), Name: m.Name, Quant: quant, Tags: tags,
 			Memory: memoryOf(st, choice), Thinking: thinking})
 	}
 	return StateBody{Models: out}, nil
