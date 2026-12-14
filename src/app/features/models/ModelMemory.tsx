@@ -48,7 +48,7 @@ export function ModelMemory({
               typeof part === 'number' ? (
                 <CountingNumber key={index} value={part} format={oneDecimal} />
               ) : (
-                <span key={index}>{part}</span>
+                part
               )
             )}
           {view?.speed}

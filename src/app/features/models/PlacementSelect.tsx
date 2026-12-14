@@ -1,13 +1,14 @@
 import { useId } from 'react'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
+import { SettingRow } from '@app/ui/SettingRow'
 import type { ModelOptions } from '@app/core/generated'
 
 type Placement = NonNullable<ModelOptions['placement']>
 
 /** In the order the list shows them. */
 const placements: DropdownOption<Placement>[] = [
-  { value: 'auto', label: 'Automatic' },
-  { value: 'gpu', label: 'All on the graphics card', note: 'fastest' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'gpu', label: 'All on the GPU', note: 'fastest' },
   { value: 'experts', label: 'Experts on the CPU' },
   { value: 'layers', label: 'Some layers on the GPU' },
   { value: 'cpu', label: 'CPU only', note: 'slowest' }
@@ -21,7 +22,7 @@ interface PlacementSelectProps {
   onChange: (next: Exclude<ModelOptions['placement'], 'auto'> | undefined) => void
 }
 
-/** Where the model runs: Automatic lets core pick, the rest are the user's choice. */
+/** Where the model runs: Auto lets core pick, the rest are the user's choice. */
 export function PlacementSelect({ value, moe, onChange }: PlacementSelectProps): React.JSX.Element {
   const labelId = useId()
   const current = value ?? 'auto'
@@ -33,17 +34,13 @@ export function PlacementSelect({ value, moe, onChange }: PlacementSelectProps):
   })
 
   return (
-    <div className="flex flex-col gap-1">
-      <span id={labelId} className="text-xs leading-none font-medium">
-        Placement
-      </span>
+    <SettingRow label="Placement" labelId={labelId}>
       <Dropdown
         labelledBy={labelId}
-        className="-ml-2.5 mr-0 self-start"
         value={current}
         options={offered}
         onChange={(next) => onChange(next === 'auto' ? undefined : next)}
       />
-    </div>
+    </SettingRow>
   )
 }

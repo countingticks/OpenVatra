@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ArgsField } from './ArgsField'
 import { ContextField } from './ContextField'
 import { FasterAnswers } from './FasterAnswers'
+import { KVCacheField } from './KVCacheField'
+import { ModelMemory } from './ModelMemory'
 import { PlacementSelect } from './PlacementSelect'
 import { ThinkingBudgetField } from './ThinkingBudgetField'
-import { KVCacheField } from './KVCacheField'
-import { useGetHardwareQuery, useGetModelFitQuery, type Choice, type ModelOptions } from '@app/core/generated'
-import { fitFacts, fitLook, fitWords, kvCacheHint } from './modelText'
+import { useModelFit } from './useModelFit'
+import type { ModelOptions } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 
 interface ModelOptionsFormProps {
@@ -15,14 +16,13 @@ interface ModelOptionsFormProps {
   options: ModelOptions | undefined
   /** Whether the options are open: a folded form asks core nothing. */
   expanded: boolean
-  /** The model's new options, or undefined when nothing is set. */
-  onChange: (next: ModelOptions | undefined) => void
+  /** Saves the model's new options, or undefined when nothing is set; rejects when core refuses. */
+  onChange: (next: ModelOptions | undefined) => Promise<void>
+  /** Tells why a save of any field but the extra arguments was refused; the arguments show their own refusal. */
+  onRefused: (error: unknown) => void
   /** The buttons under the fields. */
   footer?: React.ReactNode
 }
-
-/** What Custom starts from when core has no choice for the model (its shape is unknown). */
-const fallbackContext = 16384
 
 /** The options with some fields replaced; undefined keys are dropped, and undefined is returned when none is left. */
 function withFields(
@@ -35,142 +35,76 @@ function withFields(
   return Object.keys(next).length > 0 ? next : undefined
 }
 
-/** How long after the last keystroke the hint asks core about the typed size. */
-const draftDelayMs = 300
-
-interface TypedSize {
-  /** The stored size when it was typed: a draft only counts while the stored size is still that one. */
-  stored: ModelOptions['context']
-  size: number
-}
-
-/** What the chosen size and placement mean for this PC, as core answered: a word, then the details. */
-function FitLine({
-  choice,
-  speculative
-}: {
-  choice: Choice | undefined
-  speculative: boolean
-}): React.JSX.Element {
-  const hardware = useGetHardwareQuery()
-  const parts = choice ? fitFacts(choice, hardware.data?.gpu?.totalBytes ?? null, speculative) : null
-  const words = choice ? fitWords(choice.fit) : null
-  const look = choice && choice.fit !== 'unknown' ? fitLook[choice.fit] : null
-
-  return (
-    <p
-      aria-live="polite"
-      title={parts?.detail}
-      className="col-span-2 flex min-h-4 items-center gap-1.5 text-xs"
-    >
-      {words && look && (
-        <span className={`flex shrink-0 items-center gap-1 font-medium ${look.colour}`}>
-          <look.icon aria-hidden className="size-3.5" />
-          {words}
-        </span>
-      )}
-      {parts && (
-        <>
-          {words && (
-            <span aria-hidden className="shrink-0 text-muted-foreground">
-              {'·'}
-            </span>
-          )}
-          <span className="min-w-0 truncate text-muted-foreground">{parts.facts}</span>
-          {parts.speed && (
-            <>
-              <span aria-hidden className="shrink-0 text-muted-foreground">
-                {'·'}
-              </span>
-              <span className="shrink-0 text-muted-foreground">{parts.speed}</span>
-            </>
-          )}
-        </>
-      )}
-    </p>
-  )
-}
-
-/** A model's own settings: context size and placement (chat models), and its arguments. */
+/** A model's own settings as quiet rows: the memory line, context size, cache and placement (chat models), and its arguments. */
 export function ModelOptionsForm({
   id,
   model,
   options,
   expanded,
   onChange,
+  onRefused,
   footer
 }: ModelOptionsFormProps): React.JSX.Element {
-  const stored = options?.context
-  const [typed, setTyped] = useState<TypedSize>()
-  const [settled, setSettled] = useState<TypedSize>()
-  // Typing asks core after a pause, so "131072" is not asked as 1, 13, 131 ...; other changes ask at once.
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(typed), draftDelayMs)
-    return () => clearTimeout(timer)
-  }, [typed])
-  const asked = settled && settled.stored === stored ? settled.size : stored
-  const kvCache = options?.kvCache && options.kvCache !== 'auto' ? options.kvCache : undefined
-  const fit = useGetModelFitQuery(
-    {
-      id: model.id,
-      context: typeof asked === 'number' ? String(asked) : 'auto',
-      placement: options?.placement ?? 'auto',
-      ...(kvCache && { kvCache })
-    },
-    { skip: !expanded || model.kind !== 'chat' }
-  )
-  const choice = fit.currentData
+  const [draft, setDraft] = useState<number>()
+  const fit = useModelFit(model, options, draft, !expanded)
+  const kvSet = options?.kvCache && options.kvCache !== 'auto' ? options.kvCache : undefined
+  const setByArguments =
+    kvSet !== undefined &&
+    fit.choice?.cacheK !== undefined &&
+    fit.choice.cacheV !== undefined &&
+    (fit.choice.cacheK !== kvSet || fit.choice.cacheV !== kvSet)
+
+  function save(fields: Partial<ModelOptions>): void {
+    onChange(withFields(options, fields)).catch(onRefused)
+  }
 
   return (
-    <div
-      id={id}
-      role="group"
-      aria-label={`Options for ${model.name}`}
-      className="mt-2 flex flex-col gap-3.5 rounded-lg bg-card p-3.5"
-    >
-      {model.kind === 'chat' && (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-          <ContextField
-            // Closing the options forgets that the user was in Custom: a stored 32k reads as 32k when reopened.
-            key={`context-${expanded}`}
-            value={options?.context}
-            maxContext={model.maxContext}
-            auto={model.context?.context ?? fallbackContext}
-            onCommit={(context) => onChange(withFields(options, { context }))}
-            onDraft={(size) => setTyped(size === undefined ? undefined : { stored, size })}
-          />
-          <PlacementSelect
-            value={options?.placement}
-            moe={model.moe}
-            onChange={(placement) => onChange(withFields(options, { placement }))}
-          />
-          <FitLine choice={choice} speculative={options?.speculative !== 'off'} />
-          <KVCacheField
-            value={options?.kvCache}
-            hint={kvCacheHint(options?.kvCache, choice)}
-            onChange={(next) => onChange(withFields(options, { kvCache: next }))}
-          />
-          <FasterAnswers
-            value={options?.speculative}
-            onChange={(speculative) => onChange(withFields(options, { speculative }))}
-            turnedOff={model.context?.speculativeOff === true}
-          />
-          {(model.thinking?.mode === 'toggle' || model.thinking?.mode === 'always') && (
-            <ThinkingBudgetField
-              key={`thinking-${expanded}`}
-              value={options?.thinkingBudget}
-              onCommit={(thinkingBudget) => onChange(withFields(options, { thinkingBudget }))}
+    <div id={id} role="group" aria-label={`Options for ${model.name}`} className="mt-2 flex flex-col gap-3.5">
+      <div className="flex flex-col *:last:border-b-0">
+        {model.kind === 'chat' && (
+          <>
+            <ModelMemory choice={fit.choice} problem={fit.problem} />
+            <ContextField
+              // Closing the options forgets that the user was in Custom: a stored 32k reads as 32k when reopened.
+              key={`context-${expanded}`}
+              value={options?.context}
+              maxContext={model.maxContext}
+              autoContext={fit.autoContext}
+              onCommit={(context) => save({ context })}
+              onDraft={setDraft}
             />
-          )}
-        </div>
-      )}
-      <ArgsField
-        label="Extra arguments"
-        value={options?.args ?? ''}
-        placeholder="--temp 0.7 --jinja"
-        hint="llama-server arguments, e.g. --temp 0.7"
-        onCommit={(text) => onChange(withFields(options, { args: text || undefined }))}
-      />
+            <KVCacheField
+              value={options?.kvCache}
+              autoCache={fit.autoCache}
+              setByArguments={setByArguments}
+              onChange={(kvCache) => save({ kvCache })}
+            />
+            <PlacementSelect
+              value={options?.placement}
+              moe={model.moe}
+              onChange={(placement) => save({ placement })}
+            />
+            {(model.thinking?.mode === 'toggle' || model.thinking?.mode === 'always') && (
+              <ThinkingBudgetField
+                key={`thinking-${expanded}`}
+                value={options?.thinkingBudget}
+                onCommit={(thinkingBudget) => save({ thinkingBudget })}
+              />
+            )}
+            <FasterAnswers
+              value={options?.speculative}
+              onChange={(speculative) => save({ speculative })}
+              turnedOff={model.context?.speculativeOff === true}
+            />
+          </>
+        )}
+        <ArgsField
+          label="Extra arguments"
+          value={options?.args ?? ''}
+          placeholder="--temp 0.7 --jinja"
+          onCommit={(text) => onChange(withFields(options, { args: text || undefined }))}
+        />
+      </div>
       {footer}
     </div>
   )

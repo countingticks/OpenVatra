@@ -1,39 +1,40 @@
 import { useId, useMemo, useState } from 'react'
 import { contextOptions, shownContext } from './contextOptions'
-import { contextMin } from './modelText'
+import { contextMin, shortContext } from './modelText'
 import { WholeNumberInput } from './WholeNumberInput'
-import { SegmentedControl } from '@app/ui/SegmentedControl'
+import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
+import { SettingRow } from '@app/ui/SettingRow'
 
-const presetLabels: Record<number, string> = { 16384: '16k', 32768: '32k', 65536: '64k' }
-type Mode = string
+/** What Custom starts from when nothing is stored and core has not said what Auto picks. */
+const fallbackStart = 16384
 
 interface ContextFieldProps {
   /** The stored size; absent or null means Auto. */
   value: number | null | undefined
   /** The most the model supports; null when unknown. */
   maxContext: number | null
-  /** The size Auto would pick: what Custom starts from. */
-  auto: number
+  /** The size Auto would use; undefined until core has said. */
+  autoContext: number | undefined
   /** Called with a new size, or undefined for Auto. */
   onCommit: (next: number | undefined) => void
-  /** Called as the box changes, with the typed size when it is valid, so the hint can follow before it is saved. */
+  /** Called as the box changes, with the typed size when it is valid, so the memory line can follow before it is saved. */
   onDraft?: (size: number | undefined) => void
 }
 
-/** The mode a size is shown as: a preset's segment, or Custom for any other number. */
-function modeOf(size: number | undefined, presets: readonly number[]): Mode {
+/** The mode a size is shown as: a preset, or Custom for any other number. */
+function modeOf(size: number | undefined, presets: readonly number[]): string {
   if (size === undefined) return 'auto'
-  return presets.includes(size) && size in presetLabels ? String(size) : 'custom'
+  return presets.includes(size) ? String(size) : 'custom'
 }
 
 /**
- * The context size: Auto, a preset, or a number saved when the box commits (so typing "4096" does not save "4"
+ * The context size: Auto, a preset, or a number saved when its box commits (so typing "4096" does not save "4"
  * first). Custom stays shown while the user is in it, even when the typed size equals a preset.
  */
 export function ContextField({
   value,
   maxContext,
-  auto,
+  autoContext,
   onCommit,
   onDraft
 }: ContextFieldProps): React.JSX.Element {
@@ -41,24 +42,38 @@ export function ContextField({
   const problemId = useId()
   const [problem, setProblem] = useState<string>()
   const [inCustom, setInCustom] = useState(false)
+  // Custom was just chosen: its box takes the focus; one that Custom shows for a stored size does not.
+  const [fresh, setFresh] = useState(false)
   const stored = typeof value === 'number' ? value : undefined
   const limits = useMemo(() => contextOptions(maxContext), [maxContext])
   // The field works from what it shows (the stored size held at the maximum), never rewriting the stored one.
   const shown = shownContext(value, limits)
   const mode = inCustom && limits.custom ? 'custom' : modeOf(shown, limits.presets)
-  const options = useMemo(
+  const options = useMemo<DropdownOption<string>[]>(
     () => [
-      { value: 'auto', label: 'Auto' },
-      ...limits.presets
-        .filter((size) => size in presetLabels)
-        .map((size) => ({ value: String(size), label: presetLabels[size] ?? '' })),
-      ...(limits.custom ? [{ value: 'custom', label: 'Custom' }] : [])
+      {
+        value: 'auto',
+        label: 'Auto',
+        note: autoContext === undefined ? undefined : shortContext(autoContext)
+      },
+      ...limits.presets.map((size) => ({ value: String(size), label: shortContext(size) })),
+      ...(limits.custom
+        ? [
+            {
+              value: 'custom',
+              label: 'Custom',
+              note: maxContext === null ? undefined : `up to ${shortContext(limits.limit)}`
+            }
+          ]
+        : [])
     ],
-    [limits]
+    [limits, autoContext, maxContext]
   )
 
-  function pick(next: Mode): void {
+  function pick(next: string): void {
+    setProblem(undefined)
     setInCustom(next === 'custom')
+    setFresh(next === 'custom')
     if (next === 'custom') return
     if (next === 'auto') {
       // Nothing stored means Auto is already what applies; saving would only rewrite the same options.
@@ -69,34 +84,35 @@ export function ContextField({
   }
 
   return (
-    <div className="flex flex-col gap-1">
-      <span id={labelId} className="text-xs leading-none font-medium">
-        Context
-      </span>
-      <SegmentedControl labelledBy={labelId} value={mode} options={options} onChange={pick} />
-      {mode === 'custom' && limits.custom && (
-        <WholeNumberInput
-          key={shown ?? 'auto'}
-          label="Context size in tokens"
-          min={contextMin}
-          max={limits.limit}
-          unit="tokens"
-          stored={shown}
-          initial={shown ?? Math.min(auto, limits.limit)}
-          onCommit={(size) => {
-            setInCustom(true)
-            onCommit(size)
-          }}
-          onDraft={onDraft}
-          onProblem={setProblem}
-          describedBy={problemId}
-        />
-      )}
-      {problem && (
-        <p id={problemId} role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
-      )}
-    </div>
+    <SettingRow
+      label="Context"
+      labelId={labelId}
+      hintId={problemId}
+      message={problem ? { text: problem, role: 'alert', tone: 'destructive' } : undefined}
+    >
+      <div className="flex items-center gap-1">
+        {mode === 'custom' && limits.custom && (
+          <WholeNumberInput
+            key={shown ?? 'auto'}
+            label="Context size in tokens"
+            min={contextMin}
+            max={limits.limit}
+            unit="tokens"
+            stored={shown}
+            initial={shown ?? Math.min(autoContext ?? fallbackStart, limits.limit)}
+            selectOnMount={fresh}
+            onCommit={(size) => {
+              setInCustom(true)
+              setFresh(false)
+              onCommit(size)
+            }}
+            onDraft={onDraft}
+            onProblem={setProblem}
+            describedBy={problemId}
+          />
+        )}
+        <Dropdown labelledBy={labelId} value={mode} options={options} onChange={pick} />
+      </div>
+    </SettingRow>
   )
 }

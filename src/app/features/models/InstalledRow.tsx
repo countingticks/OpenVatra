@@ -157,9 +157,13 @@ export function InstalledRow({
   const removeButton = useRef<HTMLButtonElement>(null)
   const loaded = model.state === 'ready' || model.state === 'loading'
 
-  function save(next: ModelOptions | undefined): void {
+  function save(next: ModelOptions | undefined): Promise<void> {
     setProblem(undefined)
-    Promise.resolve(onOptions(next)).catch((error: unknown) => setProblem(failureReason(error)))
+    return Promise.resolve(onOptions(next))
+  }
+
+  function refused(error: unknown): void {
+    setProblem(failureReason(error))
   }
 
   function unloadModel(): void {
@@ -236,6 +240,7 @@ export function InstalledRow({
             options={options}
             expanded={expanded}
             onChange={save}
+            onRefused={refused}
             footer={
               <>
                 {problem && (
@@ -263,7 +268,7 @@ export function InstalledRow({
                       variant="ghost"
                       size="sm"
                       disabled={options === undefined}
-                      onClick={() => save(undefined)}
+                      onClick={() => save(undefined).catch(refused)}
                     >
                       Reset to defaults
                     </Button>

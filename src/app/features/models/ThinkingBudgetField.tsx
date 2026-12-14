@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { WholeNumberInput } from './WholeNumberInput'
-import { SegmentedControl } from '@app/ui/SegmentedControl'
+import { Dropdown } from '@app/ui/Dropdown'
+import { SettingRow } from '@app/ui/SettingRow'
 
 const modes = [
   { value: 'unlimited', label: 'Unlimited' },
@@ -22,7 +23,7 @@ interface ThinkingBudgetFieldProps {
   onCommit: (next: number | undefined) => void
 }
 
-/** The mode a stored budget is shown as: a preset's segment, or Custom for any other number, 0 included. */
+/** The mode a stored budget is shown as: a preset, or Custom for any other number, 0 included. */
 function modeOf(value: number | null | undefined): Mode {
   if (typeof value !== 'number') return 'unlimited'
   return modes.find((mode) => mode.value === String(value))?.value ?? 'custom'
@@ -37,11 +38,14 @@ export function ThinkingBudgetField({ value, onCommit }: ThinkingBudgetFieldProp
   const problemId = useId()
   const [problem, setProblem] = useState<string>()
   const [inCustom, setInCustom] = useState(false)
+  const [fresh, setFresh] = useState(false)
   const stored = typeof value === 'number' ? value : undefined
   const mode = inCustom ? 'custom' : modeOf(value)
 
   function pick(next: Mode): void {
+    setProblem(undefined)
     setInCustom(next === 'custom')
+    setFresh(next === 'custom')
     if (next === 'custom') return
     if (next === 'unlimited') {
       if (stored !== undefined) onCommit(undefined)
@@ -51,37 +55,34 @@ export function ThinkingBudgetField({ value, onCommit }: ThinkingBudgetFieldProp
   }
 
   return (
-    <div className="col-span-2 flex flex-col gap-1">
-      <span id={labelId} className="text-xs leading-none font-medium">
-        Thinking budget
-      </span>
-      <SegmentedControl labelledBy={labelId} value={mode} options={modes} onChange={pick} />
-      {mode === 'custom' && (
-        <WholeNumberInput
-          key={stored ?? 'none'}
-          label="Thinking budget in tokens"
-          min={0}
-          max={budgetMax}
-          unit="tokens"
-          stored={stored}
-          initial={stored ?? customStart}
-          onCommit={(budget) => {
-            setInCustom(true)
-            onCommit(budget)
-          }}
-          onProblem={setProblem}
-          describedBy={problemId}
-        />
-      )}
-      {problem && (
-        <p id={problemId} role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
-      )}
-      <p className="text-xs text-muted-foreground">
-        How many tokens the model may think before it has to answer. Counts from the next answer, with no
-        reload.
-      </p>
-    </div>
+    <SettingRow
+      label="Thinking budget"
+      labelId={labelId}
+      hintId={problemId}
+      message={problem ? { text: problem, role: 'alert', tone: 'destructive' } : undefined}
+    >
+      <div className="flex items-center gap-1">
+        {mode === 'custom' && (
+          <WholeNumberInput
+            key={stored ?? 'none'}
+            label="Thinking budget in tokens"
+            min={0}
+            max={budgetMax}
+            unit="tokens"
+            stored={stored}
+            initial={stored ?? customStart}
+            selectOnMount={fresh}
+            onCommit={(budget) => {
+              setInCustom(true)
+              setFresh(false)
+              onCommit(budget)
+            }}
+            onProblem={setProblem}
+            describedBy={problemId}
+          />
+        )}
+        <Dropdown labelledBy={labelId} value={mode} options={modes} onChange={pick} />
+      </div>
+    </SettingRow>
   )
 }
