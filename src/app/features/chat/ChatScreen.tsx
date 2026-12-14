@@ -45,7 +45,8 @@ import { ContextPopover } from './ContextPopover'
 import { withLive } from './contextRows'
 import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
-import { newChatOptionsKey, parseChatOptions } from './chatOptions'
+import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from './chatOptions'
+import { useChatOptions } from './useChatOptions'
 import { useFollowEnd } from './useFollowEnd'
 
 // Text fades in under the title row and out above the composer, where Ember sits.
@@ -110,6 +111,8 @@ function ChatView(): React.JSX.Element {
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick } = useChatModel(chatId)
+  const { options: chatOptions } = useChatOptions(chatId)
+  const modelEffort = shownEffort(useModels().find((entry) => entry.id === model)?.thinking, chatOptions)
   const [customOpen, setCustomOpen] = useState(false)
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
@@ -473,6 +476,7 @@ function ChatView(): React.JSX.Element {
                   <ModelButton
                     model={model}
                     onPick={pick}
+                    effort={modelEffort === null ? undefined : effortLabels[modelEffort]}
                     options={(close) => (
                       <AnswerOptions
                         chatId={chatId}

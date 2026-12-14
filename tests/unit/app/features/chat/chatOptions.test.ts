@@ -4,7 +4,8 @@ import {
   effortFor,
   fromLastOptions,
   parseChatOptions,
-  sameOptions
+  sameOptions,
+  shownEffort
 } from '@app/features/chat/chatOptions'
 
 const valid = { thinking: false, effort: 'high', preset: 'creative', instructions: 'Be brief' }
@@ -116,5 +117,34 @@ describe('effortFor', () => {
     ['none for a model without efforts', [], 'medium', null]
   ] as const)('gives %s', (_name, efforts, want, expected) => {
     expect(effortFor(efforts, want)).toBe(expected)
+  })
+})
+
+describe('shownEffort', () => {
+  const lmh = ['low', 'medium', 'high']
+  it.each([
+    ['no thinking info', undefined, defaultChatOptions, null],
+    ['a toggle model', { mode: 'toggle', efforts: lmh }, defaultChatOptions, 'medium'],
+    [
+      'a toggle model with thinking off',
+      { mode: 'toggle', efforts: lmh },
+      { ...defaultChatOptions, thinking: false },
+      null
+    ],
+    [
+      'an always model with thinking off',
+      { mode: 'always', efforts: lmh },
+      { ...defaultChatOptions, thinking: false },
+      'medium'
+    ],
+    ['a toggle model without efforts', { mode: 'toggle', efforts: [] }, defaultChatOptions, null],
+    [
+      'the nearest level',
+      { mode: 'always', efforts: ['low', 'medium', 'xhigh'] },
+      { ...defaultChatOptions, effort: 'high' },
+      'xhigh'
+    ]
+  ] as const)('gives %s', (_name, thinking, options, expected) => {
+    expect(shownEffort(thinking as never, options)).toBe(expected)
   })
 })
