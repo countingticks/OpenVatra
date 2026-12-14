@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
-import { showHint } from '../../../showHint'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { Repo } from '@app/core/generated'
 import type { DownloadItem } from '@app/core/types'
@@ -329,7 +328,7 @@ describe('Get more models: searching Hugging Face', () => {
     } finally {
       vi.useRealTimers()
     }
-    await within(dialog).findByText('unsloth /')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
   })
 
   it('sends one request for keys typed 100 ms apart', async () => {
@@ -420,7 +419,7 @@ describe('Get more models: searching Hugging Face', () => {
     } finally {
       vi.useRealTimers()
     }
-    await within(dialog).findByText('unsloth /')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
 
     coreHttp.answer('/api/hf/search', {
       repos: [repo({ id: 'meta/Llama-GGUF', owner: 'meta', name: 'Llama-GGUF' })]
@@ -434,7 +433,7 @@ describe('Get more models: searching Hugging Face', () => {
         vi.advanceTimersByTime(400)
       })
       expect(within(dialog).getByText('Searching…')).toBeInTheDocument()
-      expect(within(dialog).queryByText('unsloth /')).not.toBeInTheDocument()
+      expect(within(dialog).queryByText('Qwen3-Coder-GGUF')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -447,7 +446,7 @@ describe('Get more models: searching Hugging Face', () => {
     expect(await within(dialog).findByText(note)).toBeInTheDocument()
 
     fireEvent.submit(await search(dialog, 'qwen'))
-    await within(dialog).findByText('unsloth /')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
 
     expect(within(dialog).getByText(note)).toBeInTheDocument()
   })
@@ -469,13 +468,11 @@ describe('Get more models: searching Hugging Face', () => {
 
       await within(dialog).findByText('Results 1–3')
       expect(within(dialog).getByText('Hugging Face · GGUF only')).toBeInTheDocument()
-      expect(within(dialog).getByText('unsloth /')).toBeInTheDocument()
       expect(within(dialog).getByText('Qwen3-Coder-GGUF')).toBeInTheDocument()
       expect(within(dialog).getAllByText('Code')).toHaveLength(3)
-      expect(within(dialog).getAllByLabelText('1.4M downloads')).toHaveLength(3)
-      expect(within(dialog).getAllByLabelText('230 likes')).toHaveLength(3)
-      expect(within(dialog).getAllByText('3 quants')).toHaveLength(3)
-      expect(within(dialog).getAllByText('2 weeks ago')).toHaveLength(3)
+      expect(
+        within(dialog).getByText('unsloth · 3 quants · 1.4M downloads · 230 likes · 2 weeks ago')
+      ).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -514,7 +511,7 @@ describe('Get more models: searching Hugging Face', () => {
     coreHttp.answer('/api/hf/search', { repos: [repo()] })
     const field = await search(dialog, 'qwen')
     fireEvent.submit(field)
-    await within(dialog).findByText('unsloth /')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
 
     fireEvent.keyDown(field, { key: 'Escape' })
 
@@ -528,7 +525,7 @@ describe('Get more models: searching Hugging Face', () => {
     coreHttp.answer('/api/hf/search', { repos: [repo()] })
     const field = await search(dialog, 'qwen')
     fireEvent.submit(field)
-    await within(dialog).findByText('unsloth /')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
 
     fireEvent.change(field, { target: { value: '' } })
 
@@ -652,12 +649,17 @@ describe('Get more models: pages of results', () => {
     expect(pageParams(coreHttp)).toEqual(['0', '1'])
   })
 
-  it('hints the Files chevron as Files', async () => {
+  it('keeps one repo open at a time', async () => {
     const { dialog } = await firstPage()
-    const files = within(dialog).getByRole('button', { name: 'Files in o/r1' })
+    const first = within(dialog).getByRole('button', { name: 'Files in o/r1' })
+    const second = within(dialog).getByRole('button', { name: 'Files in o/r2' })
+    fireEvent.click(first)
+    expect(first).toHaveAttribute('aria-expanded', 'true')
 
-    expect(files).not.toHaveAttribute('title')
-    expect(await showHint(files)).toHaveTextContent(/^Files$/)
+    fireEvent.click(second)
+
+    expect(second).toHaveAttribute('aria-expanded', 'true')
+    expect(first).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('closes a repo opened on a page after Next and Previous', async () => {

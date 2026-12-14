@@ -88,7 +88,7 @@ async function openRepo(
 }
 
 describe('a Hugging Face repo opened to its quants', () => {
-  it('shows Loading files…, then a line per quant with its size and fit', async () => {
+  it('shows Loading files…, then a line per quant with its size and no fit words', async () => {
     const { dialog, chevron } = await openRepo(
       listing([group(), group({ quant: 'Q8_0', sizeBytes: 8 * GB, fit: 'slower' })])
     )
@@ -99,10 +99,9 @@ describe('a Hugging Face repo opened to its quants', () => {
 
     expect(await within(dialog).findByText('Q4_K_M')).toBeInTheDocument()
     expect(within(dialog).getByText('4.0 GB')).toBeInTheDocument()
-    expect(within(dialog).getByText('Fits')).toBeInTheDocument()
     expect(within(dialog).getByText('Q8_0')).toBeInTheDocument()
     expect(within(dialog).getByText('8.0 GB')).toBeInTheDocument()
-    expect(within(dialog).getByText('Slower')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^(Fits|Slower|Too big)$/)).not.toBeInTheDocument()
   })
 
   it('downloads a quant that fits', async () => {
@@ -172,6 +171,19 @@ describe('a Hugging Face repo opened to its quants', () => {
     )
   })
 
+  it('pauses a running quant', async () => {
+    const { coreHttp, dialog, chevron } = await openRepo(listing([group()]), [item()])
+    fireEvent.click(chevron)
+
+    fireEvent.click(await within(await panel(dialog)).findByRole('button', { name: 'Pause o/r Q4_K_M' }))
+
+    await waitFor(() =>
+      expect(writes(coreHttp)).toEqual([
+        { method: 'POST', path: '/api/downloads/hf%3Ao%2Fr%3AQ4_K_M/pause', body: undefined }
+      ])
+    )
+  })
+
   it('shows Installed when the download is done, without asking for the files again', async () => {
     const { coreHttp, setup, dialog, chevron } = await openRepo(listing([group()]), [item()])
     fireEvent.click(chevron)
@@ -211,7 +223,7 @@ describe('a Hugging Face repo opened to its quants', () => {
     await within(dialog).findByText('Q4_K_M')
 
     fireEvent.click(chevron)
-    expect(within(dialog).queryByText('Q4_K_M')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByText('Q4_K_M')).not.toBeInTheDocument())
     fireEvent.click(chevron)
 
     expect(await within(dialog).findByText('Q4_K_M')).toBeInTheDocument()

@@ -20,6 +20,8 @@ const pagerButton =
  */
 export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
   const [page, setPage] = useState(0)
+  // One repo is open at a time; turning the page closes it.
+  const [openId, setOpenId] = useState<string | null>(null)
   const { currentData: data, isError, error } = useSearchHfQuery({ q: query, sort, page })
   const heading = useRef<HTMLHeadingElement>(null)
   // Focus moves to the header only after a page turn, never on the first answer.
@@ -36,6 +38,7 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
 
   function turn(to: number): void {
     turned.current = true
+    setOpenId(null)
     setPage(to)
   }
 
@@ -62,9 +65,14 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
           </p>
         )
       ) : (
-        <ul className="flex flex-col rounded-lg border border-border">
+        <ul className="flex flex-col">
           {data.repos.map((repo) => (
-            <HfRepoRow key={repo.id} repo={repo} />
+            <HfRepoRow
+              key={repo.id}
+              repo={repo}
+              open={openId === repo.id}
+              onToggle={() => setOpenId(openId === repo.id ? null : repo.id)}
+            />
           ))}
         </ul>
       )}

@@ -1,4 +1,5 @@
 // Words for the Hugging Face search results and for a download's progress line.
+import type { Repo } from '@app/core/generated'
 import type { DownloadItem } from '@app/core/types'
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
@@ -70,4 +71,17 @@ export function resultRange(page: number, count: number): string {
 /** "1 quant", "12 quants". */
 export function quantsLabel(n: number): string {
   return `${n} ${n === 1 ? 'quant' : 'quants'}`
+}
+
+const counted = (n: number, one: string, many: string): string => `${compactCount(n)} ${n === 1 ? one : many}`
+
+/** "unsloth · 26 quants · 1.4M downloads · 2.1K likes · 2 weeks ago": the second line of a result. */
+export function repoFacts(repo: Repo, now: number): string {
+  return [
+    repo.owner,
+    quantsLabel(repo.quants),
+    counted(repo.downloads, 'download', 'downloads'),
+    counted(repo.likes, 'like', 'likes'),
+    updatedAgo(repo.updatedAt, now)
+  ].join(' · ')
 }
