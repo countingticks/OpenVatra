@@ -180,6 +180,10 @@ test('typing searches once after the pause, and Next pages without asking Huggin
   expect(searches()).toBe(before + 1)
 
   // The page fits the dialog, so the arrows are on screen without scrolling.
+  const scrolls = await dialog
+    .locator('[data-scroller]')
+    .evaluate((scroller) => scroller.scrollHeight > scroller.clientHeight)
+  expect(scrolls).toBe(false)
   const next = dialog.getByRole('button', { name: 'Next page' })
   await expect(next).toBeInViewport()
   for (let turn = 0; turn < 5 && (await next.isEnabled()); turn++) await next.click()

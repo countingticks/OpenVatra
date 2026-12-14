@@ -65,7 +65,8 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    // The dialog's content has 24px under it; the pages leave 14px (useListPages), so 10px of it is taken back here.
+    <div className="-mb-2.5 flex flex-col gap-3">
       <form role="search" aria-label="Search Hugging Face" onSubmit={submit}>
         <div className="relative">
           <Search
