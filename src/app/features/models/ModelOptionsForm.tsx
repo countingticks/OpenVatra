@@ -134,6 +134,7 @@ export function ModelOptionsForm({
             // Closing the options forgets that the user was in Custom: a stored 32k reads as 32k when reopened.
             key={`context-${expanded}`}
             value={options?.context}
+            maxContext={model.maxContext}
             auto={model.context?.context ?? fallbackContext}
             onCommit={(context) => onChange(withFields(options, { context }))}
             onDraft={(size) => setTyped(size === undefined ? undefined : { stored, size })}
