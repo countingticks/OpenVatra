@@ -14,9 +14,16 @@ export function RemoveConfirm({
   onKeep: () => void
 }): React.JSX.Element {
   return (
-    <div role="alert" className="flex flex-col gap-2 rounded-md bg-muted/50 p-3 text-sm">
-      <p>Are you sure you want to remove {model.name}?</p>
-      <div className="flex gap-2">
+    <div role="alert" className="flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm">
+      {/* Only the name gives way, so a long one keeps the question and the buttons on one line. */}
+      <p className="flex min-w-0 whitespace-pre">
+        <span className="shrink-0">Are you sure you want to remove </span>
+        <span className="truncate" title={model.id}>
+          {model.name}
+        </span>
+        <span className="shrink-0">?</span>
+      </p>
+      <div className="flex shrink-0 gap-2">
         <Button variant="destructive" size="sm" disabled={removing} onClick={onRemove}>
           Remove it
         </Button>
