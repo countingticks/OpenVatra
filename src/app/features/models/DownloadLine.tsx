@@ -1,5 +1,5 @@
 import { Button } from '@app/ui/button'
-import { downloadPercent, speedProgress } from './hfText'
+import { downloadPercent, downloadText } from './hfText'
 import type { DownloadItem } from '@app/core/types'
 
 interface DownloadLineProps {
@@ -31,11 +31,7 @@ export function DownloadLine({
         />
       )}
       <span role="status" className="min-w-0 flex-1 truncate">
-        {state === 'downloading' && speedProgress(item)}
-        {state === 'queued' && 'Waiting to start…'}
-        {state === 'verifying' && 'Checking the download…'}
-        {state === 'paused' && `Paused · ${speedProgress(item)}`}
-        {state === 'error' && `The download stopped: ${item.error ?? 'something went wrong'}`}
+        {downloadText(item)}
       </span>
       {(state === 'downloading' || state === 'queued') && (
         <Button variant="outline" size="xs" aria-label={`Pause ${name}`} onClick={onPause}>

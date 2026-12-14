@@ -102,7 +102,7 @@ test('a custom context size is passed to llama-server', async () => {
   await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('button', { name: 'Models' }).click()
-  await dialog.getByRole('button', { name: 'Options for tiny' }).click()
+  await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
 
   // The header-only file has no known shape, so the size is the user's number, with the whole model on the GPU.
   await dialog.getByRole('radio', { name: 'Custom' }).click()
@@ -142,7 +142,7 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
   await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('button', { name: 'Models' }).click()
-  await dialog.getByRole('button', { name: 'Options for tiny' }).click()
+  await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
   await dialog.getByRole('radiogroup', { name: 'Faster answers' }).getByRole('radio', { name: 'Off' }).click()
   // The new setting reaches llama-server at the next load.
   await dialog.getByRole('button', { name: 'Unload' }).click()

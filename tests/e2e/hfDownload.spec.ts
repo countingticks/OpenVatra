@@ -134,7 +134,7 @@ test('search → expand → Download → the model is in Installed', async () =>
   await expect(line.getByText('Installed')).toBeVisible({ timeout: 30_000 })
 
   await dialog.getByRole('button', { name: 'Back to Models' }).click()
-  await expect(dialog.getByRole('button', { name: /^Options for .*tiny/i })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /tiny.*Settings$/i })).toBeVisible()
 
   await access(join(modelsDir, 'hf', 'test', 'tiny-GGUF', 'Q4_K_M', fileName))
 })

@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@app/ui/button'
 import {
-  DownloadsCard,
+  DownloadingGroup,
   EmbeddingSelect,
   GetMoreModels,
   GpuSection,
@@ -51,6 +51,8 @@ export function ModelsSection(): React.JSX.Element {
     slide: null
   })
   if (seen.page !== page) setSeen({ page, slide: page === 'more' ? 'right' : 'left' })
+  // Here, not in the list: it stays through a trip to Get more models.
+  const [installedPage, setInstalledPage] = useState(0)
   const moreButton = useRef<HTMLButtonElement>(null)
   // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
   // through the nav leaves focus where it is.
@@ -106,7 +108,6 @@ export function ModelsSection(): React.JSX.Element {
   return (
     <div key="list" className={cn('flex flex-col', slide)}>
       <GpuSection fresh={fresh} />
-      <DownloadsCard />
 
       <div className="pt-4">
         <PathRow
@@ -136,7 +137,9 @@ export function ModelsSection(): React.JSX.Element {
         />
       </SettingRow>
 
-      <div className="pt-5">
+      <DownloadingGroup />
+
+      <div className="pt-7">
         <SettingGroup
           title="Installed"
           action={
@@ -151,7 +154,7 @@ export function ModelsSection(): React.JSX.Element {
             </Button>
           }
         >
-          <InstalledList />
+          <InstalledList page={installedPage} onPage={setInstalledPage} />
         </SettingGroup>
       </div>
 

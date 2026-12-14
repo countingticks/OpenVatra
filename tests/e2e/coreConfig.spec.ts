@@ -34,7 +34,7 @@ test("the unload timer and a model's arguments survive a restart and are not in 
     await hour.click()
     await expect(hour).toBeChecked()
 
-    await dialog.getByRole('button', { name: 'Options for tiny' }).click()
+    await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
     const args = dialog.getByRole('textbox', { name: 'Extra arguments' })
     await args.fill('--temp 0.5')
     // The field saves on blur.
@@ -69,7 +69,7 @@ test("the unload timer and a model's arguments survive a restart and are not in 
       const secondWindow = await second.firstWindow()
       const secondDialog = await openModels(secondWindow)
       await expect(secondDialog.getByRole('radio', { name: '1 hour' })).toBeChecked()
-      await secondDialog.getByRole('button', { name: 'Options for tiny' }).click()
+      await secondDialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
       await expect(secondDialog.getByRole('textbox', { name: 'Extra arguments' })).toHaveValue('--temp 0.5')
     } finally {
       await second.close()
