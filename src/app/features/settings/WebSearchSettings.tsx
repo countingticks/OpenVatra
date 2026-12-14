@@ -12,8 +12,8 @@ import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
-import { SettingGroup } from './SettingGroup'
-import { SettingRow, type RowMessage } from './SettingRow'
+import { SettingGroup } from '@app/ui/SettingGroup'
+import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { updateSearchSettings } from './searchSettings'
 
 type Provider = SearchSettings['provider']

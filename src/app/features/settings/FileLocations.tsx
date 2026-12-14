@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { SettingGroup } from './SettingGroup'
-import { SettingRow, type RowMessage } from './SettingRow'
+import { SettingGroup } from '@app/ui/SettingGroup'
+import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { usePlatform } from '@app/platform/usePlatform'
 import { Button } from '@app/ui/button'
 import type { AppFolder, FileLocations as Locations } from '@shared/ipc'

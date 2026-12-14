@@ -5,7 +5,7 @@ import { DownloadsCard, EmbeddingSelect, GpuCard, VramHeadroom } from '@app/feat
 import { ModelsTabs } from './ModelsTabs'
 import { PathRow } from './PathRow'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
-import { SettingRow } from './SettingRow'
+import { SettingRow } from '@app/ui/SettingRow'
 import { useGetEnginesQuery } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useEngineSettings } from '@app/features/models'

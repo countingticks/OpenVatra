@@ -4,7 +4,7 @@ import { useAppDispatch } from '@app/store/hooks'
 import { InstructionsField } from '@app/ui/InstructionsField'
 import { Label } from '@app/ui/label'
 import { updateChatInstructions } from './chatSettings'
-import { SettingGroup } from './SettingGroup'
+import { SettingGroup } from '@app/ui/SettingGroup'
 import { WebSearchSettings } from './WebSearchSettings'
 
 /** The Chat settings: instructions added to every chat, saved when the box is left. */
