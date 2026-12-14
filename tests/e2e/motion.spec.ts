@@ -5,6 +5,13 @@ let app: ElectronApplication
 let mainWindow: Page
 let userDataDir: string
 
+async function chooseMotion(name: 'System' | 'On' | 'Off'): Promise<void> {
+  await mainWindow.getByRole('combobox', { name: 'Animations' }).click()
+  await mainWindow.getByRole('option', { name, exact: true }).click()
+  // The list is closed before the next key press, so an Escape reaches the dialog, not the list.
+  await expect(mainWindow.getByRole('listbox')).toHaveCount(0)
+}
+
 test.beforeAll(async () => {
   userDataDir = await createUserDataDir()
   app = await electron.launch({ args: appArgs(userDataDir) })
@@ -33,7 +40,7 @@ const widthSoonAfterToggle = (): Promise<number> =>
 test('Animations Off: the sidebar closes and opens at once, without sliding', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
-  await settings.getByRole('radiogroup', { name: 'Animations' }).getByRole('radio', { name: 'Off' }).click()
+  await chooseMotion('Off')
   await expect(mainWindow.locator('html')).toHaveAttribute('data-motion', 'reduce')
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
@@ -45,7 +52,7 @@ test('Animations Off: the sidebar closes and opens at once, without sliding', as
 test('Animations On: the sidebar slides (60 ms in, it is still on its way)', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
-  await settings.getByRole('radiogroup', { name: 'Animations' }).getByRole('radio', { name: 'On' }).click()
+  await chooseMotion('On')
   await expect(mainWindow.locator('html')).toHaveAttribute('data-motion', 'full')
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
@@ -58,10 +65,7 @@ test('Animations On: the sidebar slides (60 ms in, it is still on its way)', asy
 test('System with Windows asking for less motion: Settings opens without animating', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
-  await settings
-    .getByRole('radiogroup', { name: 'Animations' })
-    .getByRole('radio', { name: 'System' })
-    .click()
+  await chooseMotion('System')
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
 

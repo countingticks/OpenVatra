@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { FileLocations } from './FileLocations'
-import { SegmentedControl } from '@app/ui/SegmentedControl'
+import { Dropdown } from '@app/ui/Dropdown'
+import { SettingGroup } from './SettingGroup'
 import { SettingRow } from './SettingRow'
 import { Switch } from '@app/ui/switch'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -20,11 +21,6 @@ const motionOptions = [
   { value: 'off', label: 'Off' }
 ] as const
 
-const closeOptions = [
-  { value: 'tray', label: 'Keep in tray' },
-  { value: 'quit', label: 'Quit' }
-] as const
-
 /** The General settings: one row per setting, saved as soon as it changes. */
 export function GeneralSection(): React.JSX.Element {
   const settings = useAppSelector(selectSettings)
@@ -33,62 +29,64 @@ export function GeneralSection(): React.JSX.Element {
   const change = (patch: SettingsPatch): void => {
     dispatch(settingsChanged(patch))
   }
-  const ids = { theme: useId(), motion: useId(), startup: useId(), startupHint: useId(), close: useId() }
+  const ids = {
+    theme: useId(),
+    motion: useId(),
+    startup: useId(),
+    startupHint: useId(),
+    close: useId(),
+    closeHint: useId()
+  }
 
   return (
     <div className="flex flex-col">
-      <SettingRow
-        label="Theme"
-        hint="System follows the light or dark mode set in Windows."
-        labelId={ids.theme}
-      >
-        <SegmentedControl
-          labelledBy={ids.theme}
-          value={settings.theme}
-          options={themeOptions}
-          onChange={(theme) => change({ theme })}
-        />
-      </SettingRow>
+      <SettingGroup>
+        <SettingRow label="Theme" labelId={ids.theme}>
+          <Dropdown
+            labelledBy={ids.theme}
+            value={settings.theme}
+            options={themeOptions}
+            onChange={(theme) => change({ theme })}
+          />
+        </SettingRow>
 
-      <SettingRow
-        label="Animations"
-        hint="Motion and effects in the app. System follows Windows."
-        labelId={ids.motion}
-      >
-        <SegmentedControl
-          labelledBy={ids.motion}
-          value={settings.motion}
-          options={motionOptions}
-          onChange={(motion) => change({ motion })}
-        />
-      </SettingRow>
+        <SettingRow label="Animations" labelId={ids.motion}>
+          <Dropdown
+            labelledBy={ids.motion}
+            value={settings.motion}
+            options={motionOptions}
+            onChange={(motion) => change({ motion })}
+          />
+        </SettingRow>
 
-      <SettingRow
-        label="Start with Windows"
-        hint="Starts in the tray when you sign in. Works in the installed app."
-        controlId={ids.startup}
-        hintId={ids.startupHint}
-      >
-        <Switch
-          id={ids.startup}
-          aria-describedby={ids.startupHint}
-          checked={settings.startWithWindows}
-          onCheckedChange={(checked) => change({ startWithWindows: checked })}
-        />
-      </SettingRow>
+        <SettingRow
+          label="Start with Windows"
+          hint="Starts in the tray"
+          controlId={ids.startup}
+          hintId={ids.startupHint}
+        >
+          <Switch
+            id={ids.startup}
+            aria-describedby={ids.startupHint}
+            checked={settings.startWithWindows}
+            onCheckedChange={(checked) => change({ startWithWindows: checked })}
+          />
+        </SettingRow>
 
-      <SettingRow
-        label="When I close the window"
-        hint="Keep running in the tray, or quit OpenVatra."
-        labelId={ids.close}
-      >
-        <SegmentedControl
-          labelledBy={ids.close}
-          value={settings.closeAction}
-          options={closeOptions}
-          onChange={(closeAction) => change({ closeAction })}
-        />
-      </SettingRow>
+        <SettingRow
+          label="Keep running when closed"
+          hint="Stays in the tray"
+          controlId={ids.close}
+          hintId={ids.closeHint}
+        >
+          <Switch
+            id={ids.close}
+            aria-describedby={ids.closeHint}
+            checked={settings.closeAction === 'tray'}
+            onCheckedChange={(checked) => change({ closeAction: checked ? 'tray' : 'quit' })}
+          />
+        </SettingRow>
+      </SettingGroup>
 
       {files && <FileLocations />}
     </div>

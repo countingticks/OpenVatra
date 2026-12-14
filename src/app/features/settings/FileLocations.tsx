@@ -1,26 +1,51 @@
 import { useEffect, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { SettingGroup } from './SettingGroup'
+import { SettingRow, type RowMessage } from './SettingRow'
 import { usePlatform } from '@app/platform/usePlatform'
 import { Button } from '@app/ui/button'
 import type { AppFolder, FileLocations as Locations } from '@shared/ipc'
 
-const rows: { folder: AppFolder; label: string; path: (locations: Locations) => string }[] = [
-  { folder: 'settings', label: 'Settings file', path: (locations) => locations.settingsFile },
-  { folder: 'logs', label: 'Logs', path: (locations) => locations.logsFolder }
+const rows: {
+  folder: AppFolder
+  label: string
+  buttonName: string
+  path: (locations: Locations) => string
+}[] = [
+  {
+    folder: 'settings',
+    label: 'Settings',
+    buttonName: 'Open the settings file folder',
+    path: (locations) => locations.settingsFile
+  },
+  {
+    folder: 'logs',
+    label: 'Logs',
+    buttonName: 'Open the logs folder',
+    path: (locations) => locations.logsFolder
+  }
 ]
+
+const unreadable: RowMessage = {
+  text: 'The file locations could not be read.',
+  role: 'alert',
+  tone: 'destructive'
+}
+const notOpened: RowMessage = { text: 'That folder could not be opened.', role: 'alert', tone: 'destructive' }
 
 /** Where OpenVatra keeps its files, e.g. to attach the log to a bug report. Main decides the paths. */
 export function FileLocations(): React.JSX.Element {
   const { files } = usePlatform()
   const [locations, setLocations] = useState<Locations>()
-  const [problem, setProblem] = useState<string>()
+  const [unread, setUnread] = useState(false)
+  // The folder that failed to open, until the next press of either button.
+  const [failed, setFailed] = useState<AppFolder>()
 
   useEffect(() => {
     let current = true
     files
       ?.locations()
       .then((found) => current && setLocations(found))
-      .catch(() => current && setProblem('The file locations could not be read.'))
+      .catch(() => current && setUnread(true))
     // Ignore an answer that arrives after the page is gone.
     return () => {
       current = false
@@ -28,43 +53,39 @@ export function FileLocations(): React.JSX.Element {
   }, [files])
 
   async function open(folder: AppFolder): Promise<void> {
-    setProblem(undefined)
+    setFailed(undefined)
     try {
       await files?.openFolder(folder)
     } catch {
-      setProblem('That folder could not be opened.')
+      setFailed(folder)
     }
   }
 
   return (
-    <div className="flex flex-col gap-2.5 py-4">
-      <span className="text-sm font-medium">File locations</span>
-      <dl className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <div key={row.folder} className="flex items-center justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-[12.5px] text-muted-foreground">{row.label}</dt>
-              <dd className="font-mono text-xs break-all select-text">
-                {locations ? row.path(locations) : '…'}
-              </dd>
-            </div>
+    <SettingGroup title="Files">
+      {rows.map((row) => {
+        // The read error sits on the first row only; a failed open replaces it there.
+        const message =
+          failed === row.folder ? notOpened : unread && row.folder === 'settings' ? unreadable : undefined
+        return (
+          <SettingRow
+            key={row.folder}
+            label={row.label}
+            path
+            hint={locations ? row.path(locations) : unread ? undefined : '…'}
+            message={message}
+          >
             <Button
               variant="outline"
               size="sm"
-              aria-label={`Open the ${row.label.toLowerCase()} folder`}
+              aria-label={row.buttonName}
               onClick={() => void open(row.folder)}
             >
-              <FolderOpen aria-hidden />
               Open folder
             </Button>
-          </div>
-        ))}
-      </dl>
-      {problem && (
-        <p role="alert" className="text-destructive">
-          {problem}
-        </p>
-      )}
-    </div>
+          </SettingRow>
+        )
+      })}
+    </SettingGroup>
   )
 }

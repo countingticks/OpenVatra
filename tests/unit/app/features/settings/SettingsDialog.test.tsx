@@ -6,7 +6,18 @@ import { showHint } from '../../../showHint'
 
 const gear = (): HTMLElement => screen.getByRole('button', { name: 'Settings' })
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Settings' })
-const group = (name: string): HTMLElement => within(dialog()).getByRole('radiogroup', { name })
+const picker = (name: string): HTMLElement => within(dialog()).getByRole('combobox', { name })
+
+async function choose(name: string, option: string): Promise<void> {
+  fireEvent.click(picker(name))
+  // Base UI's Select picks on the whole pointer sequence, not on click alone; its list is outside the dialog.
+  const item = await screen.findByRole('option', { name: option })
+  fireEvent.pointerDown(item)
+  fireEvent.mouseDown(item)
+  fireEvent.pointerUp(item)
+  fireEvent.mouseUp(item)
+  fireEvent.click(item)
+}
 
 async function openSettings(): Promise<HTMLElement> {
   fireEvent.click(gear())
@@ -118,20 +129,20 @@ describe('Settings dialog', () => {
       renderWithStore(<Shell />, { theme: 'light' })
       await openSettings()
 
-      const names = within(group('Theme'))
-        .getAllByRole('radio')
-        .map((radio) => radio.textContent)
-      expect(names).toEqual(['System', 'Light', 'Dark'])
-      expect(within(group('Theme')).getByRole('radio', { name: 'Light' })).toBeChecked()
+      expect(picker('Theme')).toHaveTextContent('Light')
+      fireEvent.click(picker('Theme'))
+      const options = await screen.findAllByRole('option')
+      expect(options.map((option) => option.textContent)).toEqual(['System', 'Light', 'Dark'])
+      expect(screen.getByRole('option', { name: 'Light' })).toHaveAttribute('aria-selected', 'true')
     })
 
     it('saves the theme the user picks', async () => {
       const { saveSettings } = renderWithStore(<Shell />)
       await openSettings()
 
-      fireEvent.click(within(group('Theme')).getByRole('radio', { name: 'Dark' }))
+      await choose('Theme', 'Dark')
 
-      await waitFor(() => expect(within(group('Theme')).getByRole('radio', { name: 'Dark' })).toBeChecked())
+      await waitFor(() => expect(picker('Theme')).toHaveTextContent('Dark'))
       await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ theme: 'dark' }))
     })
   })
@@ -141,7 +152,7 @@ describe('Settings dialog', () => {
       renderWithStore(<Shell />)
       await openSettings()
 
-      expect(within(group('Animations')).getByRole('radio', { name: 'System' })).toBeChecked()
+      expect(picker('Animations')).toHaveTextContent('System')
     })
 
     it('Off saves the choice and turns motion off for the whole app at once', async () => {
@@ -149,7 +160,7 @@ describe('Settings dialog', () => {
       await openSettings()
       expect(document.documentElement).toHaveAttribute('data-motion', 'full')
 
-      fireEvent.click(within(group('Animations')).getByRole('radio', { name: 'Off' }))
+      await choose('Animations', 'Off')
 
       await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ motion: 'off' }))
       await waitFor(() => expect(document.documentElement).toHaveAttribute('data-motion', 'reduce'))
@@ -176,25 +187,37 @@ describe('Settings dialog', () => {
     })
   })
 
-  describe('When I close the window', () => {
-    it('keeps running in the tray by default, and saves the choice to quit', async () => {
+  describe('Keep running when closed', () => {
+    it('is on by default, explained by its hint, and saves the choice to quit', async () => {
       const { saveSettings } = renderWithStore(<Shell />)
       await openSettings()
-      const close = group('When I close the window')
+      const toggle = within(dialog()).getByRole('switch', { name: 'Keep running when closed' })
 
-      expect(within(close).getByRole('radio', { name: 'Keep in tray' })).toBeChecked()
-      fireEvent.click(within(close).getByRole('radio', { name: 'Quit' }))
+      expect(toggle).toBeChecked()
+      expect(toggle).toHaveAccessibleDescription('Stays in the tray')
+      fireEvent.click(toggle)
 
       await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ closeAction: 'quit' }))
     })
+
+    it('is off when the app quits on close, and saves the choice to stay in the tray', async () => {
+      const { saveSettings } = renderWithStore(<Shell />, { closeAction: 'quit' })
+      await openSettings()
+      const toggle = within(dialog()).getByRole('switch', { name: 'Keep running when closed' })
+
+      expect(toggle).not.toBeChecked()
+      fireEvent.click(toggle)
+
+      await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ closeAction: 'tray' }))
+    })
   })
 
-  describe('File locations', () => {
+  describe('Files', () => {
     it('are not shown on a host without files', async () => {
       renderWithStore(<Shell />, {}, { omit: ['files'] })
       await openSettings()
 
-      expect(within(dialog()).queryByText('File locations')).toBeNull()
+      expect(within(dialog()).queryByRole('heading', { name: 'Files' })).toBeNull()
       expect(within(dialog()).queryByText(exampleLocations.settingsFile)).toBeNull()
     })
 
@@ -216,14 +239,35 @@ describe('Settings dialog', () => {
       await vi.waitFor(() => expect(openFolder.mock.calls).toEqual([['settings'], ['logs']]))
     })
 
-    it('says so when a folder cannot be opened', async () => {
+    it('says so in place of the path when a folder cannot be opened, until the next press', async () => {
       const { openFolder } = renderWithStore(<Shell />)
       openFolder.mockRejectedValueOnce(new Error('gone'))
       await openSettings()
+      await within(dialog()).findByText(exampleLocations.logsFolder)
 
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Open the logs folder' }))
 
-      expect(await within(dialog()).findByRole('alert')).toHaveTextContent('could not be opened')
+      expect(await within(dialog()).findByRole('alert')).toHaveTextContent('That folder could not be opened.')
+      expect(within(dialog()).queryByText(exampleLocations.logsFolder)).toBeNull()
+      expect(within(dialog()).getByText(exampleLocations.settingsFile)).toBeInTheDocument()
+
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Open the logs folder' }))
+
+      expect(await within(dialog()).findByText(exampleLocations.logsFolder)).toBeInTheDocument()
+      expect(within(dialog()).queryByRole('alert')).toBeNull()
+    })
+
+    it('says so once when the locations cannot be read, and the buttons still work', async () => {
+      const { platform, openFolder } = renderWithStore(<Shell />)
+      platform.files.locations.mockRejectedValueOnce(new Error('gone'))
+      await openSettings()
+
+      expect(await within(dialog()).findByRole('alert')).toHaveTextContent(
+        'The file locations could not be read.'
+      )
+      expect(within(dialog()).getAllByRole('alert')).toHaveLength(1)
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Open the logs folder' }))
+      await vi.waitFor(() => expect(openFolder).toHaveBeenCalledWith('logs'))
     })
   })
 })
