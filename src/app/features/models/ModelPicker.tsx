@@ -45,7 +45,7 @@ function PickerOption({
         {...description}
         onClick={() => void pick()}
         className={cn(
-          'relative flex h-[30px] w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          'relative flex h-[30px] w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left hover:bg-accent focus-visible:bg-focus-fill focus-visible:outline-hidden',
           selected && 'bg-accent'
         )}
       >
@@ -106,7 +106,12 @@ export function ModelPicker({
         </div>
       )}
       <div role="separator" className="h-px bg-border" />
-      <Button variant="ghost" size="sm" className="justify-start" onClick={onManage}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-start focus-visible:border-transparent focus-visible:bg-focus-fill focus-visible:ring-0 focus-visible:transition-none dark:focus-visible:bg-focus-fill"
+        onClick={onManage}
+      >
         Manage models…
       </Button>
     </>
