@@ -65,15 +65,15 @@ async function openDialog(
 }
 
 describe('Get more models', () => {
-  it('lists each model with tags, size, fit and the Recommended mark, and downloads one', async () => {
+  it('lists each model with tags, size and the Recommended mark, with no fit words, and downloads one', async () => {
     const { coreHttp, dialog } = await openDialog(catalog(qwen, huge, full, have))
 
     await within(dialog).findByText('Qwen3 8B')
     expect(within(dialog).getByText('Recommended')).toBeInTheDocument()
     expect(within(dialog).getByText('Large')).toBeInTheDocument()
-    expect(within(dialog).getAllByText('Fits')).toHaveLength(2)
     expect(within(dialog).getByText('5.0 GB')).toBeInTheDocument()
-    expect(within(dialog).getByText('Slower')).toBeInTheDocument()
+    expect(within(dialog).getByText('Installed')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^(Fits|Slower|Too big)$/)).not.toBeInTheDocument()
     expect(within(dialog).queryByText(/Good all-round answers/)).not.toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Download Qwen3 8B' }))
@@ -137,7 +137,10 @@ describe('Get more models', () => {
       }
     ])
 
-    expect(await within(await panel(dialog)).findByText('2.1 of 5.0 GB · 38 MB/s')).toBeInTheDocument()
+    expect(await within(await panel(dialog)).findByText('42%')).toHaveAttribute(
+      'title',
+      '2.1 of 5.0 GB · 38 MB/s'
+    )
     expect(
       within(await panel(dialog)).getByRole('progressbar', { name: 'Download progress' })
     ).toBeInTheDocument()
@@ -154,12 +157,12 @@ describe('Get more models', () => {
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'downloading', bytes: 1 * GB, total: 5 * GB, speed: 0 }
     ])
 
-    await within(await panel(dialog)).findByText('1.0 of 5.0 GB')
+    await within(await panel(dialog)).findByText('20%')
     // A queue that starts paused opens the resume dialog; a download that pauses in this run does not.
     setup.emitDownloads([
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'paused', bytes: 1 * GB, total: 5 * GB, speed: 0 }
     ])
-    expect(await within(await panel(dialog)).findByText('Paused · 1.0 of 5.0 GB')).toBeInTheDocument()
+    expect(await within(await panel(dialog)).findByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
     expect(
       await within(await panel(dialog)).findByRole('button', { name: 'Resume Qwen3 8B' })
     ).toBeInTheDocument()
@@ -168,7 +171,7 @@ describe('Get more models', () => {
     setup.emitDownloads([
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'verifying', bytes: 5 * GB, total: 5 * GB, speed: 0 }
     ])
-    expect(await within(await panel(dialog)).findByText('Checking the download…')).toBeInTheDocument()
+    expect(await within(await panel(dialog)).findByText('Checking…')).toBeInTheDocument()
     expect(
       within(await panel(dialog)).queryByRole('button', { name: 'Resume Qwen3 8B' })
     ).not.toBeInTheDocument()
@@ -182,7 +185,7 @@ describe('Get more models', () => {
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'downloading', bytes: 1 * GB, total: 5 * GB, speed: 0 }
     ])
 
-    expect(await within(await panel(dialog)).findByText('1.0 of 5.0 GB')).toBeInTheDocument()
+    expect(await within(await panel(dialog)).findByText('20%')).toBeInTheDocument()
     fireEvent.click(within(await panel(dialog)).getByRole('button', { name: 'Cancel Qwen3 8B' }))
     await waitFor(() =>
       expect(writes(coreHttp)).toEqual([
@@ -195,7 +198,7 @@ describe('Get more models', () => {
     const { coreHttp, setup, dialog } = await openDialog(catalog(qwen), [
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'downloading', bytes: 1 * GB, total: 5 * GB, speed: 0 }
     ])
-    await within(await panel(dialog)).findByText('1.0 of 5.0 GB')
+    await within(await panel(dialog)).findByText('20%')
 
     setup.emitDownloads([
       { id: qwen.id, name: 'qwen3-8b.gguf', state: 'paused', bytes: 1 * GB, total: 5 * GB, speed: 0 }
@@ -207,6 +210,58 @@ describe('Get more models', () => {
         { method: 'POST', path: '/api/downloads/qwen3-8b/resume', body: undefined }
       ])
     )
+  })
+
+  it('shows Waiting… with Pause and Cancel for a queued row', async () => {
+    const { dialog } = await openDialog(catalog(qwen), [
+      { id: qwen.id, name: 'qwen3-8b.gguf', state: 'queued', bytes: 0, total: 5 * GB, speed: 0 }
+    ])
+
+    expect(await within(await panel(dialog)).findByText('Waiting…')).toBeInTheDocument()
+    expect(within(await panel(dialog)).getByRole('button', { name: 'Pause Qwen3 8B' })).toBeInTheDocument()
+    expect(within(await panel(dialog)).getByRole('button', { name: 'Cancel Qwen3 8B' })).toBeInTheDocument()
+  })
+
+  it('says Stopped with the reason for a download that failed, and Try again resumes it', async () => {
+    const { coreHttp, setup, dialog } = await openDialog(catalog(qwen), [
+      { id: qwen.id, name: 'qwen3-8b.gguf', state: 'downloading', bytes: 1 * GB, total: 5 * GB, speed: 0 }
+    ])
+    await within(await panel(dialog)).findByText('20%')
+
+    setup.emitDownloads([
+      {
+        id: qwen.id,
+        name: 'qwen3-8b.gguf',
+        state: 'error',
+        bytes: 1 * GB,
+        total: 5 * GB,
+        speed: 0,
+        error: 'disk full'
+      }
+    ])
+
+    expect(await within(await panel(dialog)).findByText('Stopped')).toBeInTheDocument()
+    expect(within(await panel(dialog)).getByRole('alert')).toHaveTextContent(
+      'The download stopped: disk full'
+    )
+    fireEvent.click(within(await panel(dialog)).getByRole('button', { name: 'Resume Qwen3 8B' }))
+    await waitFor(() =>
+      expect(writes(coreHttp)).toEqual([
+        { method: 'POST', path: '/api/downloads/qwen3-8b/resume', body: undefined }
+      ])
+    )
+  })
+
+  it('closes the question on Not now, downloads nothing and gives the focus back to Download', async () => {
+    const { coreHttp, dialog } = await openDialog(catalog(qwen, huge))
+
+    const download = await within(dialog).findByRole('button', { name: 'Download Big 70B' })
+    fireEvent.click(download)
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Not now' }))
+
+    expect(writes(coreHttp)).toEqual([])
+    await waitFor(() => expect(download).toHaveFocus())
+    await waitFor(() => expect(within(dialog).queryByText(/too big for your PC/)).not.toBeInTheDocument())
   })
 
   it("opens Settings on the Get more models page from the welcome card's See other models", async () => {

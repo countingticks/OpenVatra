@@ -127,7 +127,7 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
             <h3 className="text-[13px] font-medium text-foreground">Suggested</h3>
             <span>Picked to fit this PC</span>
           </div>
-          <ul className="flex flex-col rounded-lg border border-border">
+          <ul className="flex flex-col">
             {catalog.entries.map((entry) => (
               <SuggestedRow
                 key={entry.id}
