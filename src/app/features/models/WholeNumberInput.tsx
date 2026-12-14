@@ -1,5 +1,4 @@
-import { useId, useState } from 'react'
-import { parseWhole } from './modelText'
+import { useEffect, useRef, useState } from 'react'
 
 interface WholeNumberInputProps {
   /** The box's accessible name. */
@@ -9,16 +8,23 @@ interface WholeNumberInputProps {
   initial: number
   min: number
   max: number
-  /** Numbers the box offers as it is typed in; no list without them. */
-  suggestions?: readonly number[]
+  /** The unit after the box, e.g. "tokens". */
+  unit: string
+  /** Start focused with the number selected. */
+  selectOnMount?: boolean
   onCommit: (next: number) => void
-  /** Called as the box changes, with the typed number when it is valid, so a hint can follow before it is saved. */
+  /** Called as the box changes, with the typed number when it is valid, so a note can follow before it is saved. */
   onDraft?: (next: number | undefined) => void
+  /** "At least 2,048" when a commit is refused, undefined when that no longer holds; the user of the box shows it. */
+  onProblem?: (problem: string | undefined) => void
+  /** The id of the element that shows the problem. */
+  describedBy?: string
 }
 
 /**
  * A box for a whole number inside a range, saved when it commits (blur when changed, or Enter), so typing "4096" does
- * not save "4" first. Escape undoes the typing without closing the dialog.
+ * not save "4" first. It takes digits only, stops at its maximum, and Escape undoes the typing without closing the
+ * dialog.
  */
 export function WholeNumberInput({
   label,
@@ -26,38 +32,61 @@ export function WholeNumberInput({
   initial,
   min,
   max,
-  suggestions,
+  unit,
+  selectOnMount,
   onCommit,
-  onDraft
+  onDraft,
+  onProblem,
+  describedBy
 }: WholeNumberInputProps): React.JSX.Element {
   const [draft, setDraft] = useState(String(initial))
   const [invalid, setInvalid] = useState(false)
-  const inputId = useId()
-  const listId = `${inputId}-sizes`
-  const messageId = `${inputId}-message`
+  const input = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!selectOnMount) return
+    input.current?.focus()
+    input.current?.select()
+  }, [selectOnMount])
 
   function change(text: string): void {
-    setDraft(text)
+    const trimmed = text.trim()
+    // Anything but digits is refused whole, so a pasted "1,024" changes nothing.
+    if (!/^\d*$/.test(trimmed)) return
+    const capped = trimmed !== '' && Number(trimmed) > max ? String(max) : trimmed
+    setDraft(capped)
     setInvalid(false)
-    onDraft?.(parseWhole(text, min, max))
+    onProblem?.(undefined)
+    const size = capped === '' ? undefined : Number(capped)
+    onDraft?.(size !== undefined && size >= min ? size : undefined)
   }
 
   /** Leaving the box untouched saves nothing; Enter saves what is shown. */
   function commit(explicit: boolean): void {
-    const size = parseWhole(draft, min, max)
-    setInvalid(size === undefined)
-    if (size === undefined || size === stored) return
+    if (draft === '') {
+      setDraft(String(initial))
+      setInvalid(false)
+      onProblem?.(undefined)
+      onDraft?.(initial)
+      return
+    }
+    const size = Number(draft)
+    if (size < min) {
+      setInvalid(true)
+      onProblem?.(`At least ${min.toLocaleString('en-US')}`)
+      return
+    }
+    if (size === stored) return
     if (explicit || String(size) !== String(initial)) onCommit(size)
   }
 
   return (
-    <>
+    <span className="inline-flex items-center gap-2">
       <input
-        id={inputId}
+        ref={input}
         type="text"
         inputMode="numeric"
         aria-label={label}
-        list={suggestions ? listId : undefined}
         value={draft}
         onChange={(event) => change(event.target.value)}
         onBlur={() => commit(false)}
@@ -66,25 +95,17 @@ export function WholeNumberInput({
           if (event.key === 'Escape') {
             // The dialog would close on Escape; here it only undoes the typing.
             event.stopPropagation()
-            change(String(initial))
+            setDraft(String(initial))
+            setInvalid(false)
+            onProblem?.(undefined)
+            onDraft?.(initial)
           }
         }}
         aria-invalid={invalid ? true : undefined}
-        aria-describedby={invalid ? messageId : undefined}
-        className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none aria-invalid:border-destructive"
+        aria-describedby={invalid ? describedBy : undefined}
+        className="h-8 max-w-[120px] min-w-[74px] rounded-md border border-input bg-transparent px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content aria-invalid:border-destructive"
       />
-      {suggestions && (
-        <datalist id={listId}>
-          {suggestions.map((size) => (
-            <option key={size} value={size} />
-          ))}
-        </datalist>
-      )}
-      {invalid && (
-        <p id={messageId} className="text-xs text-destructive">
-          A whole number from {min} to {max}.
-        </p>
-      )}
-    </>
+      <span className="text-[12.5px] text-muted-foreground">{unit}</span>
+    </span>
   )
 }

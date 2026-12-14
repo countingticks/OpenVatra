@@ -34,6 +34,8 @@ function modeOf(value: number | null | undefined): Mode {
  */
 export function ThinkingBudgetField({ value, onCommit }: ThinkingBudgetFieldProps): React.JSX.Element {
   const labelId = useId()
+  const problemId = useId()
+  const [problem, setProblem] = useState<string>()
   const [inCustom, setInCustom] = useState(false)
   const stored = typeof value === 'number' ? value : undefined
   const mode = inCustom ? 'custom' : modeOf(value)
@@ -60,13 +62,21 @@ export function ThinkingBudgetField({ value, onCommit }: ThinkingBudgetFieldProp
           label="Thinking budget in tokens"
           min={0}
           max={budgetMax}
+          unit="tokens"
           stored={stored}
           initial={stored ?? customStart}
           onCommit={(budget) => {
             setInCustom(true)
             onCommit(budget)
           }}
+          onProblem={setProblem}
+          describedBy={problemId}
         />
+      )}
+      {problem && (
+        <p id={problemId} role="alert" className="text-xs text-destructive">
+          {problem}
+        </p>
       )}
       <p className="text-xs text-muted-foreground">
         How many tokens the model may think before it has to answer. Counts from the next answer, with no

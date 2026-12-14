@@ -479,7 +479,7 @@ describe('the installed list', () => {
       fireEvent.keyDown(input, { key: 'Enter' })
 
       expect(input).toHaveAttribute('aria-invalid', 'true')
-      expect(input).toHaveAccessibleDescription('A whole number from 2048 to 1048576.')
+      expect(input).toHaveAccessibleDescription('At least 2,048')
       expect(putValues(coreHttp)).toEqual([])
 
       fireEvent.keyDown(input, { key: 'Escape' })
@@ -502,18 +502,15 @@ describe('the installed list', () => {
         ).toEqual(['Auto', '16k', '32k', 'Custom'])
       })
 
-      it('refuses a custom size past it and accepts the maximum itself', async () => {
+      it('a custom size past it becomes the maximum', async () => {
         const { coreHttp, group } = await openOptionsOf(withMax(40960))
         fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
         const input = await within(group).findByLabelText('Context size in tokens')
 
         fireEvent.change(input, { target: { value: '99999' } })
+        expect(input).toHaveValue('40960')
         fireEvent.keyDown(input, { key: 'Enter' })
 
-        expect(input).toHaveAccessibleDescription('A whole number from 2048 to 40960.')
-        expect(putValues(coreHttp)).toEqual([])
-        fireEvent.change(input, { target: { value: '40960' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
         await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
         expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { context: 40960 } })
       })
@@ -554,19 +551,6 @@ describe('the installed list', () => {
         fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
 
         expect(await within(group).findByLabelText('Context size in tokens')).toHaveValue('8192')
-      })
-
-      it('suggests only the sizes up to it', async () => {
-        const { group } = await openOptionsOf(withMax(40960))
-        fireEvent.click(within(group).getByRole('radio', { name: 'Custom' }))
-
-        const input = await within(group).findByLabelText('Context size in tokens')
-        const list = document.getElementById(input.getAttribute('list') ?? '')
-        expect([...(list?.querySelectorAll('option') ?? [])].map((option) => option.value)).toEqual([
-          '8192',
-          '16384',
-          '32768'
-        ])
       })
     })
 
@@ -812,7 +796,7 @@ describe('the installed list', () => {
       expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 0 } })
     })
 
-    it('explains a number out of range and saves nothing', async () => {
+    it('40000 becomes 32768 and is saved', async () => {
       const { coreHttp, group } = await openOptionsOf(thinker('toggle'))
 
       fireEvent.click(within(budgetGroup(group)).getByRole('radio', { name: 'Custom' }))
@@ -820,8 +804,9 @@ describe('the installed list', () => {
       fireEvent.change(input, { target: { value: '40000' } })
       fireEvent.keyDown(input, { key: 'Enter' })
 
-      expect(input).toHaveAccessibleDescription('A whole number from 0 to 32768.')
-      expect(putValues(coreHttp)).toEqual([])
+      expect(input).toHaveValue('32768')
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { thinkingBudget: 32768 } })
     })
 
     it('shows a stored number that is no preset as Custom with that number', async () => {

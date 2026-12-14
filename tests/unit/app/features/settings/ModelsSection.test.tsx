@@ -450,15 +450,16 @@ describe('VRAM to keep free', () => {
     expect(putValues(coreHttp)[2]?.vramHeadroomMiB).toBe(0)
   })
 
-  it('explains a number out of range and saves nothing', async () => {
+  it('9000 becomes 8192 and is saved', async () => {
     const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
     const input = await screen.findByRole('textbox', { name: boxName })
 
     fireEvent.change(input, { target: { value: '9000' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(input).toHaveAccessibleDescription('A whole number from 0 to 8192.')
-    expect(putValues(coreHttp)).toEqual([])
+    expect(input).toHaveValue('8192')
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+    expect(putValues(coreHttp)[0]).toMatchObject({ vramHeadroomMiB: 8192 })
   })
 
   it("shows core's message when it refuses the save", async () => {

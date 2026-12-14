@@ -4,7 +4,6 @@ import { contextMin } from './modelText'
 import { WholeNumberInput } from './WholeNumberInput'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
 
-const suggestionSizes = [8192, 16384, 32768, 65536, 131072, 262144]
 const presetLabels: Record<number, string> = { 16384: '16k', 32768: '32k', 65536: '64k' }
 type Mode = string
 
@@ -39,6 +38,8 @@ export function ContextField({
   onDraft
 }: ContextFieldProps): React.JSX.Element {
   const labelId = useId()
+  const problemId = useId()
+  const [problem, setProblem] = useState<string>()
   const [inCustom, setInCustom] = useState(false)
   const stored = typeof value === 'number' ? value : undefined
   const limits = useMemo(() => contextOptions(maxContext), [maxContext])
@@ -79,7 +80,7 @@ export function ContextField({
           label="Context size in tokens"
           min={contextMin}
           max={limits.limit}
-          suggestions={suggestionSizes.filter((size) => size <= limits.limit)}
+          unit="tokens"
           stored={shown}
           initial={shown ?? Math.min(auto, limits.limit)}
           onCommit={(size) => {
@@ -87,7 +88,14 @@ export function ContextField({
             onCommit(size)
           }}
           onDraft={onDraft}
+          onProblem={setProblem}
+          describedBy={problemId}
         />
+      )}
+      {problem && (
+        <p id={problemId} role="alert" className="text-xs text-destructive">
+          {problem}
+        </p>
       )}
     </div>
   )
