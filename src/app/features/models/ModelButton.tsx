@@ -70,7 +70,7 @@ export function ModelButton({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={`Model: ${name ?? 'no model'}, ${status}${shownEffort ? `, ${shownEffort} effort` : ''}. Change model`}
-        className="group/model flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium bg-accent text-muted-foreground hover:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
+        className="group/model flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
       >
         <span aria-hidden className={cn('size-[7px] rounded-full', dot)} />
         <span className="max-w-[120px] truncate" title={model ?? undefined}>
