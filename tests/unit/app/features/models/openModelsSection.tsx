@@ -80,7 +80,7 @@ export async function openModels(
   const section = await screen.findByRole('region', { name: 'Models' })
   // With core connected the section waits for its values: its first row shows once they are in.
   if ((options.coreState ?? ready).status === 'ready') {
-    await within(section).findByRole('radiogroup', { name: 'Unload models after' })
+    await within(section).findByRole('combobox', { name: 'Unload idle models' })
   }
   return { ...rendered, section }
 }
