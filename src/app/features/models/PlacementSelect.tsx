@@ -6,11 +6,11 @@ type Placement = NonNullable<ModelOptions['placement']>
 
 /** In the order the list shows them. */
 const placements: DropdownOption<Placement>[] = [
-  { value: 'auto', label: 'Automatic', hint: 'Picks what fits best' },
-  { value: 'gpu', label: 'All on the graphics card', hint: 'Fastest, needs the most memory' },
-  { value: 'experts', label: 'Experts on the CPU', hint: "For MoE models that don't fit" },
-  { value: 'layers', label: 'Some layers on the GPU', hint: 'Part of the model on the graphics card' },
-  { value: 'cpu', label: 'CPU only', hint: 'Slowest, frees the graphics card' }
+  { value: 'auto', label: 'Automatic' },
+  { value: 'gpu', label: 'All on the graphics card', note: 'fastest' },
+  { value: 'experts', label: 'Experts on the CPU' },
+  { value: 'layers', label: 'Some layers on the GPU' },
+  { value: 'cpu', label: 'CPU only', note: 'slowest' }
 ]
 
 interface PlacementSelectProps {
@@ -39,6 +39,7 @@ export function PlacementSelect({ value, moe, onChange }: PlacementSelectProps):
       </span>
       <Dropdown
         labelledBy={labelId}
+        className="-ml-2.5 mr-0 self-start"
         value={current}
         options={offered}
         onChange={(next) => onChange(next === 'auto' ? undefined : next)}
