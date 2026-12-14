@@ -9,6 +9,7 @@ import {
   parseWhole,
   pickerDetail,
   shortContext,
+  shortReason,
   stateDot
 } from '@app/features/models/modelText'
 
@@ -140,6 +141,16 @@ describe('shortContext', () => {
     [50000, '50,000']
   ])('writes %i as %s', (tokens, text) => {
     expect(shortContext(tokens)).toBe(text)
+  })
+})
+
+describe('shortReason', () => {
+  it.each([
+    ['The model stopped unexpectedly.', 'Stopped'],
+    ['health check timed out after 2m0s', 'Timed out'],
+    ['process exited before it was ready', 'Failed to load']
+  ])('reads %j as %s', (error, text) => {
+    expect(shortReason(error)).toBe(text)
   })
 })
 

@@ -73,7 +73,19 @@ export function ModelButton({
           {name ?? 'No model'}
         </span>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" aria-label="Models service" className="w-[290px] gap-1 p-1.5">
+      <PopoverContent
+        side="top"
+        align="end"
+        aria-label="Models service"
+        className="w-[290px] gap-1 p-1.5"
+        // An open row tooltip takes Esc and stops it, so the popover never hears it in the bubble phase. React also
+        // sends this the keys of the Effort and Style submenus (portals), where Esc must close just the submenu.
+        onKeyDownCapture={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Node)) return
+          event.stopPropagation()
+          setOpen(false)
+        }}
+      >
         {detail && <p>{detail}</p>}
         {state?.status === 'ready' && (
           <ModelPicker

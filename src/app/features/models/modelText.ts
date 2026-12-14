@@ -173,6 +173,16 @@ export function shortContext(tokens: number): string {
   return tokens % 1024 === 0 ? `${tokens / 1024}k` : tokens.toLocaleString('en-US')
 }
 
+/**
+ * The short reason a model's load error shows on its menu row. The two texts are core's: `crashedMessage` in
+ * core/internal/provider/llamacpp/llamacpp.go and `waitHealthy` in core/internal/engine/runner.go.
+ */
+export function shortReason(error: string): string {
+  if (error === 'The model stopped unexpectedly.') return 'Stopped'
+  if (error.startsWith('health check timed out after')) return 'Timed out'
+  return 'Failed to load'
+}
+
 /** "32k context"; undefined without a context choice. */
 export function pickerDetail(model: ModelInfo): string | undefined {
   return model.context ? `${shortContext(model.context.context)} context` : undefined

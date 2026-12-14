@@ -1,10 +1,11 @@
 import { useId, useState } from 'react'
 import { Button } from '@app/ui/button'
-import { failureReason, pickerDetail, stateDot } from './modelText'
+import { Hint } from '@app/ui/Hint'
+import { failureReason, pickerDetail, shortContext, shortReason, stateDot } from './modelText'
 import { cn } from '@app/lib/utils'
 import type { ModelInfo } from '@app/core/types'
 
-/** One model as an option: the dot, its name, and a second line with its context, or what went wrong. */
+/** One model as an option, on one line: the dot, its name, then its context, or a short reason it failed. */
 function PickerOption({
   model,
   selected,
@@ -26,43 +27,52 @@ function PickerOption({
     }
   }
 
-  const problem = pickFailure ?? (model.state === 'error' ? model.error : undefined)
+  const loadError = model.state === 'error' ? model.error || 'Failed to load' : undefined
+  const full = pickFailure ?? loadError
+  const short = pickFailure ? "Couldn't switch" : loadError ? shortReason(loadError) : undefined
   const detail = pickerDetail(model)
-  const hasSecondLine = Boolean(problem ?? detail)
+  // aria-description (ARIA 1.3) replaces aria-describedby, so the short reason is not read out as well. Spread, because
+  // the lint rule's attribute table predates it and rejects it on role option.
+  const description = { 'aria-description': full ?? detail }
 
   return (
-    <button
-      type="button"
-      role="option"
-      aria-selected={selected}
-      aria-labelledby={`${id}-name`}
-      aria-describedby={hasSecondLine ? `${id}-detail` : undefined}
-      onClick={() => void pick()}
-      className={cn(
-        'flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
-        selected && 'bg-accent'
-      )}
-    >
-      <span aria-hidden className={cn('mt-1.5 size-[7px] shrink-0 rounded-full', stateDot(model.state))} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span id={`${id}-name`} className="truncate text-[13px] font-medium">
+    <Hint label={full ?? null}>
+      <button
+        type="button"
+        role="option"
+        aria-selected={selected}
+        aria-labelledby={`${id}-name`}
+        {...description}
+        onClick={() => void pick()}
+        className={cn(
+          'relative flex h-[30px] w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          selected && 'bg-accent'
+        )}
+      >
+        <span aria-hidden className={cn('size-[7px] shrink-0 rounded-full', stateDot(model.state))} />
+        <span
+          id={`${id}-name`}
+          className="min-w-0 flex-1 truncate text-[13px] font-medium"
+          title={full ? undefined : model.name}
+        >
           {model.name}
         </span>
-        {problem ? (
-          <span
-            id={`${id}-detail`}
-            role={pickFailure ? 'alert' : undefined}
-            className="text-xs text-destructive"
-          >
-            {problem}
+        {short ? (
+          <span aria-hidden className="shrink-0 text-xs text-destructive">
+            {short}
           </span>
-        ) : detail ? (
-          <span id={`${id}-detail`} className="text-xs text-muted-foreground">
-            {detail}
+        ) : model.context ? (
+          <span aria-hidden title={detail} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {shortContext(model.context.context)}
           </span>
         ) : null}
-      </span>
-    </button>
+        {pickFailure && (
+          <span role="alert" className="sr-only">
+            {pickFailure}
+          </span>
+        )}
+      </button>
+    </Hint>
   )
 }
 
@@ -84,7 +94,12 @@ export function ModelPicker({
       {models.length === 0 ? (
         <p className="text-xs text-muted-foreground">No chat models found.</p>
       ) : (
-        <div role="listbox" aria-label="Models" className="flex max-h-60 flex-col gap-0.5 overflow-y-auto">
+        // 158px = five 30px rows and four 2px gaps: the sixth row brings the scrollbar.
+        <div
+          role="listbox"
+          aria-label="Models"
+          className="flex max-h-[158px] flex-col gap-0.5 overflow-y-auto"
+        >
           {models.map((model) => (
             <PickerOption key={model.id} model={model} selected={model.id === selected} onPick={onPick} />
           ))}
