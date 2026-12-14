@@ -46,12 +46,15 @@ function describe(
 export function ModelButton({
   model,
   onPick,
-  options
+  options,
+  effort
 }: {
   model: string | null
   onPick(id: string): Promise<void>
   /** Extra rows under "Manage models…", whatever core's state; a function gets a way to close the popover. */
   options?: React.ReactNode | ((close: () => void) => React.ReactNode)
+  /** The effort's label, e.g. "Extra high", shown after the name while core is ready. models can't import chat. */
+  effort?: string
 }): React.JSX.Element {
   const state = useCoreState()
   const dispatch = useAppDispatch()
@@ -61,17 +64,23 @@ export function ModelButton({
   const chosen = models.find((entry) => entry.id === model)
   const { status, detail, dot } = describe(state, chosen)
   const name = chosen?.name ?? model
+  const shownEffort = state?.status === 'ready' ? effort : undefined
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`Model: ${name ?? 'no model'}, ${status}. Change model`}
-        className="flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium bg-accent text-muted-foreground hover:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
+        aria-label={`Model: ${name ?? 'no model'}, ${status}${shownEffort ? `, ${shownEffort} effort` : ''}. Change model`}
+        className="group/model flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium bg-accent text-muted-foreground hover:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)] data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
       >
         <span aria-hidden className={cn('size-[7px] rounded-full', dot)} />
         <span className="max-w-[120px] truncate" title={model ?? undefined}>
           {name ?? 'No model'}
         </span>
+        {shownEffort && (
+          <span className="shrink-0 font-normal group-hover/model:text-muted-foreground group-data-popup-open/model:text-muted-foreground">
+            {shownEffort}
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent
         side="top"

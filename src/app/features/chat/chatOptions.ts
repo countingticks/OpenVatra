@@ -1,4 +1,4 @@
-import type { ChatOptions, ChatSampling, LastOptions } from '@app/core/generated'
+import type { ChatOptions, ChatSampling, LastOptions, Thinking } from '@app/core/generated'
 
 /** What a chat uses until its options are changed (core's chats default). */
 export const defaultChatOptions: Readonly<ChatOptions> = {
@@ -146,4 +146,25 @@ export function fromLastOptions(last: LastOptions | null | undefined): ChatOptio
     ...(last.search === true ? { search: true } : {}),
     ...(last.sampling ? { sampling: last.sampling } : {})
   }
+}
+
+export const effortLabels: Readonly<Record<ChatOptions['effort'], string>> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max'
+}
+
+/**
+ * The effort a model answers with under these options, or null when none applies: no thinking, thinking switched off,
+ * or a model without efforts. The model menu's Effort row and the model button both show it.
+ */
+export function shownEffort(
+  thinking: Thinking | null | undefined,
+  options: ChatOptions
+): ChatOptions['effort'] | null {
+  if (!thinking) return null
+  if (thinking.mode !== 'always' && !options.thinking) return null
+  return effortFor(thinking.efforts, options.effort)
 }

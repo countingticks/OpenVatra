@@ -267,6 +267,24 @@ describe('model button', () => {
     expect(screen.getByRole('dialog', { name: 'Models service' })).toBeInTheDocument()
   })
 
+  it('shows the effort after the name while core is ready, and not otherwise', async () => {
+    const { core } = renderWithStore(
+      <ModelButton model="Qwen3-8B" onPick={async () => {}} effort="Medium" />,
+      {},
+      { coreState: ready, models: [qwen] }
+    )
+
+    await waitFor(() =>
+      expect(button()).toHaveAccessibleName('Model: Qwen3-8B, not loaded, Medium effort. Change model')
+    )
+    expect(button()).toHaveTextContent('Medium')
+
+    core.emitState({ status: 'problem', reason: 'boom' })
+
+    await waitFor(() => expect(button()).not.toHaveTextContent('Medium'))
+    expect(button()).not.toHaveAccessibleName(/effort/)
+  })
+
   it('has no service buttons: Restart, Open log, Model settings or Get more models', async () => {
     renderWithStore(<Shell />, {}, { coreState: ready, models: [qwen] })
     const popover = await openPopover()

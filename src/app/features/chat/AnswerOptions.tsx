@@ -11,16 +11,8 @@ import {
 } from '@app/ui/dropdown-menu'
 import { Label } from '@app/ui/label'
 import { Switch } from '@app/ui/switch'
-import { effortFor, effortLevels } from './chatOptions'
+import { effortLabels, effortLevels, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
-
-const effortLabels: Record<ChatOptions['effort'], string> = {
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'Extra high',
-  max: 'Max'
-}
 
 const presets = [
   { value: 'default', label: 'Default' },
@@ -115,8 +107,7 @@ export function AnswerOptions({
   const efforts = effortLevels
     .filter((level) => thinking.efforts.includes(level))
     .map((level) => ({ value: level, label: effortLabels[level] }))
-  const effort = effortFor(thinking.efforts, options.effort)
-  const thinks = thinking.mode === 'always' || options.thinking
+  const effort = shownEffort(thinking, options)
 
   function change(next: ChatOptions): void {
     set(next).then(
@@ -146,7 +137,7 @@ export function AnswerOptions({
           <span className={`text-muted-foreground ${trim}`}>Always</span>
         </div>
       )}
-      {thinks && effort !== null && (
+      {effort !== null && (
         <ChoiceRow
           label="Effort"
           value={effort}

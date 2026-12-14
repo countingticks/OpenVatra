@@ -1823,4 +1823,24 @@ describe('ChatScreen image warning', () => {
 
     expect(screen.queryByText("This model can't see images")).toBeNull()
   })
+  it("shows the effort on the model button, following the menu's choices", async () => {
+    show({
+      models: [model('tiny', { thinking: { mode: 'toggle', efforts: ['low', 'medium', 'high'] } })]
+    })
+    const modelButton = (): HTMLElement => screen.getByRole('button', { name: /^Model:/ })
+    await waitFor(() =>
+      expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded, Medium effort. Change model')
+    )
+
+    fireEvent.click(modelButton())
+    const menu = await screen.findByRole('dialog', { name: 'Models service' })
+    fireEvent.click(await within(menu).findByRole('button', { name: 'Effort: Medium' }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'High' }))
+    await waitFor(() =>
+      expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded, High effort. Change model')
+    )
+
+    fireEvent.click(within(menu).getByRole('switch', { name: 'Thinking' }))
+    await waitFor(() => expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded. Change model'))
+  })
 })
