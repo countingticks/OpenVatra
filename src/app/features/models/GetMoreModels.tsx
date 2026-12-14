@@ -3,10 +3,9 @@ import { Search } from 'lucide-react'
 import { HfResults } from './HfResults'
 import { SuggestedList } from './SuggestedList'
 import { useSetup } from './useSetup'
-import type { SearchHfApiArg } from '@app/core/generated'
-import { SegmentedControl } from '@app/ui/SegmentedControl'
-
-type Sort = NonNullable<SearchHfApiArg['sort']>
+import type { Sort } from './searchRows'
+import { Dropdown } from '@app/ui/Dropdown'
+import { SettingGroup } from '@app/ui/SettingGroup'
 
 const minQuery = 2
 const maxQuery = 100
@@ -95,16 +94,20 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
         </div>
       </form>
 
-      {query !== '' && (
-        <div className="flex items-center gap-2">
-          <span id={sortLabel} className="text-xs text-muted-foreground">
-            Sort by
-          </span>
-          <SegmentedControl labelledBy={sortLabel} value={sort} options={sorts} onChange={setSort} />
-        </div>
-      )}
       {query !== '' ? (
-        <HfResults key={`${attempt}:${sort}:${query}`} query={query} sort={sort} />
+        <SettingGroup
+          title="Results"
+          action={
+            <>
+              <span id={sortLabel} className="sr-only">
+                Sort by
+              </span>
+              <Dropdown value={sort} options={sorts} onChange={setSort} labelledBy={sortLabel} />
+            </>
+          }
+        >
+          <HfResults key={`${attempt}:${sort}:${query}`} query={query} sort={sort} />
+        </SettingGroup>
       ) : !catalog ? (
         <p role="status" className="py-6 text-center text-[13px] text-muted-foreground">
           Loading the list…

@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
 import { layoutRoom } from './layoutRoom'
+import { choose } from './openModelsSection'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { Repo } from '@app/core/generated'
 import type { DownloadItem } from '@app/core/types'
@@ -534,7 +535,7 @@ describe('Get more models: searching Hugging Face', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument())
   })
 
-  it('shows each repo with its counts and age, under a header with the number of results', async () => {
+  it('shows each repo with its counts and age, under the Results heading', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-24T12:00:00Z'))
     try {
@@ -549,8 +550,8 @@ describe('Get more models: searching Hugging Face', () => {
 
       fireEvent.submit(await search(dialog, 'qwen'))
 
-      await within(dialog).findByText('Results 1–3')
-      expect(within(dialog).getByText('Hugging Face · GGUF only')).toBeInTheDocument()
+      await within(dialog).findByText('Qwen3-Coder-GGUF')
+      expect(within(dialog).getByRole('heading', { name: 'Results' })).toBeInTheDocument()
       expect(within(dialog).getByText('Qwen3-Coder-GGUF')).toBeInTheDocument()
       expect(within(dialog).getAllByText('Code')).toHaveLength(3)
       expect(
@@ -586,7 +587,7 @@ describe('Get more models: searching Hugging Face', () => {
 
     fireEvent.submit(await search(dialog, 'zzz'))
 
-    expect(await within(dialog).findByText('No GGUF models match "zzz".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('No GGUF models match “zzz”')).toBeInTheDocument()
   })
 
   it('returns to Suggested on Escape in the field and keeps Settings open', async () => {
@@ -617,10 +618,15 @@ describe('Get more models: searching Hugging Face', () => {
 })
 
 describe('Get more models: pages of results', () => {
-  /** Ten repos o/r<page*10 + i> a page; the third page (2) is the last. */
+  /** Ten repos o/r<batch*10 + i> a batch; the third batch (2) is the last. `failing` answers batch 1 with a 502. */
+  const state = { failing: false }
   function pages(http: FakeCoreHttp): void {
+    state.failing = false
     http.respond('GET', '/api/hf/search', (call) => {
       const page = Number(new URL(call.url).searchParams.get('page') ?? '0')
+      if (page === 1 && state.failing) {
+        return { status: 502, body: { error: 'hf_unreachable', message: 'Hugging Face did not answer.' } }
+      }
       const repos = Array.from({ length: 10 }, (_, i) => {
         const n = page * 10 + i + 1
         return repo({ id: `o/r${n}`, owner: 'o', name: `r${n}` })
@@ -628,108 +634,204 @@ describe('Get more models: pages of results', () => {
       return { body: { repos, page, hasMore: page < 2 } }
     })
   }
-  beforeEach(() => {
-    Element.prototype.scrollIntoView = vi.fn()
-  })
   afterEach(() => {
-    // @ts-expect-error jsdom has none; the describe added it
-    delete Element.prototype.scrollIntoView
-    delete document.documentElement.dataset.motion
     vi.restoreAllMocks()
   })
   const pageParams = (http: FakeCoreHttp): (string | null)[] =>
     searchRequests(http).map((url) => url.searchParams.get('page'))
-  const next = (dialog: HTMLElement): HTMLElement => within(dialog).getByRole('button', { name: 'Next ›' })
+  const next = (dialog: HTMLElement): HTMLElement => within(dialog).getByRole('button', { name: 'Next page' })
   const previous = (dialog: HTMLElement): HTMLElement =>
-    within(dialog).getByRole('button', { name: '‹ Previous' })
+    within(dialog).getByRole('button', { name: 'Previous page' })
 
   async function firstPage(): Promise<ReturnType<typeof openDialog> extends Promise<infer T> ? T : never> {
     const opened = await openDialog(catalog(qwen))
     pages(opened.coreHttp)
     fireEvent.submit(await search(opened.dialog, 'qwen'))
-    await within(opened.dialog).findByText('Results 1–10')
+    await within(opened.dialog).findByText('Page 1')
     return opened
   }
+  /** Holds back the answer to batch 1 until the returned function is called. */
+  function holdBatchOne(http: FakeCoreHttp): () => void {
+    const real = http.fetch
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (!url.includes('/api/hf/search') || !url.includes('page=1')) return real(input, init)
+      return held.then(() => real(input, init))
+    })
+    return release
+  }
 
-  it('reads Results 1–10 on the first page, with Previous disabled and Next enabled', async () => {
-    const { dialog } = await firstPage()
-
-    expect(previous(dialog)).toBeDisabled()
-    expect(within(dialog).getByText('Page 1')).toBeInTheDocument()
-    expect(next(dialog)).toBeEnabled()
-  })
-
-  it('asks page 1 on Next, shows Results 11–20 and moves focus to its heading', async () => {
+  it('reads Page 1 with Previous disabled and Next enabled; Next asks for batch 1 and keeps the focus', async () => {
     const { coreHttp, dialog } = await firstPage()
+    expect(previous(dialog)).toBeDisabled()
+    expect(next(dialog)).toBeEnabled()
+    next(dialog).focus()
 
     fireEvent.click(next(dialog))
 
-    const heading = await within(dialog).findByRole('heading', { name: 'Results 11–20' })
-    expect(within(dialog).getByText('Page 2')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
     expect(within(dialog).getByText('r11')).toBeInTheDocument()
     expect(pageParams(coreHttp)).toEqual(['0', '1'])
-    await waitFor(() => expect(heading).toHaveFocus())
+    expect(next(dialog)).toHaveFocus()
   })
 
-  it('does not scroll on the first page', async () => {
-    await firstPage()
-
-    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
-  })
-
-  it('scrolls the heading to the top and focuses it without scrolling on Next', async () => {
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
-    const { dialog } = await firstPage()
-
-    fireEvent.click(next(dialog))
-
-    const heading = await within(dialog).findByRole('heading', { name: 'Results 11–20' })
-    await waitFor(() => expect(heading).toHaveFocus())
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0]).toBe(heading)
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
-    expect(focus.mock.contexts).toContain(heading)
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
-  })
-
-  it('scrolls instantly with Animations off', async () => {
-    const { dialog } = await firstPage()
-    // After the shell has made its own decision on <html>.
-    await act(async () => {
-      document.documentElement.dataset.motion = 'reduce'
-    })
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-    vi.mocked(Element.prototype.scrollIntoView).mockClear()
-
-    fireEvent.click(previous(dialog))
-    await within(dialog).findByText('Results 1–10')
-
-    await waitFor(() =>
-      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' })
-    )
-  })
-
-  it('disables Next on the last page', async () => {
-    const { dialog } = await firstPage()
-
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 21–30')
-
-    expect(next(dialog)).toBeDisabled()
-  })
-
-  it('goes back with Previous without asking again', async () => {
+  it('disables Next on the last page and focuses Previous, which asks for nothing', async () => {
     const { coreHttp, dialog } = await firstPage()
     fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
+    await within(dialog).findByText('Page 2')
+    next(dialog).focus()
+    fireEvent.click(next(dialog))
+    await within(dialog).findByText('Page 3')
+
+    expect(next(dialog)).toBeDisabled()
+    expect(previous(dialog)).toHaveFocus()
+    fireEvent.click(previous(dialog))
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+    expect(pageParams(coreHttp)).toEqual(['0', '1', '2'])
+  })
+
+  it('asks for the next batch only when a page needs it', async () => {
+    layoutRoom(222)
+    const { coreHttp, dialog } = await firstPage()
+    for (const page of ['Page 2', 'Page 3']) {
+      fireEvent.click(next(dialog))
+      await within(dialog).findByText(page)
+    }
+    expect(pageParams(coreHttp)).toEqual(['0'])
+
+    fireEvent.click(next(dialog))
+
+    expect(await within(dialog).findByText('Page 4')).toBeInTheDocument()
+    expect(pageParams(coreHttp)).toEqual(['0', '1'])
+    for (const name of ['r10', 'r11', 'r12']) expect(within(dialog).getByText(name)).toBeInTheDocument()
+  })
+
+  it('stays on the page with Next marked disabled while the next batch is on its way', async () => {
+    const { coreHttp, dialog } = await firstPage()
+    const release = holdBatchOne(coreHttp)
+
+    fireEvent.click(next(dialog))
+
+    await waitFor(() => expect(next(dialog)).toHaveAttribute('aria-disabled', 'true'))
+    expect(within(dialog).getByText('r1')).toBeInTheDocument()
+    release()
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+  })
+
+  it('stays on the page it went back to when the batch arrives after Previous', async () => {
+    layoutRoom(222)
+    const { coreHttp, dialog } = await firstPage()
+    for (const page of ['Page 2', 'Page 3']) {
+      fireEvent.click(next(dialog))
+      await within(dialog).findByText(page)
+    }
+    const release = holdBatchOne(coreHttp)
+    fireEvent.click(next(dialog))
+    await waitFor(() => expect(next(dialog)).toHaveAttribute('aria-disabled', 'true'))
 
     fireEvent.click(previous(dialog))
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+    release()
+    await waitFor(() => expect(pageParams(coreHttp)).toEqual(['0', '1']))
+    await waitFor(() => expect(next(dialog)).not.toHaveAttribute('aria-disabled'))
 
-    expect(await within(dialog).findByText('Results 1–10')).toBeInTheDocument()
+    expect(within(dialog).getByText('Page 2')).toBeInTheDocument()
+  })
+
+  it('keeps the page and says why when a later batch fails, and goes on when asked again', async () => {
+    const { dialog } = await firstPage()
+    state.failing = true
+
+    fireEvent.click(next(dialog))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Hugging Face did not answer.')
+    expect(within(dialog).getByText('r1')).toBeInTheDocument()
+    expect(within(dialog).getByText('Page 1')).toBeInTheDocument()
+    state.failing = false
+    fireEvent.click(next(dialog))
+
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the first row of the page through a resize and fills a short page by itself', async () => {
+    layoutRoom(222)
+    const { coreHttp, dialog } = await firstPage()
+    for (const page of ['Page 2', 'Page 3']) {
+      fireEvent.click(next(dialog))
+      await within(dialog).findByText(page)
+    }
+    expect(within(dialog).getByText('r7')).toBeInTheDocument()
+
+    layoutRoom(436)
+    expect(await within(dialog).findByText('Page 1')).toBeInTheDocument()
+    expect(within(dialog).getByText('r7')).toBeInTheDocument()
+    expect(within(dialog).queryByText('r8')).not.toBeInTheDocument()
+
+    layoutRoom(356)
+    expect(await within(dialog).findByText('Page 2')).toBeInTheDocument()
+    expect(await within(dialog).findByText('r12')).toBeInTheDocument()
+    expect(within(dialog).getByText('r7')).toBeInTheDocument()
     expect(pageParams(coreHttp)).toEqual(['0', '1'])
+  })
+
+  it('starts a new query on page 1 and asks for its batch 0', async () => {
+    const { coreHttp, dialog } = await firstPage()
+    fireEvent.click(next(dialog))
+    await within(dialog).findByText('Page 2')
+
+    fireEvent.submit(await search(dialog, 'llama'))
+    await within(dialog).findByText('Page 1')
+
+    const last = searchRequests(coreHttp).at(-1)
+    expect([last?.searchParams.get('q'), last?.searchParams.get('page')]).toEqual(['llama', '0'])
+  })
+
+  it('sorts by trending first, and a new sort asks again from page 1 and keeps the focus', async () => {
+    const { coreHttp, dialog } = await firstPage()
+    fireEvent.click(next(dialog))
+    await within(dialog).findByText('Page 2')
+    const sortBy = within(dialog).getByRole('combobox', { name: 'Sort by' })
+    expect(sortBy).toHaveTextContent('Trending')
+
+    fireEvent.click(sortBy)
+    await choose('Newest')
+    await within(dialog).findByText('Page 1')
+
+    const sent = searchRequests(coreHttp).map((url) => [
+      url.searchParams.get('sort'),
+      url.searchParams.get('page')
+    ])
+    expect(sent[0]).toEqual(['trending', '0'])
+    expect(sent.at(-1)).toEqual(['newest', '0'])
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: 'Sort by' })).toHaveFocus())
+  })
+
+  it('shows no sort before a search', async () => {
+    const { dialog } = await openDialog(catalog(qwen))
+    await within(dialog).findByRole('searchbox', { name: 'Search Hugging Face' })
+    expect(within(dialog).queryByRole('combobox', { name: 'Sort by' })).not.toBeInTheDocument()
+  })
+
+  it('closes a repo opened on a page after Next and Previous', async () => {
+    const { dialog } = await firstPage()
+    fireEvent.click(next(dialog))
+    await within(dialog).findByText('Page 2')
+    const files = within(dialog).getByRole('button', { name: 'Files in o/r11' })
+    fireEvent.click(files)
+    expect(files).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(previous(dialog))
+    await within(dialog).findByText('Page 1')
+    fireEvent.click(next(dialog))
+    await within(dialog).findByText('Page 2')
+
+    expect(within(dialog).getByRole('button', { name: 'Files in o/r11' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
   it('keeps one repo open at a time', async () => {
@@ -745,69 +847,14 @@ describe('Get more models: pages of results', () => {
     expect(first).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('closes a repo opened on a page after Next and Previous', async () => {
-    const { dialog } = await firstPage()
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-    const files = within(dialog).getByRole('button', { name: 'Files in o/r11' })
-    fireEvent.click(files)
-    expect(files).toHaveAttribute('aria-expanded', 'true')
-
-    fireEvent.click(previous(dialog))
-    await within(dialog).findByText('Results 1–10')
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-
-    expect(within(dialog).getByRole('button', { name: 'Files in o/r11' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
-  })
-
   it('shows no page navigation for a single page', async () => {
     const { coreHttp, dialog } = await openDialog(catalog(qwen))
     coreHttp.answer('/api/hf/search', { repos: [repo()], page: 0, hasMore: false })
 
     fireEvent.submit(await search(dialog, 'qwen'))
-    await within(dialog).findByText('Results 1–1')
+    await within(dialog).findByText('Qwen3-Coder-GGUF')
 
-    expect(within(dialog).queryByRole('navigation', { name: 'Result pages' })).not.toBeInTheDocument()
-  })
-
-  it('starts a new query on page 0', async () => {
-    const { coreHttp, dialog } = await firstPage()
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-
-    fireEvent.submit(await search(dialog, 'llama'))
-    await within(dialog).findByText('Results 1–10')
-
-    const last = searchRequests(coreHttp).at(-1)
-    expect([last?.searchParams.get('q'), last?.searchParams.get('page')]).toEqual(['llama', '0'])
-  })
-
-  it('sorts by trending first, and a new sort asks again from page 0', async () => {
-    const { coreHttp, dialog } = await firstPage()
-    fireEvent.click(next(dialog))
-    await within(dialog).findByText('Results 11–20')
-    const sortBy = within(dialog).getByRole('radiogroup', { name: 'Sort by' })
-    expect(within(sortBy).getByRole('radio', { name: 'Trending' })).toBeChecked()
-
-    fireEvent.click(within(sortBy).getByRole('radio', { name: 'Newest' }))
-    await within(dialog).findByText('Results 1–10')
-
-    const sent = searchRequests(coreHttp).map((url) => [
-      url.searchParams.get('sort'),
-      url.searchParams.get('page')
-    ])
-    expect(sent[0]).toEqual(['trending', '0'])
-    expect(sent.at(-1)).toEqual(['newest', '0'])
-  })
-
-  it('shows no sort before a search', async () => {
-    const { dialog } = await openDialog(catalog(qwen))
-    await within(dialog).findByRole('searchbox', { name: 'Search Hugging Face' })
-    expect(within(dialog).queryByRole('radiogroup', { name: 'Sort by' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
   })
 
   it("shows core's wait when Hugging Face is rate limited", async () => {

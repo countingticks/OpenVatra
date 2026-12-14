@@ -176,12 +176,14 @@ test('typing searches once after the pause, and Next pages without asking Huggin
   const before = searches()
   await field.pressSequentially('paged', { delay: 50 })
 
-  await expect(dialog.getByRole('heading', { name: 'Results 1–10' })).toBeVisible()
+  await expect(dialog.getByText('Page 1', { exact: true })).toBeVisible()
   expect(searches()).toBe(before + 1)
 
-  await dialog.getByRole('button', { name: 'Next ›' }).click()
-  await expect(dialog.getByRole('heading', { name: 'Results 11–15' })).toBeVisible()
+  // The page fits the dialog, so the arrows are on screen without scrolling.
+  const next = dialog.getByRole('button', { name: 'Next page' })
+  await expect(next).toBeInViewport()
+  for (let turn = 0; turn < 5 && (await next.isEnabled()); turn++) await next.click()
+  await expect(next).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Files in test/extra-13-GGUF' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Next ›' })).toBeDisabled()
   expect(searches()).toBe(before + 1)
 })
