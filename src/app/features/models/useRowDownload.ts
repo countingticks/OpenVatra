@@ -10,7 +10,7 @@ import { failureReason } from './modelText'
 import type { DownloadItem } from '@app/core/types'
 
 export interface DownloadRow {
-  /** For the buttons' accessible names and the question. */
+  /** For the buttons' accessible names. */
   name: string
   start: StartDownload
   /** Its place in the download queue, if it has one. */
@@ -20,11 +20,13 @@ export interface DownloadRow {
   tooBig: boolean
   /** Space missing on the disk; 0 when there is room. */
   shortBytes: number
+  /** The too big question is open on this row. The list holds it, so only one is open at a time. */
+  asking: boolean
+  /** Opens the question on this row, or closes whichever is open. */
+  onAsking: (open: boolean) => void
 }
 
 export interface RowDownload extends DownloadRow {
-  /** The too big question is open. */
-  asking: boolean
   /** Why the last action was refused. */
   problem: string | null
   /** Download was pressed: asks first when the model is too big. */
@@ -40,7 +42,6 @@ export interface RowDownload extends DownloadRow {
 
 /** What a row with a download does: the question for a model too big, the four calls to core and why one was refused. */
 export function useRowDownload(row: DownloadRow): RowDownload {
-  const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const downloadButton = useRef<HTMLButtonElement>(null)
 
@@ -49,10 +50,10 @@ export function useRowDownload(row: DownloadRow): RowDownload {
   const [resumeDownload] = useResumeDownloadMutation()
   const [cancelDownload] = useCancelDownloadMutation()
 
-  const { item } = row
+  const { item, onAsking } = row
   const act = (action: () => Promise<unknown>): void => {
     setProblem(null)
-    setAsking(false)
+    onAsking(false)
     action().catch((error: unknown) => setProblem(failureReason(error)))
   }
   const start = (): void => act(() => startDownload({ startDownload: row.start }).unwrap())
@@ -60,16 +61,15 @@ export function useRowDownload(row: DownloadRow): RowDownload {
   return {
     ...row,
     installed: row.installed || item?.state === 'done',
-    asking,
     problem,
     download: () => {
       if (!row.tooBig) return start()
       setProblem(null)
-      setAsking(true)
+      onAsking(true)
     },
     downloadAnyway: start,
     notNow: () => {
-      setAsking(false)
+      onAsking(false)
       downloadButton.current?.focus()
     },
     pause: () => item && act(() => pauseDownload({ id: item.id }).unwrap()),

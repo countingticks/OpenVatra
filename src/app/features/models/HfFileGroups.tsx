@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { HfFileRow } from './HfFileRow'
 import { useSetup } from './useSetup'
 import { useListHfFilesQuery } from '@app/core/generated'
@@ -15,6 +15,8 @@ interface HfFileGroupsProps {
 export function HfFileGroups({ owner, name, onTags }: HfFileGroupsProps): React.JSX.Element {
   const { data: listing, error, isLoading } = useListHfFilesQuery({ owner, name })
   const { downloads } = useSetup()
+  // One too big question at a time.
+  const [askingId, setAskingId] = useState<string | null>(null)
 
   useEffect(() => {
     if (listing) onTags(listing.tags)
@@ -48,6 +50,8 @@ export function HfFileGroups({ owner, name, onTags }: HfFileGroupsProps): React.
             group={group}
             diskFreeBytes={listing.diskFreeBytes}
             item={downloads.find((download) => download.id === id)}
+            asking={askingId === id}
+            onAsking={(open) => setAskingId(open ? id : null)}
           />
         )
       })}

@@ -102,7 +102,7 @@ describe('Get more models', () => {
 
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Download Big 70B' }))
     expect(writes(coreHttp)).toEqual([])
-    expect(within(dialog).getByText(/too big for your PC/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/too big for your PC/i)).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Download anyway' }))
     await waitFor(() =>
@@ -255,7 +255,24 @@ describe('Get more models', () => {
 
     expect(writes(coreHttp)).toEqual([])
     await waitFor(() => expect(download).toHaveFocus())
-    await waitFor(() => expect(within(dialog).queryByText(/too big for your PC/)).not.toBeInTheDocument())
+    await waitFor(() => expect(within(dialog).queryByText(/too big for your PC/i)).not.toBeInTheDocument())
+  })
+
+  it('asks about one model at a time: another Download closes the open question', async () => {
+    const other = { ...huge, id: 'other-90b', name: 'Other 90B' }
+    const { coreHttp, dialog } = await openDialog(catalog(qwen, huge, other))
+    const line = (name: string): HTMLElement =>
+      within(dialog)
+        .getByRole('button', { name: `Download ${name}` })
+        .closest('li')!
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Download Big 70B' }))
+    expect(within(line('Big 70B')).getByRole('alert')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download Other 90B' }))
+
+    expect(within(line('Other 90B')).getByRole('alert')).toBeInTheDocument()
+    await waitFor(() => expect(within(line('Big 70B')).queryByRole('alert')).not.toBeInTheDocument())
+    expect(writes(coreHttp)).toEqual([])
   })
 
   it("opens Settings on the Get more models page from the welcome card's See other models", async () => {

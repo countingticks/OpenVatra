@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Pager } from './Pager'
 import { SuggestedRow } from './SuggestedRow'
 import { useListPages } from './useListPages'
@@ -24,6 +25,8 @@ export function SuggestedList({
 }): React.JSX.Element {
   const { entries, diskFreeBytes } = catalog
   const { listRef, perPage, page, first, turn } = useListPages({ total: entries.length, rowHeight })
+  // One too big question at a time; turning the page closes it.
+  const [askingId, setAskingId] = useState<string | null>(null)
   const rows = entries.slice(first, first + perPage)
   const pages = Math.max(1, Math.ceil(entries.length / perPage))
 
@@ -50,6 +53,8 @@ export function SuggestedList({
             entry={entry}
             recommended={entry.id === catalog.recommended}
             item={downloads.find((download) => download.id === entry.id)}
+            asking={askingId === entry.id}
+            onAsking={(open) => setAskingId(open ? entry.id : null)}
           />
         ))}
       </ul>
@@ -57,7 +62,10 @@ export function SuggestedList({
         page={page}
         pages={pages}
         text={`${first + 1}–${first + rows.length} of ${entries.length}`}
-        onPage={turn}
+        onPage={(to) => {
+          setAskingId(null)
+          turn(to)
+        }}
       />
     </SettingGroup>
   )

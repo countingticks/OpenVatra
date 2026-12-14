@@ -12,13 +12,23 @@ interface HfFileRowProps {
   diskFreeBytes: number | null
   /** The group's place in the download queue, if it has one. */
   item: DownloadItem | undefined
+  /** The too big question is open on this row. */
+  asking: boolean
+  onAsking: (open: boolean) => void
 }
 
 /** Room a download leaves free on the disk, as core's catalog does. */
 const spare = 2 * 1024 ** 3
 
 /** One quant of a repo: its name, size and the one thing you can do with it right now, with the notes below. */
-export function HfFileRow({ repo, group, diskFreeBytes, item }: HfFileRowProps): React.JSX.Element {
+export function HfFileRow({
+  repo,
+  group,
+  diskFreeBytes,
+  item,
+  asking,
+  onAsking
+}: HfFileRowProps): React.JSX.Element {
   const needed = group.sizeBytes + spare
   const download = useRowDownload({
     name: `${repo} ${group.quant}`,
@@ -26,7 +36,9 @@ export function HfFileRow({ repo, group, diskFreeBytes, item }: HfFileRowProps):
     item,
     installed: group.installed,
     tooBig: group.fit === 'tooBig',
-    shortBytes: diskFreeBytes !== null && needed > diskFreeBytes ? needed - diskFreeBytes : 0
+    shortBytes: diskFreeBytes !== null && needed > diskFreeBytes ? needed - diskFreeBytes : 0,
+    asking,
+    onAsking
   })
 
   return (

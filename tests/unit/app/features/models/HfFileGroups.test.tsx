@@ -122,15 +122,30 @@ describe('a Hugging Face repo opened to its quants', () => {
     fireEvent.click(chevron)
 
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Download o/r Q4_K_M' }))
-    expect(
-      within(dialog).getByText(
-        'o/r Q4_K_M is too big for your PC. It will probably be very slow or not work at all. Download it anyway?'
-      )
-    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Too big for your PC. It may not work.')).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }))
 
     expect(writes(coreHttp)).toEqual([])
-    expect(within(dialog).queryByText(/is too big for your PC/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/too big for your PC/i)).not.toBeInTheDocument()
+  })
+
+  it('asks about one quant at a time: another Download closes the open question', async () => {
+    const { coreHttp, dialog, chevron } = await openRepo(
+      listing([group({ fit: 'tooBig' }), group({ quant: 'Q8_0', fit: 'tooBig' })])
+    )
+    fireEvent.click(chevron)
+    const line = (quant: string): HTMLElement =>
+      within(dialog)
+        .getByRole('button', { name: `Download o/r ${quant}` })
+        .closest('li')!
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Download o/r Q4_K_M' }))
+    expect(within(line('Q4_K_M')).getByRole('alert')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download o/r Q8_0' }))
+
+    expect(within(line('Q8_0')).getByRole('alert')).toBeInTheDocument()
+    await waitFor(() => expect(within(line('Q4_K_M')).queryByRole('alert')).not.toBeInTheDocument())
+    expect(writes(coreHttp)).toEqual([])
   })
 
   it("can't download a quant the disk has no room for", async () => {
