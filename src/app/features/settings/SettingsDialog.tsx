@@ -3,6 +3,7 @@ import { Box, ChevronLeft, MessageSquare, Settings, X, type LucideIcon } from 'l
 import { ChatSection } from './ChatSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
+import { ModelPageTitle, useOpenModel } from '@app/features/models'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@app/ui/dialog'
 import { Hint } from '@app/ui/Hint'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
@@ -42,11 +43,17 @@ export function SettingsDialog(): React.JSX.Element {
   const dispatch = useAppDispatch()
   const headingId = useId()
   const body = useRef<HTMLDivElement>(null)
-  const modelsPage = useAppSelector(selectModelsPage).page
+  const modelsPage = useAppSelector(selectModelsPage)
   const section = sections.find((candidate) => candidate.id === current) ?? sections[0]
   const Content = section.content
-  const onMore = section.id === 'models' && modelsPage === 'more'
-  const title = onMore ? 'Get more models' : section.title
+  const onMore = section.id === 'models' && modelsPage.page === 'more'
+  const onModel = section.id === 'models' && modelsPage.page === 'model'
+  const onPage = onMore || onModel
+  const openModel = useOpenModel(onModel ? modelsPage.id : null)
+  const backButton = useRef<HTMLButtonElement>(null)
+  let title = section.title
+  if (onMore) title = 'Get more models'
+  if (onModel) title = openModel?.name ?? ''
 
   // Read while the list is shown: swapping the page's content scrolls the viewport by itself.
   const listScroll = useRef(0)
@@ -63,8 +70,13 @@ export function SettingsDialog(): React.JSX.Element {
     lastSection.current = section.id
     if (fresh) listScroll.current = 0
     // The scroll area mounts a moment after the dialog opens; a new one starts at the top anyway.
-    if (body.current) body.current.scrollTop = fresh || onMore ? 0 : listScroll.current
-  }, [open, section.id, onMore])
+    if (body.current) body.current.scrollTop = fresh || onPage ? 0 : listScroll.current
+  }, [open, section.id, onPage])
+
+  // A model's page opens with Back focused; Get more models focuses its search box itself.
+  useLayoutEffect(() => {
+    if (open && onModel) backButton.current?.focus({ preventScroll: true })
+  }, [open, onModel])
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && dispatch(settingsClosed())}>
@@ -106,15 +118,16 @@ export function SettingsDialog(): React.JSX.Element {
               'aria-label': 'Settings body',
               className: 'size-full',
               onScroll: (event) => {
-                if (!onMore) listScroll.current = event.currentTarget.scrollTop
+                if (!onPage) listScroll.current = event.currentTarget.scrollTop
               }
             }}
           >
             <div className="sticky top-0 z-10 flex h-[58px] items-center justify-between bg-popover px-6">
               <div className="flex min-w-0 items-center">
-                {onMore && (
+                {onPage && (
                   <Hint label="Back to Models" side="bottom">
                     <button
+                      ref={backButton}
                       type="button"
                       aria-label="Back to Models"
                       onClick={() => dispatch(modelsPageOpened({ page: 'list' }))}
@@ -124,9 +137,14 @@ export function SettingsDialog(): React.JSX.Element {
                     </button>
                   </Hint>
                 )}
-                <h2 id={headingId} className="truncate text-base font-semibold">
+                <h2
+                  id={headingId}
+                  title={onModel ? modelsPage.id : undefined}
+                  className="truncate text-base font-semibold"
+                >
                   {title}
                 </h2>
+                {onModel && openModel && <ModelPageTitle model={openModel} />}
               </div>
               <Hint label="Close" shortcut="Escape" side="bottom">
                 <DialogClose

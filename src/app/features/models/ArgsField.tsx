@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
-import { Label } from '@app/ui/label'
+import { SettingRow } from '@app/ui/SettingRow'
+import { failureReason } from './modelText'
 import { splitArgs } from '@shared/args'
 
 interface ArgsFieldProps {
@@ -7,16 +8,16 @@ interface ArgsFieldProps {
   /** The saved text; the box starts from it. */
   value: string
   placeholder: string
-  hint: string
-  /** Called with the trimmed text, only when it splits cleanly and differs from `value`. */
-  onCommit: (text: string) => void
+  /** Called with the trimmed text, only when it splits cleanly and differs from `value`; a rejection is shown. */
+  onCommit: (text: string) => Promise<void>
 }
 
 /**
  * A llama-server arguments box. Saved when it loses focus, so typing "-c 40" doesn't save "-c 4" first; text that
- * doesn't split (open quote, a flag OpenVatra sets itself) is explained under the box and never saved.
+ * doesn't split (open quote, a flag OpenVatra sets itself) or that core refuses is explained in the row and the text
+ * stays; the next edit clears the message.
  */
-export function ArgsField({ label, value, placeholder, hint, onCommit }: ArgsFieldProps): React.JSX.Element {
+export function ArgsField({ label, value, placeholder, onCommit }: ArgsFieldProps): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   // The saved text can arrive after the box mounted (the row is always mounted, the config may answer late): follow
   // it while the box still shows the old one, never over what the user typed.
@@ -26,37 +27,39 @@ export function ArgsField({ label, value, placeholder, hint, onCommit }: ArgsFie
     if (draft === shown) setDraft(value)
   }
   const [error, setError] = useState<string>()
-  const inputId = useId()
-  const hintId = `${inputId}-hint`
+  const labelId = useId()
+  const messageId = useId()
 
   function commit(): void {
     const result = splitArgs(draft)
     setError(result.ok ? undefined : result.error)
     if (!result.ok) return
     const text = draft.trim()
-    if (text !== value) onCommit(text)
+    if (text !== value) onCommit(text).catch((reason: unknown) => setError(failureReason(reason)))
   }
 
   return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={inputId} className="text-xs">
-        {label}
-      </Label>
+    <SettingRow
+      label={label}
+      labelId={labelId}
+      hintId={messageId}
+      message={error ? { text: error, role: 'alert', tone: 'destructive' } : undefined}
+    >
       <textarea
-        id={inputId}
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          setError(undefined)
+        }}
         onBlur={commit}
         rows={1}
         spellCheck={false}
         placeholder={placeholder}
+        aria-labelledby={labelId}
         aria-invalid={error ? true : undefined}
-        aria-describedby={hintId}
-        className="min-h-6.5 max-h-40 resize-y rounded-md border border-input bg-background px-2 py-1 font-mono text-xs outline-none aria-invalid:border-destructive"
+        aria-describedby={error ? messageId : undefined}
+        className="max-h-[120px] min-h-8 w-[300px] resize-none rounded-md border border-input bg-transparent px-2.5 py-1.5 font-mono text-xs field-sizing-content caret-foreground outline-none aria-invalid:border-destructive"
       />
-      <p id={hintId} className={error ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
-        {error ?? hint}
-      </p>
-    </div>
+    </SettingRow>
   )
 }
