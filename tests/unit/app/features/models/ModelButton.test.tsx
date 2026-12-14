@@ -22,6 +22,7 @@ const qwen: ModelInfo = {
   sizeBytes: 5 * 1024 ** 3,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: 'Qwen3-8B',
   quant: null,

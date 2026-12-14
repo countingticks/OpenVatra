@@ -32,8 +32,8 @@ func TestListModelsShowsDiskModelsWithRouterState(t *testing.T) {
 	rt := &stubRouter{snapshot: []provider.ModelState{{ID: "qwen", State: provider.StateReady, Busy: true}}}
 	rec := callModels(t, rt, http.MethodGet, "/api/models")
 	want := `{"models":[` +
-		`{"id":"qwen","state":"ready","busy":true,"sizeBytes":5,"kind":"chat","context":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"none","efforts":[]}},` +
-		`{"id":"gemma","state":"stopped","busy":false,"sizeBytes":7,"kind":"chat","context":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"none","efforts":[]}}]}`
+		`{"id":"qwen","state":"ready","busy":true,"sizeBytes":5,"kind":"chat","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"none","efforts":[]}},` +
+		`{"id":"gemma","state":"stopped","busy":false,"sizeBytes":7,"kind":"chat","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"none","efforts":[]}}]}`
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
 		t.Fatalf("status = %d, body = %s\nwant %s", rec.Code, got, want)
 	}
@@ -135,7 +135,7 @@ func TestListModelsCarriesContextChoiceAndMoE(t *testing.T) {
 	// checked fails the test on a fit, placement or source outside the document's enum.
 	testHandler(t, Deps{Resident: &stubRouter{}, ListModels: list, Choose: choose}).ServeHTTP(rec, req)
 	body := rec.Body.String()
-	for _, want := range []string{`"context":{"context":8192,"placement":"experts"`, `"moe":true`, `"context":null,"moe":false`} {
+	for _, want := range []string{`"context":{"context":8192,"placement":"experts"`, `"moe":true`, `"context":null,"maxContext":null,"moe":false`} {
 		if rec.Code != http.StatusOK || !strings.Contains(body, want) {
 			t.Fatalf("status = %d, body = %s; want %s", rec.Code, body, want)
 		}

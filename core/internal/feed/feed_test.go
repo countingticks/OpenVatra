@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -103,7 +104,7 @@ func TestStateMergesRouterWithDiscoveredModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(body)
-	want := `{"models":[{"id":"a","state":"stopped","busy":false,"sizeBytes":10,"kind":"embedding","context":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null},{"id":"b","state":"ready","busy":true,"sizeBytes":20,"projector":"mmproj-b.gguf","kind":"chat","context":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"toggle","efforts":[]}},{"id":"c","state":"stopped","busy":false,"sizeBytes":5,"kind":"unreadable","error":"not a GGUF file","context":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null}]}`
+	want := `{"models":[{"id":"a","state":"stopped","busy":false,"sizeBytes":10,"kind":"embedding","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null},{"id":"b","state":"ready","busy":true,"sizeBytes":20,"projector":"mmproj-b.gguf","kind":"chat","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"toggle","efforts":[]}},{"id":"c","state":"stopped","busy":false,"sizeBytes":5,"kind":"unreadable","error":"not a GGUF file","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null}]}`
 	if strings.TrimSpace(string(got)) != want {
 		t.Fatalf("body = %s\nwant   %s", got, want)
 	}
@@ -384,6 +385,45 @@ func TestModelStateEventCarriesContextAndMoE(t *testing.T) {
 	}
 	if c, ok := got[1]["context"].(map[string]any); !ok || c["context"] != float64(8192) {
 		t.Fatalf("context = %+v", got[1]["context"])
+	}
+}
+
+func TestStateCarriesTheMaximumContext(t *testing.T) {
+	list := func() ([]models.Model, error) {
+		return []models.Model{
+			{ID: "big", Kind: models.KindChat, Shape: engine.Shape{MaxContext: 10485760}},
+			{ID: "plain", Kind: models.KindChat},
+			{ID: "embed", Kind: models.KindEmbedding, Shape: engine.Shape{MaxContext: 8192}},
+			{ID: "broken", Kind: models.KindUnreadable, Shape: engine.Shape{MaxContext: 4096}},
+		}, nil
+	}
+	body, err := State(&stubRouter{}, list, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fromState struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &fromState); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{float64(10485760), nil, nil, nil}
+	for i, m := range fromState.Models {
+		v, present := m["maxContext"]
+		if !present || v != want[i] {
+			t.Errorf("model %d maxContext = %v (present %v), want %v", i, v, present, want[i])
+		}
+	}
+
+	log := newLog()
+	Start(t.Context(), log, &stubRouter{changes: make(chan struct{}, 1)}, list, nil, nil)
+	got := modelsIn(t, waitRetained(t, log, "model.state"))
+	if !reflect.DeepEqual(got, fromState.Models) {
+		t.Errorf("event models = %+v, want %+v", got, fromState.Models)
 	}
 }
 

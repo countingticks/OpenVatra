@@ -40,6 +40,7 @@ const model = (id: string, overrides: Partial<ModelInfo> = {}): ModelInfo => ({
   sizeBytes: 1024 ** 3,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: id,
   quant: null,

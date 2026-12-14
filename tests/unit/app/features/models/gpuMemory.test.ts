@@ -17,6 +17,7 @@ const model = (vramGib: number | null): ModelInfo => ({
   sizeBytes: 1,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: 'M',
   quant: null,

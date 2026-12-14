@@ -2079,6 +2079,13 @@
             ],
             "type": "string"
           },
+          "maxContext": {
+            "description": "the most context the model supports, as its file says; not what fits this PC (context) nor the stored option; null when unknown and for a model that is not a chat model",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "memory": {
             "description": "null unless the model is ready; measured, else the fit estimate",
             "oneOf": [
@@ -2148,6 +2155,7 @@
           "sizeBytes",
           "kind",
           "context",
+          "maxContext",
           "moe",
           "name",
           "quant",

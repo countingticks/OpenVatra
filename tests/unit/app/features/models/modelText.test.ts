@@ -352,7 +352,8 @@ describe('pickerDetail', () => {
     quant: 'Q4_K_M',
     tags: [],
     memory: null,
-    context: { context: 32768 } as Choice
+    context: { context: 32768 } as Choice,
+    maxContext: null
   }
 
   it.each([

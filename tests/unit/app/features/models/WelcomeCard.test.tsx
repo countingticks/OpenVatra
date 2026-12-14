@@ -53,6 +53,7 @@ const chatModel: ModelInfo = {
   sizeBytes: 5 * GB,
   kind: 'chat',
   context: null,
+  maxContext: null,
   moe: false,
   name: 'Qwen3-8B',
   quant: null,
