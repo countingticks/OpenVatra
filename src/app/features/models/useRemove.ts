@@ -3,8 +3,8 @@ import { failureReason } from './modelText'
 import { useRemoveModelMutation } from '@app/core/generated'
 
 /**
- * Removing a model: the question, and the request after it. The question says what it frees and that the Recycle
- * Bin can give it back; a refusal (a run is answering with it) is kept in `problem` for the caller to show.
+ * Removing a model: the question, and the request after it. A refusal (a run is answering with it) is kept in
+ * `problem` for the caller to show.
  */
 export function useRemove(id: string): {
   asking: boolean

@@ -1,8 +1,7 @@
 import { Button } from '@app/ui/button'
-import { formatSize } from './modelText'
 import type { ModelInfo } from '@app/core/types'
 
-/** The question before removing a model: what it frees, and that the Recycle Bin can give it back. */
+/** The question before removing a model. */
 export function RemoveConfirm({
   model,
   removing,
@@ -16,9 +15,7 @@ export function RemoveConfirm({
 }): React.JSX.Element {
   return (
     <div role="alert" className="flex flex-col gap-2 rounded-md bg-muted/50 p-3 text-sm">
-      <p>
-        Remove {model.name}? This frees about {formatSize(model.sizeBytes)}. It goes to the Recycle Bin.
-      </p>
+      <p>Are you sure you want to remove {model.name}?</p>
       <div className="flex gap-2">
         <Button variant="destructive" size="sm" disabled={removing} onClick={onRemove}>
           Remove it

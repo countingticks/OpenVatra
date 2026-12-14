@@ -249,15 +249,13 @@ describe('a model’s page', () => {
       body: undefined
     })
 
-    it('asks first, with the size and the Recycle Bin, and posts only after Remove it', async () => {
+    it('asks first, and posts only after Remove it', async () => {
       const { coreHttp } = await openModelPage(qwen)
       coreHttp.respond('POST', `/api/models/${qwen.id}/remove`, () => ({ status: 204 }))
 
       fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
 
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'Remove Qwen3 8B? This frees about 5.0 GB. It goes to the Recycle Bin.'
-      )
+      expect(screen.getByRole('alert')).toHaveTextContent('Are you sure you want to remove Qwen3 8B?')
       expect(coreWrites(coreHttp).filter((write) => write.path.endsWith('/remove'))).toEqual([])
 
       fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))

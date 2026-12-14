@@ -70,7 +70,7 @@ describe('the installed list', () => {
 
       fireEvent.click(within(list).getByRole('button', { name: 'Remove…' }))
       expect(within(list).getByRole('alert')).toHaveTextContent(
-        'Remove broken.gguf? This frees about 10 MB. It goes to the Recycle Bin.'
+        'Are you sure you want to remove broken.gguf?'
       )
       fireEvent.click(within(list).getByRole('button', { name: 'Remove it' }))
 
