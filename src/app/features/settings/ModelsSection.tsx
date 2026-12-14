@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@app/ui/button'
 import {
@@ -9,6 +9,7 @@ import {
   InstalledList,
   ModelPage,
   useFreshHardware,
+  useModelGone,
   useModels,
   VramHeadroom
 } from '@app/features/models'
@@ -20,7 +21,7 @@ import { useGetEnginesQuery } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useEngineSettings } from '@app/features/models'
 import { useLlamacppSettings } from '@app/features/models'
-import { idleOptions, installedPageOf, useModelSettingsReady } from '@app/features/models'
+import { firstOnPage, idleOptions, installedPageOf, useModelSettingsReady } from '@app/features/models'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
@@ -71,11 +72,21 @@ export function ModelsSection(): React.JSX.Element {
   const [installedPage, setInstalledPage] = useState(0)
   if (seen.page !== page || seen.id !== openId) {
     const cameBack = page === 'list' && seen.page === 'model' ? (seen.id ?? undefined) : undefined
-    setSeen({ page, id: openId, slide: page === 'list' ? 'left' : 'right', returnTo: cameBack })
-    // The model may have moved while its page was open (it was loaded or unloaded): the list shows where it is now.
-    const where = cameBack === undefined ? undefined : installedPageOf(models, cameBack)
-    if (where !== undefined) setInstalledPage(where)
+    let returnTo = cameBack
+    if (cameBack !== undefined) {
+      // The model may have moved while its page was open (it was loaded or unloaded): the list shows where it is now.
+      const where = installedPageOf(models, cameBack)
+      if (where !== undefined) setInstalledPage(where)
+      // A model that is gone leaves the focus to the first row shown, or to Get more models when none is left.
+      else returnTo = firstOnPage(models, installedPage)
+    }
+    setSeen({ page, id: openId, slide: page === 'list' ? 'left' : 'right', returnTo })
   }
+  // A removed model's page has nothing left to show.
+  const gone = useModelGone(openId)
+  useEffect(() => {
+    if (gone) dispatch(modelsPageOpened({ page: 'list' }))
+  }, [gone, dispatch])
   const moreButton = useRef<HTMLButtonElement>(null)
   // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
   // through the nav leaves focus where it is.

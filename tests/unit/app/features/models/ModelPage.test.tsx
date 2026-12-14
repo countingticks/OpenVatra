@@ -187,6 +187,61 @@ describe('a model’s page', () => {
     })
   })
 
+  describe('when the model is gone', () => {
+    it('goes back to the list after Remove it, with the other model’s row focused', async () => {
+      const { coreHttp } = await openModelPage(qwen)
+      coreHttp.respond('POST', `/api/models/${qwen.id}/remove`, () => {
+        // The list is read again after the removal; it no longer holds the model.
+        coreHttp.answer('/api/models', { models: [nomic] })
+        return { status: 204 }
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: /^Options for / })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: rowName(nomic) })).toHaveFocus()
+    })
+
+    it('goes back to the list when a model.state event no longer holds it', async () => {
+      const rendered = await openModelPage(qwen)
+
+      rendered.core.emitModels([nomic])
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: /^Options for / })).not.toBeInTheDocument()
+    })
+
+    it('stays open while core restarts and comes back with the same models', async () => {
+      const rendered = await openModelPage(qwen)
+      const open = (): HTMLElement => screen.getByRole('group', { name: `Options for ${qwen.name}` })
+
+      rendered.core.emitState({ status: 'starting' })
+      await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+      expect(open()).toBeInTheDocument()
+
+      rendered.core.emitState(ready)
+      await screen.findByRole('group', { name: `Options for ${qwen.name}` })
+      expect(open()).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 2, name: 'Qwen3 8B' })).toBeInTheDocument()
+    })
+
+    it('focuses Get more models when the only model is removed', async () => {
+      const { coreHttp } = await openModelPage(qwen, {}, [qwen])
+      coreHttp.respond('POST', `/api/models/${qwen.id}/remove`, () => {
+        coreHttp.answer('/api/models', { models: [] })
+        return { status: 204 }
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
+
+      expect(await screen.findByText('No models yet')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Get more models' })).toHaveFocus()
+    })
+  })
+
   describe('removing', () => {
     const removal = (id: string): { method: string; path: string; body: unknown } => ({
       method: 'POST',
