@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
+import { layoutRoom } from './layoutRoom'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { Repo } from '@app/core/generated'
 import type { DownloadItem } from '@app/core/types'
@@ -115,13 +116,6 @@ describe('Get more models', () => {
 
     expect(await within(dialog).findByRole('button', { name: 'Download Mid 14B' })).toBeDisabled()
     expect(within(dialog).getByText(/about 2\.0 GB more is needed/)).toBeInTheDocument()
-  })
-
-  it('reads Suggested and Picked to fit this PC in the header', async () => {
-    const { dialog } = await openDialog(catalog(qwen))
-
-    expect(await within(dialog).findByText('Suggested')).toBeInTheDocument()
-    expect(within(dialog).getByText('Picked to fit this PC')).toBeInTheDocument()
   })
 
   it('shows the bar and the speed of a downloading row, and Pause sends the pause', async () => {
@@ -274,6 +268,71 @@ describe('Get more models', () => {
   })
 })
 
+describe('Get more models: pages of suggestions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+  const eight = (): CatalogEntry[] =>
+    Array.from({ length: 8 }, (_, i) => entry({ id: `m${i + 1}`, name: `Model ${i + 1}` }))
+  const pager = (dialog: HTMLElement): HTMLElement =>
+    within(dialog).getByRole('navigation', { name: 'Pages' })
+
+  it('shows as many models as fit and turns the page with Next', async () => {
+    layoutRoom(286)
+    const { dialog } = await openDialog(catalog(...eight()))
+
+    expect(await within(dialog).findByText('1–5 of 8')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Model 6')).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next page' }))
+
+    expect(await within(dialog).findByText('6–8 of 8')).toBeInTheDocument()
+    expect(within(dialog).getByText('Model 6')).toBeInTheDocument()
+    expect(within(dialog).getByText('Model 8')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Next page' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Previous page' })).toHaveFocus()
+  })
+
+  it('shows all eight with no pager when the room is enough', async () => {
+    layoutRoom(386)
+    const { dialog } = await openDialog(catalog(...eight()))
+
+    expect(await within(dialog).findByText('Model 8')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the row of the page when the dialog is resized, and returns to the page', async () => {
+    layoutRoom(286)
+    const { dialog } = await openDialog(catalog(...eight()))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Next page' }))
+    await within(dialog).findByText('6–8 of 8')
+
+    layoutRoom(200)
+    expect(await within(dialog).findByText('4–6 of 8')).toBeInTheDocument()
+    expect(within(dialog).getByText('Model 6')).toBeInTheDocument()
+    expect(pager(dialog)).toBeInTheDocument()
+
+    layoutRoom(286)
+    expect(await within(dialog).findByText('6–8 of 8')).toBeInTheDocument()
+  })
+
+  it('says how much room the disk has, in whole gigabytes from 10 GB up', async () => {
+    const { dialog } = await openDialog(catalog(qwen))
+
+    expect(await within(dialog).findByRole('heading', { name: 'Suggested for this PC' })).toBeInTheDocument()
+    expect(within(dialog).getByText('100 GB free')).toBeInTheDocument()
+  })
+
+  it('says 9.4 GB free below 10 GB, and nothing when the room is unknown', async () => {
+    const small = await openDialog({ ...catalog(qwen), diskFreeBytes: 9.4 * GB })
+    expect(await within(small.dialog).findByText('9.4 GB free')).toBeInTheDocument()
+    small.unmount()
+
+    const unknown = await openDialog({ ...catalog(qwen), diskFreeBytes: null })
+    await within(unknown.dialog).findByText('Qwen3 8B')
+    expect(within(unknown.dialog).queryByText(/free$/)).not.toBeInTheDocument()
+  })
+})
+
 const repo = (patch: Partial<Repo> = {}): Repo => ({
   id: 'unsloth/Qwen3-Coder-GGUF',
   owner: 'unsloth',
@@ -369,7 +428,7 @@ describe('Get more models: searching Hugging Face', () => {
       await wait(1000)
 
       expect(searchRequests(coreHttp)).toHaveLength(0)
-      expect(within(dialog).getByText('Suggested')).toBeInTheDocument()
+      expect(within(dialog).getByText('Suggested for this PC')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -384,7 +443,7 @@ describe('Get more models: searching Hugging Face', () => {
       await wait(1000)
 
       expect(searchRequests(coreHttp)).toHaveLength(0)
-      expect(within(dialog).getByText('Suggested')).toBeInTheDocument()
+      expect(within(dialog).getByText('Suggested for this PC')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -439,16 +498,40 @@ describe('Get more models: searching Hugging Face', () => {
     }
   })
 
-  it('says where the search goes, before and after searching', async () => {
+  it('has no note about where the search goes', async () => {
     const { coreHttp, dialog } = await openDialog(catalog(qwen))
     coreHttp.answer('/api/hf/search', { repos: [repo()] })
-    const note = 'Your search goes to huggingface.co. Nothing else leaves your PC.'
-    expect(await within(dialog).findByText(note)).toBeInTheDocument()
+    await within(dialog).findByRole('searchbox', { name: 'Search Hugging Face' })
+    expect(within(dialog).queryByText(/Nothing else leaves your PC/)).not.toBeInTheDocument()
 
     fireEvent.submit(await search(dialog, 'qwen'))
     await within(dialog).findByText('Qwen3-Coder-GGUF')
 
-    expect(within(dialog).getByText(note)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Nothing else leaves your PC/)).not.toBeInTheDocument()
+  })
+
+  it('clears the box on Escape before the pause and keeps the dialog open, sending nothing', async () => {
+    const { coreHttp, dialog } = await typing()
+    try {
+      const field = type(dialog, 'qwen')
+      fireEvent.keyDown(field, { key: 'Escape' })
+      await wait(1000)
+
+      expect(field).toHaveValue('')
+      expect(searchRequests(coreHttp)).toHaveLength(0)
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('closes the dialog on Escape in an empty box', async () => {
+    const { dialog } = await openDialog(catalog(qwen))
+    const field = await within(dialog).findByRole('searchbox', { name: 'Search Hugging Face' })
+
+    fireEvent.keyDown(field, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument())
   })
 
   it('shows each repo with its counts and age, under a header with the number of results', async () => {

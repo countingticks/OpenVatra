@@ -60,6 +60,7 @@ export function OverlayScroll({
     >
       <ScrollArea.Viewport
         {...viewportProps}
+        data-scroller=""
         className={viewportClass}
         onScroll={(event) => {
           onScroll?.(event)
