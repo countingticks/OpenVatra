@@ -85,7 +85,7 @@ export function QuoteReply({
               type="button"
               aria-label="Add quote (Enter)"
               onClick={add}
-              className="grid size-[30px] shrink-0 place-items-center rounded-[10px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid size-[30px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
             >
               <ArrowUp aria-hidden className="size-4" strokeWidth={2.4} />
             </button>

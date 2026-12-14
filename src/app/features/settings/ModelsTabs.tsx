@@ -48,7 +48,7 @@ export function ModelsTabs(): React.JSX.Element {
             onClick={() => select(tab.id)}
             onKeyDown={onKeyDown}
             className={cn(
-              'relative flex h-9 items-center gap-1.5 text-[13px] outline-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 focus-visible:ring-2 focus-visible:ring-ring',
+              'relative flex h-9 items-center gap-1.5 text-[13px] after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
               tab.id === current
                 ? 'font-medium text-foreground after:bg-foreground'
                 : 'text-muted-foreground hover:text-foreground'

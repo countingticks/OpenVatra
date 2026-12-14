@@ -341,7 +341,7 @@ export function Composer({
             <Hint label="Add files and tools">
               <DropdownMenuTrigger
                 aria-label="Add files and tools"
-                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
+                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
               >
                 <Plus aria-hidden className="size-[18px]" />
               </DropdownMenuTrigger>
@@ -383,7 +383,7 @@ export function Composer({
                 type="button"
                 aria-label="Stop (Esc)"
                 onClick={onStop}
-                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
               >
                 <Square aria-hidden className="size-4 fill-current" />
               </button>
@@ -400,7 +400,7 @@ export function Composer({
                   aria-disabled={blocked ? true : undefined}
                   disabled={sending}
                   onClick={() => void send()}
-                  className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-disabled:opacity-50"
+                  className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:opacity-50 aria-disabled:opacity-50"
                 >
                   <ArrowUp aria-hidden className="size-5" strokeWidth={2.4} />
                 </button>

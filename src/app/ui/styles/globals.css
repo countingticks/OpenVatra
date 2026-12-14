@@ -18,7 +18,7 @@
   --radius: 0.625rem;
   /* An opaque stand-in for the old muted/50 card, so the backdrop never shows through a code block. */
   --code-block: color-mix(in oklch, var(--muted) 50%, var(--background));
-  /* Keyboard focus in menus: a neutral fill instead of a ring. */
+  /* Keyboard focus on buttons, rows and tabs: a neutral fill. What has no surface to fill uses the grey --ring. */
   --focus-fill: color-mix(in oklch, var(--accent), var(--foreground) 9%);
   --background: oklch(1 0 0); /* #FFFFFF */
   --foreground: oklch(0.21 0.006 285.9); /* #18181B */
@@ -47,7 +47,7 @@
   --subtle: oklch(0.552 0.014 285.9); /* #71717A */
   --warning: oklch(0.554 0.121 66.4); /* #A16207 */
   --input: oklch(0.92 0.004 286.3); /* #E4E4E7 */
-  --ring: oklch(0.538 0.159 32.6); /* #B8402A */
+  --ring: oklch(0.442 0.015 285.8); /* #52525B */
   /* Small ember highlights, e.g. the model status dot. Not for text on white. */
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
   /* Pixel backdrop steps: neutral (no hue), so the motion never pulls the eye. */
@@ -67,7 +67,7 @@
   --sidebar-accent: oklch(0.92 0.004 286.3); /* #E4E4E7 */
   --sidebar-accent-foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --sidebar-border: oklch(0.92 0.004 286.3); /* #E4E4E7 */
-  --sidebar-ring: oklch(0.538 0.159 32.6); /* #B8402A */
+  --sidebar-ring: oklch(0.442 0.015 285.8); /* #52525B */
 }
 
 .dark {
@@ -99,7 +99,7 @@
   --warning: oklch(0.837 0.164 84.4); /* #FBBF24 */
   --input: oklch(0.303 0.009 285.9); /* #2E2E33 */
   /* The deep ember is too faint on near-black; the brighter orange keeps focus and highlights visible. */
-  --ring: oklch(0.726 0.162 60.2); /* #EE8A1E */
+  --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
   /* Smaller steps than light: eyes see differences between dark shades more easily. */
   --backdrop-1: oklch(0.188 0.004 286); /* #131315 */
@@ -118,7 +118,7 @@
   --sidebar-accent: oklch(0.274 0.005 286); /* #27272A */
   --sidebar-accent-foreground: oklch(0.985 0 0); /* #FAFAFA */
   --sidebar-border: oklch(0.303 0.009 285.9); /* #2E2E33 */
-  --sidebar-ring: oklch(0.726 0.162 60.2); /* #EE8A1E */
+  --sidebar-ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
 }
 
 /*

@@ -15,7 +15,7 @@ import { Hint } from '@app/ui/Hint'
 
 /** The bar's square icon buttons: same size and highlight as a selected chat (design decision). */
 const iconButton =
-  'grid size-8 place-items-center rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40'
+  'grid size-8 place-items-center rounded-sm text-muted-foreground [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-40'
 
 interface TitleBarProps {
   /** Lets the app move focus to the toggle when Ctrl+B hides the sidebar that had it. */
