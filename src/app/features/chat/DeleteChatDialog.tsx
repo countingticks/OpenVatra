@@ -42,7 +42,7 @@ export function DeleteChatDialog({
           </DialogClose>
           <Button
             variant="destructive"
-            className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+            className="bg-destructive text-white hover:bg-destructive/90 focus-visible:bg-[color-mix(in_oklch,var(--destructive),black_25%)] dark:bg-destructive/60 dark:focus-visible:bg-destructive/40"
             onClick={onConfirm}
           >
             Delete

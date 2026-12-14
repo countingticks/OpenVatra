@@ -6,7 +6,7 @@ import type { AppWindowApi } from '@shared/ipc'
 
 // Windows' own sizes (46×40) and thin glyphs, so the buttons feel native although the UI draws them.
 const button =
-  'grid h-10 w-[46px] place-items-center text-foreground outline-none [-webkit-app-region:no-drag] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+  'grid h-10 w-[46px] place-items-center text-foreground [-webkit-app-region:no-drag] hover:bg-accent focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
 /** A failed window action has nothing useful to show the user; log it (main copies it to main.log). */
 function run(action: () => Promise<void>): void {

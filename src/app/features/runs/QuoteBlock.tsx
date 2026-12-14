@@ -10,7 +10,7 @@ export function QuoteBlock({ text }: { text: string }): React.JSX.Element {
       aria-expanded={open}
       onClick={() => setOpen(!open)}
       className={cn(
-        'mb-2 block w-full cursor-pointer border-l-2 border-border pl-3 text-left text-sm whitespace-pre-wrap text-muted-foreground',
+        'mb-2 block w-full cursor-pointer border-l-2 border-border pl-3 text-left text-sm whitespace-pre-wrap text-muted-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
         !open && 'line-clamp-3'
       )}
     >

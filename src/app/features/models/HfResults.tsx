@@ -11,7 +11,7 @@ interface HfResultsProps {
 }
 
 const pagerButton =
-  'rounded-md px-2 py-1 text-[13px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
+  'rounded-md px-2 py-1 text-[13px] hover:bg-muted focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50'
 
 /**
  * What Hugging Face found for the settled query, ten repos a page. It only exists once the pause after typing (or

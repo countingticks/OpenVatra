@@ -67,7 +67,7 @@ export function AttachmentChip({
             onClick={onOpen}
             className={cn(
               nameClass,
-              'rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
+              'rounded-sm hover:underline focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
             )}
           >
             {name}
@@ -85,7 +85,7 @@ export function AttachmentChip({
               <button
                 type="button"
                 onClick={warning.action.onClick}
-                className="rounded-sm text-left underline outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm text-left underline hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
               >
                 {warning.action.label}
               </button>
@@ -99,7 +99,7 @@ export function AttachmentChip({
             type="button"
             aria-label={`Remove ${name}`}
             onClick={onRemove}
-            className="grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
           >
             <X aria-hidden className="size-3.5" />
           </button>

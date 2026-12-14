@@ -125,7 +125,7 @@ export function AppMenu(): React.JSX.Element {
           // Marked like the menu itself, so focusing the ≡ button doesn't count as "the field to return to".
           data-app-menu
           aria-label="Menu"
-          className="grid size-8 place-items-center rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
+          className="grid size-8 place-items-center rounded-sm text-muted-foreground [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
         >
           <Menu aria-hidden className="size-[18px]" />
         </DropdownMenuTrigger>

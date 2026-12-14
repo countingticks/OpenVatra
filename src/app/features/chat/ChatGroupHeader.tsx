@@ -20,7 +20,7 @@ export function ChatGroupHeader({
       aria-expanded={!folded}
       aria-controls={controls}
       onClick={onToggle}
-      className="mt-2.5 flex h-[26px] w-full items-center gap-1 rounded-sm pr-2.5 pl-1.5 text-left text-xs font-medium text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+      className="mt-2.5 flex h-[26px] w-full items-center gap-1 rounded-sm pr-2.5 pl-1.5 text-left text-xs font-medium text-muted-foreground hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
     >
       <ChevronDown
         aria-hidden

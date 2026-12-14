@@ -77,7 +77,7 @@ export function SegmentedControl<T extends string>({
         <Radio.Root
           key={option.value}
           value={option.value}
-          className="relative inline-flex h-7 items-center justify-center rounded-md px-3 text-[13px] whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:font-medium data-checked:text-foreground"
+          className="relative inline-flex h-7 items-center justify-center rounded-md px-3 text-[13px] whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-checked:font-medium data-checked:text-foreground"
         >
           {/* Trimmed to cap height and baseline, so centring lines up the letters you see. Geist leaves more room
               below the baseline than above the capitals, which otherwise put the labels ~1.3px high. */}

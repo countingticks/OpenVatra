@@ -14,7 +14,7 @@ const searchDelayMs = 200
 const foldedKey = 'chat.groups.folded'
 const collapsedKey = 'chat.branches.collapsed'
 const iconButton =
-  'grid size-6 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring'
+  'grid size-6 place-items-center rounded-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
 function loadFolded(raw: string | null): ChatGroupId[] {
   try {

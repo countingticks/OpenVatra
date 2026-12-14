@@ -105,7 +105,7 @@ export function ModelsSection(): React.JSX.Element {
           aria-expanded={showAdvanced}
           aria-controls={advancedId}
           onClick={() => dispatch(settingsChanged({ showAdvancedModels: !showAdvanced }))}
-          className="flex items-center gap-1.5 rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-1.5 rounded-sm text-sm font-medium focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
         >
           Advanced
           <ChevronDown

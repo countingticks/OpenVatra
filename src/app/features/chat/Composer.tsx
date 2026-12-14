@@ -341,7 +341,7 @@ export function Composer({
             <Hint label="Add files and tools">
               <DropdownMenuTrigger
                 aria-label="Add files and tools"
-                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground"
+                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
               >
                 <Plus aria-hidden className="size-[18px]" />
               </DropdownMenuTrigger>

@@ -55,7 +55,7 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
         <PopoverTrigger
           aria-label={`Context: ${used.toLocaleString('en-US')} of ${size.toLocaleString('en-US')} tokens used. Show details`}
           aria-haspopup="dialog"
-          className="flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground"
+          className="flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
         >
           <Gauge share={Math.min(used / size, 1)} />
           {formatTokens(used)} / {formatTokens(size)}

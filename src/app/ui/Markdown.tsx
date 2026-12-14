@@ -91,7 +91,8 @@ function CodeBlock({ children }: ComponentProps<'pre'>): React.JSX.Element {
   )
 }
 
-const linkClass = 'text-primary underline underline-offset-2'
+const linkClass =
+  'rounded-sm text-primary underline underline-offset-2 focus-visible:bg-focus-fill focus-visible:outline-hidden'
 
 const components: Components = {
   pre: CodeBlock,
