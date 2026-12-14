@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { Cpu, Info, MessageSquare, Server, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
+import { Box, MessageSquare, Settings, X, type LucideIcon } from 'lucide-react'
 import { ChatSection } from './ChatSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
@@ -22,19 +22,13 @@ const sections: {
   icon: LucideIcon
   content: () => React.JSX.Element
 }[] = [
-  { id: 'general', title: 'General', icon: SlidersHorizontal, content: GeneralSection },
-  { id: 'models', title: 'Models', icon: Cpu, content: ModelsSection },
+  { id: 'general', title: 'General', icon: Settings, content: GeneralSection },
+  { id: 'models', title: 'Models', icon: Box, content: ModelsSection },
   { id: 'chat', title: 'Chat', icon: MessageSquare, content: ChatSection }
 ]
 
-/** Sections to come, shown dimmed so it's clear where future settings will live. */
-const laterSections: { title: string; icon: LucideIcon }[] = [
-  { title: 'Services', icon: Server },
-  { title: 'About', icon: Info }
-]
-
 const navItem =
-  'flex h-8 items-center gap-2 rounded-sm px-2.5 text-left text-sm focus-visible:bg-focus-fill focus-visible:outline-hidden'
+  'flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left text-sm focus-visible:bg-focus-fill focus-visible:outline-hidden'
 
 /**
  * Settings as a dialog over the app (design decision), not a page that replaces the chat. Base UI's Dialog keeps
@@ -69,22 +63,15 @@ export function SettingsDialog(): React.JSX.Element {
                 type="button"
                 aria-current={id === section.id ? 'page' : undefined}
                 onClick={() => dispatch(settingsSectionSelected(id))}
-                className={cn(navItem, id === section.id ? 'bg-accent font-medium' : 'hover:bg-accent/60')}
+                className={cn(
+                  navItem,
+                  id === section.id
+                    ? 'bg-accent font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                )}
               >
                 <Icon aria-hidden className="size-4 shrink-0" />
                 {title}
-              </button>
-            ))}
-            {laterSections.map(({ title, icon: Icon }) => (
-              <button
-                key={title}
-                type="button"
-                disabled
-                className={cn(navItem, 'text-muted-foreground opacity-60')}
-              >
-                <Icon aria-hidden className="size-4 shrink-0" />
-                <span className="flex-1">{title}</span>
-                <span className="text-[11px]">Later</span>
               </button>
             ))}
           </nav>
@@ -110,7 +97,11 @@ export function SettingsDialog(): React.JSX.Element {
                 </DialogClose>
               </Hint>
             </div>
-            <div className="flex flex-col px-6 pb-6">
+            <div
+              // Keyed by the section, so a new one fades in; the header and the nav stay.
+              key={section.id}
+              className="flex animate-in flex-col px-6 pb-6 duration-120 fade-in-0"
+            >
               <Content />
             </div>
           </OverlayScroll>

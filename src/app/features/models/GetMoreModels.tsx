@@ -90,7 +90,7 @@ export function GetMoreModels(): React.JSX.Element {
               setText('')
               setQuery('')
             }}
-            className="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-[13px] outline-none placeholder:text-muted-foreground"
           />
         </div>
         <p className="text-xs text-muted-foreground">

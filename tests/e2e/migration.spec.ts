@@ -78,6 +78,6 @@ test.describe('a version-1 settings file', () => {
     // The sidebar is closed (kept from the old file), so open Settings by its shortcut.
     await mainWindow.keyboard.press('Control+,')
     const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
-    await expect(settings.getByRole('radio', { name: 'Quit', exact: true })).toBeChecked()
+    await expect(settings.getByRole('switch', { name: 'Keep running when closed' })).not.toBeChecked()
   })
 })

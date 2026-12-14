@@ -5,9 +5,9 @@ import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 
 type Pick = 'a' | 'b' | 'c'
 const options: DropdownOption<Pick>[] = [
-  { value: 'a', label: 'Alpha', hint: 'The first one' },
-  { value: 'b', label: 'Beta', hint: 'The second one' },
-  { value: 'c', label: 'Gamma', hint: 'The third one' }
+  { value: 'a', label: 'Alpha' },
+  { value: 'b', label: 'Beta', note: 'The second one' },
+  { value: 'c', label: 'Gamma', note: 'The third one' }
 ]
 
 function Harness({
@@ -42,20 +42,21 @@ describe('Dropdown', () => {
     expect(screen.getByRole('combobox', { name: 'Pick' })).toHaveTextContent('Beta')
   })
 
-  it('lists every option with its hint, marks the chosen one and draws no checkmark', async () => {
+  it('lists every option with its note, marks the chosen one and draws no checkmark', async () => {
     render(<Harness onChange={vi.fn()} />)
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Pick' }))
 
     const listed = await screen.findAllByRole('option')
     expect(listed.map((option) => option.textContent)).toEqual([
-      'AlphaThe first one',
+      'Alpha',
       'BetaThe second one',
       'GammaThe third one'
     ])
     expect(screen.getByRole('option', { name: 'Beta' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('option', { name: 'Alpha' })).toHaveAttribute('aria-selected', 'false')
     expect(screen.getByRole('option', { name: 'Beta' })).toHaveAccessibleDescription('The second one')
+    expect(screen.getByRole('option', { name: 'Alpha' })).not.toHaveAccessibleDescription()
     expect(screen.getByRole('listbox').querySelector('svg')).toBeNull()
   })
 

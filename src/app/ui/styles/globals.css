@@ -20,6 +20,8 @@
   --code-block: color-mix(in oklch, var(--muted) 50%, var(--background));
   /* Keyboard focus on buttons, rows and tabs: a neutral fill. What has no surface to fill uses the grey --ring. */
   --focus-fill: color-mix(in oklch, var(--accent), var(--foreground) 9%);
+  /* Hover and chosen fill on the Settings surface; the dark theme's accent is too close to the popover. */
+  --hover-fill: color-mix(in oklch, var(--accent) 60%, transparent);
   --background: oklch(1 0 0); /* #FFFFFF */
   --foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --card: oklch(0.967 0.001 286.4); /* #F4F4F5 */
@@ -71,6 +73,7 @@
 }
 
 .dark {
+  --hover-fill: color-mix(in oklch, var(--foreground) 6%, transparent);
   --background: oklch(0.179 0.004 286); /* #111113 */
   --foreground: oklch(0.985 0 0); /* #FAFAFA */
   --card: oklch(0.258 0.007 285.9); /* #232327 */
@@ -141,6 +144,7 @@
   --color-background: var(--background);
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
+  --color-hover-fill: var(--hover-fill);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);

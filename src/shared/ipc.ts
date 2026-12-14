@@ -34,7 +34,7 @@ export const editCommands = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'
 export type EditCommand = (typeof editCommands)[number]
 
 export interface AppApi {
-  /** Quits OpenVatra (File → Quit, Ctrl+Q), whatever "When I close the window" says. */
+  /** Quits OpenVatra (File → Quit, Ctrl+Q), whatever "Keep running when closed" says. */
   quit(): Promise<void>
 }
 
@@ -43,7 +43,7 @@ export interface AppWindowApi {
   minimize(): Promise<void>
   /** Maximizes, or restores if already maximized. */
   toggleMaximize(): Promise<void>
-  /** Same as closing the window: hides to the tray or quits, per Settings → When I close the window. */
+  /** Same as closing the window: hides to the tray or quits, per Settings → Keep running when closed. */
   close(): Promise<void>
   isMaximized(): Promise<boolean>
   /** Calls back with the new state whenever it changes (double-click on the bar, Aero Snap…); returns unsubscribe. */
