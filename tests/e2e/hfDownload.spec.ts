@@ -186,8 +186,13 @@ test('typing searches once after the pause, and Next pages without asking Huggin
   expect(scrolls).toBe(false)
   const next = dialog.getByRole('button', { name: 'Next page' })
   await expect(next).toBeInViewport()
-  for (let turn = 0; turn < 5 && (await next.isEnabled()); turn++) await next.click()
+  // Each press waits for its page: while one is on its way Next is disabled, as it is on the last page.
+  const lastRepo = dialog.getByRole('button', { name: 'Files in test/extra-13-GGUF' })
+  for (let page = 2; page <= 6 && !(await lastRepo.isVisible()); page++) {
+    await next.click()
+    await expect(dialog.getByText(`Page ${page}`, { exact: true })).toBeVisible()
+  }
+  await expect(lastRepo).toBeVisible()
   await expect(next).toBeDisabled()
-  await expect(dialog.getByRole('button', { name: 'Files in test/extra-13-GGUF' })).toBeVisible()
   expect(searches()).toBe(before + 1)
 })
