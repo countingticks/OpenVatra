@@ -13,6 +13,16 @@ export const fitLook: Record<Exclude<Choice['fit'], 'unknown'>, { icon: LucideIc
 /** A Download button in the soft brand tint. */
 export const softButton = 'bg-soft text-soft-foreground hover:bg-soft/70'
 
+/** A memory total in whole GB: 12282 MiB → 12. */
+export function wholeGigabytes(bytes: number): number {
+  return Math.round(bytes / 1024 ** 3)
+}
+
+/** An amount of memory in GB with one decimal and no unit: "4.6". */
+export function oneDecimal(bytes: number): string {
+  return (bytes / 1024 ** 3).toFixed(1)
+}
+
 export function formatSize(bytes: number): string {
   const gigabytes = bytes / 1024 ** 3
   if (gigabytes >= 1) return `${gigabytes.toFixed(1)} GB`

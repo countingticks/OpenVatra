@@ -5,8 +5,9 @@ import {
   DownloadsCard,
   EmbeddingSelect,
   GetMoreModels,
-  GpuCard,
+  GpuSection,
   InstalledList,
+  useFreshHardware,
   VramHeadroom
 } from '@app/features/models'
 import { PathRow } from './PathRow'
@@ -36,6 +37,8 @@ export function ModelsSection(): React.JSX.Element {
   const { value: llamacpp, update } = useLlamacppSettings()
   const { value: engine, update: updateEngine } = useEngineSettings()
   const ready = useModelSettingsReady()
+  // Here, not in the memory line: coming back from Get more models must not hide the numbers again.
+  const { fresh } = useFreshHardware()
   const dispatch = useAppDispatch()
   const { files, core } = usePlatform()
   const idleId = useId()
@@ -102,7 +105,7 @@ export function ModelsSection(): React.JSX.Element {
 
   return (
     <div key="list" className={cn('flex flex-col', slide)}>
-      <GpuCard />
+      <GpuSection fresh={fresh} />
       <DownloadsCard />
 
       <div className="pt-4">

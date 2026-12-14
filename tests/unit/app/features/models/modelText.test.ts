@@ -10,7 +10,9 @@ import {
   pickerDetail,
   shortContext,
   shortReason,
-  stateDot
+  stateDot,
+  oneDecimal,
+  wholeGigabytes
 } from '@app/features/models/modelText'
 
 describe('failureReason', () => {
@@ -34,6 +36,16 @@ describe('failureReason', () => {
     ['a plain string', 'something broke', 'something broke']
   ])('%s', (_case, error, expected) => {
     expect(failureReason(error)).toBe(expected)
+  })
+})
+
+describe('memory amounts', () => {
+  it('rounds a total to whole gigabytes', () => {
+    expect(wholeGigabytes(12282 * 1024 ** 2)).toBe(12)
+  })
+
+  it('gives an amount in gigabytes with one decimal and no unit', () => {
+    expect(oneDecimal(4.6 * 1024 ** 3)).toBe('4.6')
   })
 })
 

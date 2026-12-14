@@ -280,6 +280,27 @@ describe('Settings → Models', () => {
       expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument()
     })
 
+    it('shows the memory line at once when it comes back from Get more models, without measuring again', async () => {
+      const { coreHttp } = await openModels(
+        { showAdvanced: false },
+        { coreState: ready, models: [qwen], setup: { catalog } }
+      )
+      const refreshes = (): number =>
+        coreWrites(coreHttp).filter((write) => write.path === '/api/hardware/refresh').length
+      const line = async (): Promise<HTMLElement> => screen.findByRole('img', { name: /^Model / })
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: /^Model / }).closest('.invisible')).toBeNull()
+      )
+      await waitFor(() => expect(refreshes()).toBe(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+
+      expect((await line()).closest('.invisible')).toBeNull()
+      expect(refreshes()).toBe(1)
+    })
+
     it('has no "Show advanced" switch', async () => {
       await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen] })
 
