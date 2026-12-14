@@ -176,12 +176,23 @@ test('typing searches once after the pause, and Next pages without asking Huggin
   const before = searches()
   await field.pressSequentially('paged', { delay: 50 })
 
-  await expect(dialog.getByRole('heading', { name: 'Results 1–10' })).toBeVisible()
+  await expect(dialog.getByText('Page 1', { exact: true })).toBeVisible()
   expect(searches()).toBe(before + 1)
 
-  await dialog.getByRole('button', { name: 'Next ›' }).click()
-  await expect(dialog.getByRole('heading', { name: 'Results 11–15' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Files in test/extra-13-GGUF' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Next ›' })).toBeDisabled()
+  // The page fits the dialog, so the arrows are on screen without scrolling.
+  const scrolls = await dialog
+    .locator('[data-scroller]')
+    .evaluate((scroller) => scroller.scrollHeight > scroller.clientHeight)
+  expect(scrolls).toBe(false)
+  const next = dialog.getByRole('button', { name: 'Next page' })
+  await expect(next).toBeInViewport()
+  // Each press waits for its page: while one is on its way Next is disabled, as it is on the last page.
+  const lastRepo = dialog.getByRole('button', { name: 'Files in test/extra-13-GGUF' })
+  for (let page = 2; page <= 6 && !(await lastRepo.isVisible()); page++) {
+    await next.click()
+    await expect(dialog.getByText(`Page ${page}`, { exact: true })).toBeVisible()
+  }
+  await expect(lastRepo).toBeVisible()
+  await expect(next).toBeDisabled()
   expect(searches()).toBe(before + 1)
 })

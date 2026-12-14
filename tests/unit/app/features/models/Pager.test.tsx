@@ -41,4 +41,26 @@ describe('Pager', () => {
 
     expect(screen.getByRole('button', { name: 'Next page' })).toHaveFocus()
   })
+
+  it('keeps the focus on a busy Next, marks it disabled and does nothing when it is pressed', () => {
+    const onPage = vi.fn()
+    render(<Pager page={0} pages={3} text="Page 1" busy onPage={onPage} />)
+    const next = screen.getByRole('button', { name: 'Next page' })
+    next.focus()
+
+    fireEvent.click(next)
+
+    expect(next).toHaveFocus()
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    expect(onPage).not.toHaveBeenCalled()
+  })
+
+  it('still lets Previous go back while Next is busy', () => {
+    const onPage = vi.fn()
+    render(<Pager page={1} pages={3} text="Page 2" busy onPage={onPage} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
+
+    expect(onPage).toHaveBeenCalledWith(0)
+  })
 })

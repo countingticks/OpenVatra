@@ -7,6 +7,7 @@ export function Pager({
   page,
   pages,
   text,
+  busy = false,
   onPage
 }: {
   /** From 0. */
@@ -14,20 +15,25 @@ export function Pager({
   pages: number
   /** "6–10 of 19" */
   text: string
+  /** The next page is on its way: Next stays focused and does nothing. */
+  busy?: boolean
   onPage: (page: number) => void
 }): React.JSX.Element | null {
   const previous = useRef<HTMLButtonElement>(null)
   const next = useRef<HTMLButtonElement>(null)
   // The arrow that was pressed and is now disabled hands its focus to the other one.
-  const pressed = useRef<'previous' | 'next' | null>(null)
+  // A page that waits for a batch turns later than the press, so it also remembers the page it was pressed on.
+  const pressed = useRef<{ arrow: 'previous' | 'next'; on: number } | null>(null)
 
   const first = page <= 0
   const last = page >= pages - 1
   useEffect(() => {
-    if (pressed.current === 'previous' && first) next.current?.focus()
-    if (pressed.current === 'next' && last) previous.current?.focus()
-    pressed.current = null
-  }, [page, first, last])
+    if (busy) return
+    const arrow = pressed.current?.arrow
+    if (arrow === 'previous' && first) next.current?.focus()
+    if (arrow === 'next' && last) previous.current?.focus()
+    if (pressed.current && pressed.current.on !== page) pressed.current = null
+  }, [page, first, last, busy])
 
   if (pages <= 1) return null
 
@@ -43,7 +49,7 @@ export function Pager({
         aria-label="Previous page"
         disabled={first}
         onClick={() => {
-          pressed.current = 'previous'
+          pressed.current = { arrow: 'previous', on: page }
           onPage(page - 1)
         }}
       >
@@ -54,9 +60,13 @@ export function Pager({
         variant="ghost"
         size="icon-sm"
         aria-label="Next page"
-        disabled={last}
+        disabled={last || busy}
+        // A button that waits keeps its focus, so a screen reader user isn't thrown out of the pager.
+        focusableWhenDisabled={busy && !last}
+        className="aria-disabled:opacity-50"
         onClick={() => {
-          pressed.current = 'next'
+          if (busy) return
+          pressed.current = { arrow: 'next', on: page }
           onPage(page + 1)
         }}
       >

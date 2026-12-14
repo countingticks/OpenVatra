@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import type { Repo } from '@app/core/generated'
 import type { DownloadItem } from '@app/core/types'
 import {
   compactCount,
   downloadPercent,
   downloadText,
   quantsLabel,
-  resultRange,
+  repoFacts,
   speedProgress,
   updatedAgo
 } from '@app/features/models/hfText'
@@ -83,22 +84,35 @@ describe('downloadPercent', () => {
   })
 })
 
-describe('resultRange', () => {
-  it.each([
-    [0, 10, 'Results 1–10'],
-    [1, 10, 'Results 11–20'],
-    [1, 4, 'Results 11–14'],
-    [0, 1, 'Results 1–1']
-  ])('page %i with %i repos reads %s', (page, count, text) => {
-    expect(resultRange(page, count)).toBe(text)
-  })
-})
-
 describe('quantsLabel', () => {
   it.each([
     [1, '1 quant'],
     [3, '3 quants']
   ])('%i reads %s', (n, text) => {
     expect(quantsLabel(n)).toBe(text)
+  })
+})
+
+describe('repoFacts', () => {
+  const repo = (patch: Partial<Repo>): Repo => ({
+    id: 'unsloth/Qwen3-GGUF',
+    owner: 'unsloth',
+    name: 'Qwen3-GGUF',
+    tags: [],
+    downloads: 1_400_000,
+    likes: 2100,
+    updatedAt: '2026-11-10T12:00:00Z',
+    quants: 26,
+    ...patch
+  })
+  const now = Date.parse('2026-11-24T12:00:00Z')
+
+  it('reads the owner, quants, downloads, likes and age', () => {
+    expect(repoFacts(repo({}), now)).toBe('unsloth · 26 quants · 1.4M downloads · 2.1K likes · 2 weeks ago')
+  })
+  it('reads one quant, one download and one like in the singular', () => {
+    expect(repoFacts(repo({ quants: 1, downloads: 1, likes: 1 }), now)).toBe(
+      'unsloth · 1 quant · 1 download · 1 like · 2 weeks ago'
+    )
   })
 })

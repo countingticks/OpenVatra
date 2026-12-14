@@ -1,108 +1,122 @@
 import { useEffect, useRef, useState } from 'react'
 import { HfRepoRow } from './HfRepoRow'
-import { resultRange } from './hfText'
+import { Pager } from './Pager'
 import { failureReason } from './modelText'
-import { useSearchHfQuery, type SearchHfApiArg } from '@app/core/generated'
-import { useReducedMotion } from '@app/ui/useReducedMotion'
+import { joinBatches, searchRows, type Sort } from './searchRows'
+import { useListPages } from './useListPages'
+import { useSearchBatches } from './useSearchBatches'
+import { cn } from '@app/lib/utils'
 
 interface HfResultsProps {
   query: string
-  sort: NonNullable<SearchHfApiArg['sort']>
+  sort: Sort
 }
 
-const pagerButton =
-  'rounded-md px-2 py-1 text-[13px] hover:bg-muted focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50'
+const rowHeight = 52
+const emptyText = 'py-6 text-center text-[13px] text-muted-foreground'
 
 /**
- * What Hugging Face found for the settled query, ten repos a page. It only exists once the pause after typing (or
- * Enter) has set a query, and the parent keys it by query and sort so a new one starts on page 0. It reads currentData, so
- * the answer to an earlier query or page never shows under the new one.
+ * What Hugging Face found for the settled query, as many repos a page as the dialog has room for. Core answers ten at a
+ * time; the batches are joined here, so the pages run through to the last result without showing the seams. The parent
+ * keys it by attempt, sort and query: a new one starts on page 1 with nothing open.
  */
 export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
-  const [page, setPage] = useState(0)
-  const { currentData: data, isError, error } = useSearchHfQuery({ q: query, sort, page })
-  const heading = useRef<HTMLHeadingElement>(null)
-  // Focus moves to the header only after a page turn, never on the first answer.
-  const turned = useRef(false)
-  const reduced = useReducedMotion()
+  const { batches, loading, error, loadNext } = useSearchBatches(query, sort)
+  // One repo is open at a time; turning the page closes it.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const joined = joinBatches(batches)
+  const more = batches.length > 0 && batches[batches.length - 1].hasMore
+  const { listRef, perPage, page, first, turn } = useListPages({ total: joined.length, rowHeight, more })
+  const { rows, short, hasNext } = searchRows(batches, first, perPage)
+  // Next was pressed and the page it leads to needs a batch: the row that page starts with, once one has arrived. A row,
+  // not a page number, so a resize while the batch is on its way still lands on the page that holds it.
+  const turnTo = useRef<{ row: number; after: number } | null>(null)
 
-  useEffect(() => {
-    if (!data || !turned.current) return
-    turned.current = false
-    // Scroll first: Settings' pane keeps its offset across a page turn, and focus alone would not move it.
-    heading.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
-    heading.current?.focus({ preventScroll: true })
-  }, [data, reduced])
-
-  function turn(to: number): void {
-    turned.current = true
-    setPage(to)
+  function go(to: number): void {
+    setOpenId(null)
+    turn(to)
   }
 
-  if (isError) {
-    const busy = typeof error === 'object' && 'status' in error && error.status === 429
+  useEffect(() => {
+    const target = turnTo.current
+    if (!target || batches.length <= target.after) return
+    turnTo.current = null
+    if (joined.length > target.row) {
+      setOpenId(null)
+      turn(Math.floor(target.row / perPage))
+    }
+  }, [batches.length, joined.length, perPage, turn])
+
+  // A resize left the page short: fill it in place. After a failure only Next asks again.
+  useEffect(() => {
+    if (short && !loading && error === undefined) void loadNext()
+  }, [short, loading, error, loadNext, batches.length])
+
+  function next(): void {
+    if (!more || joined.length >= first + 2 * perPage) return go(page + 1)
+    // A short page is filled and stays: turning would skip its missing rows.
+    if (rows.length === perPage) turnTo.current = { row: first + perPage, after: batches.length }
+    void loadNext().then((ok) => {
+      if (!ok) turnTo.current = null
+    })
+  }
+
+  if (batches.length === 0) {
+    if (error !== undefined) {
+      const rateLimited =
+        typeof error === 'object' && error !== null && 'status' in error && error.status === 429
+      return (
+        <p role="alert" className="py-6 text-center text-[13px] text-destructive">
+          {rateLimited
+            ? failureReason(error)
+            : "Hugging Face couldn't be reached. Check your connection and press Enter to try again."}
+        </p>
+      )
+    }
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {busy
-          ? failureReason(error)
-          : "Hugging Face couldn't be reached. Check your connection and press Enter to try again."}
+      <p role="status" className={emptyText}>
+        Searching…
       </p>
     )
   }
-  if (!data) return <Header left="Searching…" />
-  const count = data.repos.length
-  const left = count > 0 ? resultRange(page, count) : page === 0 ? '0 results' : 'No more results'
-  return (
-    <div className="flex flex-col gap-3">
-      <Header ref={heading} left={left} right="Hugging Face · GGUF only" />
-      {count === 0 ? (
-        page === 0 && (
-          <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-            No GGUF models match &quot;{query}&quot;.
-          </p>
-        )
-      ) : (
-        <ul className="flex flex-col rounded-lg border border-border">
-          {data.repos.map((repo) => (
-            <HfRepoRow key={repo.id} repo={repo} />
-          ))}
-        </ul>
-      )}
-      {(page > 0 || data.hasMore) && (
-        <nav aria-label="Result pages" className="flex items-center justify-center gap-3">
-          <button type="button" disabled={page === 0} onClick={() => turn(page - 1)} className={pagerButton}>
-            ‹ Previous
-          </button>
-          <span className="text-xs text-muted-foreground">Page {page + 1}</span>
-          <button
-            type="button"
-            disabled={!data.hasMore}
-            onClick={() => turn(page + 1)}
-            className={pagerButton}
-          >
-            Next ›
-          </button>
-        </nav>
-      )}
-    </div>
-  )
-}
+  if (joined.length === 0) return <p className={emptyText}>No GGUF models match “{query}”</p>
 
-function Header({
-  left,
-  right,
-  ref
-}: {
-  left: string
-  right?: string
-  ref?: React.Ref<HTMLHeadingElement>
-}): React.JSX.Element {
+  const pages = page + 1 + (hasNext ? 1 : 0)
   return (
-    <div className="flex items-baseline justify-between text-xs text-muted-foreground">
-      <h3 ref={ref} tabIndex={-1} className="text-[13px] font-medium text-foreground outline-none">
-        {left}
-      </h3>
-      {right && <span>{right}</span>}
+    <div className="flex flex-col">
+      <ul
+        ref={listRef}
+        aria-label="Search results"
+        // A new page fades in; while a pager shows the list keeps a full page of height, so the arrows stay put.
+        key={page}
+        style={pages > 1 ? { minHeight: perPage * rowHeight } : undefined}
+        className={cn('flex flex-col', pages > 1 && 'animate-in duration-150 fade-in-0')}
+      >
+        {rows.map((repo) => (
+          <HfRepoRow
+            key={repo.id}
+            repo={repo}
+            open={openId === repo.id}
+            onToggle={() => setOpenId(openId === repo.id ? null : repo.id)}
+          />
+        ))}
+      </ul>
+      {error !== undefined && (
+        <p role="alert" className="pt-2 text-[12.5px] text-destructive">
+          {failureReason(error)}
+        </p>
+      )}
+      <Pager
+        page={page}
+        pages={pages}
+        text={`Page ${page + 1}`}
+        busy={loading}
+        onPage={(to) => {
+          if (to > page) return next()
+          turnTo.current = null
+          go(to)
+        }}
+      />
     </div>
   )
 }

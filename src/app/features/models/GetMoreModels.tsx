@@ -1,13 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { HfResults } from './HfResults'
-import { SuggestedRow } from './SuggestedRow'
+import { SuggestedList } from './SuggestedList'
 import { useSetup } from './useSetup'
-import { formatSize } from './modelText'
-import type { SearchHfApiArg } from '@app/core/generated'
-import { SegmentedControl } from '@app/ui/SegmentedControl'
-
-type Sort = NonNullable<SearchHfApiArg['sort']>
+import type { Sort } from './searchRows'
+import { Dropdown } from '@app/ui/Dropdown'
+import { SettingGroup } from '@app/ui/SettingGroup'
 
 const minQuery = 2
 const maxQuery = 100
@@ -67,13 +65,9 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <form
-        role="search"
-        aria-label="Search Hugging Face"
-        onSubmit={submit}
-        className="flex flex-col gap-1.5"
-      >
+    // The dialog's content has 24px under it; the pages leave 14px (useListPages), so 10px of it is taken back here.
+    <div className="-mb-2.5 flex flex-col gap-3">
+      <form role="search" aria-label="Search Hugging Face" onSubmit={submit}>
         <div className="relative">
           <Search
             aria-hidden
@@ -83,61 +77,44 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
             type="search"
             ref={field}
             aria-label="Search Hugging Face"
-            placeholder="Search Hugging Face, e.g. qwen coder"
+            placeholder="Search Hugging Face"
             value={text}
             maxLength={maxQuery * 2}
             onChange={(event) => change(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== 'Escape' || query === '') return
-              // Settings would close on Escape; here it only closes the results.
+              if (event.key !== 'Escape' || text === '') return
+              // Settings would close on Escape; with text in the box it only clears the box.
               event.stopPropagation()
               event.preventDefault()
               stopTimer()
               setText('')
               setQuery('')
             }}
-            className="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-[13px] outline-none placeholder:text-muted-foreground"
+            className="h-9 w-full rounded-md border border-input bg-transparent pr-3 pl-9 text-[13px] outline-none placeholder:text-muted-foreground"
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Your search goes to huggingface.co. Nothing else leaves your PC.
-        </p>
       </form>
 
-      {query !== '' && (
-        <div className="flex items-center gap-2">
-          <span id={sortLabel} className="text-xs text-muted-foreground">
-            Sort by
-          </span>
-          <SegmentedControl labelledBy={sortLabel} value={sort} options={sorts} onChange={setSort} />
-        </div>
-      )}
       {query !== '' ? (
-        <HfResults key={`${attempt}:${sort}:${query}`} query={query} sort={sort} />
+        <SettingGroup
+          title="Results"
+          action={
+            <>
+              <span id={sortLabel} className="sr-only">
+                Sort by
+              </span>
+              <Dropdown value={sort} options={sorts} onChange={setSort} labelledBy={sortLabel} />
+            </>
+          }
+        >
+          <HfResults key={`${attempt}:${sort}:${query}`} query={query} sort={sort} />
+        </SettingGroup>
       ) : !catalog ? (
-        <p role="status">Loading the list…</p>
+        <p role="status" className="py-6 text-center text-[13px] text-muted-foreground">
+          Loading the list…
+        </p>
       ) : (
-        <>
-          {catalog.diskFreeBytes !== null && (
-            <p className="text-xs text-muted-foreground">
-              {formatSize(catalog.diskFreeBytes)} free where models are saved.
-            </p>
-          )}
-          <div className="flex items-baseline justify-between text-xs text-muted-foreground">
-            <h3 className="text-[13px] font-medium text-foreground">Suggested</h3>
-            <span>Picked to fit this PC</span>
-          </div>
-          <ul className="flex flex-col rounded-lg border border-border">
-            {catalog.entries.map((entry) => (
-              <SuggestedRow
-                key={entry.id}
-                entry={entry}
-                recommended={entry.id === catalog.recommended}
-                item={downloads.find((download) => download.id === entry.id)}
-              />
-            ))}
-          </ul>
-        </>
+        <SuggestedList catalog={catalog} downloads={downloads} />
       )}
     </div>
   )
