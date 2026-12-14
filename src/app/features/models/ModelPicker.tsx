@@ -109,7 +109,7 @@ export function ModelPicker({
       <Button
         variant="ghost"
         size="sm"
-        className="justify-start focus-visible:border-transparent focus-visible:bg-focus-fill focus-visible:ring-0 focus-visible:transition-none dark:focus-visible:bg-focus-fill"
+        className="justify-start focus-visible:border-transparent focus-visible:bg-focus-fill focus-visible:ring-0 focus-visible:outline-hidden focus-visible:transition-none dark:focus-visible:bg-focus-fill"
         onClick={onManage}
       >
         Manage models…
