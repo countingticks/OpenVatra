@@ -1,10 +1,17 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@app/ui/button'
-import { DownloadsCard, EmbeddingSelect, GpuCard, VramHeadroom } from '@app/features/models'
-import { ModelsTabs } from './ModelsTabs'
+import {
+  DownloadsCard,
+  EmbeddingSelect,
+  GetMoreModels,
+  GpuCard,
+  InstalledList,
+  VramHeadroom
+} from '@app/features/models'
 import { PathRow } from './PathRow'
 import { SegmentedControl } from '@app/ui/SegmentedControl'
+import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow } from '@app/ui/SettingRow'
 import { useGetEnginesQuery } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -14,6 +21,7 @@ import { idleOptions, useModelSettingsReady } from '@app/features/models'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
+import { modelsPageOpened, selectModelsPage } from '@app/store/uiSlice'
 import type { LlamacppChange } from '@app/features/models'
 import type { PickTarget } from '@shared/ipc'
 
@@ -33,6 +41,21 @@ export function ModelsSection(): React.JSX.Element {
   const idleId = useId()
   const advancedId = useId()
   const [problem, setProblem] = useState<string>()
+  const page = useAppSelector(selectModelsPage).page
+  // Which way the page last moved; null for the page the section first shows, which only fades in with the section.
+  const [seen, setSeen] = useState<{ page: typeof page; slide: 'right' | 'left' | null }>({
+    page,
+    slide: null
+  })
+  if (seen.page !== page) setSeen({ page, slide: page === 'more' ? 'right' : 'left' })
+  const moreButton = useRef<HTMLButtonElement>(null)
+  // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
+  // through the nav leaves focus where it is.
+  useLayoutEffect(() => {
+    if (seen.slide !== 'left') return
+    const active = document.activeElement
+    if (!active || active === document.body) moreButton.current?.focus({ preventScroll: true })
+  }, [seen])
   // Only for the label; without core's answer, "Bundled (Vulkan)" is still true.
   const bundledTag = useGetEnginesQuery().data?.bundled.tag ?? null
   const bundledText = `Bundled (${bundledTag ? `${bundledTag}, ` : ''}Vulkan)`
@@ -62,8 +85,23 @@ export function ModelsSection(): React.JSX.Element {
   // Until core has answered, every value here would be a default that then switches.
   if (!ready) return <div className="flex flex-col" />
 
+  const slide =
+    seen.slide === 'right'
+      ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-right-3'
+      : seen.slide === 'left'
+        ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-left-3'
+        : undefined
+
+  if (page === 'more') {
+    return (
+      <div key="more" className={cn('flex flex-col', slide)}>
+        <GetMoreModels focusSearch={seen.slide === 'right'} />
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-col">
+    <div key="list" className={cn('flex flex-col', slide)}>
       <GpuCard />
       <DownloadsCard />
 
@@ -96,7 +134,22 @@ export function ModelsSection(): React.JSX.Element {
       </SettingRow>
 
       <div className="pt-5">
-        <ModelsTabs />
+        <SettingGroup
+          title="Installed"
+          action={
+            <Button
+              ref={moreButton}
+              variant="ghost"
+              size="sm"
+              className="-mr-2.5 text-muted-foreground"
+              onClick={() => dispatch(modelsPageOpened({ page: 'more' }))}
+            >
+              Get more models
+            </Button>
+          }
+        >
+          <InstalledList />
+        </SettingGroup>
       </div>
 
       <div className="pt-5">

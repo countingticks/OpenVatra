@@ -4,7 +4,14 @@ import { access, mkdir, mkdtemp, rm } from 'fs/promises'
 import type { AddressInfo } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
@@ -102,11 +109,18 @@ test.afterAll(async () => {
   await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
+/** Get more models from wherever Settings is: back to the list first when that page is already open. */
+async function openMore(dialog: Locator): Promise<void> {
+  const back = dialog.getByRole('button', { name: 'Back to Models' })
+  if (await back.isVisible()) await back.click()
+  await dialog.getByRole('button', { name: 'Get more models' }).click()
+}
+
 test('search → expand → Download → the model is in Installed', async () => {
   await mainWindow.keyboard.press('Control+,')
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('navigation', { name: 'Settings sections' }).getByText('Models').click()
-  await dialog.getByRole('tab', { name: 'Get more models' }).click()
+  await openMore(dialog)
 
   const field = dialog.getByRole('searchbox', { name: 'Search Hugging Face' })
   await field.fill('tiny')
@@ -119,7 +133,7 @@ test('search → expand → Download → the model is in Installed', async () =>
   const line = dialog.getByRole('listitem').filter({ hasText: 'Q4_K_M' })
   await expect(line.getByText('Installed')).toBeVisible({ timeout: 30_000 })
 
-  await dialog.getByRole('tab', { name: /^Installed/ }).click()
+  await dialog.getByRole('button', { name: 'Back to Models' }).click()
   await expect(dialog.getByRole('button', { name: /^Options for .*tiny/i })).toBeVisible()
 
   await access(join(modelsDir, 'hf', 'test', 'tiny-GGUF', 'Q4_K_M', fileName))
@@ -131,7 +145,7 @@ test('Download of a draft-only file says why and downloads nothing', async () =>
     await mainWindow.keyboard.press('Control+,')
     await dialog.getByRole('navigation', { name: 'Settings sections' }).getByText('Models').click()
   }
-  await dialog.getByRole('tab', { name: 'Get more models' }).click()
+  await openMore(dialog)
 
   const field = dialog.getByRole('searchbox', { name: 'Search Hugging Face' })
   await field.fill('draft')
@@ -154,7 +168,7 @@ test('typing searches once after the pause, and Next pages without asking Huggin
     await mainWindow.keyboard.press('Control+,')
     await dialog.getByRole('navigation', { name: 'Settings sections' }).getByText('Models').click()
   }
-  await dialog.getByRole('tab', { name: 'Get more models' }).click()
+  await openMore(dialog)
 
   const searches = (): number => requests.filter((path) => path === '/api/models').length
   const field = dialog.getByRole('searchbox', { name: 'Search Hugging Face' })

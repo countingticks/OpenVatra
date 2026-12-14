@@ -95,7 +95,7 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
     <div className="relative h-full overflow-hidden">
       <PixelBackdrop />
       <div className="relative flex h-full items-center justify-center p-8">
-        <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', tab: 'more' }))} />
+        <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))} />
       </div>
     </div>
   )
@@ -258,7 +258,7 @@ function ChatView(): React.JSX.Element {
               }
             : {
                 label: 'Get a vision model…',
-                onClick: () => dispatch(settingsOpened({ section: 'models', tab: 'more' }))
+                onClick: () => dispatch(settingsOpened({ section: 'models', page: 'more' }))
               }
         }
   const commands: Command[] = []

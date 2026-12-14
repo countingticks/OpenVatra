@@ -12,7 +12,7 @@ import { ModelButton } from '@app/features/models'
 import { useUpdateChatMutation } from '@app/core/generated'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
-import { selectModelsTab, selectSettingsSection } from '@app/store/uiSlice'
+import { selectModelsPage, selectSettingsSection } from '@app/store/uiSlice'
 import type { ModelInfo } from '@app/core/types'
 
 const qwen: ModelInfo = {
@@ -91,7 +91,7 @@ describe('model button', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Models' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Models service' })).not.toBeInTheDocument()
     expect(selectSettingsSection(store.getState())).toBe('models')
-    expect(selectModelsTab(store.getState())).toBe('installed')
+    expect(selectModelsPage(store.getState())).toEqual({ page: 'list' })
   })
 
   it('closes with Esc', async () => {

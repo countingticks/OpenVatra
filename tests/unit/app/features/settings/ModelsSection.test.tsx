@@ -207,25 +207,57 @@ describe('Settings → Models', () => {
     })
   })
 
-  describe('the tabs and Advanced', () => {
-    it('shows Installed with the count and Get more models, and ArrowRight opens the catalog', async () => {
+  describe('the pages and Advanced', () => {
+    it('opens Get more models from the Installed heading and comes back', async () => {
       await openModels(
         { showAdvanced: false },
         { coreState: ready, models: [qwen, nomic], setup: { catalog } }
       )
-      const installed = await screen.findByRole('tab', { name: 'Installed 2' })
-      expect(installed).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('tablist', { name: 'Models' })).toBeInTheDocument()
+      const installed = await screen.findByRole('region', { name: 'Installed' })
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument()
       expect(screen.getByRole('list', { name: 'Installed models' })).toBeInTheDocument()
 
-      installed.focus()
-      fireEvent.keyDown(installed, { key: 'ArrowRight' })
+      fireEvent.click(within(installed).getByRole('button', { name: 'Get more models' }))
 
-      const more = screen.getByRole('tab', { name: 'Get more models' })
-      expect(more).toHaveAttribute('aria-selected', 'true')
-      expect(more).toHaveFocus()
+      expect(await screen.findByRole('heading', { level: 2, name: 'Get more models' })).toBeInTheDocument()
       expect(await screen.findByText('Big 9B')).toBeInTheDocument()
+      expect(screen.getByRole('searchbox', { name: 'Search Hugging Face' })).toHaveFocus()
       expect(screen.queryByRole('list', { name: 'Installed models' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Get more models' })).toHaveFocus()
+    })
+
+    it("returns to the list from the nav's Models button and keeps the focus there", async () => {
+      await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen], setup: { catalog } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+
+      const nav = within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', {
+        name: 'Models'
+      })
+      nav.focus()
+      fireEvent.click(nav)
+
+      expect(await screen.findByRole('list', { name: 'Installed models' })).toBeInTheDocument()
+      expect(nav).toHaveFocus()
+    })
+
+    it("keeps the list's scroll position", async () => {
+      await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen], setup: { catalog } })
+      const body = screen.getByRole('region', { name: 'Settings body' })
+      body.scrollTop = 120
+      fireEvent.scroll(body)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Get more models' }))
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      expect(body.scrollTop).toBe(0)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+      await screen.findByRole('list', { name: 'Installed models' })
+      expect(body.scrollTop).toBe(120)
     })
 
     it('keeps Advanced shut by default, opens it on click, and saves that', async () => {
@@ -248,26 +280,25 @@ describe('Settings → Models', () => {
       expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument()
     })
 
-    it('has no "Show advanced" switch and no "Get more models…" button', async () => {
+    it('has no "Show advanced" switch', async () => {
       await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen] })
 
       expect(screen.queryByRole('switch', { name: 'Show advanced' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Get more models…' })).not.toBeInTheDocument()
     })
   })
 
-  it('puts the GPU card first, then the folder, the unload timer and the tabs', async () => {
+  it('puts the GPU card first, then the folder, the unload timer and Installed', async () => {
     await openModels(chosen, { coreState: ready })
     const gpu = screen.getByRole('group', { name: 'Graphics card' })
     const folder = screen.getByText('Models folder')
     const unload = screen.getByRole('radiogroup', { name: 'Unload models after' })
-    const tabs = screen.getByRole('tablist', { name: 'Models' })
+    const installed = screen.getByRole('region', { name: 'Installed' })
     const before = (a: Element, b: Element): boolean =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
     expect(before(gpu, folder)).toBe(true)
     expect(before(folder, unload)).toBe(true)
-    expect(before(unload, tabs)).toBe(true)
+    expect(before(unload, installed)).toBe(true)
   })
 
   it('saves "Unload models after" in core, with Never as null', async () => {

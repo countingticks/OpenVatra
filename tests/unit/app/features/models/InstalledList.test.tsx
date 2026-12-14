@@ -186,7 +186,7 @@ describe('the installed list', () => {
       { llamacppSettings: chosen, coreState: ready, models: [qwen, nomic] }
     )
     act(() => {
-      rendered.store.dispatch(settingsOpened({ section: 'models', tab: 'installed' }))
+      rendered.store.dispatch(settingsOpened({ section: 'models' }))
     })
 
     expect(await screen.findByRole('list', { name: 'Installed models' })).toBeVisible()

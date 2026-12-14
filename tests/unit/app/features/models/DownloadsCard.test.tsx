@@ -137,16 +137,16 @@ describe('the Downloading card', () => {
     await waitFor(noCard)
   })
 
-  it('is there on the Installed tab and on Get more models', async () => {
+  it('is on the list page only', async () => {
     await open([item({})])
     await screen.findByRole('region', { name: 'Downloading' })
 
-    fireEvent.click(screen.getByRole('tab', { name: /Get more models/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Get more models' }))
     await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
-    expect(card()).toBeInTheDocument()
+    noCard()
 
-    fireEvent.click(screen.getByRole('tab', { name: /Installed/ }))
-    expect(card()).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+    expect(await screen.findByRole('region', { name: 'Downloading' })).toBeInTheDocument()
   })
 
   it('comes after the Graphics card and before the Models folder', async () => {

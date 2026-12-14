@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef } from 'react'
-import { Box, MessageSquare, Settings, X, type LucideIcon } from 'lucide-react'
+import { useId, useLayoutEffect, useRef } from 'react'
+import { Box, ChevronLeft, MessageSquare, Settings, X, type LucideIcon } from 'lucide-react'
 import { ChatSection } from './ChatSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
@@ -9,6 +9,8 @@ import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
+  modelsPageOpened,
+  selectModelsPage,
   selectSettingsOpen,
   selectSettingsSection,
   settingsClosed,
@@ -40,13 +42,29 @@ export function SettingsDialog(): React.JSX.Element {
   const dispatch = useAppDispatch()
   const headingId = useId()
   const body = useRef<HTMLDivElement>(null)
+  const modelsPage = useAppSelector(selectModelsPage).page
   const section = sections.find((candidate) => candidate.id === current) ?? sections[0]
   const Content = section.content
+  const onMore = section.id === 'models' && modelsPage === 'more'
+  const title = onMore ? 'Get more models' : section.title
 
-  // A new section starts at its top, not wherever the last one was scrolled to.
-  useEffect(() => {
-    if (body.current) body.current.scrollTop = 0
-  }, [section.id])
+  // Read while the list is shown: swapping the page's content scrolls the viewport by itself.
+  const listScroll = useRef(0)
+  const lastSection = useRef<SettingsSection | undefined>(undefined)
+  // A new section starts at its top, not wherever the last one was scrolled to; a page opens at its top and the
+  // list comes back where it was.
+  useLayoutEffect(() => {
+    if (!open) {
+      lastSection.current = undefined
+      listScroll.current = 0
+      return
+    }
+    const fresh = lastSection.current !== section.id
+    lastSection.current = section.id
+    if (fresh) listScroll.current = 0
+    // The scroll area mounts a moment after the dialog opens; a new one starts at the top anyway.
+    if (body.current) body.current.scrollTop = fresh || onMore ? 0 : listScroll.current
+  }, [open, section.id, onMore])
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && dispatch(settingsClosed())}>
@@ -82,12 +100,34 @@ export function SettingsDialog(): React.JSX.Element {
             insetTop={58}
             insetBottom={12}
             className="min-h-0 flex-1"
-            viewport={{ ref: body, role: 'region', 'aria-label': 'Settings body', className: 'size-full' }}
+            viewport={{
+              ref: body,
+              role: 'region',
+              'aria-label': 'Settings body',
+              className: 'size-full',
+              onScroll: (event) => {
+                if (!onMore) listScroll.current = event.currentTarget.scrollTop
+              }
+            }}
           >
             <div className="sticky top-0 z-10 flex h-[58px] items-center justify-between bg-popover px-6">
-              <h2 id={headingId} className="text-base font-semibold">
-                {section.title}
-              </h2>
+              <div className="flex min-w-0 items-center">
+                {onMore && (
+                  <Hint label="Back to Models" side="bottom">
+                    <button
+                      type="button"
+                      aria-label="Back to Models"
+                      onClick={() => dispatch(modelsPageOpened({ page: 'list' }))}
+                      className="-ml-2.5 mr-1 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
+                    >
+                      <ChevronLeft aria-hidden className="size-4" />
+                    </button>
+                  </Hint>
+                )}
+                <h2 id={headingId} className="truncate text-base font-semibold">
+                  {title}
+                </h2>
+              </div>
               <Hint label="Close" shortcut="Escape" side="bottom">
                 <DialogClose
                   aria-label="Close settings"
