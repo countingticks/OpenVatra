@@ -327,6 +327,13 @@ describe('GpuSection', () => {
       expect(await described('Faster')).toBe('CUDA')
       expect(await described('Compatible')).toBe('Vulkan')
     })
+
+    it('says only CUDA while it updates, whatever the size', async () => {
+      show({ cuda: 'updating', cudaBytes: bytes, engineSettings: { build: 'auto' } })
+      await card()
+
+      expect(await described('Faster')).toBe('CUDA')
+    })
   })
 
   it('shows a failed download’s error, with Compatible chosen and Try again', async () => {

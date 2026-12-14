@@ -90,7 +90,7 @@ export function ModelsSection(): React.JSX.Element {
     update(next).catch((error: Error) => setProblem('idle', error.message))
   }
 
-  function useBundled(): void {
+  function restoreBundled(): void {
     setProblem('llamaServer', undefined)
     updateEngine({ path: null }).catch((error: Error) => setProblem('llamaServer', error.message))
   }
@@ -198,7 +198,7 @@ export function ModelsSection(): React.JSX.Element {
               >
                 <div className="flex items-center gap-1">
                   {engine.path && (
-                    <Button variant="outline" size="sm" onClick={useBundled}>
+                    <Button variant="outline" size="sm" onClick={restoreBundled}>
                       Use bundled
                     </Button>
                   )}
