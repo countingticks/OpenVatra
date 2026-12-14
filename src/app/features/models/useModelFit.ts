@@ -9,6 +9,8 @@ const draftDelayMs = 300
 export interface ModelFit {
   /** The newest answer, kept while the next one is on its way. */
   choice: Choice | undefined
+  /** The answer to the options on screen; undefined while it is on its way. */
+  currentChoice: Choice | undefined
   /** Why the newest request failed; gone when a later request starts. */
   problem: string | undefined
   /** The size Auto would use; undefined until known. */
@@ -43,8 +45,11 @@ export function useModelFit(
     return () => clearTimeout(timer)
   }, [typed])
 
+  // A cleared draft counts at once; a typed one after the pause.
   const asked =
-    settled?.draft !== undefined && settled.stored === stored ? settled.draft : (stored ?? undefined)
+    draft !== undefined && settled?.draft !== undefined && settled.stored === stored
+      ? settled.draft
+      : (stored ?? undefined)
   const placement = options?.placement ?? 'auto'
   const kvCache = options?.kvCache && options.kvCache !== 'auto' ? options.kvCache : undefined
   const off = skip || model.kind !== 'chat'
@@ -63,10 +68,14 @@ export function useModelFit(
     { skip: off || kvCache === undefined }
   )
 
-  const autoSource = context === 'auto' ? main.data : withAutoContext.data
-  const cacheSource = kvCache === undefined ? main.data : withAutoCache.data
+  // A failed request leaves its note out, though its query still holds the last answer.
+  const contextQuery = context === 'auto' ? main : withAutoContext
+  const cacheQuery = kvCache === undefined ? main : withAutoCache
+  const autoSource = contextQuery.isError ? undefined : contextQuery.data
+  const cacheSource = cacheQuery.isError ? undefined : cacheQuery.data
   return {
     choice: main.data,
+    currentChoice: main.currentData,
     problem: main.isError ? failureReason(main.error) : undefined,
     autoContext: autoSource && autoSource.fit !== 'unknown' ? autoSource.context : undefined,
     autoCache: cacheSource && cacheSource.fit !== 'unknown' ? kvCacheNote(cacheSource) : undefined

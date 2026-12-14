@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { RemoveConfirm } from './RemoveModel'
 import { useRemove } from './useRemove'
 import { Button } from '@app/ui/button'
@@ -125,6 +126,7 @@ export function InstalledRow({ model, onOpen, focused = false }: InstalledRowPro
           {model.context ? shortContext(model.context.context) : ''}
         </span>
         <span className={cn(detail, 'min-w-[52px] text-right')}>{formatSize(model.sizeBytes)}</span>
+        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
     </li>
   )

@@ -72,6 +72,7 @@ export function ContextField({
 
   function pick(next: string): void {
     setProblem(undefined)
+    onDraft?.(undefined)
     setInCustom(next === 'custom')
     setFresh(next === 'custom')
     if (next === 'custom') return

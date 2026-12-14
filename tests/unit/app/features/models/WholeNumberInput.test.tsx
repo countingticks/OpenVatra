@@ -109,4 +109,27 @@ describe('WholeNumberInput', () => {
     expect(box.selectionStart).toBe(0)
     expect(box.selectionEnd).toBe(5)
   })
+
+  it('keeps the number it started with when initial changes, so an untouched box saves nothing on blur', () => {
+    const onCommit = vi.fn()
+    const box = (initial: number): React.JSX.Element => (
+      <WholeNumberInput
+        label="Size"
+        min={2048}
+        max={40960}
+        stored={undefined}
+        initial={initial}
+        unit="tokens"
+        onCommit={onCommit}
+      />
+    )
+    const { rerender } = render(box(16384))
+
+    rerender(box(32768))
+    const input = screen.getByRole('textbox', { name: 'Size' })
+    fireEvent.blur(input)
+
+    expect(input).toHaveValue('16384')
+    expect(onCommit).not.toHaveBeenCalled()
+  })
 })

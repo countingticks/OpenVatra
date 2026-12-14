@@ -946,4 +946,76 @@ describe('a model’s page', () => {
       expect(fitQueries(coreHttp)).toHaveLength(before)
     })
   })
+
+  describe('what the memory line asks about', () => {
+    const sized: ModelInfo = { ...qwen, context: choice(32768) }
+
+    it('asks about Auto again once Auto is picked after a typed size was saved', async () => {
+      const { coreHttp, group } = await openModelPage(sized)
+      coreHttp.respond('GET', `/api/models/${qwen.id}/fit`, (request) => ({
+        body: {
+          ...coreHttp.fit,
+          vramBytes:
+            new URL(request.url).searchParams.get('context') === '5000' ? 5 * 1024 ** 3 : 4 * 1024 ** 3
+        }
+      }))
+      fireEvent.click(within(group).getByRole('combobox', { name: 'Context' }))
+      await choose('Custom')
+      const input = await within(group).findByLabelText('Context size in tokens')
+      fireEvent.change(input, { target: { value: '5000' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await waitFor(() => expect(group).toHaveTextContent('5.0 of 12 GB'))
+
+      fireEvent.click(within(group).getByRole('combobox', { name: 'Context' }))
+      await choose('Auto')
+
+      await waitFor(() => expect(group).toHaveTextContent('4.0 of 12 GB'))
+    })
+
+    it('shows no "extra arguments" hint while the answer to a new cache is on its way', async () => {
+      const rendered = await openModelPage(sized, { [qwen.id]: { kvCache: 'q8_0' } })
+      const { coreHttp, group } = rendered
+      coreHttp.fit = { ...coreHttp.fit, cacheK: 'q8_0', cacheV: 'q8_0' }
+      fireEvent.click(within(group).getByRole('combobox', { name: 'Placement' }))
+      await choose('CPU only')
+      await waitFor(() => expect(fitQueries(coreHttp).at(-1)?.placement).toBe('cpu'))
+
+      // The second answer is held back.
+      const real = coreHttp.fetch
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (release = resolve))
+      let asked = false
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input instanceof Request ? input.url : input).includes('kvCache=q4_0'))
+          return real(input, init)
+        asked = true
+        return held.then(() => real(input, init))
+      })
+      fireEvent.click(within(group).getByRole('combobox', { name: 'KV cache' }))
+      await choose('Quarter')
+      await waitFor(() => expect(asked).toBe(true))
+
+      expect(screen.queryByText('Your extra arguments set the cache')).not.toBeInTheDocument()
+      coreHttp.fit = { ...coreHttp.fit, cacheK: 'q4_0', cacheV: 'q4_0' }
+      release()
+    })
+
+    it('leaves Auto’s size out when its request fails', async () => {
+      const { coreHttp, group } = await openModelPage(sized, { [qwen.id]: { context: 65536 } })
+      await waitFor(() => expect(fitQueries(coreHttp)).toHaveLength(2))
+      coreHttp.respond('GET', `/api/models/${qwen.id}/fit`, (request) =>
+        new URL(request.url).searchParams.get('context') === 'auto'
+          ? { status: 500, body: { error: 'internal', message: 'no answer' } }
+          : { body: coreHttp.fit }
+      )
+
+      fireEvent.click(within(group).getByRole('combobox', { name: 'Placement' }))
+      await choose('CPU only')
+      await waitFor(() => expect(fitQueries(coreHttp).at(-1)?.placement).toBe('cpu'))
+
+      fireEvent.click(within(group).getByRole('combobox', { name: 'Context' }))
+      const auto = await screen.findByRole('option', { name: 'Auto' })
+      await waitFor(() => expect(auto).toHaveAccessibleDescription(''))
+    })
+  })
 })

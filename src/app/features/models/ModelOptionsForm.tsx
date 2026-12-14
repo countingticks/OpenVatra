@@ -42,9 +42,9 @@ export function ModelOptionsForm({
   const kvSet = options?.kvCache && options.kvCache !== 'auto' ? options.kvCache : undefined
   const setByArguments =
     kvSet !== undefined &&
-    fit.choice?.cacheK !== undefined &&
-    fit.choice.cacheV !== undefined &&
-    (fit.choice.cacheK !== kvSet || fit.choice.cacheV !== kvSet)
+    fit.currentChoice?.cacheK !== undefined &&
+    fit.currentChoice.cacheV !== undefined &&
+    (fit.currentChoice.cacheK !== kvSet || fit.currentChoice.cacheV !== kvSet)
 
   function save(fields: Partial<ModelOptions>): void {
     onChange(withFields(options, fields)).catch(onRefused)

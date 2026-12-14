@@ -39,7 +39,9 @@ export function WholeNumberInput({
   onProblem,
   describedBy
 }: WholeNumberInputProps): React.JSX.Element {
-  const [draft, setDraft] = useState(String(initial))
+  // The starting number is the one from mount: Auto's size may arrive later, which must not read as an edit.
+  const [start] = useState(initial)
+  const [draft, setDraft] = useState(String(start))
   const [invalid, setInvalid] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
@@ -64,10 +66,10 @@ export function WholeNumberInput({
   /** Leaving the box untouched saves nothing; Enter saves what is shown. */
   function commit(explicit: boolean): void {
     if (draft === '') {
-      setDraft(String(initial))
+      setDraft(String(start))
       setInvalid(false)
       onProblem?.(undefined)
-      onDraft?.(initial)
+      onDraft?.(start)
       return
     }
     const size = Number(draft)
@@ -77,7 +79,7 @@ export function WholeNumberInput({
       return
     }
     if (size === stored) return
-    if (explicit || String(size) !== String(initial)) onCommit(size)
+    if (explicit || size !== start) onCommit(size)
   }
 
   return (
@@ -95,10 +97,10 @@ export function WholeNumberInput({
           if (event.key === 'Escape') {
             // The dialog would close on Escape; here it only undoes the typing.
             event.stopPropagation()
-            setDraft(String(initial))
+            setDraft(String(start))
             setInvalid(false)
             onProblem?.(undefined)
-            onDraft?.(initial)
+            onDraft?.(start)
           }
         }}
         aria-invalid={invalid ? true : undefined}
