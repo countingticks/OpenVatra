@@ -2,7 +2,7 @@
 import type { DownloadsBody, StateBody } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
-import type { AppStartListening } from '@app/store/store'
+import type { AppDispatch, AppStartListening } from '@app/store/store'
 
 const cudaDone = (body: DownloadsBody | undefined): boolean =>
   body?.items.some((item) => item.id === 'engine-cuda' && item.state === 'done') ?? false
@@ -10,7 +10,34 @@ const cudaDone = (body: DownloadsBody | undefined): boolean =>
 const ready = (body: StateBody | undefined): Set<string> =>
   new Set(body?.models.filter((model) => model.state === 'ready').map((model) => model.id))
 
+/**
+ * Caches an event's list in place of the last answer. A request already on its way was answered from before the event
+ * and RTK Query lets it win over an upsert, so the list is put back once it lands, unless a newer event came.
+ */
+function keepNewest<Body>(
+  running: (dispatch: AppDispatch) => Promise<unknown> | undefined,
+  put: (dispatch: AppDispatch, data: Body) => void
+): (dispatch: AppDispatch, data: Body) => void {
+  let newest: Body | undefined
+  return (dispatch, data) => {
+    newest = data
+    const asked = running(dispatch)
+    put(dispatch, data)
+    void asked?.then(() => {
+      if (newest === data) put(dispatch, data)
+    })
+  }
+}
+
 export function registerModels(startListening: AppStartListening): void {
+  const putModels = keepNewest<StateBody>(
+    (dispatch) => dispatch(coreApi.util.getRunningQueryThunk('listModels', undefined)),
+    (dispatch, data) => void dispatch(coreApi.util.upsertQueryData('listModels', undefined, data))
+  )
+  const putDownloads = keepNewest<DownloadsBody>(
+    (dispatch) => dispatch(coreApi.util.getRunningQueryThunk('listDownloads', undefined)),
+    (dispatch, data) => void dispatch(coreApi.util.upsertQueryData('listDownloads', undefined, data))
+  )
   startListening({
     actionCreator: coreEvent,
     effect: (action, api) => {
@@ -20,7 +47,7 @@ export function registerModels(startListening: AppStartListening): void {
           // A load can end on the bundled build because the CUDA one didn't start, which /api/engines then reports.
           const before = ready(coreApi.endpoints.listModels.select()(api.getState()).data)
           const loaded = [...ready(event.data)].some((id) => !before.has(id))
-          api.dispatch(coreApi.util.upsertQueryData('listModels', undefined, event.data))
+          putModels(api.dispatch, event.data)
           if (loaded) api.dispatch(coreApi.util.invalidateTags(['engines']))
           return
         }
@@ -33,7 +60,7 @@ export function registerModels(startListening: AppStartListening): void {
           // A CUDA build that just finished changes what /api/engines reports; ask once, on the change.
           const before = coreApi.endpoints.listDownloads.select()(api.getState()).data
           const finished = cudaDone(event.data) && !cudaDone(before)
-          api.dispatch(coreApi.util.upsertQueryData('listDownloads', undefined, event.data))
+          putDownloads(api.dispatch, event.data)
           if (finished) api.dispatch(coreApi.util.invalidateTags(['engines']))
           return
         }

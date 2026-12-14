@@ -72,6 +72,36 @@ describe('registerModels', () => {
     )
   })
 
+  it.each([
+    { events: ['tiny'], shown: 'tiny' },
+    { events: ['tiny', 'small'], shown: 'small' }
+  ])('an answer asked for before model.state $events does not replace it', async ({ events, shown }) => {
+    const { store, http } = await storeWithEngines()
+    let land = (): void => undefined
+    const landed = new Promise<void>((resolve) => (land = resolve))
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      const response = await http.fetch(...args)
+      await landed
+      return response
+    })
+    http.answer('/api/models', { models: [{ ...model, id: 'old-folder' }] })
+    const ids = (): string[] | undefined =>
+      coreApi.endpoints.listModels
+        .select()(store.getState())
+        .data?.models.map((entry) => entry.id)
+
+    const asked = store.dispatch(coreApi.endpoints.listModels.initiate())
+    for (const id of events) {
+      const data = { models: [{ ...model, id }] }
+      store.dispatch(coreEvent({ time: 1, stream: 'system', type: 'model.state', v: 1, data }))
+      await vi.waitFor(() => expect(ids()).toEqual([id]))
+    }
+    land()
+    await asked
+
+    await vi.waitFor(() => expect(ids()).toEqual([shown]))
+  })
+
   it('refetches getEngines when a model turns ready, not while it stays ready', async () => {
     const { store, engineFetches } = await storeWithEngines()
     const modelState = async (state: Model['state'], busy = false): Promise<void> => {

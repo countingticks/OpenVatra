@@ -128,6 +128,8 @@ async function loadSettingsAtStartup(filePath: string): Promise<SettingsFile> {
 
 function start(): void {
   setUpLogging()
+  // Core's default models folder is under the home folder: an e2e run must start without the developer's own models.
+  if (isE2eRun()) process.env['USERPROFILE'] = app.getPath('userData')
   log.info(`OpenVatra ${app.getVersion()} starting`)
 
   app.on('second-instance', focusMainWindow)
