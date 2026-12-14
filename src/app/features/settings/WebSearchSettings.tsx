@@ -7,10 +7,13 @@ import {
   useTestSearchMutation,
   type SearchSettings
 } from '@app/core/generated'
+import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
-import { SettingRow } from './SettingRow'
+import { Fold } from '@app/ui/Fold'
+import { SettingGroup } from './SettingGroup'
+import { SettingRow, type RowMessage } from './SettingRow'
 import { updateSearchSettings } from './searchSettings'
 
 type Provider = SearchSettings['provider']
@@ -19,7 +22,7 @@ type KeyedProvider = Extract<Provider, 'brave' | 'google' | 'tavily'>
 const providers: readonly DropdownOption<Provider>[] = [
   { value: 'duckduckgo', label: 'DuckDuckGo' },
   { value: 'brave', label: 'Brave Search' },
-  { value: 'google', label: 'Google (Serper)' },
+  { value: 'google', label: 'Google', note: 'Serper' },
   { value: 'tavily', label: 'Tavily' },
   { value: 'searxng', label: 'SearXNG' }
 ]
@@ -34,6 +37,11 @@ const keyLabels: Record<KeyedProvider, string> = {
 const isKeyed = (provider: Provider): provider is KeyedProvider => provider in keyLabels
 
 const addressError = 'Enter an http:// or https:// address.'
+
+const textField =
+  'h-8 rounded-md border border-input bg-transparent px-2.5 text-[13px] outline-none aria-invalid:border-destructive'
+
+const alertOf = (text: string): RowMessage => ({ text, role: 'alert', tone: 'destructive' })
 
 function isWebAddress(text: string): boolean {
   try {
@@ -72,7 +80,13 @@ export function WebSearchSettings(): React.JSX.Element {
   // The answer to Test, with the setup it was for: it goes away when the setup changes.
   const [keyChanges, setKeyChanges] = useState(0)
   const [tested, setTested] = useState<{ setup: string; ok: boolean; message: string }>()
-  const ids = { provider: useId(), address: useId(), key: useId() }
+  const ids = {
+    provider: useId(),
+    address: useId(),
+    addressHint: useId(),
+    key: useId(),
+    keyHint: useId()
+  }
 
   const provider: Provider = waiting ? 'searxng' : (saved?.provider ?? 'duckduckgo')
   const keyed = isKeyed(provider) ? provider : null
@@ -160,127 +174,114 @@ export function WebSearchSettings(): React.JSX.Element {
     save({ provider: 'searxng', searxngUrl: text })
   }
 
+  const keyIsSaved = keySet && !replacing
+  const unfolded = provider === 'searxng' || keyed !== null
+  const row =
+    provider === 'searxng' ? (
+      <SettingRow
+        label="SearXNG address"
+        controlId={ids.address}
+        hintId={ids.addressHint}
+        hint={waiting ? 'Enter your SearXNG address to turn it on.' : undefined}
+        message={invalid ? alertOf(addressError) : undefined}
+      >
+        <input
+          id={ids.address}
+          type="text"
+          value={draft ?? saved?.searxngUrl ?? ''}
+          placeholder="http://localhost:8888"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={invalid || undefined}
+          aria-describedby={waiting || invalid ? ids.addressHint : undefined}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commitAddress}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commitAddress()
+          }}
+          className={cn(textField, 'w-[260px]')}
+        />
+      </SettingRow>
+    ) : keyed !== null ? (
+      <SettingRow
+        label={keyLabels[keyed]}
+        controlId={keyIsSaved ? undefined : ids.key}
+        hintId={ids.keyHint}
+        hint={keyIsSaved ? 'Key saved' : 'Stored encrypted on this PC'}
+        message={keyError === null ? undefined : alertOf(keyError)}
+      >
+        {keyIsSaved ? (
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setReplacing(true)}>
+              Replace
+            </Button>
+            <Button variant="outline" size="sm" onClick={deleteKey}>
+              Remove
+            </Button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              id={ids.key}
+              type="password"
+              value={keyDraft}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={keyError !== null || undefined}
+              aria-describedby={ids.keyHint}
+              onChange={(event) => setKeyDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') saveKey()
+              }}
+              className={cn(textField, 'w-[220px]')}
+            />
+            <Button variant="outline" size="sm" disabled={keyDraft.trim() === ''} onClick={saveKey}>
+              Save
+            </Button>
+            {keySet && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setReplacing(false)
+                  setKeyDraft('')
+                  setKeyError(null)
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+          </div>
+        )}
+      </SettingRow>
+    ) : null
+
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-col gap-0.5 pt-4 pb-1">
-        <h3 className="text-sm font-medium">Web search</h3>
-      </div>
+    <SettingGroup title="Web search">
       {saved && (
         <>
-          <SettingRow label="Provider" labelId={ids.provider} hint="Where the searches go">
-            <Dropdown
-              labelledBy={ids.provider}
-              value={provider}
-              options={providers}
-              onChange={choose}
-              className="w-48"
-            />
+          <SettingRow
+            label="Provider"
+            labelId={ids.provider}
+            message={failed ? alertOf("Couldn't save. Try again.") : undefined}
+          >
+            <Dropdown labelledBy={ids.provider} value={provider} options={providers} onChange={choose} />
           </SettingRow>
-          {provider === 'searxng' && (
-            <SettingRow
-              label="SearXNG address"
-              controlId={ids.address}
-              hint={waiting ? 'Enter your SearXNG address to turn it on.' : 'Your own SearXNG server'}
-            >
-              <input
-                id={ids.address}
-                type="text"
-                value={draft ?? saved?.searxngUrl ?? ''}
-                placeholder="http://localhost:8888"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={invalid || undefined}
-                onChange={(event) => setDraft(event.target.value)}
-                onBlur={commitAddress}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') commitAddress()
-                }}
-                className="h-8 w-64 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
-              />
-            </SettingRow>
-          )}
-          {keyed !== null && (
-            <SettingRow
-              label={keyLabels[keyed]}
-              controlId={keySet && !replacing ? undefined : ids.key}
-              hint={keySet && !replacing ? 'Key saved' : 'Stored encrypted on this PC'}
-            >
-              {keySet && !replacing ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setReplacing(true)}>
-                    Replace
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={deleteKey}>
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex gap-2">
-                  <input
-                    id={ids.key}
-                    type="password"
-                    value={keyDraft}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={keyError !== null || undefined}
-                    onChange={(event) => setKeyDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') saveKey()
-                    }}
-                    className="h-8 w-52 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
-                  />
-                  <Button size="sm" disabled={keyDraft.trim() === ''} onClick={saveKey}>
-                    Save
-                  </Button>
-                  {keySet && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setReplacing(false)
-                        setKeyDraft('')
-                        setKeyError(null)
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  )}
-                </div>
-              )}
-            </SettingRow>
-          )}
-          <SettingRow label="Test" hint="Try a search with this setup">
-            <div className="flex items-center gap-3">
-              {tested?.setup === setup && (
-                <p
-                  role="status"
-                  className={tested.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}
-                >
-                  {tested.message}
-                </p>
-              )}
-              <Button variant="outline" size="sm" disabled={testing} onClick={test}>
-                {testing ? 'Testing…' : 'Test'}
-              </Button>
-            </div>
+          <Fold open={unfolded}>{row}</Fold>
+          <SettingRow
+            label="Test"
+            message={
+              tested?.setup === setup
+                ? { text: tested.message, role: 'status', tone: tested.ok ? undefined : 'destructive' }
+                : undefined
+            }
+          >
+            <Button variant="outline" size="sm" disabled={testing} onClick={test}>
+              {testing ? 'Testing…' : 'Test'}
+            </Button>
           </SettingRow>
         </>
       )}
-      {keyError && (
-        <p role="alert" className="pb-2 text-xs text-destructive">
-          {keyError}
-        </p>
-      )}
-      {invalid && (
-        <p role="alert" className="pb-2 text-xs text-destructive">
-          {addressError}
-        </p>
-      )}
-      {failed && (
-        <p role="alert" className="pb-2 text-xs text-destructive">
-          {"Couldn't save. Try again."}
-        </p>
-      )}
-    </div>
+    </SettingGroup>
   )
 }

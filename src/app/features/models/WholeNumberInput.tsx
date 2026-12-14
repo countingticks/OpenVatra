@@ -71,7 +71,7 @@ export function WholeNumberInput({
         }}
         aria-invalid={invalid ? true : undefined}
         aria-describedby={invalid ? messageId : undefined}
-        className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+        className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs outline-none aria-invalid:border-destructive"
       />
       {suggestions && (
         <datalist id={listId}>

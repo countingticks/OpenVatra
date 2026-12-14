@@ -31,7 +31,6 @@ export function InstructionsField({
       <textarea
         id={id}
         value={text}
-        rows={4}
         maxLength={maxLength}
         aria-describedby={
           [describedBy, text.length > counterFrom ? counterId : undefined].filter(Boolean).join(' ') ||
@@ -43,7 +42,8 @@ export function InstructionsField({
           setFocused(false)
           if (text !== value) onCommit(text)
         }}
-        className="block w-full resize-y rounded-md border border-border bg-background px-2.5 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        // No focus ring: the owner wants only the caret. It starts at 100px, grows with its text, then scrolls.
+        className="block max-h-[260px] min-h-[100px] w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-1.5 text-[13px] leading-[1.6] outline-none field-sizing-content"
       />
       {text.length > counterFrom && (
         <p

@@ -48,20 +48,19 @@ describe('WebSearchSettings', () => {
     expect(screen.queryByRole('textbox', { name: 'SearXNG address' })).not.toBeInTheDocument()
   })
 
-  it('lists every provider by name alone', async () => {
+  it('lists every provider, Google with its service', async () => {
     show()
 
     fireEvent.click(await picker())
 
-    const options = await screen.findAllByRole('option')
-    expect(options.map((option) => option.textContent)).toEqual([
-      'DuckDuckGo',
-      'Brave Search',
-      'Google (Serper)',
-      'Tavily',
-      'SearXNG'
-    ])
-    for (const option of options) expect(option).not.toHaveAccessibleDescription()
+    await screen.findAllByRole('option')
+    const names = ['DuckDuckGo', 'Brave Search', 'Google', 'Tavily', 'SearXNG']
+    expect(screen.getAllByRole('option')).toHaveLength(names.length)
+    for (const name of names) {
+      const option = screen.getByRole('option', { name })
+      if (name === 'Google') expect(option).toHaveAccessibleDescription('Serper')
+      else expect(option).not.toHaveAccessibleDescription()
+    }
   })
 
   it('saves Brave at once with the last rev', async () => {
@@ -117,7 +116,10 @@ describe('WebSearchSettings', () => {
     })
     fireEvent.blur(address())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter an http:// or https:// address.')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Enter an http:// or https:// address.')
+    expect(screen.queryByText('Enter your SearXNG address to turn it on.')).toBeNull()
+    expect(address()).toHaveAccessibleDescription(alert.textContent ?? '')
     expect(puts(coreHttp)).toEqual([])
   })
 
@@ -144,6 +146,15 @@ describe('WebSearchSettings', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
     expect(await picker()).toHaveTextContent('DuckDuckGo')
+  })
+
+  it('folds the key field away when the provider goes from Brave Search to DuckDuckGo', async () => {
+    show({ provider: 'brave', searxngUrl: null })
+    expect(await screen.findByLabelText('Brave Search key')).toBeInTheDocument()
+
+    await choose('DuckDuckGo')
+
+    await waitFor(() => expect(screen.queryByLabelText('Brave Search key')).not.toBeInTheDocument())
   })
 
   describe('Brave key and test', () => {
