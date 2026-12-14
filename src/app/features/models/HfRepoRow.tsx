@@ -58,7 +58,7 @@ export function HfRepoRow({ repo }: HfRepoRowProps): React.JSX.Element {
             aria-label={`Files in ${repo.owner}/${repo.name}`}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className="group flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+            className="group flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
           >
             <ChevronRight aria-hidden className="size-4 transition-transform group-aria-expanded:rotate-90" />
           </button>

@@ -33,7 +33,8 @@ const laterSections: { title: string; icon: LucideIcon }[] = [
   { title: 'About', icon: Info }
 ]
 
-const navItem = 'flex h-8 items-center gap-2 rounded-sm px-2.5 text-left text-sm'
+const navItem =
+  'flex h-8 items-center gap-2 rounded-sm px-2.5 text-left text-sm focus-visible:bg-focus-fill focus-visible:outline-hidden'
 
 /**
  * Settings as a dialog over the app (design decision), not a page that replaces the chat. Base UI's Dialog keeps
@@ -103,7 +104,7 @@ export function SettingsDialog(): React.JSX.Element {
               <Hint label="Close" shortcut="Escape" side="bottom">
                 <DialogClose
                   aria-label="Close settings"
-                  className="-mr-3 grid size-8 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="-mr-3 grid size-8 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
                 >
                   <X aria-hidden className="size-4" />
                 </DialogClose>

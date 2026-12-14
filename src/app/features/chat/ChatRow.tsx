@@ -181,7 +181,7 @@ export function ChatRow({
               aria-current={current ? 'page' : undefined}
               onClick={() => dispatch(navigated({ tab: 'chat', chatId: chat.id }))}
               className={cn(
-                'flex w-full items-center gap-2 rounded-sm py-1.5 pr-8 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
+                'flex w-full items-center gap-2 rounded-sm py-1.5 pr-8 text-left text-[13px] focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
                 gutter === undefined && 'pl-2.5',
                 current
                   ? sidebarCurrent
@@ -219,7 +219,7 @@ export function ChatRow({
               aria-controls={branches ? branchesId : undefined}
               onClick={onToggleBranches}
               style={{ left: gutter - 20 }}
-              className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+              className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
             >
               <ChevronRight
                 aria-hidden
@@ -232,7 +232,7 @@ export function ChatRow({
               <Hint label="Actions">
                 <DropdownMenuTrigger
                   aria-label={`Actions for ${title}`}
-                  className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-popup-open:opacity-100"
+                  className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:opacity-100"
                 >
                   <MoreHorizontal aria-hidden className="size-4" />
                 </DropdownMenuTrigger>

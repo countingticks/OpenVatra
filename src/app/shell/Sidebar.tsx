@@ -7,7 +7,7 @@ import { sidebarCurrent, sidebarIdle } from '@app/ui/sidebarStyles'
 import { selectActiveTab, selectSidebarOpen, settingsOpened, tabSelected } from '@app/store/uiSlice'
 import { settingsShortcut, sidebarId, tabs } from './tabs'
 
-const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring'
+const focusFill = 'focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
 export function Sidebar(): React.JSX.Element {
   const open = useAppSelector(selectSidebarOpen)
@@ -36,7 +36,7 @@ export function Sidebar(): React.JSX.Element {
                 onClick={() => dispatch(tabSelected(tab.id))}
                 className={cn(
                   'flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left',
-                  focusRing,
+                  focusFill,
                   tab.id === activeTab ? sidebarCurrent : sidebarIdle
                 )}
               >
@@ -61,7 +61,7 @@ export function Sidebar(): React.JSX.Element {
             onClick={() => dispatch(settingsOpened())}
             className={cn(
               'mt-1.5 flex h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13.5px] text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground',
-              focusRing
+              focusFill
             )}
           >
             <Settings aria-hidden className="size-4" />

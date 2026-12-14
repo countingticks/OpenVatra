@@ -74,7 +74,7 @@ export function Dropdown<T extends string>({
       <Select.Trigger
         aria-labelledby={labelledBy}
         className={cn(
-          'group flex h-8 min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'group flex h-8 min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 text-[13px] focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
           className
         )}
       >
