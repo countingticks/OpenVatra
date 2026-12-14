@@ -10,8 +10,8 @@ import { sameRoute, type Route } from './route'
 export const settingsSections = ['general', 'models', 'chat'] as const
 export type SettingsSection = (typeof settingsSections)[number]
 
-/** What Settings › Models shows: its list, or the page opened from it. */
-export type ModelsPage = { page: 'list' } | { page: 'more' }
+/** What Settings › Models shows: its list, or the page opened from it: a model's, or Get more models. */
+export type ModelsPage = { page: 'list' } | { page: 'model'; id: string } | { page: 'more' }
 
 /** Where Settings opens: a section, and for Models the page opened from its list. */
 export interface SettingsTarget {

@@ -103,6 +103,7 @@ test('a custom context size is passed to llama-server', async () => {
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('button', { name: 'Models' }).click()
   await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
+  await expect(dialog.getByRole('heading', { level: 2, name: 'tiny' })).toBeVisible()
 
   // The header-only file has no known shape, so the size is the user's number, with the whole model on the GPU.
   await dialog.getByRole('combobox', { name: 'Context' }).click()
@@ -111,6 +112,8 @@ test('a custom context size is passed to llama-server', async () => {
   await size.fill('4096')
   await size.press('Enter')
   await size.blur()
+  await dialog.getByRole('button', { name: 'Back to Models' }).click()
+  await expect(dialog.getByRole('button', { name: /^tiny, / })).toBeFocused()
   await mainWindow.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 
@@ -158,14 +161,14 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
   expect((await tinyLines()).at(-1)).not.toContain('--spec-type')
 })
 
-test('Manage models… opens Settings on Models with every row closed', async () => {
+test('Manage models… opens Settings on the Models list, not on a model', async () => {
   await mainWindow.getByRole('button', { name: /^Model:/ }).click()
   await mainWindow.getByRole('button', { name: 'Manage models…' }).click()
 
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
   await expect(dialog.getByRole('heading', { name: 'Models' })).toBeVisible()
   await expect(dialog.getByRole('list', { name: 'Installed models' })).toBeVisible()
-  await expect(dialog.getByRole('group', { name: 'Options for tiny' })).toHaveCount(0)
+  await expect(dialog.getByRole('heading', { name: 'tiny' })).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 })

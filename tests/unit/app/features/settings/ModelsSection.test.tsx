@@ -257,6 +257,21 @@ describe('Settings → Models', () => {
       expect(body.scrollTop).toBe(120)
     })
 
+    it("keeps the list's scroll position through a model's page too", async () => {
+      await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen], setup: { catalog } })
+      const body = screen.getByRole('region', { name: 'Settings body' })
+      body.scrollTop = 120
+      fireEvent.scroll(body)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Qwen3 8B, .*Settings$/ }))
+      await screen.findByRole('group', { name: 'Options for Qwen3 8B' })
+      expect(body.scrollTop).toBe(0)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+      await screen.findByRole('list', { name: 'Installed models' })
+      expect(body.scrollTop).toBe(120)
+    })
+
     it('keeps Advanced shut by default, opens it on click, and saves that', async () => {
       const { saveSettings } = await openModels(
         { showAdvanced: false },

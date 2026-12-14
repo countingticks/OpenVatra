@@ -93,6 +93,16 @@ describe('ui slice', () => {
     expect(reduce(more, settingsSectionSelected('chat')).modelsPage).toEqual({ page: 'list' })
   })
 
+  it("goes to the Models list from a model's page when Models is selected", () => {
+    const onModel = reduce(
+      reduce(initialUiState, settingsOpened({ section: 'models' })),
+      modelsPageOpened({ page: 'model', id: 'm' })
+    )
+    expect(onModel.modelsPage).toEqual({ page: 'model', id: 'm' })
+
+    expect(reduce(onModel, settingsSectionSelected('models')).modelsPage).toEqual({ page: 'list' })
+  })
+
   it('switches to the selected tab', () => {
     expect(reduce(initialUiState, tabSelected('automations')).route).toEqual({ tab: 'automations' })
   })

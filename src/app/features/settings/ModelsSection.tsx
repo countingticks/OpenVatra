@@ -7,7 +7,9 @@ import {
   GetMoreModels,
   GpuSection,
   InstalledList,
+  ModelPage,
   useFreshHardware,
+  useModels,
   VramHeadroom
 } from '@app/features/models'
 import { Dropdown } from '@app/ui/Dropdown'
@@ -18,7 +20,7 @@ import { useGetEnginesQuery } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useEngineSettings } from '@app/features/models'
 import { useLlamacppSettings } from '@app/features/models'
-import { idleOptions, useModelSettingsReady } from '@app/features/models'
+import { idleOptions, installedPageOf, useModelSettingsReady } from '@app/features/models'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
@@ -53,15 +55,27 @@ export function ModelsSection(): React.JSX.Element {
     const text = problems[row]
     return text ? { text, role: 'alert', tone: 'destructive' } : undefined
   }
-  const page = useAppSelector(selectModelsPage).page
+  const current = useAppSelector(selectModelsPage)
+  const page = current.page
+  const openId = current.page === 'model' ? current.id : null
+  const models = useModels()
   // Which way the page last moved; null for the page the section first shows, which only fades in with the section.
-  const [seen, setSeen] = useState<{ page: typeof page; slide: 'right' | 'left' | null }>({
-    page,
-    slide: null
-  })
-  if (seen.page !== page) setSeen({ page, slide: page === 'more' ? 'right' : 'left' })
-  // Here, not in the list: it stays through a trip to Get more models.
+  // `returnTo` is the model whose page the list has just come back from: its row takes the focus.
+  const [seen, setSeen] = useState<{
+    page: typeof page
+    id: string | null
+    slide: 'right' | 'left' | null
+    returnTo: string | undefined
+  }>({ page, id: openId, slide: null, returnTo: undefined })
+  // Here, not in the list: it stays through a trip to another page.
   const [installedPage, setInstalledPage] = useState(0)
+  if (seen.page !== page || seen.id !== openId) {
+    const cameBack = page === 'list' && seen.page === 'model' ? (seen.id ?? undefined) : undefined
+    setSeen({ page, id: openId, slide: page === 'list' ? 'left' : 'right', returnTo: cameBack })
+    // The model may have moved while its page was open (it was loaded or unloaded): the list shows where it is now.
+    const where = cameBack === undefined ? undefined : installedPageOf(models, cameBack)
+    if (where !== undefined) setInstalledPage(where)
+  }
   const moreButton = useRef<HTMLButtonElement>(null)
   // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
   // through the nav leaves focus where it is.
@@ -116,6 +130,14 @@ export function ModelsSection(): React.JSX.Element {
     )
   }
 
+  if (current.page === 'model') {
+    return (
+      <div key="model" className={cn('flex flex-col', slide)}>
+        <ModelPage id={current.id} />
+      </div>
+    )
+  }
+
   return (
     <div key="list" className={cn('flex flex-col', slide)}>
       <GpuSection fresh={fresh} />
@@ -136,7 +158,16 @@ export function ModelsSection(): React.JSX.Element {
           </Button>
         }
       >
-        <InstalledList page={installedPage} onPage={setInstalledPage} />
+        <InstalledList
+          page={installedPage}
+          onPage={(next) => {
+            setInstalledPage(next)
+            // The row has had its focus; paging back must not take it from the pager.
+            setSeen((last) => ({ ...last, returnTo: undefined }))
+          }}
+          onOpen={(id) => dispatch(modelsPageOpened({ page: 'model', id }))}
+          focusId={seen.returnTo}
+        />
       </SettingGroup>
 
       <SettingGroup title="Storage">

@@ -22,3 +22,9 @@ export function installedOrder(models: readonly ModelInfo[]): ModelInfo[] {
     ...models.filter((model) => model.kind === 'unreadable').sort(byName)
   ]
 }
+
+/** The page of the Installed list that holds a model; undefined when it is not listed. */
+export function installedPageOf(models: readonly ModelInfo[], id: string): number | undefined {
+  const index = installedOrder(models).findIndex((model) => model.id === id)
+  return index < 0 ? undefined : Math.floor(index / installedPerPage)
+}

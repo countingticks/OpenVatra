@@ -1,5 +1,5 @@
 // Shared by the Settings → Models tests: the app with Settings open on Models, and the model and request fixtures.
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { Shell } from '@app/shell/Shell'
 import type { LlamaCppSettings, LlamaServerSettings } from '@app/core/generated'
 import { settingsOpened } from '@app/store/uiSlice'
@@ -52,7 +52,7 @@ export const nomic: ModelInfo = {
   memory: null
 }
 
-type Rendered = ReturnType<typeof renderWithStore>
+export type Rendered = ReturnType<typeof renderWithStore>
 
 /** The value each PUT of the provider section carried, in order. */
 export const putValues = (http: FakeCoreHttp): LlamaCppSettings[] =>
@@ -83,4 +83,54 @@ export async function openModels(
     await within(section).findByRole('combobox', { name: 'Unload idle models' })
   }
   return { ...rendered, section }
+}
+
+/** A model's context choice, as core reports it on the model. */
+export const choice = (context: number): NonNullable<ModelInfo['context']> => ({
+  context,
+  capped: false,
+  fit: 'fits',
+  placement: 'gpu',
+  ramBytes: 0,
+  vramBytes: 1,
+  tokensPerSecond: 0,
+  source: 'estimate'
+})
+
+const stateWords: Record<ModelInfo['state'], string> = {
+  ready: 'loaded',
+  loading: 'loading',
+  error: 'failed',
+  stopped: 'not loaded'
+}
+
+/** A model row's accessible name. */
+export const rowName = (model: ModelInfo): string => `${model.name}, ${stateWords[model.state]}. Settings`
+
+/** The writes that are about models, not the GPU card's refresh of the hardware numbers. */
+export const modelWrites = (http: FakeCoreHttp): { method: string; path: string; body: unknown }[] =>
+  coreWrites(http).filter((write) => write.path !== '/api/hardware/refresh')
+
+/** Picks an option of the open menu; Base UI selects on the pointer's release, not on a bare click. */
+export async function choose(name: string): Promise<void> {
+  const option = await screen.findByRole('option', { name })
+  fireEvent.pointerDown(option)
+  fireEvent.mouseDown(option)
+  fireEvent.pointerUp(option)
+  fireEvent.mouseUp(option)
+  fireEvent.click(option)
+}
+
+/** Opens the page of one model from its row and waits for core's answers the form starts from. */
+export async function openModelPage(
+  model: ModelInfo,
+  options: LlamaCppSettings['options'] = {},
+  models: ModelInfo[] = [model, nomic],
+  extra: NonNullable<Parameters<typeof renderWithStore>[2]> = {}
+): Promise<Rendered & { group: HTMLElement }> {
+  const rendered = await openModels({ ...chosen, options }, { coreState: ready, models, ...extra })
+  // The arguments box starts from what core has, so wait for core's answer (its folder shows) first.
+  await screen.findByText('D:\\models')
+  fireEvent.click(await screen.findByRole('button', { name: rowName(model) }))
+  return { ...rendered, group: await screen.findByRole('group', { name: `Options for ${model.name}` }) }
 }
