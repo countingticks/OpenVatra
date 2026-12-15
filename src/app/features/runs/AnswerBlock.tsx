@@ -24,7 +24,7 @@ export function AnswerBlock({
   children?: ReactNode
 }): React.JSX.Element {
   return (
-    <div className="group font-serif text-[17px] leading-[1.65]">
+    <div className="group text-[15px] leading-[1.65]">
       {reasoning !== '' && <ThinkingDisclosure label={thinkingLabel} reasoning={reasoning} />}
       {text !== '' &&
         (quotable ? (

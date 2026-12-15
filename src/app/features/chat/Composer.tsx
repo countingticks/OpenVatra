@@ -374,8 +374,8 @@ export function Composer({
             aria-autocomplete="list"
             aria-controls={menuOpen ? menuId : undefined}
             aria-activedescendant={menuOpen ? slashOptionId(menuId, active) : undefined}
-            // Grows with its text up to 8 lines (22 px each, plus padding), then scrolls.
-            className="field-sizing-content max-h-[188px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-1.5 text-[15px] leading-[22px] outline-none placeholder:text-muted-foreground"
+            // Grows with its text up to 8 lines of 24 px (plus padding), then scrolls. One line is 34 px, as high as the buttons beside it.
+            className="field-sizing-content max-h-[204px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
           />
           {answering ? (
             <Hint label="Stop" shortcut="Escape">

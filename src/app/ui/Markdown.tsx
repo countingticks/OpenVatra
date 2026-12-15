@@ -70,7 +70,7 @@ function CodeBlock({ children }: ComponentProps<'pre'>): React.JSX.Element {
   )
   return (
     <div className="my-3 overflow-hidden rounded-lg border bg-code-block">
-      <div className="flex items-center justify-between border-b px-3 py-1 font-sans text-xs text-muted-foreground">
+      <div className="flex items-center justify-between border-b px-3 py-1 text-xs text-muted-foreground">
         <span>{languageOf(children)}</span>
         {/* Read the text from the DOM: the highlighted code is many nested spans, the DOM already joins them. */}
         <CopyButton text={() => pre.current?.textContent ?? ''} label="Copy code" />

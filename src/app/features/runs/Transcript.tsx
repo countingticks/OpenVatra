@@ -184,18 +184,17 @@ export function Transcript({
           >
             {entry.search && <SourceList search={entry.search} />}
             {entry.stats?.truncated === true ? (
-              <p className="mt-2 font-sans text-sm text-muted-foreground">
+              <p className="mt-2 text-sm text-muted-foreground">
                 Stopped: it reached the longest answer set for this chat
               </p>
             ) : entry.stats?.looped === true ? (
-              <p className="mt-2 font-sans text-sm text-muted-foreground">
+              <p className="mt-2 text-sm text-muted-foreground">
                 {entry.partial
                   ? 'Stopped: the model kept repeating itself'
                   : 'The model started repeating itself, and the repetitions were cut.'}
               </p>
             ) : (
-              entry.partial &&
-              !entry.failed && <p className="mt-2 font-sans text-sm text-muted-foreground">Stopped</p>
+              entry.partial && !entry.failed && <p className="mt-2 text-sm text-muted-foreground">Stopped</p>
             )}
             <AnswerActions
               parts={entry.parts}
