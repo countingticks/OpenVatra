@@ -1,7 +1,7 @@
 // Ember's hops, trips and dust on the page: puts a body's squash and lift on Ember's canvas, its place and tilt on the
 // element around it, and the particles on the canvas over the chat. The motions themselves are plain functions
 // (cheer.ts, waysHome.ts); this is the part that touches the DOM.
-import { createBody, createRunner, follow, squashRest, type Body, type Motion } from './body'
+import { createBody, createRunner, fadeSquash, follow, squashRest, type Body, type Motion } from './body'
 import { cheer } from './cheer'
 import { createEffects, type Effects, type Particles } from './effects'
 /** The canvas pivots near its feet, so a squash keeps them on the ground. */
@@ -130,6 +130,7 @@ export function createHops(options: {
       runner.stop()
     },
     step(ms) {
+      if (!held) fadeSquash(body, ms)
       runner.step(ms)
       if (!runner.busy) body.lift = 0
       const how = held ? 'held' : away || runner.busy ? 'trip' : 'free'

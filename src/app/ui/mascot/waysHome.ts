@@ -47,6 +47,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     body.gone = 0
     body.rise = 1
     body.shut = false
+    body.lean = 0
     body.eyes = null
   }
   return run()
@@ -98,6 +99,8 @@ function* fall(from: { vx: number; vy: number }, tools: Tools): Motion {
   let vx = clamp(from.vx, -2200, 2200)
   let vy = clamp(from.vy, -1800, 1800)
   let resting = false
+  const random = tools.random ?? Math.random
+  const rnd = (a: number, b: number): number => a + random() * (b - a)
 
   function advance(ms: number): void {
     const t = ms / 1000
@@ -106,15 +109,25 @@ function* fall(from: { vx: number; vy: number }, tools: Tools): Motion {
     body.x += vx * t
     body.y += vy * t
     if (body.x < world.wallLeft || body.x > world.wallRight) {
-      body.x = body.x < world.wallLeft ? world.wallLeft : world.wallRight
-      vx *= -0.6
+      // The sparks fly away from the wall it hit.
+      const side = body.x < world.wallLeft ? 1 : -1
+      body.x = side === 1 ? world.wallLeft : world.wallRight
       const at = feet(body, unit)
-      for (let i = 0; i < Math.round(Math.abs(vx) / 110); i++) effects.spark(at.x, at.y - 6 * unit)
+      for (let i = 0; i < Math.abs(vx) / 110; i++) {
+        effects.spark(at.x - side * 7 * unit, at.y - rnd(2, 13) * unit, {
+          vx: side * rnd(30, 190),
+          vy: rnd(-110, 60),
+          ay: 300
+        })
+      }
+      vx *= -0.6
     }
     if (body.y < world.ceiling) {
       body.y = world.ceiling
       vy = 0.4 * Math.abs(vy)
     }
+    // In the air it squashes by its speed; at a slow pace the squash is left to fade by itself.
+    if (Math.abs(vy) > 300) body.squash = clamp(Math.abs(vy) / 9000, 0, 0.12)
     const onBox = before <= 0 && body.y >= 0 && vy > 0 && body.x > world.left && body.x < world.right
     if (onBox || (body.y >= world.floor && vy > 0)) {
       body.y = onBox ? 0 : world.floor
@@ -123,13 +136,11 @@ function* fall(from: { vx: number; vy: number }, tools: Tools): Motion {
       if (vy < 240) {
         resting = true
         body.r = 0
-        body.squash = 0
         return
       }
       vy *= -0.42
     }
     body.r += (clamp(0.014 * vx, -16, 16) - body.r) * (1 - Math.exp(-ms / 80))
-    body.squash = Math.abs(vy) > 300 ? clamp(Math.abs(vy) / 9000, 0, 0.12) : 0
     body.eyes = [0, vy > 0 ? 1 : -1]
   }
 
@@ -199,19 +210,20 @@ function* relight(tools: Tools): Motion {
 
   body.shut = true
   let nextPuff = 45
-  let puffs = 0
+  const feetAt = (): { x: number; y: number } => feet(body, unit)
   yield* over(480, (k) => {
     body.gone = 1.01 * inOut(k)
     while (k * 480 >= nextPuff) {
       nextPuff += 45
-      const at = middle()
-      effects.spark(at.x + rnd(-5, 5) * unit, at.y + rnd(-5, 5) * unit)
-      if (puffs < 5) {
-        puffs++
-        effects.smoke(at.x + rnd(-5, 5) * unit, at.y + rnd(-5, 5) * unit)
-      }
+      const at = feetAt()
+      effects.spark(at.x + rnd(-4, 4) * unit, at.y - rnd(1.3, 11) * unit)
+      effects.smoke(at.x + rnd(-3, 3) * unit, at.y - rnd(4.7, 11) * unit)
     }
   })
+  const at = feetAt()
+  for (let i = 0; i < 5; i++) {
+    effects.smoke(at.x + rnd(-2, 2) * unit, at.y - rnd(2, 6) * unit, { life: rnd(1, 1.7) })
+  }
   yield* over(160, () => {})
 
   body.x = 0

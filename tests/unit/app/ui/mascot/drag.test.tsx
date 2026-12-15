@@ -119,6 +119,9 @@ describe('Ember, dragged', () => {
     pointer('pointerDown', 100, 300)
     pointer('pointerMove', 103, 300)
     pointer('pointerUp', 103, 300)
+    act(() => {
+      fireEvent.click(art())
+    })
     expect(art()).toHaveAccessibleName('Ember, success')
     expect(onAway).not.toHaveBeenCalled()
     advance(2500)
@@ -133,6 +136,21 @@ describe('Ember, dragged', () => {
     expect(Number.parseFloat(mover().style.transform.slice('translate('.length))).toBeGreaterThan(20)
     expect(art()).toHaveAccessibleName('Ember, idle')
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not cheer a second time for the click after a drag', () => {
+    const onClick = vi.fn()
+    render(<Harness onAway={vi.fn()} onClick={onClick} />)
+    layout()
+    pickUp(60, 0)
+    pointer('pointerUp', 160, 300)
+
+    act(() => {
+      fireEvent.click(art())
+    })
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, idle')
   })
 
   it('lets go at rest 200 px right and 100 up: falls, hops home once, then cheers', () => {

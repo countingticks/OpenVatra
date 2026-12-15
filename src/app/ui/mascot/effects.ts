@@ -231,10 +231,10 @@ export function createEffects(options: {
       const u = unit()
       const falling = vy > 380
       for (; owed >= 1; owed--) {
-        const x = body.shown.x + 8 * u + rnd(-5, 5) * u
+        const x = body.shown.x + 8 * u
         const y = body.shown.y - body.lift + 14.5 * u
         if (falling && random() < 0.4) {
-          effects.spark(x, y, {
+          effects.spark(x + rnd(-8, 8) * u, y - rnd(10, 20) * u, {
             vx: 0,
             vy: vy * 0.25,
             ay: 0,
@@ -246,7 +246,11 @@ export function createEffects(options: {
             alpha: 0.5
           })
         } else {
-          effects.spark(x, y, { vx: vx * 0.22, vy: vy * 0.22 })
+          effects.spark(x + rnd(-4, 4) * u, y - rnd(3, 11) * u, {
+            vx: vx * 0.22 + rnd(-24, 24),
+            vy: vy * 0.22 + rnd(-34, 14),
+            life: rnd(0.3, 0.65)
+          })
         }
       }
     }

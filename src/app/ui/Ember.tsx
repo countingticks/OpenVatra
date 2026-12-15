@@ -253,10 +253,6 @@ export function Ember({
     still: reducedMotion,
     unit: scale,
     accepts,
-    // The pointer going up also fires a click; the second finds Ember cheering and does nothing.
-    clicked: () => {
-      if (lively) clicked()
-    },
     pickedUp: () => {
       // Awake for the whole trip.
       if (player.clip === 'sleeping') player.show(latest.current.state, latest.current.progress)

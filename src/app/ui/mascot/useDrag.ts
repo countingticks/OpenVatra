@@ -28,8 +28,6 @@ interface DragOptions {
   unit: number
   /** Whether a click would be accepted now. */
   accepts(): boolean
-  /** A click that was not a drag. */
-  clicked(): void
   /** Picked up: awake, and the screen frames it needs. */
   pickedUp(): void
   /** Home after a trip: the happy face (the hops follow in the same motion). */
@@ -180,6 +178,7 @@ export function useDrag(options: DragOptions): void {
       if (h) {
         h.held = false
         h.cancel()
+        h.body.lean = 0
       }
       release()
     }
@@ -297,9 +296,8 @@ export function useDrag(options: DragOptions): void {
     function up(event: PointerEvent): void {
       if ((phase !== 'pressed' && phase !== 'held') || event.pointerId !== pointerId) return
       if (phase === 'pressed') {
+        // A plain click: the browser lets go of the pointer and sends the click, which Ember's own listener handles.
         phase = 'idle'
-        release()
-        latest.current.clicked()
         return
       }
       drop(event)
@@ -334,6 +332,8 @@ export function useDrag(options: DragOptions): void {
       window.removeEventListener('lostpointercapture', lost)
       window.removeEventListener('click', swallow, true)
       window.removeEventListener('keydown', escape, true)
+      element.style.cursor = latest.current.roam ? 'grab' : ''
+      if (phase === 'held') release()
       const h = hops()
       if (leaving.current || !h || (phase !== 'held' && phase !== 'trip')) return
       h.held = false

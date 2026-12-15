@@ -29,7 +29,7 @@ const wholeFace: Face = { shut: false, lean: 0, gone: 0, rise: 1 }
 /** A fixed number in 0–1 for each pixel, the same in every run: the order pixels go out in. */
 const grain = Array.from(
   { length: mascotSize * mascotSize },
-  (_, i) => (Math.imul(i + 1, 2654435761) >>> 0) / 2 ** 32
+  (_, i) => (((Math.sin(i * 127.1 + 3) * 43758.5453) % 1) + 1) % 1
 )
 
 export interface Player {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBody, createRunner, type Body, type Motion } from '@app/ui/mascot/body'
-import { createEffects, type Particles } from '@app/ui/mascot/effects'
+import { createEffects, createParticles, type Particles } from '@app/ui/mascot/effects'
+import { createHops } from '@app/ui/mascot/hops'
 import { cutShort, goHome, wayHome, type Way, type World } from '@app/ui/mascot/waysHome'
 
 const world: World = { left: -40, right: 676, wallLeft: -60, wallRight: 720, ceiling: -500, floor: 250 }
@@ -74,7 +75,7 @@ describe('goHome', () => {
       if (t === 210) at210 = body.x
     })
 
-    expect(at210).toBeCloseTo(-4.0, 0)
+    expect(Math.abs(at210 + 4.0)).toBeLessThanOrEqual(0.1)
     expect(ms).toBe(420)
     expect(body.x).toBe(0)
   })
@@ -156,7 +157,7 @@ describe('goHome', () => {
   })
 
   it('goes out in smoke, lights up at home and is whole at the end', () => {
-    const { body, tools } = setup()
+    const { body, emitted, tools } = setup()
     body.x = 300
     body.y = -100
     body.shown.x = 300
@@ -165,7 +166,8 @@ describe('goHome', () => {
 
     play(goHome('relight', { vx: 0, vy: 0 }, tools), (ms) => {
       if (ms === 480) seen.goneAt480 = body.gone
-      if (ms === 650) {
+      // The first step after the wait: it is home, and not lit at all yet.
+      if (Number.isNaN(seen.xAfterWait) && ms > 480 && body.x === 0) {
         seen.xAfterWait = body.x
         seen.shownAfterWait = body.shown.x
         seen.riseAfterWait = body.rise
@@ -175,7 +177,9 @@ describe('goHome', () => {
     expect(seen.goneAt480).toBeGreaterThan(1)
     expect(seen.xAfterWait).toBe(0)
     expect(seen.shownAfterWait).toBe(0)
-    expect(seen.riseAfterWait).toBeLessThan(1)
+    expect(seen.riseAfterWait).toBeLessThan(0.05)
+    // A spark and smoke every 45 ms, five more puffs, and the sparks of the light.
+    expect(emitted()).toBeGreaterThanOrEqual(28)
     expect(body.rise).toBe(1)
     expect(body.gone).toBe(0)
   })
@@ -185,10 +189,11 @@ describe('goHome', () => {
     body.x = 200
     body.y = -80
     body.r = 5
+    body.lean = 1
 
     play(goHome(way, { vx: 100, vy: 0 }, tools))
 
-    expect(body).toMatchObject({ x: 0, y: 0, r: 0, gone: 0, rise: 1, shut: false, eyes: null })
+    expect(body).toMatchObject({ x: 0, y: 0, r: 0, gone: 0, rise: 1, shut: false, lean: 0, eyes: null })
   })
 })
 
@@ -234,5 +239,32 @@ describe('trail', () => {
 
   it('emits about 31 particles in a second at 1000 px/s', () => {
     expect(Math.abs(trailed(1000, 100) - 31)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('squash on a trip', () => {
+  it('fades after a landing: close to 0 by the middle of the next hop', () => {
+    const element = document.createElement('canvas')
+    const mover = document.createElement('div')
+    const hops = createHops({
+      element,
+      mover,
+      home: mover,
+      layer: () => null,
+      particles: createParticles(),
+      unit: () => 3
+    })
+    hops.body.x = 180
+    hops.run(goHome('fall', { vx: 0, vy: 0 }, { body: hops.body, effects: hops.effects, world, unit: 3 }))
+
+    // The landing squashes at once; the settle is 120 ms and the first hop's middle is 130 ms after it.
+    let squashAtLanding = 0
+    for (let ms = 10; ms <= 260; ms += 10) {
+      hops.step(10)
+      if (ms === 20) squashAtLanding = hops.body.squash
+    }
+
+    expect(squashAtLanding).toBeLessThan(-0.05)
+    expect(Math.abs(hops.body.squash)).toBeLessThan(0.01)
   })
 })
