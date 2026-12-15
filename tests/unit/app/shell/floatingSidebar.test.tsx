@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
@@ -7,6 +7,7 @@ import { selectSidebarOpen } from '@app/store/uiSlice'
 import type { Settings } from '../../../../src/shared/settings'
 import { endFakeFrames } from '../../endFakeFrames'
 import { renderWithStore } from '../../renderWithStore'
+import { FloatingPanelProvider, useFloatingPanel, type FloatingPanel } from '@app/ui/floatingPanel'
 
 const panel = (): HTMLElement => document.getElementById('sidebar') as HTMLElement
 const toggle = (): HTMLElement => screen.getByRole('button', { name: 'Sidebar' })
@@ -352,5 +353,31 @@ describe('floating sidebar', () => {
 
       expectState('closed', true)
     })
+  })
+})
+
+describe('floating panel context', () => {
+  function Probe(): React.JSX.Element {
+    const { phase, edge } = useFloatingPanel()
+    return <p>{`${phase}:${edge()}`}</p>
+  }
+
+  it("gives the provider's value to what stands under it", () => {
+    fakeTimers()
+    const value: FloatingPanel = { phase: 'leaving', edge: () => 224 }
+    render(
+      <FloatingPanelProvider value={value}>
+        <Probe />
+      </FloatingPanelProvider>
+    )
+
+    expect(screen.getByText('leaving:224')).toBeInTheDocument()
+  })
+
+  it('has no phase and an edge of 0 without a provider', () => {
+    fakeTimers()
+    render(<Probe />)
+
+    expect(screen.getByText('null:0')).toBeInTheDocument()
   })
 })
