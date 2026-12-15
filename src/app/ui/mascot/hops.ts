@@ -37,6 +37,7 @@ export function createHops(options: {
   // What the canvas wears now, so `home` can work back to where it stands at rest.
   let worn = { lift: 0, sx: 1, sy: 1 }
   let painted = false
+  let transformed = false
 
   const effects = createEffects({
     particles,
@@ -57,10 +58,12 @@ export function createHops(options: {
 
   function wear(): void {
     if (body.lift === 0 && Math.abs(body.squash) < squashRest) {
-      element.style.transform = ''
+      if (transformed) element.style.transform = ''
+      transformed = false
       worn = { lift: 0, sx: 1, sy: 1 }
       return
     }
+    transformed = true
     const sx = 1 - 0.6 * body.squash
     const sy = 1 + body.squash
     element.style.transform = `translateY(${(-body.lift).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
@@ -69,6 +72,12 @@ export function createHops(options: {
 
   /** Sizes the layer's canvas to what it shows (which clears it) and paints the particles on it. */
   function paint(over: HTMLCanvasElement): void {
+    if (particles.count === 0) {
+      // The one clear after the last particle is gone.
+      if (painted) over.getContext('2d')?.clearRect(0, 0, over.width, over.height)
+      painted = false
+      return
+    }
     const ratio = window.devicePixelRatio || 1
     const width = Math.round(over.clientWidth * ratio)
     const height = Math.round(over.clientHeight * ratio)
@@ -76,13 +85,8 @@ export function createHops(options: {
     if (over.height !== height) over.height = height
     const context = over.getContext('2d')
     if (!context) return
-    if (particles.count > 0) {
-      particles.draw(context, width, height, ratio)
-      painted = true
-    } else if (painted) {
-      context.clearRect(0, 0, width, height)
-      painted = false
-    }
+    particles.draw(context, width, height, ratio)
+    painted = true
   }
 
   return {
@@ -101,8 +105,10 @@ export function createHops(options: {
       }
       wear()
       particles.step(ms)
-      const over = layer()
-      if (over) paint(over)
+      if (particles.count > 0 || painted) {
+        const over = layer()
+        if (over) paint(over)
+      }
       return runner.busy || body.lift !== 0 || body.squash !== 0 || particles.count > 0
     },
     rest() {
@@ -112,7 +118,7 @@ export function createHops(options: {
       particles.clear()
       wear()
       const over = layer()
-      over?.getContext('2d')?.clearRect(0, 0, over.width, over.height)
+      if (painted) over?.getContext('2d')?.clearRect(0, 0, over.width, over.height)
       painted = false
     }
   }

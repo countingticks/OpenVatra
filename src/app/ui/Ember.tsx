@@ -86,7 +86,10 @@ function createPainter(canvas: HTMLCanvasElement, player: Player, rig: Rig): Pai
   const context = canvas.getContext('2d')
   const image = context?.createImageData(mascotSize, mascotSize)
   let frame = 0
-  let last = 0
+  // Two clocks: the hops and dust move on every screen frame, the 16×16 picture blends at most every minBlendGap.
+  let lastRig = 0
+  let lastBlend = 0
+  let blending = true
 
   const draw = (): void => {
     if (!context || !image) return
@@ -100,18 +103,16 @@ function createPainter(canvas: HTMLCanvasElement, player: Player, rig: Rig): Pai
   const step = (): void => {
     frame = 0
     const now = performance.now()
+    const moving = rig.step(Math.min(now - lastRig, longestFrame))
+    lastRig = now
     // A 240 Hz screen would blend and draw 240 times a second for a 16×16 picture. The skipped frames keep their
     // time: the next blend gets everything since the last one.
-    if (now - last < minBlendGap) {
-      frame = requestAnimationFrame(step)
-      return
+    if (blending && now - lastBlend >= minBlendGap) {
+      blending = player.blend(now - lastBlend)
+      lastBlend = now
+      if (blending) draw()
     }
-    const ms = now - last
-    const moved = player.blend(ms)
-    const moving = rig.step(Math.min(ms, longestFrame))
-    last = now
-    if (moved) draw()
-    if (moved || moving) frame = requestAnimationFrame(step)
+    if (blending || moving) frame = requestAnimationFrame(step)
   }
 
   return {
@@ -124,7 +125,8 @@ function createPainter(canvas: HTMLCanvasElement, player: Player, rig: Rig): Pai
         return
       }
       if (document.hidden || frame) return
-      last = performance.now()
+      lastRig = lastBlend = performance.now()
+      blending = true
       frame = requestAnimationFrame(step)
     }
   }
