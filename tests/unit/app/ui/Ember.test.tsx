@@ -184,6 +184,24 @@ describe('Ember', () => {
       expect(pixels()).not.toBe(first)
     })
 
+    it('stops when it gets hidden while animating, and goes on when shown again', () => {
+      render(<Ember state="idle" />)
+      const art = screen.getByRole('img') as HTMLCanvasElement
+      advance(300)
+
+      setHidden(true)
+      const drawn = canvas.draws(art)
+      const frozen = pixels()
+      advance(2000)
+      expect(canvas.draws(art)).toBe(drawn)
+      expect(pixels()).toBe(frozen)
+      expect(vi.getTimerCount()).toBe(0)
+
+      setHidden(false)
+      advance(300)
+      expect(pixels()).not.toBe(frozen)
+    })
+
     it('still changes its label when the state changes', () => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
       const { rerender } = render(<Ember state="idle" />)
