@@ -93,6 +93,8 @@ export function createPlayer(
   let still = options.still ?? false
   let age = 0
   let look: Look = [0, 0]
+  // Some pixels were taken away at once and are not drawn yet.
+  let cut = false
   let face: Face = wholeFace
 
   const notify = (): void => listeners.forEach((listener) => listener())
@@ -131,8 +133,16 @@ export function createPlayer(
     frame.forEach((row, y) => {
       for (let x = 0; x < mascotSize; x++) {
         const color = animation.palette[row[x]]
-        if (!color || grain[y * mascotSize + x] < face.gone || y < lowest) continue
+        if (!color) continue
         const i = (y * mascotSize + x) * 4
+        // Pixels that are gone go at once, not fading: they fall away one by one.
+        if (grain[y * mascotSize + x] < face.gone || y < lowest) {
+          if (current[i + 3] !== 0) {
+            current[i + 3] = 0
+            cut = true
+          }
+          continue
+        }
         target[i] = parseInt(color.slice(1, 3), 16)
         target[i + 1] = parseInt(color.slice(3, 5), 16)
         target[i + 2] = parseInt(color.slice(5, 7), 16)
@@ -237,7 +247,8 @@ export function createPlayer(
       const step = Math.min(ms, longestStep)
       const time = age < changeLasts ? changeTime : settledTime
       age += step
-      if (current.every((value, i) => value === target[i])) return false
+      if (!cut && current.every((value, i) => value === target[i])) return false
+      cut = false
 
       const share = 1 - Math.exp(-step / time)
       let close = true

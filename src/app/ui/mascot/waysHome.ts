@@ -54,7 +54,8 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
 
 /** Straight home within 260 ms, from wherever it is. */
 export function* cutShort(body: Body): Motion {
-  const { x, y, r } = body
+  // From where it shows, and with no lag: this is the one motion that has to be over in time.
+  const { x, y, r } = body.shown
   body.shut = false
   body.lean = 0
   body.gone = 0
@@ -62,13 +63,12 @@ export function* cutShort(body: Body): Motion {
   body.eyes = null
   yield* over(260, (k) => {
     const rest = 1 - out(k)
-    body.x = x * rest
-    body.y = y * rest
-    body.r = r * rest
+    body.x = body.shown.x = x * rest
+    body.y = body.shown.y = y * rest
+    body.r = body.shown.r = r * rest
   })
-  body.x = 0
-  body.y = 0
-  body.r = 0
+  body.x = body.y = body.r = 0
+  body.shown.x = body.shown.y = body.shown.r = 0
 }
 
 /** Where the feet show now, px from home. */

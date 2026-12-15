@@ -195,8 +195,8 @@ describe('goHome', () => {
 describe('cutShort', () => {
   it('is at home after 260 ms and has its whole face at once', () => {
     const { body } = setup()
-    body.x = 300
-    body.y = 100
+    body.x = body.shown.x = 300
+    body.y = body.shown.y = 100
     body.shut = true
     body.gone = 0.5
     body.rise = 0.2

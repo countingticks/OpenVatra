@@ -57,6 +57,30 @@ export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 
+/** The squash fades by this time constant (ms) once no motion holds it. */
+const squashTime = 85
+/** Below this much squash, Ember is drawn upright. */
+export const squashRest = 0.002
+
+/**
+ * Moves `shown` towards the wanted place (30 ms; at once while held) and lets `squash` and `r` come to rest. Held, a motion
+ * owns them; on a trip or a hop it owns the squash, and only `shown` follows. True while anything still moves.
+ */
+export function follow(body: Body, ms: number, how: 'held' | 'trip' | 'free'): boolean {
+  const share = how === 'held' ? 1 : 1 - Math.exp(-ms / 30)
+  const { shown } = body
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.05
+  shown.x = near(shown.x, body.x) ? body.x : shown.x + (body.x - shown.x) * share
+  shown.y = near(shown.y, body.y) ? body.y : shown.y + (body.y - shown.y) * share
+  shown.r = near(shown.r, body.r) ? body.r : shown.r + (body.r - shown.r) * share
+  if (how === 'free') {
+    body.r = Math.abs(body.r) < 0.05 ? 0 : body.r * Math.exp(-ms / 80)
+    body.squash *= Math.exp(-ms / squashTime)
+    if (Math.abs(body.squash) < squashRest) body.squash = 0
+  }
+  return shown.x !== body.x || shown.y !== body.y || shown.r !== body.r || body.r !== 0 || body.squash !== 0
+}
+
 export interface Runner {
   readonly busy: boolean
   /** Starts a motion; refused (false) while another runs. */
