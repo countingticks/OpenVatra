@@ -166,6 +166,8 @@ const nextFrame = (): void => {
 describe('ChatScreen', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    // These tests are about what is shown, not when: a live answer is there at once.
+    applyMotion(true)
   })
 
   afterEach(() => {
@@ -628,6 +630,40 @@ describe('ChatScreen', () => {
     )
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Answer finished'))
+  })
+
+  it('lets the last words out before a finished answer gets its actions', async () => {
+    applyMotion(false)
+    const running = run({ state: 'running' })
+    const { push } = show({
+      open: {
+        transcript: transcript({ seq: 4, items: [input(4, 'hi')], runs: [running], activeRun: running })
+      }
+    })
+    await within(conversation()).findByText('hi')
+    await push(event('message.delta', undefined, { text: 'One two ', n: 1 }))
+    await waitFor(() => {
+      nextFrame()
+      expect(conversation()).toHaveTextContent('One')
+    })
+    const paragraph = within(conversation()).getByText(/One/).closest('p')
+
+    await push(
+      event('message.completed', 5, {
+        chatId: 'c1',
+        parts: [{ kind: 'text', text: 'One two three four' }],
+        stats,
+        partial: false
+      })
+    )
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Answer finished'))
+    expect(screen.queryByRole('button', { name: 'Copy answer' })).toBeNull()
+    // The same element: the words on the page don't leave it when the live answer ends.
+    expect(paragraph).toBeInTheDocument()
+
+    expect(await screen.findByRole('button', { name: 'Copy answer' })).toBeInTheDocument()
+    expect(within(conversation()).getByText('One two three four')).toBeInTheDocument()
   })
 
   it('offers Scroll to latest while scrolled away', async () => {

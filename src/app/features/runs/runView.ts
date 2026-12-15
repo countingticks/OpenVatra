@@ -50,7 +50,13 @@ export type TranscriptEntry =
       firstKeptSeq: number | null
     }
   | { kind: 'summarising'; key: string; runId: string }
-  | { kind: 'live'; key: string; runId: string }
+  | {
+      kind: 'live'
+      key: string
+      runId: string
+      /** The finished answer it is still letting out; only useHeldAnswer sets it. */
+      final?: Extract<TranscriptEntry, { kind: 'answer' }>
+    }
   | { kind: 'notice'; key: string; runId: string; notice: 'interrupted'; compact: boolean }
   | { kind: 'notice'; key: string; runId: string; notice: 'failed'; error: RunError; compact: boolean }
 

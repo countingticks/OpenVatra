@@ -12,6 +12,7 @@ import type {
   TranscriptItem
 } from '@app/core/generated'
 import { runView, Transcript } from '@app/features/runs'
+import { applyMotion } from '@app/ui/motion'
 import { fullTime } from '@app/ui/relativeTime'
 import { endFakeFrames } from '../../../endFakeFrames'
 import { renderWithStore } from '../../../renderWithStore'
@@ -154,10 +155,26 @@ describe('Transcript', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
     writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    // These tests are about what is shown, not when: a live answer is there at once.
+    applyMotion(true)
   })
 
   afterEach(() => {
     endFakeFrames()
+  })
+
+  it('lets a live answer out over frames with animations on', () => {
+    applyMotion(false)
+    const running = run({ state: 'running' })
+    const { push } = show(transcript([input(1, 'Hi')], [running], running))
+
+    push(frame('message.delta', { text: 'Hello there ', n: 1 }))
+    expect(screen.queryByText('Hello there')).toBeNull()
+    for (let i = 0; i < 30; i++) act(() => vi.advanceTimersToNextFrame())
+
+    const words = [...document.querySelectorAll('[data-fresh]')]
+    expect(words.map((word) => word.textContent)).toEqual(['Hello ', 'there'])
+    expect(words[0].closest('p')).toHaveTextContent(/^Hello there$/)
   })
 
   it('shows the input as a bubble and the answer as markdown', () => {

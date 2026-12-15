@@ -19,5 +19,9 @@ export function PromptProgress({
   }, [due, since])
   if (!due) return null
   const pct = Math.min(100, Math.floor((processed / total) * 100))
-  return <p className="text-sm text-muted-foreground">Reading context… {pct}%</p>
+  return (
+    <p className="text-sm text-muted-foreground">
+      <span className="sweep">Reading context… {pct}%</span>
+    </p>
+  )
 }

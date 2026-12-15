@@ -4,6 +4,7 @@ import {
   useContext,
   useMemo,
   useRef,
+  useState,
   type ComponentProps,
   type ReactElement,
   type ReactNode
@@ -16,7 +17,9 @@ import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
 import { CopyButton } from '@app/ui/CopyButton'
 import { Expandable } from '@app/ui/Expandable'
+import type { FreshText } from '@app/ui/freshText'
 import { normalizeMath } from '@app/ui/normalizeMath'
+import { freshTag, rehypeFresh, type TextPart } from '@app/ui/rehypeFresh'
 import { isWebUrl } from '@app/ui/webUrl'
 import { endsInOpenFence, splitLive } from '@app/ui/splitLive'
 
@@ -130,6 +133,39 @@ const components: Components = {
   td: ({ children }) => <td className="border-b px-3 py-1.5">{children}</td>
 }
 
+/** Words that just came out. The delay is the age they mount at: in a new element, their fade goes on where it was. */
+function FreshWords({ age, children }: { age: number; children: string }): React.JSX.Element {
+  const [delay] = useState(() => `${-Math.round(age)}ms`)
+  return (
+    <span data-fresh style={{ animationDelay: delay }}>
+      {children}
+    </span>
+  )
+}
+
+/**
+ * A text node with fresh words in it. It keys them itself: react-markdown numbers the children it is given, so when an
+ * older piece goes, the next would take over its element and its running animation.
+ */
+function FreshNode({ node }: { node?: { data?: { parts?: TextPart[] } } }): React.JSX.Element {
+  return (
+    <>
+      {node?.data?.parts?.map((part) =>
+        typeof part === 'string' ? (
+          part
+        ) : (
+          <FreshWords key={part.from} age={part.age}>
+            {part.text}
+          </FreshWords>
+        )
+      )}
+    </>
+  )
+}
+
+// Components is typed by HTML's own tags; the cast lets ours in.
+const freshComponents = { ...components, [freshTag]: FreshNode } as Components
+
 // Module-level so the arrays aren't new objects on every streamed word.
 // normalizeMath leaves only `$$…$$` as math, so remark-math's single-dollar form stays off (prices are text).
 const remarkPlugins: NonNullable<Options['remarkPlugins']> = [
@@ -171,21 +207,37 @@ function parsedAnswer(text: string): ReactElement {
 /** One live chunk: finished chunks keep their props, so memo skips them. */
 const Chunk = memo(function Chunk({
   text,
-  highlight
+  highlight,
+  fresh
 }: {
   text: string
   highlight: boolean
+  /** Offsets in this chunk. */
+  fresh?: readonly FreshText[]
 }): React.JSX.Element {
+  const source = normalizeMath(text)
+  const plugins = highlight ? rehypePlugins : mathOnly
+  const added = source.length - text.length
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={highlight ? rehypePlugins : mathOnly}
-      components={components}
+      rehypePlugins={
+        fresh ? [...plugins, [rehypeFresh, { fresh, source, added, openFence: !highlight }]] : plugins
+      }
+      components={fresh ? freshComponents : components}
     >
-      {normalizeMath(text)}
+      {source}
     </ReactMarkdown>
   )
 })
+
+/** The fresh pieces that reach into the chunk that starts at `start`, in its own offsets; undefined when none does. */
+function freshFrom(fresh: readonly FreshText[] | undefined, start: number): FreshText[] | undefined {
+  const inside = fresh?.filter((piece) => piece.to > start)
+  return inside?.length
+    ? inside.map(({ from, to, age }) => ({ from: from - start, to: to - start, age }))
+    : undefined
+}
 
 /**
  * Renders an answer's markdown. Untrusted model text in, safe React elements out; typography is the caller's.
@@ -196,10 +248,13 @@ const Chunk = memo(function Chunk({
 export const Markdown = memo(function Markdown({
   text,
   live = false,
+  fresh,
   links
 }: {
   text: string
   live?: boolean
+  /** What just came out of `text`, to fade in; read only with `live`. */
+  fresh?: readonly FreshText[]
   /** Set for an answer that searched: only these addresses stay links, so a made-up one can't be clicked. */
   links?: readonly string[]
 }): React.JSX.Element {
@@ -220,7 +275,13 @@ export const Markdown = memo(function Markdown({
       <AllowedLinks.Provider value={allowed}>
         <CollapsibleBlocks.Provider value={false}>
           {chunks.map((chunk, i) => (
-            <Chunk key={i} text={chunk} highlight={!(i === last && endsInOpenFence(chunk))} />
+            <Chunk
+              key={i}
+              text={chunk}
+              highlight={!(i === last && endsInOpenFence(chunk))}
+              // Only the last chunk: the finished ones keep their props, so memo skips them.
+              fresh={i === last ? freshFrom(fresh, text.length - chunk.length) : undefined}
+            />
           ))}
         </CollapsibleBlocks.Provider>
       </AllowedLinks.Provider>

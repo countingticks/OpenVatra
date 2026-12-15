@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { FreshText } from '@app/ui/freshText'
 import { Markdown } from '@app/ui/Markdown'
 import { ThinkingDisclosure } from './ThinkingDisclosure'
 
@@ -9,6 +10,8 @@ export function AnswerBlock({
   thinkingLabel,
   quotable = false,
   live = false,
+  thinking = false,
+  fresh,
   links,
   children
 }: {
@@ -19,20 +22,24 @@ export function AnswerBlock({
   quotable?: boolean
   /** The text is still growing: render it in memoized chunks. Never set together with `quotable`. */
   live?: boolean
+  /** The model is still thinking. Not the same as an empty `text`, which trails what the model wrote. */
+  thinking?: boolean
+  /** What just came out of a live `text`, to fade in. */
+  fresh?: readonly FreshText[]
   /** The answer searched: only these addresses are links in its text, so a made-up one can't be clicked. */
   links?: readonly string[]
   children?: ReactNode
 }): React.JSX.Element {
   return (
     <div className="group text-[15px] leading-[1.65]">
-      {reasoning !== '' && <ThinkingDisclosure label={thinkingLabel} reasoning={reasoning} />}
+      {reasoning !== '' && <ThinkingDisclosure label={thinkingLabel} reasoning={reasoning} live={thinking} />}
       {text !== '' &&
         (quotable ? (
           <div data-quote data-find>
             <Markdown text={text} links={links} />
           </div>
         ) : (
-          <Markdown text={text} live={live} links={links} />
+          <Markdown text={text} live={live} fresh={fresh} links={links} />
         ))}
       {children}
     </div>

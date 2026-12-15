@@ -46,10 +46,15 @@ export function thoughtLabel(reasoningMs: number | undefined): string {
   return `Thought for ${Math.max(1, Math.round(reasoningMs / 1000))} s`
 }
 
-/** What Copy puts on the clipboard: the answer's text, never its reasoning. */
-export function answerCopyText(parts: MessagePart[]): string {
+/** An answer's text, or its reasoning, in one piece. */
+export function joined(parts: MessagePart[], kind: 'text' | 'reasoning'): string {
   return parts
-    .filter((part) => part.kind === 'text')
+    .filter((part) => part.kind === kind)
     .map((part) => part.text)
     .join('')
+}
+
+/** What Copy puts on the clipboard: the answer's text, never its reasoning. */
+export function answerCopyText(parts: MessagePart[]): string {
+  return joined(parts, 'text')
 }
