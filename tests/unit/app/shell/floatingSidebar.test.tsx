@@ -372,7 +372,8 @@ describe('floating sidebar over Ember', () => {
 
     float()
     advance(700)
-    expect(mover.style.transform).toContain('translate(')
+    // The column ends at 224 px, so Ember is at least 224 - u along (u is 2 or 3).
+    expect(Number.parseFloat(mover.style.transform.slice('translate('.length))).toBeGreaterThanOrEqual(221)
 
     moveTo(400)
     // The panel closes after 220 ms; React sees it between the two.

@@ -47,13 +47,30 @@ describe('skid', () => {
 
 describe('hopBack', () => {
   it.each([
-    [188.5, 980],
-    [20, 350]
-  ])('from %d px it hops home in %d ms, landing with no lift', (from, ms) => {
+    [188.5, 4, 980],
+    [20, 1, 350]
+  ])('from %d px it makes %d hops in %d ms, landing with no lift', (from, hops, ms) => {
     const { body, start } = setup(3, from)
+    const motion = start(hopBack)
+    motion.next()
+    let took = 0
+    let peaks = 0
+    let before = 0
+    let rising = false
+    for (let done = false; !done;) {
+      done = !!motion.next(5).done
+      took += 5
+      // A hop is a rise followed by a fall: count the tops.
+      if (body.lift > before) rising = true
+      else if (body.lift < before && rising) {
+        peaks++
+        rising = false
+      }
+      before = body.lift
+    }
 
-    expect(play(start(hopBack))).toBe(ms)
-
+    expect(took).toBe(ms)
+    expect(peaks).toBe(hops)
     expect(body.shove).toBe(0)
     expect(body.lift).toBe(0)
   })

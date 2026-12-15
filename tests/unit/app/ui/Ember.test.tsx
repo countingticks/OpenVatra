@@ -656,6 +656,38 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(pushed()).toBe(0)
   })
 
+  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`, at once on
+  // `pinning`. The `null` that follows must not start it again.
+  it('keeps hopping home when the panel is gone after sliding out', () => {
+    const { rerender } = render(under(panel('floating')))
+    advance(700)
+
+    rerender(under(panel('leaving')))
+    advance(200)
+    rerender(under(panel(null)))
+    // 1190 ms of the way (60 + 1190 = 1250 from `leaving`): a restarted way home would be over by now.
+    advance(990)
+    expect(pushed()).toBeGreaterThan(0)
+
+    advance(200)
+    expect(art().parentElement!.style.transform).toBe('')
+  })
+
+  it('keeps hopping home when the panel is gone after pinning', () => {
+    const { rerender } = render(under(panel('floating')))
+    advance(700)
+
+    rerender(under(panel('pinning')))
+    advance(240)
+    rerender(under(panel(null)))
+    // 700 ms in: the way home so far has left 85 px, a restart from 212 px would still be at 116.
+    advance(460)
+    expect(pushed()).toBeLessThan(100)
+
+    advance(600)
+    expect(art().parentElement!.style.transform).toBe('')
+  })
+
   it('is pushed on from where it is when the panel floats again on its way back', () => {
     const floating = panel('floating')
     const { rerender } = render(under(floating))

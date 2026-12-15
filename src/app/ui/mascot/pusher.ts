@@ -69,6 +69,11 @@ export function createPusher(options: {
       backWaits = false
       return
     }
+    // The way home already under way (leaving, then null) is left to finish; only a skid gives way to it.
+    if (mine === 'back') {
+      backWaits = false
+      return
+    }
     if (mine) hops.cancel()
     if (hops.busy) {
       backWaits = true
