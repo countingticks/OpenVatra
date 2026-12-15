@@ -62,16 +62,16 @@ const squashTime = 85
 /** Below this much squash, Ember is drawn upright. */
 export const squashRest = 0.002
 
-/**
- * Moves `shown` towards the wanted place (30 ms; at once while held) and lets `squash` and `r` come to rest. Held, a motion
- * owns them; on a trip or a hop it owns the squash, and only `shown` follows. True while anything still moves.
- */
 /** Lets the squash fade; a motion that sets it afterwards still gets its exact value. */
 export function fadeSquash(body: Body, ms: number): void {
   body.squash *= Math.exp(-ms / squashTime)
   if (Math.abs(body.squash) < squashRest) body.squash = 0
 }
 
+/**
+ * Moves `shown` towards the wanted place (30 ms; at once while held) and, when free, lets `r` come to rest. True while
+ * anything still moves, the squash included (`fadeSquash`).
+ */
 export function follow(body: Body, ms: number, how: 'held' | 'trip' | 'free'): boolean {
   const share = how === 'held' ? 1 : 1 - Math.exp(-ms / 30)
   const { shown } = body
