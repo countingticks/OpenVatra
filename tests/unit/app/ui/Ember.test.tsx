@@ -556,4 +556,23 @@ describe('Ember, over a layer', () => {
     advance(1000)
     expect(clear.mock.calls.length).toBe(settled)
   })
+
+  it('keeps playing its own picture while dust is still flying', () => {
+    const particles = createParticles()
+    particles.emit({ x: 0, y: 0, life: 60 })
+    const ref = createRef<HTMLCanvasElement>()
+    render(
+      <>
+        <canvas ref={ref} />
+        <Ember state="thinking" layer={{ particles, canvas: ref }} />
+      </>
+    )
+    const art = screen.getByRole('img') as HTMLCanvasElement
+    const before = canvas.draws(art)
+
+    advance(1000)
+
+    expect(particles.count).toBe(1)
+    expect(canvas.draws(art)).toBeGreaterThan(before)
+  })
 })

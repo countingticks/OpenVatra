@@ -124,9 +124,13 @@ function createPainter(canvas: HTMLCanvasElement, player: Player, rig: Rig): Pai
         draw()
         return
       }
-      if (document.hidden || frame) return
-      lastRig = lastBlend = performance.now()
+      if (document.hidden) return
+      const now = performance.now()
+      // Frames may already be running for the hops or dust alone: the picture has to join them.
+      if (!blending || !frame) lastBlend = now
       blending = true
+      if (frame) return
+      lastRig = now
       frame = requestAnimationFrame(step)
     }
   }
