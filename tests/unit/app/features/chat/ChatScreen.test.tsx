@@ -13,6 +13,7 @@ import type {
 import type { ModelInfo } from '@app/core/types'
 import { ChatScreen } from '@app/features/chat'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
+import { applyMotion } from '@app/ui/motion'
 import { navigated, selectCanGoBack, selectRoute, sidebarToggled } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -1861,5 +1862,92 @@ describe('ChatScreen image warning', () => {
 
     fireEvent.click(within(menu).getByRole('switch', { name: 'Thinking' }))
     await waitFor(() => expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded. Change model'))
+  })
+
+  describe('sending from a new chat', () => {
+    const animate = vi.fn(() => ({ onfinish: null, oncancel: null, finished: Promise.resolve() }))
+    const dockSlides = (): unknown[][] =>
+      animate.mock.calls.filter((call) => {
+        const [frames] = call as unknown as [{ transform?: string }[]]
+        return frames[0]?.transform?.startsWith('translateY')
+      })
+
+    beforeEach(() => {
+      animate.mockClear()
+      Object.defineProperty(Element.prototype, 'animate', {
+        value: animate,
+        configurable: true,
+        writable: true
+      })
+      // The row that holds the message box sits in the middle of a new chat and at the bottom of an open one.
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const field = this.querySelector('textarea')
+        const top = field === null ? 0 : field.getAttribute('placeholder') === 'Ask anything…' ? 235 : 435
+        return new DOMRect(0, top, 100, 20)
+      })
+      applyMotion(false)
+    })
+
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate')
+    })
+
+    async function sendFirst(): Promise<void> {
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      await type('hi')
+      enter()
+    }
+
+    it('animates the box from where it was, once', async () => {
+      const { store } = show()
+
+      await sendFirst()
+
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(1)
+      expect((dockSlides()[0][0] as { transform: string }[])[0].transform).toBe('translateY(-200px)')
+    })
+
+    it('does not animate when core refuses the send', async () => {
+      const { coreHttp } = show()
+      coreHttp.respond('POST', '/api/runs', () => ({
+        status: 409,
+        body: { error: 'no_chat_model', message: 'Install a chat model first.' }
+      }))
+
+      await sendFirst()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Install a chat model first.')
+      expect(message()).toHaveAttribute('placeholder', 'Ask anything…')
+      expect(dockSlides()).toHaveLength(0)
+    })
+
+    it('does not animate when a saved chat is opened from a new one', async () => {
+      const { store } = show({ open: {} })
+      await screen.findByRole('heading', { level: 1, name: 'Quantization formats' })
+      act(() => {
+        store.dispatch(navigated({ tab: 'chat' }))
+      })
+      await screen.findByRole('heading', { level: 1 })
+
+      act(() => {
+        store.dispatch(navigated({ tab: 'chat', chatId: 'c1' }))
+      })
+
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(0)
+    })
+
+    it('does not animate with animations off', async () => {
+      applyMotion(true)
+      const { store } = show()
+
+      await sendFirst()
+
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(0)
+    })
   })
 })

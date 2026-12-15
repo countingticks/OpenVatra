@@ -49,6 +49,7 @@ import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from '
 import { useChatOptions } from './useChatOptions'
 import { Greeting } from './Greeting'
 import { useFollowEnd } from './useFollowEnd'
+import { useSendSlide } from './useSendSlide'
 
 // Text fades in under the title row and out above the composer, where Ember sits.
 const fade =
@@ -129,6 +130,7 @@ function ChatView(): React.JSX.Element {
   const [dropping, setDropping] = useState(false)
   const { storage } = usePlatform()
   const { showLatest, jumpToLatest } = useFollowEnd(scroller, chatId)
+  const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
 
   // Find belongs to the chat it was opened in: another chat closes it (focus stays where the switch put it).
   const [find, setFind] = useState<{ chatId: string | undefined } | null>(null)
@@ -195,7 +197,10 @@ function ChatView(): React.JSX.Element {
       }
     }).unwrap()
     if (!chatId) storage.set(newChatOptionsKey, null)
-    if (chatId === undefined) dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+    if (chatId === undefined) {
+      startSlide()
+      dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+    }
   }
 
   function stop(): void {
@@ -435,14 +440,17 @@ function ChatView(): React.JSX.Element {
         </OverlayScroll>
         <CustomStyleDialog chatId={chatId} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
-        <div className="px-7 pb-4">
+        <div ref={dock} className="px-7 pb-4">
           <div className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
               <div className="absolute inset-x-0 bottom-full mb-[52px]">
-                <Greeting />
+                <Greeting ref={greeting} />
               </div>
             )}
-            <div className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}>
+            <div
+              ref={ember}
+              className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}
+            >
               <LiveEmber
                 activeRun={activeRun}
                 hasLiveEntry={hasLiveEntry}
