@@ -9,6 +9,7 @@ import {
   parseAnimation,
   playLength,
   stillTick,
+  withLook,
   type Frame
 } from '@app/ui/mascot/animation'
 import { loadAnimation } from '@app/ui/mascot/loadAnimation'
@@ -180,5 +181,27 @@ describe('loading progress', () => {
 
   it('has a ready burst that plays once and hands over to idle', () => {
     expect(loadAnimation('ready')).toMatchObject({ intro: { length: 4 }, loop: [], then: 'idle' })
+  })
+})
+
+describe('withLook', () => {
+  const open = composeFrame(loadAnimation('idle'), 0)
+  const dark = (frame: Frame): string[] =>
+    [10, 11].flatMap((y) => [...frame[y]].flatMap((key, x) => (key === 'K' ? [`${x},${y}`] : [])))
+
+  it('moves both eyes one pixel, leaving the face behind them', () => {
+    expect(dark(open)).toEqual(['6,10', '10,10', '6,11', '10,11'])
+
+    const right = withLook(open, [1, 0])
+
+    expect(dark(right)).toEqual(['7,10', '11,10', '7,11', '11,11'])
+    expect(right[10][6]).toBe('Y')
+  })
+
+  it('returns the frame itself when looking straight ahead or when the eyes are shut', () => {
+    const closed = composeFrame(loadAnimation('idle'), 0, { blinkAt: 0 })
+
+    expect(withLook(open, [0, 0])).toBe(open)
+    expect(withLook(closed, [1, 1])).toBe(closed)
   })
 })

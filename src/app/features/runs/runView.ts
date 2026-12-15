@@ -80,7 +80,9 @@ export interface LiveAnswer {
   searched?: WebSearch
 }
 
-export type AnswerState = 'idle' | 'thinking' | 'streaming'
+export type AnswerState =
+  | { state: 'idle' | 'thinking' | 'streaming' }
+  | { state: 'loading'; /** 0–1 while a long prompt is read. */ progress?: number }
 
 export const emptyTranscript: Transcript = {
   seq: 0,
@@ -419,15 +421,51 @@ export function estimateTokens(text: string): number {
   return Math.ceil(Array.from(text).length / 3.5)
 }
 
-/** What Ember shows for the open chat: text streaming, thinking (queued, loading, reasoning) or idle. */
-export function answerState(
-  activeRun: RunSnapshot | null,
-  live: LiveAnswer | undefined,
-  hasLiveEntry = true
-): AnswerState {
-  if (activeRun === null || !hasLiveEntry || activeRun.state === 'interrupted') return 'idle'
-  if (activeRun.state === 'running' && live !== undefined && live.text !== '') return 'streaming'
-  return 'thinking'
+/** What Ember shows for the open chat: text streaming, thinking, loading (the model, a turn, a long prompt) or idle. */
+export function answerState({
+  activeRun,
+  live,
+  hasLiveEntry,
+  sched,
+  modelLoading,
+  reading
+}: {
+  activeRun: RunSnapshot | null
+  live: LiveAnswer | undefined
+  hasLiveEntry: boolean
+  sched: SchedState | null
+  modelLoading: boolean
+  /** From useReading. */
+  reading: number | null
+}): AnswerState {
+  if (activeRun === null || !hasLiveEntry || activeRun.state === 'interrupted') return { state: 'idle' }
+  if (activeRun.state === 'running' && live !== undefined && live.text !== '') return { state: 'streaming' }
+  if (live !== undefined && live.reasoning !== '') return { state: 'thinking' }
+  if (waitingLine({ activeRun, live, sched, model: '', modelLoading }) !== null) return { state: 'loading' }
+  if (live?.search && !live.searched) return { state: 'thinking' }
+  if (reading !== null && reading < 1) return { state: 'loading', progress: reading }
+  return { state: 'thinking' }
+}
+
+/** How the answer that was being written in `before` ended in `after`; null when none did. */
+export function answerEnd(before: RunView | null, after: RunView | null): 'done' | 'failed' | null {
+  if (before === null || after === null) return null
+  const known = new Set(before.entries.map((entry) => entry.key))
+  const failed = after.entries.some(
+    (entry) => entry.kind === 'notice' && entry.notice === 'failed' && !entry.compact && !known.has(entry.key)
+  )
+  if (failed) return 'failed'
+  const live = before.entries.find((entry) => entry.kind === 'live')
+  if (!live || after.entries.some((entry) => entry.kind === 'live')) return null
+  const answered = after.entries.some(
+    (entry) =>
+      entry.kind === 'answer' &&
+      entry.runId === live.runId &&
+      !known.has(entry.key) &&
+      !entry.partial &&
+      !entry.failed
+  )
+  return answered ? 'done' : null
 }
 
 /** Why an answer has not started yet, while nothing of it shows: waiting for the lease, or the model loading. */

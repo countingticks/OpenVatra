@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Event, RunSnapshot, SchedState, Transcript, TranscriptItem } from '@app/core/generated'
 import {
+  answerEnd,
   answerState,
   applyRunEvent,
   chatIdOf,
@@ -15,6 +16,7 @@ import {
   runIdOf,
   runView,
   waitingLine,
+  type AnswerState,
   type LiveAnswer,
   type RunView,
   type TranscriptEntry
@@ -469,37 +471,121 @@ describe('event routing', () => {
 })
 
 describe('answerState and waitingLine', () => {
-  const live = (text: string, reasoning: string): LiveAnswer => ({ text, reasoning, n: 1, reasoningAt: null })
+  const live = (text: string, reasoning: string, extra: Partial<LiveAnswer> = {}): LiveAnswer => ({
+    text,
+    reasoning,
+    n: 1,
+    reasoningAt: null,
+    ...extra
+  })
   const waiting: SchedState = {
     holder: 'r9',
     waiting: [{ runId: 'r1', why: 'another chat is answering' }]
   }
+  const searching = live('', '', { search: { stage: 'searching', pages: 1 } })
 
   it.each<
-    [string, RunSnapshot | null, LiveAnswer | undefined, SchedState | null, boolean, string, string | null]
+    [
+      string,
+      RunSnapshot | null,
+      LiveAnswer | undefined,
+      SchedState | null,
+      boolean,
+      number | null,
+      AnswerState,
+      string | null
+    ]
   >([
-    ['no run', null, undefined, null, false, 'idle', null],
-    ['interrupted', run({ state: 'interrupted' }), undefined, null, false, 'idle', null],
+    ['no run', null, undefined, null, false, null, { state: 'idle' }, null],
+    ['interrupted', run({ state: 'interrupted' }), undefined, null, false, null, { state: 'idle' }, null],
     [
       'queued, waiting for the lease',
       run({ state: 'queued' }),
       undefined,
       waiting,
       false,
-      'thinking',
+      null,
+      { state: 'loading' },
       'Waiting: another chat is answering'
     ],
-    ['running, model loading', run(), undefined, null, true, 'thinking', 'Loading tiny…'],
-    ['running, reasoning only', run(), live('', 'hmm'), null, true, 'thinking', null],
-    ['running, text', run(), live('Hi', ''), null, false, 'streaming', null]
-  ])('%s', (_name, activeRun, answer, sched, modelLoading, state, line) => {
-    expect(answerState(activeRun, answer)).toBe(state)
+    [
+      'queued and not waiting',
+      run({ state: 'queued' }),
+      undefined,
+      null,
+      false,
+      null,
+      { state: 'thinking' },
+      null
+    ],
+    ['running, model loading', run(), undefined, null, true, null, { state: 'loading' }, 'Loading tiny…'],
+    ['running, reasoning only', run(), live('', 'hmm'), null, true, null, { state: 'thinking' }, null],
+    ['running, text', run(), live('Hi', ''), null, false, null, { state: 'streaming' }, null],
+    ['searching', run(), searching, null, false, null, { state: 'thinking' }, null],
+    ['reading 0.42', run(), live('', ''), null, false, 0.42, { state: 'loading', progress: 0.42 }, null],
+    ['reading 1', run(), live('', ''), null, false, 1, { state: 'thinking' }, null],
+    ['reading 0.42 with text', run(), live('Hi', ''), null, false, 0.42, { state: 'streaming' }, null]
+  ])('%s', (_name, activeRun, answer, sched, modelLoading, reading, state, line) => {
+    const input = { activeRun, live: answer, hasLiveEntry: true, sched, modelLoading, reading }
+    expect(answerState(input)).toEqual(state)
     expect(waitingLine({ activeRun, live: answer, sched, model: 'tiny', modelLoading })).toBe(line)
   })
 
   it('a running run without a live entry is idle', () => {
-    expect(answerState(run(), live('Hi', ''), false)).toBe('idle')
-    expect(answerState(run(), undefined, false)).toBe('idle')
+    const input = { activeRun: run(), sched: null, modelLoading: true, reading: 0.5, hasLiveEntry: false }
+    expect(answerState({ ...input, live: live('Hi', '') })).toEqual({ state: 'idle' })
+    expect(answerState({ ...input, live: undefined })).toEqual({ state: 'idle' })
+  })
+})
+
+describe('answerEnd', () => {
+  /** The view after the first `count` events of a fixture. */
+  const after = (name: string, count: number): RunView => runView(fold(fixture(name).slice(0, count)))
+
+  it('a finished answer is done', () => {
+    expect(answerEnd(after('send_done', 5), after('send_done', 6))).toBe('done')
+  })
+
+  it('the run.finished after it is nothing new', () => {
+    expect(answerEnd(after('send_done', 6), after('send_done', 7))).toBeNull()
+  })
+
+  it('a stopped answer is neither', () => {
+    expect(answerEnd(after('stop_partial', 5), after('stop_partial', 6))).toBeNull()
+  })
+
+  it('a failed run is failed, once its notice is there', () => {
+    expect(answerEnd(after('fail_midway', 5), after('fail_midway', 6))).toBeNull()
+    expect(answerEnd(after('fail_midway', 6), after('fail_midway', 7))).toBe('failed')
+  })
+
+  it('a failure without any answer is failed', () => {
+    const events = fixture('overflow_fail')
+    const last = events.length
+    expect(answerEnd(runView(fold(events.slice(0, last - 1))), runView(fold(events)))).toBe('failed')
+  })
+
+  it('an answer followed by the next message being answered is nothing', () => {
+    expect(answerEnd(after('queued_input', 6), after('queued_input', 7))).toBeNull()
+    expect(answerEnd(after('queued_input', 7), after('queued_input', 8))).toBe('done')
+  })
+
+  it('a failed compaction is not a failed answer', () => {
+    const notice: TranscriptEntry = {
+      kind: 'notice',
+      key: 'compact:1',
+      runId: 'r1',
+      notice: 'failed',
+      error: { code: 'backend_failed', message: 'x' },
+      compact: true
+    }
+    const before = after('send_done', 5)
+    expect(answerEnd(before, { ...before, entries: [notice] })).toBeNull()
+  })
+
+  it('either side missing is nothing', () => {
+    expect(answerEnd(null, after('send_done', 6))).toBeNull()
+    expect(answerEnd(after('send_done', 5), null)).toBeNull()
   })
 })
 

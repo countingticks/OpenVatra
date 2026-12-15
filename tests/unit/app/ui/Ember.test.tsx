@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Ember } from '@app/ui/Ember'
+import { createRef } from 'react'
+import { Ember, type EmberHandle } from '@app/ui/Ember'
 import { fakeCanvas } from '../../fakeCanvas'
 
 let canvas: ReturnType<typeof fakeCanvas>
@@ -38,7 +39,86 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('Ember, lively', () => {
+  const sleeping = (): boolean => screen.queryByRole('img', { name: 'Ember, sleeping' }) !== null
+  const mouse = (x: number): void => {
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: 5 }))
+    })
+  }
+
+  it('falls asleep after 45 s idle, and a mouse move wakes it', () => {
+    render(<Ember state="idle" lively />)
+
+    advance(44_900)
+    expect(sleeping()).toBe(false)
+    advance(200)
+    expect(screen.getByRole('img', { name: 'Ember, sleeping' })).toBeInTheDocument()
+
+    mouse(10)
+    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+  })
+
+  it('counts the 45 s from the last key', () => {
+    render(<Ember state="idle" lively />)
+    advance(40_000)
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+    })
+    advance(44_900)
+    expect(sleeping()).toBe(false)
+    advance(200)
+
+    expect(sleeping()).toBe(true)
+  })
+
+  it('does not sleep while thinking', () => {
+    render(<Ember state="thinking" lively />)
+
+    advance(60_000)
+
+    expect(screen.getByRole('img', { name: 'Ember, thinking' })).toBeInTheDocument()
+  })
+
+  it('does not sleep with reduced motion', () => {
+    preferReducedMotion()
+    render(<Ember state="idle" lively />)
+
+    advance(60_000)
+
+    expect(sleeping()).toBe(false)
+  })
+
+  it('does not sleep without lively', () => {
+    render(<Ember state="idle" />)
+
+    advance(60_000)
+
+    expect(sleeping()).toBe(false)
+  })
+
+  it('leaves no timer behind when it goes', () => {
+    const { unmount } = render(<Ember state="idle" lively />)
+
+    unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('Ember', () => {
+  it('cheers when asked through its ref, then is idle again 2 s later', () => {
+    const ref = createRef<EmberHandle>()
+    render(<Ember ref={ref} state="idle" />)
+
+    act(() => ref.current?.cheer())
+    expect(screen.getByRole('img', { name: 'Ember, success' })).toBeInTheDocument()
+
+    advance(2000)
+    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+  })
+
   it('is an image named after its state', () => {
     render(<Ember state="idle" />)
 

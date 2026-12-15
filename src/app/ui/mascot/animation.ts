@@ -41,6 +41,27 @@ const fileSchema = z.object({
 /** The eyes' area: rows 9–12, columns 5–11. In idle it only changes while blinking (brand notes). */
 const eyeBox = { top: 9, left: 5, width: 7, height: 4 } as const
 
+/** Which way the eyes look: one pixel left or right, up or down. */
+export type Look = readonly [dx: -1 | 0 | 1, dy: -1 | 0 | 1]
+
+/** The four pixels of the eyes when open in the idle place, as column, row. */
+const eyePixels = [
+  [6, 10],
+  [6, 11],
+  [10, 10],
+  [10, 11]
+] as const
+
+/** `frame` with both eyes one pixel towards `look`; unchanged when the eyes are shut or not in their idle place. */
+export function withLook(frame: Frame, look: Look): Frame {
+  const [dx, dy] = look
+  if ((dx === 0 && dy === 0) || !eyePixels.every(([x, y]) => frame[y][x] === 'K')) return frame
+  const rows = frame.map((row) => [...row])
+  for (const [x, y] of eyePixels) rows[y][x] = 'Y'
+  for (const [x, y] of eyePixels) rows[y + dy][x + dx] = 'K'
+  return rows.map((row) => row.join(''))
+}
+
 /** What's inside the eye box: `eyeBox.height` strings of `eyeBox.width` pixels. */
 export type Eyes = readonly string[]
 

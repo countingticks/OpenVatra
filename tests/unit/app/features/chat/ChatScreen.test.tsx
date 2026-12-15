@@ -738,6 +738,95 @@ describe('ChatScreen', () => {
     })
   })
 
+  describe('Ember at the end of an answer', () => {
+    const running = run({ state: 'running' })
+    const completed = (seq: number, partial: boolean): Event =>
+      event('message.completed', seq, {
+        chatId: 'c1',
+        model: 'tiny',
+        partial,
+        parts: [{ kind: 'text', text: 'Hello' }],
+        stats
+      })
+    const answering = (): ReturnType<typeof show> =>
+      show({
+        open: {
+          transcript: transcript({ seq: 2, items: [input(2, 'hi')], runs: [running], activeRun: running })
+        }
+      })
+    const ember = (name: string): Promise<HTMLElement> => screen.findByRole('img', { name: `Ember, ${name}` })
+
+    it('shows loading while the chat’s model loads', async () => {
+      show({
+        models: [model('tiny', { state: 'loading' })],
+        open: {
+          transcript: transcript({ seq: 2, items: [input(2, 'hi')], runs: [running], activeRun: running })
+        }
+      })
+
+      expect(await ember('loading')).toBeInTheDocument()
+    })
+
+    it('hops for an answer that finished', async () => {
+      const { push } = answering()
+      await ember('thinking')
+
+      await push(completed(3, false))
+      expect(await ember('success')).toBeInTheDocument()
+    })
+
+    it('stays idle after a stopped answer', async () => {
+      const { push } = answering()
+      await ember('thinking')
+
+      await push(completed(3, true))
+
+      expect(await ember('idle')).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'Ember, success' })).not.toBeInTheDocument()
+    })
+
+    it('goes straight on to the next message, never hopping in between', async () => {
+      const { push } = answering()
+      await ember('thinking')
+
+      await push(
+        event('input.received', 3, { chatId: 'c1', requestId: 'y', text: 'again' }),
+        completed(4, false)
+      )
+
+      expect(await ember('thinking')).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'Ember, success' })).not.toBeInTheDocument()
+    })
+
+    it('shows error after a failure until the message box changes', async () => {
+      const { push } = answering()
+      await ember('thinking')
+
+      await push(
+        event('run.finished', 3, {
+          chatId: 'c1',
+          state: 'failed',
+          error: { code: 'backend_failed', message: 'The model stopped answering.' }
+        })
+      )
+      expect(await ember('error')).toBeInTheDocument()
+
+      fireEvent.input(message(), { target: { value: 'x' } })
+      expect(await ember('idle')).toBeInTheDocument()
+    })
+
+    it('shows idle when opening a chat whose last run failed', async () => {
+      const failed = run({ state: 'failed', error: { code: 'backend_failed', message: 'x' } })
+      show({
+        open: { transcript: transcript({ seq: 2, items: [input(2, 'hi')], runs: [failed] }) }
+      })
+
+      await screen.findByRole('button', { name: 'Retry' })
+      expect(await ember('idle')).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'Ember, error' })).not.toBeInTheDocument()
+    })
+  })
+
   it('does not parse a finished answer again while the next one streams', async () => {
     const running = run({ state: 'running' })
     const { push } = show({
