@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { answerState, selectSched, useLiveAnswer, useReading, type RunView } from '@app/features/runs'
 import { useAppSelector } from '@app/store/hooks'
-import { Ember, type EmberHandle } from '@app/ui/Ember'
+import { Ember, type EmberHandle, type EmberLayer } from '@app/ui/Ember'
 import { useAnswerEnd } from './useAnswerEnd'
 
 // The live answer changes every frame: only this and LiveContextPopover read it, so the transcript does not re-render with it.
@@ -9,19 +9,22 @@ export function LiveEmber({
   chatId,
   view,
   modelLoading,
-  scale
+  scale,
+  layer
 }: {
   chatId: string | undefined
   view: RunView | null
   modelLoading: boolean
   scale: 2 | 3
+  /** Where Ember's dust and sparks go. */
+  layer: EmberLayer
 }): React.JSX.Element {
   const activeRun = view?.activeRun ?? null
   const hasLiveEntry = view?.entries.some((entry) => entry.kind === 'live') ?? false
   const live = useLiveAnswer(activeRun?.id)
   const sched = useAppSelector(selectSched)
   const reading = useReading(live?.progress)
-  const { failed, done } = useAnswerEnd(chatId, view)
+  const { failed, done, calm } = useAnswerEnd(chatId, view)
   const ember = useRef<EmberHandle>(null)
   const cheered = useRef(done)
 
@@ -39,6 +42,8 @@ export function LiveEmber({
       state={state}
       progress={answer.state === 'loading' ? answer.progress : undefined}
       scale={scale}
+      layer={layer}
+      onClick={calm}
       lively
     />
   )

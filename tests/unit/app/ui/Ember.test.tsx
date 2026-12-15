@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { Ember, type EmberHandle } from '@app/ui/Ember'
@@ -404,5 +404,83 @@ describe('Ember', () => {
 
       expect(screen.getByRole('img')).toHaveAccessibleName('Ember, idle')
     })
+  })
+})
+
+describe('Ember, clicked', () => {
+  const art = (): HTMLElement => screen.getByRole('img')
+  const click = (): boolean => fireEvent.click(art())
+  const transform = (): string => art().style.transform
+
+  it('crouches and hops, then stands still again', () => {
+    render(<Ember state="idle" lively />)
+
+    click()
+    expect(art()).toHaveAccessibleName('Ember, success')
+    advance(300)
+    expect(transform()).toContain('translateY')
+
+    advance(1000)
+    expect(transform()).toBe('')
+  })
+
+  it('ignores a second click while it hops', () => {
+    const onClick = vi.fn()
+    render(<Ember state="idle" lively onClick={onClick} />)
+
+    click()
+    advance(300)
+    click()
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing while it thinks', () => {
+    const onClick = vi.fn()
+    render(<Ember state="thinking" lively onClick={onClick} />)
+
+    click()
+    advance(300)
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, thinking')
+    expect(transform()).toBe('')
+  })
+
+  it('tells its parent about a click on a failed Ember', () => {
+    const onClick = vi.fn()
+    render(<Ember state="error" lively onClick={onClick} />)
+
+    click()
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(art()).toHaveAccessibleName('Ember, success')
+  })
+
+  it('keeps the focus where it is: the mouse going down on it is prevented', () => {
+    render(<Ember state="idle" lively />)
+
+    expect(fireEvent.mouseDown(art())).toBe(false)
+  })
+
+  it('does nothing when it is not lively', () => {
+    const onClick = vi.fn()
+    render(<Ember state="idle" onClick={onClick} />)
+
+    click()
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, idle')
+  })
+
+  it('only makes the happy face with reduced motion: no hop', () => {
+    preferReducedMotion()
+    render(<Ember state="idle" lively />)
+
+    click()
+    advance(300)
+
+    expect(art()).toHaveAccessibleName('Ember, success')
+    expect(transform()).toBe('')
   })
 })

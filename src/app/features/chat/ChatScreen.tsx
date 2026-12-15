@@ -30,6 +30,7 @@ import { navigated, routeReplaced, selectRoute, selectSidebarOpen, settingsOpene
 import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Hint } from '@app/ui/Hint'
+import { createParticles } from '@app/ui/mascot/effects'
 import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { AnswerOptions } from './AnswerOptions'
@@ -111,6 +112,9 @@ function ChatView(): React.JSX.Element {
   const [rewindChat] = useRewindChatMutation()
   const [branchChat] = useBranchChatMutation()
   const composer = useRef<ComposerHandle>(null)
+  // Ember's dust and sparks, painted on one canvas over the chat.
+  const [particles] = useState(createParticles)
+  const dustCanvas = useRef<HTMLCanvasElement>(null)
   // Files dragged over the chat: the depth counts enters minus leaves, as children fire their own.
   const dragDepth = useRef(0)
   const [dropping, setDropping] = useState(false)
@@ -373,6 +377,11 @@ function ChatView(): React.JSX.Element {
           />
         </div>
       )}
+      <canvas
+        ref={dustCanvas}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[5] size-full"
+      />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
         {/* A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region. */}
@@ -452,13 +461,17 @@ function ChatView(): React.JSX.Element {
             )}
             <div
               ref={ember}
-              className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}
+              className={cn(
+                'absolute left-[18px] z-[6]',
+                chatId === undefined ? '-top-[45px]' : '-top-[30px]'
+              )}
             >
               <LiveEmber
                 chatId={chatId}
                 view={view}
                 modelLoading={loading}
                 scale={chatId === undefined ? 3 : 2}
+                layer={{ particles, canvas: dustCanvas }}
               />
             </div>
             <Composer

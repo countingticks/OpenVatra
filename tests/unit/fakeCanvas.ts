@@ -37,7 +37,12 @@ export function fakeCanvas(): {
           const entry = of(this)
           entry.pixels = image.data.join(',')
           entry.draws += 1
-        }
+        },
+        // What the particles' canvas uses; nothing there is read back.
+        clearRect: () => {},
+        fillRect: () => {},
+        globalAlpha: 1,
+        fillStyle: ''
       }
       contexts.set(this, context)
     }
