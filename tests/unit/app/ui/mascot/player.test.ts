@@ -174,11 +174,18 @@ describe('createPlayer', () => {
     it('does not restart when the progress shows up', () => {
       const player = createPlayer('loading')
       ticks(player, 5)
-
       player.show('loading', 0.3)
-      ticks(player, 5)
+      ticks(player, 1)
+      settle(player)
+      const same = createPlayer('loading', 0.3)
+      ticks(same, 6)
+      settle(same)
+      const restarted = createPlayer('loading', 0.3)
+      ticks(restarted, 1)
+      settle(restarted)
 
-      expect(player.clip).toBe('loading')
+      expect([...player.pixels]).toEqual([...same.pixels])
+      expect([...player.pixels]).not.toEqual([...restarted.pixels])
     })
 
     it('plays the other clips at once while ready plays', () => {

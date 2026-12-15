@@ -821,7 +821,9 @@ describe('ChatScreen', () => {
         open: { transcript: transcript({ seq: 2, items: [input(2, 'hi')], runs: [failed] }) }
       })
 
+      await screen.findByRole('button', { name: 'Retry' })
       expect(await ember('idle')).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'Ember, error' })).not.toBeInTheDocument()
     })
   })
 

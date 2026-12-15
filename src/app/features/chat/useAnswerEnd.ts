@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { answerEnd, type RunView } from '@app/features/runs'
 
 export interface AnswerEnd {
@@ -22,20 +22,18 @@ export function useAnswerEnd(chatId: string | undefined, view: RunView | null): 
   } else if (seen.view !== view) {
     setSeen({ chatId, view })
     const ended = answerEnd(seen.view, view)
-    if (ended === 'failed') setEnd({ failed: true, done: end.done })
+    const answering = view?.entries.some((entry) => entry.kind === 'live') ?? false
+    if (ended === 'failed') setEnd({ failed: !answering, done: end.done })
     else if (ended === 'done') setEnd({ failed: false, done: end.done + 1 })
-    else if (end.failed && view?.entries.some((entry) => entry.kind === 'live')) {
-      setEnd({ failed: false, done: end.done })
-    }
+    else if (end.failed && answering) setEnd({ failed: false, done: end.done })
   }
 
-  const calm = (): void => setEnd((now) => (now.failed ? { ...now, failed: false } : now))
+  const calm = useCallback((): void => setEnd((now) => (now.failed ? { ...now, failed: false } : now)), [])
   useEffect(() => {
     if (!end.failed) return
-    const forget = (): void => setEnd((now) => (now.failed ? { ...now, failed: false } : now))
-    window.addEventListener('input', forget)
-    return () => window.removeEventListener('input', forget)
-  }, [end.failed])
+    window.addEventListener('input', calm)
+    return () => window.removeEventListener('input', calm)
+  }, [end.failed, calm])
 
   return { failed: end.failed, done: end.done, calm }
 }

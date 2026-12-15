@@ -159,7 +159,6 @@ export function Ember({ ref, state, progress, scale = 2, lively = false }: Ember
     else painter.current?.wake(reducedMotion)
   }, [hidden, reducedMotion])
 
-  // Reduced motion only needs the clock while a one-shot plays, to hand over when it would have ended.
   // Looks around and sleeps only while idle and free to move; any real mouse move or key wakes it.
   const watching = lively && !reducedMotion
   useEffect(() => {
@@ -181,6 +180,7 @@ export function Ember({ ref, state, progress, scale = 2, lively = false }: Ember
     if (clip === 'idle') attention.current?.rested()
   }, [clip])
 
+  // Reduced motion only needs the clock while a one-shot plays, to hand over when it would have ended.
   const running = !hidden && (!reducedMotion || player.oneShot)
   useEffect(() => {
     if (!running) return
