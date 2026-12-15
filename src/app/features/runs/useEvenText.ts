@@ -10,8 +10,10 @@ interface EvenText {
 
 const nothingFresh: readonly FreshText[] = []
 const firstFrameMs = 16
-/** How long the rest may take once no more comes: a frame under 300 ms, so the frame that ends it is within them. */
-const endMs = 300 - firstFrameMs
+/** Each step parses the end of the answer again, too much work for every frame of a fast screen. */
+const stepMs = 31
+/** How long the rest may take once no more comes: the longest step (a frame late) under 300 ms, so the last is within. */
+const endMs = 300 - stepMs - firstFrameMs
 
 const isHidden = (): boolean => document.visibilityState === 'hidden'
 
@@ -58,6 +60,10 @@ export function useEvenText(text: string, ended: boolean): EvenText {
     let left: number | null = null
     const step = (now: number): void => {
       const elapsed = before === null ? firstFrameMs : now - before
+      if (before !== null && elapsed < stepMs) {
+        frame.current = requestAnimationFrame(step)
+        return
+      }
       before = now
       const { text, ended } = input.current
       left = ended ? (left ?? endMs) : null

@@ -44,6 +44,20 @@ describe('useEvenText', () => {
     expect(results[1].fresh).toEqual([{ from: 0, to: 4, age: 0 }])
   })
 
+  it('lets nothing out on a frame less than 31 ms after the last step, and counts its time in the next', () => {
+    const { result } = even('some words '.repeat(15))
+    frame()
+    const first = result.current
+    expect(first.fresh[0].age).toBe(16)
+
+    frame()
+    expect(result.current).toBe(first)
+
+    frame()
+    expect(result.current.text.length).toBeGreaterThan(first.text.length)
+    expect(result.current.fresh[0].age).toBe(48)
+  })
+
   it('lets all of it out within 300 ms once the text has ended', () => {
     const text = 'some words '.repeat(15) + 'end'
     const { result, rerender } = even(text)
