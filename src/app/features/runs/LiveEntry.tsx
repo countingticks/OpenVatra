@@ -6,6 +6,7 @@ import { PromptProgress } from './PromptProgress'
 import { searchProgressLine, thoughtLabel, sourceUrls } from './answerText'
 import { selectSched } from './liveSlice'
 import { waitingLine } from './runView'
+import { useEvenText } from './useEvenText'
 import { useLiveAnswer } from './useLiveAnswer'
 
 /**
@@ -32,6 +33,8 @@ export function LiveEntry({
     setThoughtMs(() => Date.now() - reasoningAt)
   }
 
+  const paced = useEvenText(live?.text ?? '', false)
+
   if (live === undefined || (live.text === '' && live.reasoning === '')) {
     const line = waitingLine({ activeRun, live, sched, model, modelLoading })
     const searching = live?.search && !live.searched ? searchProgressLine(live.search) : null
@@ -48,8 +51,10 @@ export function LiveEntry({
   return (
     <AnswerBlock
       links={live.searched ? sourceUrls(live.searched) : undefined}
-      text={live.text}
+      text={paced.text}
+      fresh={paced.fresh}
       live
+      thinking={live.text === ''}
       reasoning={live.reasoning}
       thinkingLabel={live.text === '' ? 'Thinking…' : thoughtLabel(Math.max(1, thoughtMs ?? 0))}
     />

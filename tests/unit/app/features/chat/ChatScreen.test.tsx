@@ -166,6 +166,8 @@ const nextFrame = (): void => {
 describe('ChatScreen', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    // These tests are about what is shown, not when: a live answer is there at once.
+    applyMotion(true)
   })
 
   afterEach(() => {
