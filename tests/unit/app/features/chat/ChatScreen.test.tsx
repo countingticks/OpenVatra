@@ -528,7 +528,11 @@ describe('ChatScreen', () => {
     await type('hi')
     enter()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Install a chat model first.')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Install a chat model first.')
+    // On the model button's row, so it never pushes the button down.
+    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: /^Model: tiny,/ }))
+    expect(await showHint(alert)).toHaveTextContent('Install a chat model first.')
     expect(message()).toHaveValue('hi')
     await type('hi!')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
