@@ -4,27 +4,28 @@ import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
 import { sidebarCurrent, sidebarIdle } from '@app/ui/sidebarStyles'
-import { selectActiveTab, selectSidebarOpen, settingsOpened, tabSelected } from '@app/store/uiSlice'
+import { selectActiveTab, settingsOpened, tabSelected } from '@app/store/uiSlice'
+import type { SidebarState } from './useFloatingSidebar'
 import { settingsShortcut, sidebarId, tabs } from './tabs'
 
 const focusFill = 'focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
-export function Sidebar(): React.JSX.Element {
-  const open = useAppSelector(selectSidebarOpen)
+export function Sidebar({ state }: { state: SidebarState }): React.JSX.Element {
   const activeTab = useAppSelector(selectActiveTab)
   const dispatch = useAppDispatch()
 
   return (
     // The panel slides closed (styles/globals.css). Closed, it's inert: out of the Tab order and hidden from
-    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves.
+    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves. The
+    // floating states keep the panel at width 0 and draw the column over the content (styles/globals.css).
     <div
       id={sidebarId}
-      data-state={open ? 'open' : 'closed'}
-      inert={!open}
-      className="sidebar-panel w-56 shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:border-r-0"
+      data-state={state}
+      inert={state === 'closed' || state === 'leaving'}
+      className="sidebar-panel relative z-[15] w-56 shrink-0 bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border"
     >
       {/* Starts 52px down: the title bar (40px) lies over the top of the sidebar. */}
-      <div className="flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
+      <div className="sidebar-column flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {/* Buttons, not links: switching tabs doesn't load a page. aria-current marks the open one. */}
           {tabs.map((tab) => (

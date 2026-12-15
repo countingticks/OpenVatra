@@ -61,6 +61,31 @@ test('Ctrl+B slides the sidebar closed and open again', async () => {
   await expect(mainWindow.getByRole('navigation', { name: 'Main' })).toBeVisible()
 })
 
+test('a closed sidebar floats over the content while the mouse rests on its button', async () => {
+  const box = (selector: string): Promise<{ width: number }> =>
+    mainWindow
+      .evaluate((sel) => document.querySelector(sel)?.getBoundingClientRect().width ?? -1, selector)
+      .then((width) => ({ width }))
+  const nav = mainWindow.getByRole('navigation', { name: 'Main' })
+
+  await mainWindow.keyboard.press('Control+b')
+  await expect(nav).toBeHidden()
+  const mainWidth = (await box('main')).width
+
+  await mainWindow.getByRole('button', { name: 'Sidebar' }).hover()
+  await expect(nav).toBeVisible()
+  expect((await box('main')).width).toBe(mainWidth)
+  expect((await box('#sidebar')).width).toBe(0)
+
+  const size = mainWindow.viewportSize() ?? { width: 1200, height: 800 }
+  await mainWindow.mouse.move(size.width / 2, size.height / 2)
+  await expect(nav).toBeHidden()
+
+  // The tests after this one expect it open.
+  await mainWindow.keyboard.press('Control+b')
+  await expect.poll(async () => (await box('#sidebar')).width).toBe(224)
+})
+
 test('a second launch exits and hands over to the running app', async () => {
   await app.evaluate(({ app: electronApp }) => {
     const counter = globalThis as typeof globalThis & { secondLaunches: number }

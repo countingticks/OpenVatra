@@ -1,0 +1,356 @@
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ChatItem, Transcript } from '@app/core/generated'
+import type { ModelInfo } from '@app/core/types'
+import { Shell } from '@app/shell/Shell'
+import { selectSidebarOpen } from '@app/store/uiSlice'
+import type { Settings } from '../../../../src/shared/settings'
+import { endFakeFrames } from '../../endFakeFrames'
+import { renderWithStore } from '../../renderWithStore'
+
+const panel = (): HTMLElement => document.getElementById('sidebar') as HTMLElement
+const toggle = (): HTMLElement => screen.getByRole('button', { name: 'Sidebar' })
+const hover = (): void => {
+  fireEvent.mouseEnter(toggle())
+}
+const advance = (ms: number): void => {
+  act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+const moveTo = (clientX: number, buttons = 0): void => {
+  fireEvent.mouseMove(window, { clientX, clientY: 300, buttons })
+}
+const expectState = (state: string, inert: boolean): void => {
+  expect(panel()).toHaveAttribute('data-state', state)
+  if (inert) expect(panel()).toHaveAttribute('inert')
+  else expect(panel()).not.toHaveAttribute('inert')
+}
+
+const tiny: ModelInfo = {
+  id: 'tiny',
+  state: 'stopped',
+  busy: false,
+  sizeBytes: 1024 ** 3,
+  kind: 'chat',
+  context: null,
+  maxContext: null,
+  moe: false,
+  name: 'tiny',
+  quant: null,
+  tags: [],
+  memory: null
+}
+const aChat: ChatItem = {
+  id: 'c1',
+  title: 'A chat',
+  titleSource: 'auto',
+  model: 'tiny',
+  updatedAt: 0,
+  activeRun: null
+}
+const transcript: Transcript = {
+  seq: 0,
+  items: [],
+  runs: [],
+  activeRun: null,
+  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+}
+
+function show(saved: Partial<Settings> = {}): ReturnType<typeof renderWithStore> {
+  const rendered = renderWithStore(<Shell />, { sidebarOpen: false, ...saved }, { models: [tiny] })
+  rendered.coreHttp.answer('/api/chats', { seq: 1, chats: [aChat] })
+  rendered.coreHttp.answer('/api/chats/c1', { seq: 1, chat: aChat })
+  rendered.coreHttp.answer('/api/chats/c1/messages', transcript)
+  return rendered
+}
+
+function fakeTimers(): void {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame']
+  })
+}
+
+/** Rests on the button for the 300 ms, so the panel floats. */
+function float(): void {
+  hover()
+  advance(300)
+  expectState('floating', false)
+}
+
+afterEach(() => {
+  endFakeFrames()
+})
+
+describe('floating sidebar', () => {
+  it('floats after 300 ms on the button, without opening it or saving anything', () => {
+    fakeTimers()
+    const { store, saveSettings } = show()
+
+    hover()
+    advance(299)
+    expectState('closed', true)
+
+    advance(1)
+    expectState('floating', false)
+    expect(selectSidebarOpen(store.getState())).toBe(false)
+    expect(saveSettings).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when the mouse leaves or the button is clicked before 300 ms', () => {
+    fakeTimers()
+    show()
+
+    hover()
+    advance(200)
+    fireEvent.mouseLeave(toggle())
+    advance(500)
+    expectState('closed', true)
+
+    hover()
+    advance(200)
+    fireEvent.click(toggle())
+    advance(500)
+    expectState('open', false)
+  })
+
+  it('does not open when the button only gets the keyboard focus', () => {
+    fakeTimers()
+    show()
+
+    toggle().focus()
+    advance(1000)
+
+    expectState('closed', true)
+  })
+
+  describe('leaving', () => {
+    it('closes 220 ms after the mouse went outside, and slides out for 200 ms more', () => {
+      fakeTimers()
+      show()
+      float()
+
+      moveTo(400)
+      advance(219)
+      expectState('floating', false)
+
+      advance(1)
+      expectState('leaving', true)
+
+      advance(199)
+      expectState('leaving', true)
+      advance(1)
+      expectState('closed', true)
+    })
+
+    it('stays when the mouse comes back over the panel', () => {
+      fakeTimers()
+      show()
+      float()
+
+      moveTo(400)
+      advance(100)
+      moveTo(100)
+      advance(1000)
+
+      expectState('floating', false)
+    })
+
+    it('ignores moves with a button held, such as dragging the list scrollbar', () => {
+      fakeTimers()
+      show()
+      float()
+
+      moveTo(400, 1)
+      advance(1000)
+
+      expectState('floating', false)
+    })
+
+    it('closes the same way when the mouse leaves the window', () => {
+      fakeTimers()
+      show()
+      float()
+
+      fireEvent.mouseLeave(document.documentElement)
+      advance(220)
+      expectState('leaving', true)
+      advance(200)
+      expectState('closed', true)
+    })
+
+    it('closes at once with Esc, unless the key was already used', () => {
+      fakeTimers()
+      show()
+      float()
+
+      const used = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      used.preventDefault()
+      act(() => {
+        window.dispatchEvent(used)
+      })
+      expectState('floating', false)
+
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expectState('leaving', true)
+    })
+
+    it('goes straight to closed with animations off', () => {
+      fakeTimers()
+      show({ motion: 'off' })
+      float()
+
+      moveTo(400)
+      advance(220)
+
+      expectState('closed', true)
+    })
+
+    it('hands the focus to the button when it closes with the focus inside', () => {
+      fakeTimers()
+      show()
+      float()
+      within(screen.getByRole('navigation', { name: 'Main' }))
+        .getByRole('button', { name: 'Code' })
+        .focus()
+
+      moveTo(400)
+      advance(220)
+
+      expect(toggle()).toHaveFocus()
+    })
+
+    it('floats again when the mouse returns to the button while it slides out', () => {
+      fakeTimers()
+      show()
+      float()
+      moveTo(400)
+      advance(220)
+      expectState('leaving', true)
+
+      hover()
+      advance(300)
+
+      expectState('floating', false)
+    })
+  })
+
+  describe('while the panel is in use', () => {
+    it('stays with the chats search focused, until the next move outside', () => {
+      fakeTimers()
+      show()
+      float()
+      fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
+      const field = screen.getByRole('textbox', { name: 'Search chats' })
+      field.focus()
+      expect(field).toHaveFocus()
+
+      moveTo(400)
+      advance(220)
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expectState('floating', false)
+
+      field.blur()
+      moveTo(410)
+      advance(220)
+      expectState('leaving', true)
+    })
+
+    it('stays with a chat menu open, until the next move outside', async () => {
+      show()
+      await screen.findByRole('button', { name: 'Actions for A chat' })
+      fakeTimers()
+      float()
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for A chat' }))
+      await vi.waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument())
+
+      moveTo(400)
+      advance(220)
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expectState('floating', false)
+
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      moveTo(410)
+      advance(220)
+      expectState('leaving', true)
+    })
+  })
+
+  describe('pinning', () => {
+    it('pins with a click: pinning for 240 ms, then open', () => {
+      fakeTimers()
+      const { store } = show()
+      float()
+
+      fireEvent.click(toggle())
+      expectState('pinning', false)
+      expect(selectSidebarOpen(store.getState())).toBe(true)
+
+      advance(239)
+      expectState('pinning', false)
+      advance(1)
+      expectState('open', false)
+    })
+
+    it('pins with Ctrl+B', () => {
+      fakeTimers()
+      show()
+      float()
+
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      expectState('pinning', false)
+
+      advance(240)
+      expectState('open', false)
+    })
+
+    it('opens directly when Ctrl+B comes before the 300 ms are over, and stays open', () => {
+      fakeTimers()
+      show()
+
+      hover()
+      advance(200)
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      expectState('open', false)
+
+      advance(100 + 100)
+      expectState('open', false)
+    })
+
+    it('stays closed when Ctrl+B is pressed twice before the 300 ms are over', () => {
+      fakeTimers()
+      show()
+
+      hover()
+      advance(100)
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      advance(500)
+
+      expectState('closed', true)
+    })
+
+    it('opens at once with animations off', () => {
+      fakeTimers()
+      show({ motion: 'off' })
+      float()
+
+      fireEvent.click(toggle())
+      advance(0)
+
+      expectState('open', false)
+    })
+
+    it('stays closed under the mouse after a click that closes the open sidebar', () => {
+      fakeTimers()
+      show({ sidebarOpen: true })
+      hover()
+
+      fireEvent.click(toggle())
+      advance(1000)
+
+      expectState('closed', true)
+    })
+  })
+})

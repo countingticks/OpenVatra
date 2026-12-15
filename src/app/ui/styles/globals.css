@@ -267,6 +267,39 @@
   }
 }
 
+/*
+ * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
+ * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, not a
+ * transition: from `closed` there is no painted start to transition from. `pinning` grows the width (above) under the
+ * column, which stays put, and the panel's own border and background take over when it is `open`.
+ */
+@layer components {
+  .sidebar-panel:is([data-state='floating'], [data-state='leaving'], [data-state='pinning'])
+    > .sidebar-column {
+    background: var(--sidebar);
+    border-right: 1px solid var(--sidebar-border);
+    box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);
+  }
+  .sidebar-panel[data-state='floating'] > .sidebar-column {
+    animation: sidebar-in 200ms var(--panel-ease) both;
+  }
+  .sidebar-panel[data-state='leaving'] > .sidebar-column {
+    animation: sidebar-out 200ms var(--panel-ease) both;
+  }
+}
+
+@keyframes sidebar-in {
+  from {
+    transform: translateX(-104%);
+  }
+}
+
+@keyframes sidebar-out {
+  to {
+    transform: translateX(-104%);
+  }
+}
+
 /* Words that just came out in a growing answer (Markdown's `fresh`). The time is fadeMs in freshText.ts. */
 @layer components {
   [data-fresh] {
