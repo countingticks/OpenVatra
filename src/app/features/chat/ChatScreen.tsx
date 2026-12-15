@@ -32,7 +32,6 @@ import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Ember } from '@app/ui/Ember'
 import { Hint } from '@app/ui/Hint'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
-import { PixelBackdrop } from '@app/ui/PixelBackdrop'
 import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
@@ -92,11 +91,8 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
   const dispatch = useAppDispatch()
   if (!showWelcome) return <ChatView />
   return (
-    <div className="relative h-full overflow-hidden">
-      <PixelBackdrop />
-      <div className="relative flex h-full items-center justify-center p-8">
-        <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))} />
-      </div>
+    <div className="flex h-full items-center justify-center p-8">
+      <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))} />
     </div>
   )
 }
@@ -333,7 +329,6 @@ function ChatView(): React.JSX.Element {
     setDropping(true)
   }
 
-  // The backdrop belongs to the conversation area only (design decision), under the content.
   return (
     <div
       className="relative h-full overflow-hidden"
@@ -356,7 +351,6 @@ function ChatView(): React.JSX.Element {
         composer.current?.attach(Array.from(event.dataTransfer.files))
       }}
     >
-      <PixelBackdrop />
       {find !== null && view !== null && (
         <div className="absolute top-11 right-7 z-10">
           <FindBar
