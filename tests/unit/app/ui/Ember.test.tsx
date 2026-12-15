@@ -137,6 +137,25 @@ describe('Ember', () => {
     expect(shown(early)).toBe(shown(late))
   })
 
+  it('draws at most about 60 times a second on a faster screen', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(performance.now()), 4)
+    )
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+    const { unmount } = render(<Ember state="idle" />)
+    const art = screen.getByRole('img') as HTMLCanvasElement
+    advance(100)
+    const before = canvas.draws(art)
+
+    advance(100)
+
+    const drawn = canvas.draws(art) - before
+    expect(drawn).toBeGreaterThan(0)
+    expect(drawn).toBeLessThanOrEqual(7)
+    // Unmount while the stubbed frame functions are still in place.
+    unmount()
+  })
+
   describe('while the window is hidden', () => {
     const setHidden = (hidden: boolean): void => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })

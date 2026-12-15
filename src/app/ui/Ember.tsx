@@ -14,6 +14,8 @@ interface EmberProps {
 
 /** How often the clip moves one frame on. */
 const tickMs = 100
+/** Blend at most about 60 times a second (a 60 Hz screen, at 16.7 ms, keeps every frame). */
+const minBlendGap = 15
 
 function label(clip: Clip, progress: number | undefined): string {
   if (clip === 'loading' && progress !== undefined) return `Ember, loading ${Math.round(progress * 100)}%`
@@ -54,6 +56,12 @@ function createPainter(canvas: HTMLCanvasElement, player: Player): Painter {
   const step = (): void => {
     frame = 0
     const now = performance.now()
+    // A 240 Hz screen would blend and draw 240 times a second for a 16×16 picture. The skipped frames keep their
+    // time: the next blend gets everything since the last one.
+    if (now - last < minBlendGap) {
+      frame = requestAnimationFrame(step)
+      return
+    }
     const moved = player.blend(now - last)
     last = now
     if (!moved) return
