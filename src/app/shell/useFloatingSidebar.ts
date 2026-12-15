@@ -111,7 +111,8 @@ export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | n
     return () => window.clearTimeout(timer)
   }, [leaving])
 
-  useEffect(() => cancelOpen, [cancelOpen])
+  // Ctrl+B, the menu or the palette can change the pinned state while the 300 ms run: a late float would flip it.
+  useEffect(() => cancelOpen, [cancelOpen, sidebarOpen])
 
   const onMouseEnter = useCallback((): void => {
     if (sidebarOpen || phase === 'floating') return

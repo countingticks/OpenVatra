@@ -269,9 +269,8 @@ describe('floating sidebar', () => {
       fireEvent.keyDown(window, { key: 'Escape' })
       expectState('floating', false)
 
-      act(() => {
-        document.querySelector('[role="menu"]')?.remove()
-      })
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
       moveTo(410)
       advance(220)
       expectState('leaving', true)
@@ -304,6 +303,32 @@ describe('floating sidebar', () => {
 
       advance(240)
       expectState('open', false)
+    })
+
+    it('opens directly when Ctrl+B comes before the 300 ms are over, and stays open', () => {
+      fakeTimers()
+      show()
+
+      hover()
+      advance(200)
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      expectState('open', false)
+
+      advance(100 + 100)
+      expectState('open', false)
+    })
+
+    it('stays closed when Ctrl+B is pressed twice before the 300 ms are over', () => {
+      fakeTimers()
+      show()
+
+      hover()
+      advance(100)
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+      advance(500)
+
+      expectState('closed', true)
     })
 
     it('opens at once with animations off', () => {

@@ -22,7 +22,7 @@ export function Sidebar({ state }: { state: SidebarState }): React.JSX.Element {
       id={sidebarId}
       data-state={state}
       inert={state === 'closed' || state === 'leaving'}
-      className="sidebar-panel relative z-[15] w-56 shrink-0 text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border data-[state=open]:bg-sidebar"
+      className="sidebar-panel relative z-[15] w-56 shrink-0 bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border"
     >
       {/* Starts 52px down: the title bar (40px) lies over the top of the sidebar. */}
       <div className="sidebar-column flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
