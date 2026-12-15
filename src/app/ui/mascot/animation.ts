@@ -62,6 +62,16 @@ export function withLook(frame: Frame, look: Look): Frame {
   return rows.map((row) => row.join(''))
 }
 
+/** `frame` with its tip bent sideways: rows 0–3 by two pixels, rows 4–6 by one. */
+export function withLean(frame: Frame, lean: -1 | 0 | 1): Frame {
+  if (lean === 0) return frame
+  return frame.map((row, y) => {
+    const by = lean * (y < 4 ? 2 : y < 7 ? 1 : 0)
+    if (by === 0) return row
+    return by > 0 ? '.'.repeat(by) + row.slice(0, row.length - by) : row.slice(-by) + '.'.repeat(-by)
+  })
+}
+
 /** What's inside the eye box: `eyeBox.height` strings of `eyeBox.width` pixels. */
 export type Eyes = readonly string[]
 

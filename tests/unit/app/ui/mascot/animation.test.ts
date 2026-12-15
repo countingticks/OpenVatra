@@ -9,6 +9,7 @@ import {
   parseAnimation,
   playLength,
   stillTick,
+  withLean,
   withLook,
   type Frame
 } from '@app/ui/mascot/animation'
@@ -207,5 +208,23 @@ describe('withLook', () => {
 
     expect(withLook(open, [0, 0])).toBe(open)
     expect(withLook(closed, [1, 1])).toBe(closed)
+  })
+})
+
+describe('withLean', () => {
+  const frame = Array.from({ length: 16 }, () => '..X.............')
+
+  it('bends rows 0–3 by two pixels and rows 4–6 by one, and leaves the rest', () => {
+    const leaned = withLean(frame, 1)
+
+    expect(leaned[0].indexOf('X')).toBe(4)
+    expect(leaned[3].indexOf('X')).toBe(4)
+    expect(leaned[4].indexOf('X')).toBe(3)
+    expect(leaned[7].indexOf('X')).toBe(2)
+  })
+
+  it('bends the other way for -1 and does nothing for 0', () => {
+    expect(withLean(frame, -1)[0].indexOf('X')).toBe(0)
+    expect(withLean(frame, 0)).toBe(frame)
   })
 })
