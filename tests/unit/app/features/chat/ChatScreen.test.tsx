@@ -1950,4 +1950,65 @@ describe('ChatScreen image warning', () => {
       expect(dockSlides()).toHaveLength(0)
     })
   })
+
+  describe('rising bubbles', () => {
+    const rises = (text: string): boolean =>
+      (within(conversation()).getByText(text).closest('.flex-col') as HTMLElement).classList.contains(
+        'animate-in'
+      )
+    const earlier = (): Transcript =>
+      transcript({ seq: 3, items: [input(1, 'old'), answer(2, 'old answer')], runs: [run()] })
+
+    it('lifts the message sent in an open chat, not the ones before it', async () => {
+      const { push } = show({ open: { transcript: earlier() } })
+      await within(conversation()).findByText('old answer')
+
+      await type('next')
+      enter()
+      await waitFor(() => expect(message()).toHaveValue(''))
+      await push(event('input.received', 4, { chatId: 'c1', requestId: 'x', text: 'next' }))
+
+      expect(await within(conversation()).findByText('next')).toBeInTheDocument()
+      expect(rises('next')).toBe(true)
+      expect(rises('old')).toBe(false)
+    })
+
+    it('lifts the first message of a new chat', async () => {
+      const { store, push } = show()
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      await type('hello')
+      enter()
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+
+      await push(event('input.received', 2, { chatId: 'c1', requestId: 'x', text: 'hello' }))
+
+      expect(await within(conversation()).findByText('hello')).toBeInTheDocument()
+      expect(rises('hello')).toBe(true)
+    })
+
+    it('stops lifting once the answer is regenerated', async () => {
+      const { push } = show({ open: { transcript: earlier() } })
+      await within(conversation()).findByText('old answer')
+      await type('next')
+      enter()
+      await waitFor(() => expect(message()).toHaveValue(''))
+      await push(
+        event('run.queued', 4, { chatId: 'c1', profile: 'chat', model: 'tiny' }, 'run:r2'),
+        event('input.received', 5, { chatId: 'c1', requestId: 'x', text: 'next' }, 'run:r2'),
+        event(
+          'message.completed',
+          6,
+          { chatId: 'c1', parts: [{ kind: 'text', text: 'new answer' }], stats, partial: false },
+          'run:r2'
+        ),
+        event('run.finished', 7, { chatId: 'c1', state: 'done' }, 'run:r2')
+      )
+      await within(conversation()).findByText('new answer')
+      expect(rises('next')).toBe(true)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Regenerate answer' }))
+
+      expect(rises('next')).toBe(false)
+    })
+  })
 })

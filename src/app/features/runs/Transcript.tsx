@@ -48,6 +48,8 @@ interface TranscriptProps {
   scroller?: React.RefObject<HTMLElement | null>
   /** An entry's key the window must hold (find). */
   reveal?: string | null
+  /** Inputs past this seq were just sent here: their bubbles rise in. Null or left out: none do. */
+  risingAfter?: number | null
 }
 
 /** How far above the view the first rendered entry may be before the batch before it mounts. */
@@ -72,7 +74,8 @@ export function Transcript({
   onBranch,
   header,
   scroller,
-  reveal
+  reveal,
+  risingAfter
 }: TranscriptProps): React.JSX.Element {
   const [editing, setEditing] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<Attachment | null>(null)
@@ -103,7 +106,14 @@ export function Transcript({
           )
         }
         return (
-          <div className="flex flex-col items-end gap-1">
+          <div
+            className={cn(
+              'flex flex-col items-end gap-1',
+              risingAfter != null &&
+                entry.seq > risingAfter &&
+                'animate-in fade-in slide-in-from-bottom-2.5 duration-260 ease-(--panel-ease)'
+            )}
+          >
             {entry.attachments.length > 0 && (
               <ul
                 aria-label="Attached files"

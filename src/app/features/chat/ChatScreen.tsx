@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
 import {
   useBranchChatMutation,
@@ -139,6 +140,9 @@ function ChatView(): React.JSX.Element {
     setFind(null)
     setReveal(null)
   }
+  // Inputs after this seq were sent from this box just now: their bubbles rise in. Only for the chat they were sent in.
+  const [sent, setSent] = useState<{ chatId: string | undefined; after: number } | null>(null)
+  if (sent !== null && sent.chatId !== chatId) setSent(null)
   const findBar = useRef<FindBarHandle>(null)
   const beforeFind = useRef<Element | null>(null)
   const findOpen = find !== null
@@ -185,6 +189,8 @@ function ChatView(): React.JSX.Element {
   ): Promise<void> {
     // A new chat carries the options it was given; a saved chat's are core's.
     const options = chatId ? null : parseChatOptions(storage.get(newChatOptionsKey))
+    // Before the request: the message's event can arrive before core's answer.
+    setSent(chatId === undefined ? { chatId, after: 0 } : view === null ? null : { chatId, after: view.seq })
     const ref = await startRun({
       // A new chat names the model it shows, so what is shown is what answers.
       startRun: {
@@ -195,11 +201,20 @@ function ChatView(): React.JSX.Element {
         ...(quotes.length > 0 ? { quotes } : {}),
         ...(attachments.length > 0 ? { attachments } : {})
       }
-    }).unwrap()
+    })
+      .unwrap()
+      .catch((error: unknown) => {
+        setSent(null)
+        throw error
+      })
     if (!chatId) storage.set(newChatOptionsKey, null)
     if (chatId === undefined) {
       startSlide()
-      dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+      // Together, so no render sees the new chat with the old mark (which would clear it).
+      flushSync(() => {
+        setSent({ chatId: ref.chatId, after: 0 })
+        dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+      })
     }
   }
 
@@ -212,6 +227,7 @@ function ChatView(): React.JSX.Element {
 
   function regenerate(): void {
     if (chatId === undefined) return
+    setSent(null)
     startRun({ startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last' } })
       .unwrap()
       .catch((error: unknown) => console.error('Could not regenerate the answer', error))
@@ -219,6 +235,7 @@ function ChatView(): React.JSX.Element {
 
   async function edit(runId: string, text: string, quotes: Quote[], attachments: string[]): Promise<void> {
     if (chatId === undefined) return
+    setSent(null)
     try {
       await startRun({
         startRun: {
@@ -422,6 +439,7 @@ function ChatView(): React.JSX.Element {
                 key={chatId ?? 'new'}
                 scroller={scroller}
                 reveal={reveal}
+                risingAfter={sent?.after ?? null}
                 view={view}
                 model={model ?? ''}
                 modelLoading={loading}

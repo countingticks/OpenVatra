@@ -108,6 +108,7 @@ function show(
     scroller?: React.RefObject<HTMLElement | null>
     header?: React.ReactNode
     reveal?: string | null
+    risingAfter?: number | null
   } = {}
 ): Shown {
   const onContinue = vi.fn<(runId: string) => void>()
@@ -134,6 +135,7 @@ function show(
       header={options.header}
       scroller={options.scroller}
       reveal={options.reveal}
+      risingAfter={options.risingAfter}
     />
   )
   const push = (event: Event): void => {
@@ -165,6 +167,18 @@ describe('Transcript', () => {
 
     expect(screen.getByText('Make a list')).toBeInTheDocument()
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['one', 'two'])
+  })
+
+  it.each([
+    ['past risingAfter', 2, [false, true]],
+    ['left out', undefined, [false, false]]
+  ])('lets only the inputs %s rise in', (_name, risingAfter, expected) => {
+    show(transcript([input(1, 'First'), input(3, 'Second')]), { risingAfter })
+
+    const rises = ['First', 'Second'].map((text) =>
+      (screen.getByText(text).closest('.flex-col') as HTMLElement).classList.contains('animate-in')
+    )
+    expect(rises).toEqual(expected)
   })
 
   it('marks a queued input', () => {
