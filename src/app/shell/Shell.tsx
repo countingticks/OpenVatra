@@ -34,7 +34,7 @@ export function Shell(): React.JSX.Element {
 
   return (
     <CommandsProvider>
-      <div className="relative flex h-full">
+      <div className="relative flex h-full overflow-hidden">
         <TitleBar toggleRef={sidebarToggle} sidebar={sidebar} />
         <Sidebar state={sidebar.state} />
         <main className="relative min-w-0 flex-1">

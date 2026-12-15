@@ -16,6 +16,8 @@ import { createParticles, type Particles } from './mascot/effects'
 import { createHops, pivot, type Hops } from './mascot/hops'
 import { useDrag, type Roam } from './mascot/useDrag'
 
+export type { Roam }
+
 /** What a parent can ask of Ember. */
 export interface EmberHandle {
   /** The happy face for two seconds, then back to the shown state. */

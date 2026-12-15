@@ -115,6 +115,11 @@ function ChatView(): React.JSX.Element {
   // Ember's dust and sparks, painted on one canvas over the chat.
   const [particles] = useState(createParticles)
   const dustCanvas = useRef<HTMLCanvasElement>(null)
+  // Dragging Ember: it stands on the message box's column and can roam over the whole chat.
+  const area = useRef<HTMLDivElement>(null)
+  const ground = useRef<HTMLDivElement>(null)
+  const [away, setAway] = useState(false)
+  const [roam] = useState(() => ({ area, ground, onAway: setAway }))
   // Files dragged over the chat: the depth counts enters minus leaves, as children fire their own.
   const dragDepth = useRef(0)
   const [dropping, setDropping] = useState(false)
@@ -346,7 +351,9 @@ function ChatView(): React.JSX.Element {
 
   return (
     <div
-      className="relative h-full overflow-hidden"
+      ref={area}
+      // Away from home Ember shows over the sidebar and the window's edge, so the root lets it out.
+      className={cn('relative h-full', away ? 'overflow-visible' : 'overflow-hidden')}
       onDragEnter={(event) => {
         if (!carriesFiles(event)) return
         dragDepth.current += 1
@@ -453,7 +460,7 @@ function ChatView(): React.JSX.Element {
         <CustomStyleDialog chatId={chatId} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
         <div ref={dock} className="px-7 pb-4">
-          <div className="relative mx-auto w-full max-w-[720px]">
+          <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
               <div className="absolute inset-x-0 bottom-full mb-[52px]">
                 <Greeting ref={greeting} />
@@ -462,7 +469,9 @@ function ChatView(): React.JSX.Element {
             <div
               ref={ember}
               className={cn(
-                'absolute left-[18px] z-[6]',
+                'absolute left-[18px]',
+                // Over the sidebar (z-[15]) while it is away, under the title bar (z-20).
+                away ? 'z-[16]' : 'z-[6]',
                 chatId === undefined ? '-top-[45px]' : '-top-[30px]'
               )}
             >
@@ -472,6 +481,7 @@ function ChatView(): React.JSX.Element {
                 modelLoading={loading}
                 scale={chatId === undefined ? 3 : 2}
                 layer={{ particles, canvas: dustCanvas }}
+                roam={chatId === undefined ? roam : undefined}
               />
             </div>
             <Composer
