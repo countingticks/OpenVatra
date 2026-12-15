@@ -1,5 +1,5 @@
 // Ember's animations: the frame files in assets/mascot, checked and turned into a play order.
-// Rules from the brand notes: frames swap whole (no tweening), 16×16 pixels, one character per pixel.
+// Rules from the brand notes: 16×16 pixels, one character per pixel; the player blends from frame to frame.
 import { z } from 'zod'
 
 export const mascotStates = [
@@ -168,26 +168,7 @@ export function playLength(animation: Animation): number {
   return animation.loop.length > 0 ? Infinity : animation.intro.length
 }
 
-export interface PixelRun {
-  x: number
-  y: number
-  width: number
-  color: string
-}
-
-/** A frame as horizontal runs of one color, so drawing it takes a few dozen rects instead of 256. */
-export function toRuns(frame: Frame, palette: Readonly<Record<string, string>>): PixelRun[] {
-  const runs: PixelRun[] = []
-  frame.forEach((row, y) => {
-    let x = 0
-    while (x < row.length) {
-      const key = row[x]
-      let end = x + 1
-      while (end < row.length && row[end] === key) end++
-      const color = palette[key]
-      if (color) runs.push({ x, y, width: end - x, color })
-      x = end
-    }
-  })
-  return runs
+/** The tick whose frame stands for the whole animation when nothing may move. */
+export function stillTick(animation: Animation): number {
+  return animation.loop.length > 0 ? animation.intro.length : 0
 }

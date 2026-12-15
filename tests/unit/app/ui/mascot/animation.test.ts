@@ -8,7 +8,7 @@ import {
   nextBlinkTick,
   parseAnimation,
   playLength,
-  toRuns,
+  stillTick,
   type Frame
 } from '@app/ui/mascot/animation'
 import { loadAnimation } from '@app/ui/mascot/loadAnimation'
@@ -90,14 +90,13 @@ describe('frameAt', () => {
   })
 })
 
-describe('toRuns', () => {
-  it('merges neighbouring pixels of one colour and skips transparent ones', () => {
-    const frame = ['AAB.' + '.'.repeat(12), ...Array.from({ length: 15 }, () => '.'.repeat(16))]
-
-    expect(toRuns(frame, { A: '#111111', B: '#222222' })).toEqual([
-      { x: 0, y: 0, width: 2, color: '#111111' },
-      { x: 2, y: 0, width: 1, color: '#222222' }
-    ])
+describe('stillTick', () => {
+  it.each([
+    ['error', 10],
+    ['idle', 0],
+    ['success', 0]
+  ] as const)('%s stands for itself at tick %i', (state, tick) => {
+    expect(stillTick(loadAnimation(state))).toBe(tick)
   })
 })
 

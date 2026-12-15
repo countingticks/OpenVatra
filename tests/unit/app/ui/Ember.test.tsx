@@ -1,9 +1,15 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Ember } from '@app/ui/Ember'
+import { fakeCanvas } from '../../fakeCanvas'
+
+let canvas: ReturnType<typeof fakeCanvas>
 
 // The drawn pixels, so tests can tell whether the frame changed.
-const pixels = (): string => screen.getByRole('img').innerHTML
+const canvasOf = (element: HTMLElement): HTMLCanvasElement =>
+  element instanceof HTMLCanvasElement ? element : element.querySelector('canvas')!
+const shown = (element: HTMLElement): string => canvas.pixels(canvasOf(element))
+const pixels = (): string => shown(screen.getByRole('img'))
 
 /** Moves the fake clock forward and lets React apply the resulting updates. */
 function advance(ms: number): void {
@@ -22,11 +28,13 @@ function preferReducedMotion(): void {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  canvas = fakeCanvas()
 })
 
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  document.documentElement.removeAttribute('data-motion')
   vi.restoreAllMocks()
 })
 
@@ -39,31 +47,35 @@ describe('Ember', () => {
 
   it('draws crisp 16×16 pixel art at a whole-number scale', () => {
     render(<Ember state="idle" scale={3} />)
-    const svg = screen.getByRole('img')
+    const art = screen.getByRole('img')
 
-    expect(svg).toHaveAttribute('viewBox', '0 0 16 16')
-    expect(svg).toHaveAttribute('width', '48')
-    expect(svg).toHaveAttribute('shape-rendering', 'crispEdges')
-    expect(svg.querySelectorAll('rect').length).toBeGreaterThan(0)
+    expect(art).toBeInstanceOf(HTMLCanvasElement)
+    expect(art).toHaveAttribute('width', '16')
+    expect(art).toHaveAttribute('height', '16')
+    expect(art).toHaveStyle({ width: '48px', height: '48px', imageRendering: 'pixelated' })
+    expect(pixels()).not.toBe('')
   })
 
   it('moves to the next frame every 100 ms', () => {
     render(<Ember state="idle" />)
+    const art = screen.getByRole('img')
     const first = pixels()
+    const drawn = canvas.draws(art as HTMLCanvasElement)
 
     advance(99)
+    expect(canvas.draws(art as HTMLCanvasElement)).toBe(drawn)
     expect(pixels()).toBe(first)
 
     // idle's first frames differ, so a tick must change the drawing.
-    advance(1)
-    advance(100)
+    advance(151)
     expect(pixels()).not.toBe(first)
   })
 
-  it('loops idle forever: after a full 7.2 s cycle it is back on its first frame', () => {
+  it('loops idle forever: the picture after 7.2 s of ticks is the one after 14.4 s', () => {
     // Pin the random blink to 10 s, so it can't land on the moment being compared.
     vi.spyOn(Math, 'random').mockReturnValue(0.9999)
     render(<Ember state="idle" />)
+    advance(7200)
     const first = pixels()
 
     advance(7200)
@@ -115,14 +127,89 @@ describe('Ember', () => {
     const late = render(<Ember state="idle" />).container
 
     advance(5900)
-    expect(early.innerHTML).toBe(late.innerHTML)
+    expect(shown(early)).toBe(shown(late))
 
-    advance(100)
-    expect(early.innerHTML).not.toBe(late.innerHTML)
+    advance(200)
+    expect(shown(early)).not.toBe(shown(late))
 
     // After its three blink frames, the early one has its eyes open again: both match.
-    advance(300)
-    expect(early.innerHTML).toBe(late.innerHTML)
+    advance(900)
+    expect(shown(early)).toBe(shown(late))
+  })
+
+  it('draws at most about 60 times a second on a faster screen', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(performance.now()), 4)
+    )
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+    const { unmount } = render(<Ember state="idle" />)
+    const art = screen.getByRole('img') as HTMLCanvasElement
+    advance(100)
+    const before = canvas.draws(art)
+
+    advance(100)
+
+    const drawn = canvas.draws(art) - before
+    expect(drawn).toBeGreaterThan(0)
+    expect(drawn).toBeLessThanOrEqual(7)
+    // Unmount while the stubbed frame functions are still in place.
+    unmount()
+  })
+
+  describe('while the window is hidden', () => {
+    const setHidden = (hidden: boolean): void => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    }
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'hidden')
+    })
+
+    it('neither ticks nor draws, and goes on when it is shown again', () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      render(<Ember state="idle" />)
+      const art = screen.getByRole('img') as HTMLCanvasElement
+      const first = pixels()
+      const drawn = canvas.draws(art)
+
+      advance(2000)
+      expect(canvas.draws(art)).toBe(drawn)
+      expect(pixels()).toBe(first)
+      expect(vi.getTimerCount()).toBe(0)
+
+      setHidden(false)
+      advance(300)
+      expect(pixels()).not.toBe(first)
+    })
+
+    it('stops when it gets hidden while animating, and goes on when shown again', () => {
+      render(<Ember state="idle" />)
+      const art = screen.getByRole('img') as HTMLCanvasElement
+      advance(300)
+
+      setHidden(true)
+      const drawn = canvas.draws(art)
+      const frozen = pixels()
+      advance(2000)
+      expect(canvas.draws(art)).toBe(drawn)
+      expect(pixels()).toBe(frozen)
+      expect(vi.getTimerCount()).toBe(0)
+
+      setHidden(false)
+      advance(300)
+      expect(pixels()).not.toBe(frozen)
+    })
+
+    it('still changes its label when the state changes', () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      const { rerender } = render(<Ember state="idle" />)
+
+      rerender(<Ember state="thinking" />)
+
+      expect(screen.getByRole('img')).toHaveAccessibleName('Ember, thinking')
+    })
   })
 
   describe('loading', () => {
@@ -148,7 +235,7 @@ describe('Ember', () => {
       const { container: low } = render(<Ember state="loading" progress={0.1} />)
       const { container: high } = render(<Ember state="loading" progress={0.9} />)
 
-      expect(low.innerHTML).not.toBe(high.innerHTML)
+      expect(shown(low)).not.toBe(shown(high))
     })
 
     it('bursts at 100%, then settles into idle', () => {
@@ -183,11 +270,12 @@ describe('Ember', () => {
       expect(pixels()).not.toBe(first)
     })
 
-    it('reacts at once when the setting changes', () => {
+    it('reacts at once when the setting changes', async () => {
       render(<Ember state="idle" />)
       const first = pixels()
 
-      act(() => document.documentElement.setAttribute('data-motion', 'reduce'))
+      // The page's MutationObserver tells the component in a microtask, so wait for it before the clock moves.
+      await act(async () => document.documentElement.setAttribute('data-motion', 'reduce'))
       advance(5000)
 
       expect(pixels()).toBe(first)
@@ -201,7 +289,13 @@ describe('Ember', () => {
       const { container: low } = render(<Ember state="loading" progress={0.1} />)
       const { container: high } = render(<Ember state="loading" progress={0.9} />)
 
-      expect(low.innerHTML).not.toBe(high.innerHTML)
+      expect(shown(low)).not.toBe(shown(high))
+    })
+
+    it('keeps no timer running while idle', () => {
+      render(<Ember state="idle" />)
+
+      expect(vi.getTimerCount()).toBe(0)
     })
 
     it('never blinks', () => {

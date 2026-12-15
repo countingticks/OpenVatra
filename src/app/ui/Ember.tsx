@@ -1,14 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useReducedMotion } from './useReducedMotion'
-import {
-  composeFrame,
-  mascotSize,
-  nextBlinkTick,
-  playLength,
-  toRuns,
-  type MascotState
-} from './mascot/animation'
-import { loadAnimation, type Clip } from './mascot/loadAnimation'
+import { mascotSize, type MascotState } from './mascot/animation'
+import { type Clip } from './mascot/loadAnimation'
+import { createPlayer, type Player } from './mascot/player'
 
 interface EmberProps {
   state: MascotState
@@ -18,85 +12,137 @@ interface EmberProps {
   scale?: 2 | 3
 }
 
-interface Playing {
-  clip: Clip
-  tick: number
-  /** idle: the tick the next (or current) blink starts at. */
-  blinkAt?: number
-}
-
-function start(clip: Clip): Playing {
-  const { blink, ms } = loadAnimation(clip)
-  return { clip, tick: 0, blinkAt: blink ? nextBlinkTick(0, ms) : undefined }
-}
+/** How often the clip moves one frame on. */
+const tickMs = 100
+/** Blend at most about 60 times a second (a 60 Hz screen, at 16.7 ms, keeps every frame). */
+const minBlendGap = 15
 
 function label(clip: Clip, progress: number | undefined): string {
   if (clip === 'loading' && progress !== undefined) return `Ember, loading ${Math.round(progress * 100)}%`
   return `Ember, ${clip}`
 }
 
+function subscribeHidden(onChange: () => void): () => void {
+  document.addEventListener('visibilitychange', onChange)
+  return () => document.removeEventListener('visibilitychange', onChange)
+}
+
+const isHidden = (): boolean => document.hidden
+
+interface Painter {
+  /** Puts the player's pixels on the canvas now. */
+  draw(): void
+  /** Asks for screen frames until the picture has settled; with `still` draws at once instead. */
+  wake(still: boolean): void
+  stop(): void
+}
+
+function createPainter(canvas: HTMLCanvasElement, player: Player): Painter {
+  // No context (a test environment without a canvas): nothing is drawn, the rest still works.
+  const context = canvas.getContext('2d')
+  const image = context?.createImageData(mascotSize, mascotSize)
+  let frame = 0
+  let last = 0
+
+  const draw = (): void => {
+    if (!context || !image) return
+    image.data.set(player.pixels)
+    context.putImageData(image, 0, 0)
+  }
+  const stop = (): void => {
+    if (frame) cancelAnimationFrame(frame)
+    frame = 0
+  }
+  const step = (): void => {
+    frame = 0
+    const now = performance.now()
+    // A 240 Hz screen would blend and draw 240 times a second for a 16×16 picture. The skipped frames keep their
+    // time: the next blend gets everything since the last one.
+    if (now - last < minBlendGap) {
+      frame = requestAnimationFrame(step)
+      return
+    }
+    const moved = player.blend(now - last)
+    last = now
+    if (!moved) return
+    draw()
+    frame = requestAnimationFrame(step)
+  }
+
+  return {
+    draw,
+    stop,
+    wake(still) {
+      if (still) {
+        stop()
+        draw()
+        return
+      }
+      if (document.hidden || frame) return
+      last = performance.now()
+      frame = requestAnimationFrame(step)
+    }
+  }
+}
+
 /** Ember, the mascot: plays the frames of `state`, then whatever a one-shot (like success) hands over to. */
 export function Ember({ state, progress, scale = 2 }: EmberProps): React.JSX.Element {
   const reducedMotion = useReducedMotion()
-  const clip: Clip = state === 'loading' && progress !== undefined && progress >= 1 ? 'ready' : state
-  const [playing, setPlaying] = useState<Playing>(() => start(clip))
-  const [requested, setRequested] = useState(clip)
+  const hidden = useSyncExternalStore(subscribeHidden, isHidden)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const painter = useRef<Painter | null>(null)
+  const [player] = useState(() => createPlayer(state, progress, { still: reducedMotion }))
+  const clip = useSyncExternalStore(player.subscribe, () => player.clip)
 
-  // A new state from the parent restarts the animation. Done while rendering (React's pattern for state that
-  // follows a prop), so the old state's frame is never drawn first. New progress alone doesn't restart it.
-  if (requested !== clip) {
-    setRequested(clip)
-    setPlaying(start(clip))
-  }
+  // The first picture is drawn before the browser paints, so Ember is never missing for a frame.
+  useLayoutEffect(() => {
+    if (!canvas.current) return
+    const made = createPainter(canvas.current, player)
+    painter.current = made
+    made.draw()
+    return () => {
+      made.stop()
+      painter.current = null
+    }
+  }, [player])
 
-  const animation = loadAnimation(playing.clip)
+  useLayoutEffect(() => {
+    player.setStill(reducedMotion)
+    painter.current?.wake(reducedMotion)
+  }, [player, reducedMotion])
+
+  // A new state from the parent restarts the animation; new progress alone only changes the ash line.
+  useLayoutEffect(() => {
+    player.show(state, progress)
+    painter.current?.wake(reducedMotion)
+  }, [player, state, progress, reducedMotion])
 
   useEffect(() => {
-    const length = playLength(animation)
-    const handOver = (): void => {
-      if (animation.then) setPlaying(start(animation.then))
-    }
+    if (hidden) painter.current?.stop()
+    else painter.current?.wake(reducedMotion)
+  }, [hidden, reducedMotion])
 
-    // Reduced motion: hold the first frame, but still leave a one-shot when it would have ended.
-    if (reducedMotion) {
-      if (!Number.isFinite(length)) return
-      const timer = setTimeout(handOver, length * animation.ms)
-      return () => clearTimeout(timer)
-    }
-
+  // Reduced motion only needs the clock while a one-shot plays, to hand over when it would have ended.
+  const running = !hidden && (!reducedMotion || player.oneShot)
+  useEffect(() => {
+    if (!running) return
     const timer = setInterval(() => {
-      setPlaying((current) => {
-        const tick = current.tick + 1
-        if (tick >= length) return animation.then ? start(animation.then) : current
-        // Once a blink has played, pick a new random moment for the next one.
-        const { blink } = animation
-        const blinked = blink && current.blinkAt !== undefined && tick >= current.blinkAt + blink.steps.length
-        return { ...current, tick, blinkAt: blinked ? nextBlinkTick(tick, animation.ms) : current.blinkAt }
-      })
-    }, animation.ms)
+      player.tick()
+      painter.current?.wake(reducedMotion)
+    }, tickMs)
     return () => clearInterval(timer)
-  }, [animation, reducedMotion])
+  }, [player, running, reducedMotion])
 
-  // Progress is information, not motion: it shows with reduced motion too. The blink doesn't.
-  const loadingProgress = playing.clip === 'loading' ? progress : undefined
-  const frame = reducedMotion
-    ? composeFrame(animation, 0, { progress: loadingProgress })
-    : composeFrame(animation, playing.tick, { blinkAt: playing.blinkAt, progress: loadingProgress })
-  const runs = toRuns(frame, animation.palette)
+  // Progress is information, not motion: it shows with reduced motion too.
   const size = mascotSize * scale
-
   return (
-    <svg
+    <canvas
+      ref={canvas}
       role="img"
-      aria-label={label(playing.clip, loadingProgress)}
-      width={size}
-      height={size}
-      viewBox={`0 0 ${mascotSize} ${mascotSize}`}
-      shapeRendering="crispEdges"
-    >
-      {runs.map((run) => (
-        <rect key={`${run.x},${run.y}`} x={run.x} y={run.y} width={run.width} height={1} fill={run.color} />
-      ))}
-    </svg>
+      aria-label={label(clip, clip === 'loading' ? progress : undefined)}
+      width={mascotSize}
+      height={mascotSize}
+      style={{ width: size, height: size, imageRendering: 'pixelated', display: 'block' }}
+    />
   )
 }

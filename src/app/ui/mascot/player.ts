@@ -1,0 +1,186 @@
+// Ember's engine: which frame is wanted, and the picture that blends towards it. No DOM, no timers, no React:
+// the component calls `tick` every 100 ms and `blend` on every screen frame.
+import { composeFrame, mascotSize, nextBlinkTick, playLength, stillTick, type MascotState } from './animation'
+import { loadAnimation, type Clip } from './loadAnimation'
+
+export interface Player {
+  readonly clip: Clip
+  /** The clip ends by itself (success, ready). */
+  readonly oneShot: boolean
+  /** What to draw now: 16×16 RGBA, row by row, colours not multiplied by alpha. The same array every time. */
+  readonly pixels: Uint8ClampedArray
+  show(state: MascotState, progress?: number): void
+  /** One frame of the clip further; the caller calls it every 100 ms. */
+  tick(): void
+  /** Moves `pixels` towards the current frame. False when they already show it, so nothing needs drawing. */
+  blend(ms: number): boolean
+  setStill(still: boolean): void
+  /** Called after `clip` or the shown progress changed. Returns the way to stop. */
+  subscribe(listener: () => void): () => void
+}
+
+const channels = mascotSize * mascotSize * 4
+/** Time constants (ms) of the blend: slower for a moment after a change of clip. */
+const settledTime = 38
+const changeTime = 100
+const changeLasts = 380
+/** A long gap between frames (a stalled window) must not jump the picture. */
+const longestStep = 50
+
+function wantedClip(state: MascotState, progress: number | undefined): Clip {
+  return state === 'loading' && progress !== undefined && progress >= 1 ? 'ready' : state
+}
+
+export function createPlayer(
+  state: MascotState,
+  progress?: number,
+  options: { still?: boolean; random?: () => number } = {}
+): Player {
+  // Read at each call, so a test can spy on Math.random after the player exists.
+  const random = (): number => (options.random ?? Math.random)()
+  const listeners = new Set<() => void>()
+  // Float32 for the blend: Uint8ClampedArray would round every small step away.
+  const current = new Float32Array(channels)
+  const target = new Float32Array(channels)
+  const pixels = new Uint8ClampedArray(channels)
+
+  let requested = wantedClip(state, progress)
+  let clip: Clip = requested
+  let animation = loadAnimation(clip)
+  let tick = 0
+  let blinkAt: number | undefined
+  let shownProgress = progress
+  let still = options.still ?? false
+  let age = 0
+
+  const notify = (): void => listeners.forEach((listener) => listener())
+
+  /** Colours are kept multiplied by alpha while blending, so a pixel fading in never flashes dark. */
+  function writePixels(): void {
+    for (let i = 0; i < channels; i += 4) {
+      const alpha = current[i + 3]
+      if (alpha < 0.5) {
+        pixels.fill(0, i, i + 4)
+        continue
+      }
+      const share = alpha / 255
+      pixels[i] = current[i] / share
+      pixels[i + 1] = current[i + 1] / share
+      pixels[i + 2] = current[i + 2] / share
+      pixels[i + 3] = alpha
+    }
+  }
+
+  /** Works out the wanted picture. When nothing may move, it is shown at once. */
+  function retarget(): void {
+    const bar = clip === 'loading' ? shownProgress : undefined
+    const frame = still
+      ? composeFrame(animation, stillTick(animation), { progress: bar })
+      : composeFrame(animation, tick, { blinkAt, progress: bar })
+    target.fill(0)
+    frame.forEach((row, y) => {
+      for (let x = 0; x < mascotSize; x++) {
+        const color = animation.palette[row[x]]
+        if (!color) continue
+        const i = (y * mascotSize + x) * 4
+        target[i] = parseInt(color.slice(1, 3), 16)
+        target[i + 1] = parseInt(color.slice(3, 5), 16)
+        target[i + 2] = parseInt(color.slice(5, 7), 16)
+        target[i + 3] = 255
+      }
+    })
+    if (still) {
+      current.set(target)
+      writePixels()
+    }
+  }
+
+  function begin(next: Clip): void {
+    clip = next
+    animation = loadAnimation(next)
+    tick = 0
+    blinkAt = animation.blink ? nextBlinkTick(0, animation.ms, random) : undefined
+    age = 0
+    retarget()
+  }
+
+  begin(clip)
+  current.set(target)
+  writePixels()
+
+  return {
+    get clip() {
+      return clip
+    },
+    get oneShot() {
+      return Number.isFinite(playLength(animation))
+    },
+    pixels,
+
+    show(next, nextProgress) {
+      const wanted = wantedClip(next, nextProgress)
+      const progressChanged = nextProgress !== shownProgress
+      shownProgress = nextProgress
+      if (wanted !== requested) {
+        requested = wanted
+        begin(wanted)
+        notify()
+        return
+      }
+      // The same clip goes on; only the ash line can change.
+      if (progressChanged) {
+        retarget()
+        notify()
+      }
+    },
+
+    tick() {
+      tick += 1
+      if (tick >= playLength(animation)) {
+        // `requested` stays, so asking for the same state again doesn't replay the one-shot.
+        if (animation.then) {
+          begin(animation.then)
+          notify()
+        }
+        return
+      }
+      if (still) return
+      const { blink } = animation
+      if (blink && blinkAt !== undefined && tick >= blinkAt + blink.steps.length) {
+        blinkAt = nextBlinkTick(tick, animation.ms, random)
+      }
+      retarget()
+    },
+
+    blend(ms) {
+      const step = Math.min(ms, longestStep)
+      const time = age < changeLasts ? changeTime : settledTime
+      age += step
+      if (current.every((value, i) => value === target[i])) return false
+
+      const share = 1 - Math.exp(-step / time)
+      let close = true
+      for (let i = 0; i < channels; i++) {
+        current[i] += (target[i] - current[i]) * share
+        if (Math.abs(target[i] - current[i]) >= 0.5) close = false
+      }
+      if (close) current.set(target)
+      writePixels()
+      return true
+    },
+
+    setStill(next) {
+      if (next === still) return
+      still = next
+      if (still) retarget()
+      else begin(clip)
+    },
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    }
+  }
+}

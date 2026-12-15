@@ -1,0 +1,205 @@
+import { describe, expect, it, vi } from 'vitest'
+import { composeFrame, type Frame } from '@app/ui/mascot/animation'
+import { loadAnimation, type Clip } from '@app/ui/mascot/loadAnimation'
+import { createPlayer, type Player } from '@app/ui/mascot/player'
+
+/** The picture a frame stands for: 16×16 RGBA, `.` transparent. */
+function picture(clip: Clip, frame: Frame): number[] {
+  const { palette } = loadAnimation(clip)
+  return frame.flatMap((row) =>
+    [...row].flatMap((key) => {
+      const color = palette[key]
+      if (!color) return [0, 0, 0, 0]
+      return [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)).concat(255)
+    })
+  )
+}
+
+const pixel = (player: Player, x: number, y: number): number[] => [
+  ...player.pixels.slice((y * 16 + x) * 4, (y * 16 + x) * 4 + 4)
+]
+
+/** Blends until the picture is exact. */
+function settle(player: Player): void {
+  for (let i = 0; i < 500 && player.blend(50); i++);
+  expect(player.blend(50)).toBe(false)
+}
+
+function ticks(player: Player, count: number): void {
+  for (let i = 0; i < count; i++) player.tick()
+}
+
+/** The first pixel that is transparent in idle's frame 0 and a colour in frame 1. */
+function appearingPixel(): { x: number; y: number; color: number[] } {
+  const idle = loadAnimation('idle')
+  const first = composeFrame(idle, 0)
+  const second = composeFrame(idle, 1)
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      if (first[y][x] === '.' && second[y][x] !== '.') {
+        return { x, y, color: picture('idle', second).slice((y * 16 + x) * 4, (y * 16 + x) * 4 + 3) }
+      }
+    }
+  }
+  throw new Error('idle frames 0 and 1 have no appearing pixel')
+}
+
+const eyes = (player: Player): number[] =>
+  [9, 10, 11, 12].flatMap((y) => [...player.pixels.slice((y * 16 + 5) * 4, (y * 16 + 12) * 4)])
+
+describe('createPlayer', () => {
+  it('starts on idle’s first frame, already whole', () => {
+    const player = createPlayer('idle')
+
+    expect([...player.pixels]).toEqual(picture('idle', composeFrame(loadAnimation('idle'), 0)))
+    expect(player.blend(16)).toBe(false)
+  })
+
+  it('fades a new pixel in over about 38 ms steps, in the palette’s colour', () => {
+    const { x, y, color } = appearingPixel()
+    const player = createPlayer('idle')
+    player.tick()
+
+    player.blend(50)
+    player.blend(50)
+
+    const [r, g, b, a] = pixel(player, x, y)
+    expect(a).toBeGreaterThanOrEqual(159)
+    expect(a).toBeLessThanOrEqual(163)
+    expect(Math.abs(r - color[0])).toBeLessThanOrEqual(2)
+    expect(Math.abs(g - color[1])).toBeLessThanOrEqual(2)
+    expect(Math.abs(b - color[2])).toBeLessThanOrEqual(2)
+  })
+
+  it('blends faster once the 380 ms after a change have passed', () => {
+    const { x, y } = appearingPixel()
+    const player = createPlayer('idle')
+    for (let i = 0; i < 8; i++) player.blend(50)
+    player.tick()
+
+    player.blend(38)
+
+    expect(Math.abs(pixel(player, x, y)[3] - 161)).toBeLessThanOrEqual(2)
+  })
+
+  it('goes on blending until the exact frame, then says it has nothing to draw', () => {
+    const player = createPlayer('idle')
+    player.tick()
+
+    expect(player.blend(50)).toBe(true)
+    settle(player)
+
+    expect([...player.pixels]).toEqual(picture('idle', composeFrame(loadAnimation('idle'), 1)))
+  })
+
+  it('plays success once, then hands over to idle and tells the listener once', () => {
+    const player = createPlayer('success')
+    const listener = vi.fn()
+    player.subscribe(listener)
+
+    ticks(player, 19)
+    expect(player.clip).toBe('success')
+    expect(player.oneShot).toBe(true)
+    expect(listener).not.toHaveBeenCalled()
+
+    player.tick()
+    expect(player.clip).toBe('idle')
+    expect(player.oneShot).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('plays ready for a loading prompt at 100%, then idle, and does not replay it', () => {
+    const player = createPlayer('loading', 0.5)
+
+    player.show('loading', 1)
+    expect(player.clip).toBe('ready')
+
+    ticks(player, 3)
+    expect(player.clip).toBe('ready')
+    player.tick()
+    expect(player.clip).toBe('idle')
+
+    player.show('loading', 1)
+    expect(player.clip).toBe('idle')
+  })
+
+  it('keeps the tick when only the progress changes, and lights more of the line', () => {
+    const loading = loadAnimation('loading')
+    const row = loading.progress?.row ?? 15
+    // Lit embers are brighter than unlit ones.
+    const lit = (player: Player): number =>
+      [...Array(16).keys()].reduce(
+        (sum, x) =>
+          sum +
+          pixel(player, x, row)
+            .slice(0, 3)
+            .reduce((a, b) => a + b, 0),
+        0
+      )
+    const player = createPlayer('loading', 0.1)
+    ticks(player, 3)
+    settle(player)
+    const before = lit(player)
+
+    player.show('loading', 0.9)
+    settle(player)
+
+    expect(lit(player)).toBeGreaterThan(before)
+    expect([...player.pixels]).toEqual(picture('loading', composeFrame(loading, 3, { progress: 0.9 })))
+  })
+
+  it('blinks: with the earliest random the eyes close at tick 60 and are open again at 63', () => {
+    const player = createPlayer('idle', undefined, { random: () => 0 })
+    ticks(player, 59)
+    settle(player)
+    const open = eyes(player)
+
+    player.tick()
+    settle(player)
+    expect(eyes(player)).not.toEqual(open)
+
+    ticks(player, 3)
+    settle(player)
+    expect(eyes(player)).toEqual(open)
+  })
+
+  describe('when nothing may move', () => {
+    it('shows a state’s frame at once, never moves with ticks, but still takes progress', () => {
+      const player = createPlayer('idle', undefined, { still: true })
+      const first = [...player.pixels]
+
+      ticks(player, 100)
+      expect([...player.pixels]).toEqual(first)
+      expect(player.blend(50)).toBe(false)
+
+      player.show('error')
+      expect([...player.pixels]).toEqual(picture('error', composeFrame(loadAnimation('error'), 10)))
+
+      player.show('loading', 0.1)
+      const low = [...player.pixels]
+      player.show('loading', 0.9)
+      expect([...player.pixels]).not.toEqual(low)
+    })
+
+    it('still hands a one-shot over after its length', () => {
+      const player = createPlayer('success', undefined, { still: true })
+
+      ticks(player, 19)
+      expect(player.clip).toBe('success')
+      player.tick()
+
+      expect(player.clip).toBe('idle')
+      expect([...player.pixels]).toEqual(picture('idle', composeFrame(loadAnimation('idle'), 0)))
+    })
+
+    it('goes on from the clip’s start when movement is allowed again', () => {
+      const player = createPlayer('success', undefined, { still: true })
+      ticks(player, 5)
+
+      player.setStill(false)
+      ticks(player, 19)
+
+      expect(player.clip).toBe('success')
+    })
+  })
+})
