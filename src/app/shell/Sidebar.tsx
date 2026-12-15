@@ -16,15 +16,16 @@ export function Sidebar({ state }: { state: SidebarState }): React.JSX.Element {
 
   return (
     // The panel slides closed (styles/globals.css). Closed, it's inert: out of the Tab order and hidden from
-    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves.
+    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves. The
+    // floating states keep the panel at width 0 and draw the column over the content (styles/globals.css).
     <div
       id={sidebarId}
       data-state={state}
       inert={state === 'closed' || state === 'leaving'}
-      className="sidebar-panel w-56 shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:border-r-0"
+      className="sidebar-panel relative z-[15] w-56 shrink-0 text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border data-[state=open]:bg-sidebar"
     >
       {/* Starts 52px down: the title bar (40px) lies over the top of the sidebar. */}
-      <div className="flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
+      <div className="sidebar-column flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {/* Buttons, not links: switching tabs doesn't load a page. aria-current marks the open one. */}
           {tabs.map((tab) => (
