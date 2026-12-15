@@ -12,6 +12,8 @@ export interface Body {
   x: number
   y: number
   r: number
+  /** How far the sidebar pushed it along the box, on top of x. */
+  shove: number
   /** What shows: follows x, y, r. */
   shown: { x: number; y: number; r: number }
   /** Where it looks on a trip; null: the player's own rule. */
@@ -32,6 +34,7 @@ export function createBody(): Body {
     x: 0,
     y: 0,
     r: 0,
+    shove: 0,
     shown: { x: 0, y: 0, r: 0 },
     eyes: null,
     shut: false,

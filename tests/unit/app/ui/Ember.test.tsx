@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { Ember, type EmberHandle } from '@app/ui/Ember'
 import { createParticles } from '@app/ui/mascot/effects'
+import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
 import { fakeCanvas } from '../../fakeCanvas'
 
 let canvas: ReturnType<typeof fakeCanvas>
@@ -574,5 +575,130 @@ describe('Ember, over a layer', () => {
 
     expect(particles.count).toBe(1)
     expect(canvas.draws(art)).toBeGreaterThan(before)
+  })
+})
+
+describe('Ember, with the sidebar floating over it', () => {
+  const art = (): HTMLElement => screen.getByRole('img')
+  /** How far Ember is moved along, in px (the first number of its translate). */
+  const pushed = (): number => {
+    const transform = art().parentElement!.style.transform
+    return transform.startsWith('translate(') ? Number.parseFloat(transform.slice('translate('.length)) : 0
+  }
+  // jsdom's rects are 0, so at scale 3 an edge at 224 pushes it to 224 + 6 - 9 = 221.
+  const panel = (phase: FloatingPanel['phase'], edge = 224): FloatingPanel => ({ phase, edge: () => edge })
+  const under = (
+    value: FloatingPanel,
+    props: Partial<React.ComponentProps<typeof Ember>> = {}
+  ): React.JSX.Element => (
+    <FloatingPanelProvider value={value}>
+      <Ember state="idle" scale={3} lively {...props} />
+    </FloatingPanelProvider>
+  )
+
+  it('is shoved along when the panel floats, and hops home when it goes', () => {
+    const floating = panel('floating')
+    const gone = panel(null)
+    const { rerender } = render(under(floating))
+
+    // 221 where the panel's edge ends, then the skid takes it a little further.
+    advance(700)
+    expect(pushed()).toBeGreaterThanOrEqual(221)
+
+    rerender(under(gone))
+    advance(2000)
+    expect(art().parentElement!.style.transform).toBe('')
+  })
+
+  it('does nothing when it is clicked away from home', () => {
+    const onClick = vi.fn()
+    render(under(panel('floating'), { onClick }))
+    advance(700)
+
+    fireEvent.click(art())
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, idle')
+  })
+
+  it('is pushed while it thinks and keeps its state', () => {
+    render(under(panel('floating'), { state: 'thinking' }))
+
+    advance(700)
+
+    expect(pushed()).toBeGreaterThanOrEqual(221)
+    expect(art()).toHaveAccessibleName('Ember, thinking')
+  })
+
+  it('is not moved unless it is lively', () => {
+    render(under(panel('floating'), { lively: false }))
+
+    advance(700)
+
+    expect(pushed()).toBe(0)
+  })
+
+  it('is not moved when the panel does not reach it', () => {
+    render(under(panel('floating', -300)))
+
+    advance(700)
+
+    expect(pushed()).toBe(0)
+  })
+
+  it('is moved at once with reduced motion, and back at once', () => {
+    preferReducedMotion()
+    const { rerender } = render(under(panel('floating')))
+    expect(pushed()).toBe(221)
+
+    rerender(under(panel(null)))
+
+    expect(pushed()).toBe(0)
+  })
+
+  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`, at once on
+  // `pinning`. The `null` that follows must not start it again.
+  it('keeps hopping home when the panel is gone after sliding out', () => {
+    const { rerender } = render(under(panel('floating')))
+    advance(700)
+
+    rerender(under(panel('leaving')))
+    advance(200)
+    rerender(under(panel(null)))
+    // 1190 ms of the way (60 + 1190 = 1250 from `leaving`): a restarted way home would be over by now.
+    advance(990)
+    expect(pushed()).toBeGreaterThan(0)
+
+    advance(200)
+    expect(art().parentElement!.style.transform).toBe('')
+  })
+
+  it('keeps hopping home when the panel is gone after pinning', () => {
+    const { rerender } = render(under(panel('floating')))
+    advance(700)
+
+    rerender(under(panel('pinning')))
+    advance(240)
+    rerender(under(panel(null)))
+    // 700 ms in: the way home so far has left 85 px, a restart from 212 px would still be at 116.
+    advance(460)
+    expect(pushed()).toBeLessThan(100)
+
+    advance(600)
+    expect(art().parentElement!.style.transform).toBe('')
+  })
+
+  it('is pushed on from where it is when the panel floats again on its way back', () => {
+    const floating = panel('floating')
+    const { rerender } = render(under(floating))
+    advance(700)
+    rerender(under(panel(null)))
+    advance(300)
+    expect(pushed()).toBeLessThan(221)
+
+    rerender(under(floating))
+    advance(700)
+
+    expect(pushed()).toBeGreaterThanOrEqual(221)
   })
 })

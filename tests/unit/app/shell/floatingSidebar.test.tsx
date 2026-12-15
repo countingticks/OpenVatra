@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
@@ -7,6 +7,7 @@ import { selectSidebarOpen } from '@app/store/uiSlice'
 import type { Settings } from '../../../../src/shared/settings'
 import { endFakeFrames } from '../../endFakeFrames'
 import { renderWithStore } from '../../renderWithStore'
+import { FloatingPanelProvider, useFloatingPanel, type FloatingPanel } from '@app/ui/floatingPanel'
 
 const panel = (): HTMLElement => document.getElementById('sidebar') as HTMLElement
 const toggle = (): HTMLElement => screen.getByRole('button', { name: 'Sidebar' })
@@ -352,5 +353,58 @@ describe('floating sidebar', () => {
 
       expectState('closed', true)
     })
+  })
+})
+
+describe('floating sidebar over Ember', () => {
+  it('shoves Ember along when the panel floats, and Ember is home 3 s after the mouse left', async () => {
+    // The painter's frames read performance.now(), so it has to move with the other fake clocks.
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance']
+    })
+    show()
+    const ember = screen.getByRole('img', { name: /^Ember/ })
+    const mover = ember.parentElement as HTMLElement
+    // jsdom lays nothing out: the column ends at 224 px, as it does in the app.
+    vi.spyOn(panel().firstElementChild as Element, 'getBoundingClientRect').mockReturnValue({
+      right: 224
+    } as DOMRect)
+
+    float()
+    advance(700)
+    // The column ends at 224 px, so Ember is at least 224 - u along (u is 2 or 3).
+    expect(Number.parseFloat(mover.style.transform.slice('translate('.length))).toBeGreaterThanOrEqual(221)
+
+    moveTo(400)
+    // The panel closes after 220 ms; React sees it between the two.
+    advance(220)
+    advance(3000)
+    expect(mover.style.transform).toBe('')
+  })
+})
+
+describe('floating panel context', () => {
+  function Probe(): React.JSX.Element {
+    const { phase, edge } = useFloatingPanel()
+    return <p>{`${phase}:${edge()}`}</p>
+  }
+
+  it("gives the provider's value to what stands under it", () => {
+    fakeTimers()
+    const value: FloatingPanel = { phase: 'leaving', edge: () => 224 }
+    render(
+      <FloatingPanelProvider value={value}>
+        <Probe />
+      </FloatingPanelProvider>
+    )
+
+    expect(screen.getByText('leaving:224')).toBeInTheDocument()
+  })
+
+  it('has no phase and an edge of 0 without a provider', () => {
+    fakeTimers()
+    render(<Probe />)
+
+    expect(screen.getByText('null:0')).toBeInTheDocument()
   })
 })

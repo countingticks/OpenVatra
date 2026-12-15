@@ -15,6 +15,8 @@ import { createPlayer, type Player } from './mascot/player'
 import { createParticles, type Particles } from './mascot/effects'
 import { createHops, pivot, type Hops } from './mascot/hops'
 import { useDrag, type Roam } from './mascot/useDrag'
+import { createPusher, type Pusher } from './mascot/pusher'
+import { useFloatingPanel } from './floatingPanel'
 
 export type { Roam }
 
@@ -78,14 +80,16 @@ interface Rig {
   step(ms: number): boolean
 }
 
-/** The hops and dust, with the body's face and eyes handed on to the player. */
-function createRig(hops: Hops, player: Player): Rig {
+/** The push, hops and dust, with the body's face and eyes handed on to the player. */
+function createRig(hops: Hops, player: Player, pusher: Pusher): Rig {
   return {
     step(ms) {
+      // The push comes first: it moves the body the hops then put on the page.
+      const pushing = pusher.frame(ms)
       const moving = hops.step(ms)
       player.setFace(hops.body)
       if (hops.body.eyes) player.lookAt(hops.body.eyes)
-      return moving
+      return moving || pushing
     }
   }
 }
@@ -174,11 +178,13 @@ export function Ember({
   const clip = useSyncExternalStore(player.subscribe, () => player.clip)
   const [particles] = useState(() => layer?.particles ?? createParticles())
   const hops = useRef<Hops | null>(null)
+  const pusher = useRef<Pusher | null>(null)
+  const panel = useFloatingPanel()
 
   // The interval and the listeners below outlive renders; they read what is current from here.
-  const latest = useRef({ state, progress, scale, onClick, layerCanvas: layer?.canvas })
+  const latest = useRef({ state, progress, scale, onClick, layerCanvas: layer?.canvas, edge: panel.edge })
   useLayoutEffect(() => {
-    latest.current = { state, progress, scale, onClick, layerCanvas: layer?.canvas }
+    latest.current = { state, progress, scale, onClick, layerCanvas: layer?.canvas, edge: panel.edge }
   })
   const attention = useRef<Attention | null>(null)
 
@@ -195,7 +201,14 @@ export function Ember({
       unit: () => latest.current.scale
     })
     hops.current = made
-    const painted = createPainter(element, player, createRig(made, player))
+    const pushing = createPusher({
+      hops: made,
+      unit: () => latest.current.scale,
+      edge: () => latest.current.edge(),
+      homeLeft: () => home.current?.getBoundingClientRect().left ?? 0
+    })
+    pusher.current = pushing
+    const painted = createPainter(element, player, createRig(made, player, pushing))
     painter.current = painted
     painted.draw()
     return () => {
@@ -204,6 +217,7 @@ export function Ember({
       // Ember going takes its hops and dust with it.
       made.rest()
       hops.current = null
+      pusher.current = null
     }
   }, [player, particles])
 
@@ -213,6 +227,13 @@ export function Ember({
     hops.current?.rest()
     if (hops.current) player.setFace(hops.current.body)
   }, [player, reducedMotion])
+
+  // The floating sidebar shoves a lively Ember along the box and it hops home after; still, it just stands aside.
+  const panelPhase = lively ? panel.phase : null
+  useLayoutEffect(() => {
+    pusher.current?.set(panelPhase, reducedMotion)
+    painter.current?.wake(reducedMotion)
+  }, [panelPhase, reducedMotion, player, particles])
 
   useLayoutEffect(() => {
     player.setStill(reducedMotion)
@@ -236,7 +257,8 @@ export function Ember({
 
   // A click is accepted from a resting Ember only; the same test lets it be picked up.
   const accepts = useCallback(
-    (): boolean => !(hops.current?.busy || player.oneShot || !clickable.includes(player.clip)),
+    (): boolean =>
+      !(hops.current?.busy || pusher.current?.pushed || player.oneShot || !clickable.includes(player.clip)),
     [player]
   )
   const clicked = useCallback((): void => {
@@ -309,7 +331,13 @@ export function Ember({
     const timer = setInterval(() => {
       const watcher = attention.current
       // Away from home it neither sleeps nor looks at the mouse: the trip decides where it looks.
-      if (watcher && latest.current.state === 'idle' && player.clip === 'idle' && !hops.current?.away) {
+      if (
+        watcher &&
+        latest.current.state === 'idle' &&
+        player.clip === 'idle' &&
+        !hops.current?.away &&
+        !pusher.current?.looking
+      ) {
         if (watcher.idleMs() >= sleepAfterMs) player.show('sleeping')
         else if (home.current) player.lookAt(watcher.look(home.current.getBoundingClientRect()))
       }
