@@ -6,10 +6,10 @@ import {
   selectCanGoBack,
   selectCanGoForward,
   selectSidebarOpen,
-  sidebarToggled,
   wentBack,
   wentForward
 } from '@app/store/uiSlice'
+import type { FloatingSidebar } from './useFloatingSidebar'
 import { sidebarId, sidebarShortcut } from './tabs'
 import { Hint } from '@app/ui/Hint'
 
@@ -20,6 +20,7 @@ const iconButton =
 interface TitleBarProps {
   /** Lets the app move focus to the toggle when Ctrl+B hides the sidebar that had it. */
   toggleRef?: React.Ref<HTMLButtonElement>
+  sidebar: FloatingSidebar
 }
 
 /**
@@ -27,7 +28,7 @@ interface TitleBarProps {
  * the content so each shows through. The empty space drags the window (and double-click maximizes, natively);
  * every control opts out of dragging, or it couldn't be clicked.
  */
-export function TitleBar({ toggleRef }: TitleBarProps): React.JSX.Element {
+export function TitleBar({ toggleRef, sidebar }: TitleBarProps): React.JSX.Element {
   const dispatch = useAppDispatch()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const canGoBack = useAppSelector(selectCanGoBack)
@@ -35,8 +36,17 @@ export function TitleBar({ toggleRef }: TitleBarProps): React.JSX.Element {
 
   return (
     <header className="absolute inset-x-0 top-0 z-20 flex h-10 items-center gap-0.5 pl-1.5 [-webkit-app-region:drag]">
+      {/* Windows takes the mouse over a drag region and tells the page it left; this strip keeps the way from the
+          button into the floating panel unbroken. Under the buttons (-z-10), or it would take their clicks. */}
+      {sidebar.state === 'floating' && (
+        <div aria-hidden className="absolute inset-y-0 left-0 -z-10 w-56 [-webkit-app-region:no-drag]" />
+      )}
       <AppMenu />
-      <Hint label={`${sidebarOpen ? 'Close' : 'Open'} sidebar`} shortcut={sidebarShortcut} side="bottom">
+      <Hint
+        label={sidebar.state === 'floating' ? null : `${sidebarOpen ? 'Close' : 'Open'} sidebar`}
+        shortcut={sidebarShortcut}
+        side="bottom"
+      >
         <button
           ref={toggleRef}
           type="button"
@@ -44,7 +54,9 @@ export function TitleBar({ toggleRef }: TitleBarProps): React.JSX.Element {
           aria-expanded={sidebarOpen}
           aria-controls={sidebarId}
           aria-keyshortcuts={sidebarShortcut}
-          onClick={() => dispatch(sidebarToggled())}
+          onClick={sidebar.onClick}
+          onMouseEnter={sidebar.onMouseEnter}
+          onMouseLeave={sidebar.onMouseLeave}
           className={iconButton}
         >
           <PanelLeft aria-hidden className="size-[18px]" />

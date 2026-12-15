@@ -6,6 +6,7 @@ import { Routes } from './Routes'
 import { TitleBar } from './TitleBar'
 import { useAppShortcuts } from './useAppShortcuts'
 import { useApplyMotion } from './useApplyMotion'
+import { useFloatingSidebar } from './useFloatingSidebar'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useTabShortcuts } from './useTabShortcuts'
 import { useAppSelector } from '@app/store/hooks'
@@ -21,6 +22,7 @@ export function Shell(): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const activeTab = useAppSelector(selectActiveTab)
   const sidebarToggle = useRef<HTMLButtonElement>(null)
+  const sidebar = useFloatingSidebar(sidebarToggle)
 
   // Ctrl+B can hide the sidebar while focus is on one of its tabs; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
@@ -33,8 +35,8 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <div className="relative flex h-full">
-        <TitleBar toggleRef={sidebarToggle} />
-        <Sidebar />
+        <TitleBar toggleRef={sidebarToggle} sidebar={sidebar} />
+        <Sidebar state={sidebar.state} />
         <main className="relative min-w-0 flex-1">
           {/* Keyed by tab: switching tabs starts a fresh boundary, so a broken page doesn't follow you around. */}
           <ErrorBoundary key={activeTab}>

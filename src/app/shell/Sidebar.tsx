@@ -4,13 +4,13 @@ import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
 import { sidebarCurrent, sidebarIdle } from '@app/ui/sidebarStyles'
-import { selectActiveTab, selectSidebarOpen, settingsOpened, tabSelected } from '@app/store/uiSlice'
+import { selectActiveTab, settingsOpened, tabSelected } from '@app/store/uiSlice'
+import type { SidebarState } from './useFloatingSidebar'
 import { settingsShortcut, sidebarId, tabs } from './tabs'
 
 const focusFill = 'focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
-export function Sidebar(): React.JSX.Element {
-  const open = useAppSelector(selectSidebarOpen)
+export function Sidebar({ state }: { state: SidebarState }): React.JSX.Element {
   const activeTab = useAppSelector(selectActiveTab)
   const dispatch = useAppDispatch()
 
@@ -19,8 +19,8 @@ export function Sidebar(): React.JSX.Element {
     // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves.
     <div
       id={sidebarId}
-      data-state={open ? 'open' : 'closed'}
-      inert={!open}
+      data-state={state}
+      inert={state === 'closed' || state === 'leaving'}
       className="sidebar-panel w-56 shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:border-r-0"
     >
       {/* Starts 52px down: the title bar (40px) lies over the top of the sidebar. */}
