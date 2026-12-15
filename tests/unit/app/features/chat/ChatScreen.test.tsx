@@ -1863,6 +1863,17 @@ describe('ChatScreen image warning', () => {
     fireEvent.click(within(menu).getByRole('switch', { name: 'Thinking' }))
     await waitFor(() => expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded. Change model'))
   })
+})
+
+describe('ChatScreen sending', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  })
+
+  afterEach(() => {
+    endFakeFrames()
+    vi.restoreAllMocks()
+  })
 
   describe('sending from a new chat', () => {
     const animate = vi.fn(() => ({ onfinish: null, oncancel: null, finished: Promise.resolve() }))
