@@ -123,6 +123,134 @@ describe('createPlayer', () => {
     expect(player.clip).toBe('idle')
   })
 
+  describe('the burst between loading and the answer', () => {
+    it.each(['thinking', 'streaming'] as const)('plays ready for 4 ticks, then %s', (state) => {
+      const player = createPlayer('loading')
+
+      player.show(state)
+      expect(player.clip).toBe('ready')
+      ticks(player, 3)
+      expect(player.clip).toBe('ready')
+      player.tick()
+
+      expect(player.clip).toBe(state)
+    })
+
+    it('ends on the last state asked for while the burst plays', () => {
+      const player = createPlayer('loading', 0.4)
+
+      player.show('thinking')
+      player.show('streaming')
+      expect(player.clip).toBe('ready')
+      ticks(player, 4)
+
+      expect(player.clip).toBe('streaming')
+    })
+
+    it.each(['idle', 'error'] as const)('goes from loading to %s at once', (state) => {
+      const player = createPlayer('loading')
+
+      player.show(state)
+
+      expect(player.clip).toBe(state)
+    })
+
+    it('goes from loading with progress to thinking with the burst, too', () => {
+      const player = createPlayer('loading', 0.5)
+
+      player.show('thinking')
+
+      expect(player.clip).toBe('ready')
+    })
+
+    it('has no burst when nothing may move', () => {
+      const player = createPlayer('loading', undefined, { still: true })
+
+      player.show('thinking')
+
+      expect(player.clip).toBe('thinking')
+    })
+
+    it('does not restart when the progress shows up', () => {
+      const player = createPlayer('loading')
+      ticks(player, 5)
+
+      player.show('loading', 0.3)
+      ticks(player, 5)
+
+      expect(player.clip).toBe('loading')
+    })
+
+    it('plays the other clips at once while ready plays', () => {
+      const player = createPlayer('loading')
+      player.show('thinking')
+
+      player.show('error')
+
+      expect(player.clip).toBe('error')
+    })
+  })
+
+  describe('cheer', () => {
+    it('plays success over idle and returns to idle after 20 ticks', () => {
+      const player = createPlayer('idle')
+      const listener = vi.fn()
+      player.subscribe(listener)
+
+      player.cheer()
+      expect(player.clip).toBe('success')
+      expect(listener).toHaveBeenCalledTimes(1)
+      ticks(player, 19)
+      expect(player.clip).toBe('success')
+      player.tick()
+
+      expect(player.clip).toBe('idle')
+    })
+
+    it('does not restart when asked twice', () => {
+      const player = createPlayer('idle')
+      player.cheer()
+      ticks(player, 10)
+
+      player.cheer()
+      ticks(player, 10)
+
+      expect(player.clip).toBe('idle')
+    })
+
+    it('keeps success when idle is asked for from error, then returns to idle', () => {
+      const player = createPlayer('error')
+      player.cheer()
+
+      player.show('idle')
+      expect(player.clip).toBe('success')
+      ticks(player, 20)
+
+      expect(player.clip).toBe('idle')
+    })
+
+    it('plays another state at once', () => {
+      const player = createPlayer('idle')
+      player.cheer()
+
+      player.show('thinking')
+
+      expect(player.clip).toBe('thinking')
+    })
+
+    it('holds the happy picture for its 2 s when nothing may move', () => {
+      const player = createPlayer('idle', undefined, { still: true })
+
+      player.cheer()
+      expect([...player.pixels]).toEqual(picture('success', composeFrame(loadAnimation('success'), 0)))
+      ticks(player, 19)
+      expect(player.clip).toBe('success')
+      player.tick()
+
+      expect(player.clip).toBe('idle')
+    })
+  })
+
   it('keeps the tick when only the progress changes, and lights more of the line', () => {
     const loading = loadAnimation('loading')
     const row = loading.progress?.row ?? 15

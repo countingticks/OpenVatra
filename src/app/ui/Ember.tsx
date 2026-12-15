@@ -1,10 +1,24 @@
-import { useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { useReducedMotion } from './useReducedMotion'
 import { mascotSize, type MascotState } from './mascot/animation'
 import { type Clip } from './mascot/loadAnimation'
 import { createPlayer, type Player } from './mascot/player'
 
+/** What a parent can ask of Ember. */
+export interface EmberHandle {
+  /** The happy face for two seconds, then back to the shown state. */
+  cheer(): void
+}
+
 interface EmberProps {
+  ref?: React.Ref<EmberHandle>
   state: MascotState
   /** loading only: known progress 0–1. Leave out while unknown; at 1 the ready burst plays, then idle. */
   progress?: number
@@ -86,7 +100,7 @@ function createPainter(canvas: HTMLCanvasElement, player: Player): Painter {
 }
 
 /** Ember, the mascot: plays the frames of `state`, then whatever a one-shot (like success) hands over to. */
-export function Ember({ state, progress, scale = 2 }: EmberProps): React.JSX.Element {
+export function Ember({ ref, state, progress, scale = 2 }: EmberProps): React.JSX.Element {
   const reducedMotion = useReducedMotion()
   const hidden = useSyncExternalStore(subscribeHidden, isHidden)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -116,6 +130,17 @@ export function Ember({ state, progress, scale = 2 }: EmberProps): React.JSX.Ele
     player.show(state, progress)
     painter.current?.wake(reducedMotion)
   }, [player, state, progress, reducedMotion])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      cheer() {
+        player.cheer()
+        painter.current?.wake(reducedMotion)
+      }
+    }),
+    [player, reducedMotion]
+  )
 
   useEffect(() => {
     if (hidden) painter.current?.stop()

@@ -10,6 +10,8 @@ export interface Player {
   /** What to draw now: 16×16 RGBA, row by row, colours not multiplied by alpha. The same array every time. */
   readonly pixels: Uint8ClampedArray
   show(state: MascotState, progress?: number): void
+  /** Plays the happy face over the shown state, then returns to it. Does nothing while a one-shot plays. */
+  cheer(): void
   /** One frame of the clip further; the caller calls it every 100 ms. */
   tick(): void
   /** Moves `pixels` towards the current frame. False when they already show it, so nothing needs drawing. */
@@ -31,6 +33,10 @@ function wantedClip(state: MascotState, progress: number | undefined): Clip {
   return state === 'loading' && progress !== undefined && progress >= 1 ? 'ready' : state
 }
 
+/** The clip a one-shot returns to: a finished loading or a success counts as showing idle. */
+const returnClip = (requested: Clip): Clip =>
+  requested === 'success' || requested === 'ready' ? 'idle' : requested
+
 export function createPlayer(
   state: MascotState,
   progress?: number,
@@ -45,6 +51,7 @@ export function createPlayer(
   const pixels = new Uint8ClampedArray(channels)
 
   let requested = wantedClip(state, progress)
+  let base = returnClip(requested)
   let clip: Clip = requested
   let animation = loadAnimation(clip)
   let tick = 0
@@ -122,7 +129,17 @@ export function createPlayer(
       const progressChanged = nextProgress !== shownProgress
       shownProgress = nextProgress
       if (wanted !== requested) {
+        const wasLoading = returnClip(requested) === 'loading'
         requested = wanted
+        base = returnClip(wanted)
+        const answering = wanted === 'thinking' || wanted === 'streaming'
+        // A burst when loading ends in an answer; a clip that is already playing only changes what follows it.
+        if (wasLoading && answering && !still) {
+          begin('ready')
+          notify()
+          return
+        }
+        if ((clip === 'ready' && answering) || (clip === 'success' && wanted === 'idle')) return
         begin(wanted)
         notify()
         return
@@ -134,14 +151,18 @@ export function createPlayer(
       }
     },
 
+    cheer() {
+      if (Number.isFinite(playLength(animation))) return
+      begin('success')
+      notify()
+    },
+
     tick() {
       tick += 1
       if (tick >= playLength(animation)) {
         // `requested` stays, so asking for the same state again doesn't replay the one-shot.
-        if (animation.then) {
-          begin(animation.then)
-          notify()
-        }
+        begin(base)
+        notify()
         return
       }
       if (still) return

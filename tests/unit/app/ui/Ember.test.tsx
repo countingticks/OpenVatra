@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Ember } from '@app/ui/Ember'
+import { createRef } from 'react'
+import { Ember, type EmberHandle } from '@app/ui/Ember'
 import { fakeCanvas } from '../../fakeCanvas'
 
 let canvas: ReturnType<typeof fakeCanvas>
@@ -39,6 +40,17 @@ afterEach(() => {
 })
 
 describe('Ember', () => {
+  it('cheers when asked through its ref, then is idle again 2 s later', () => {
+    const ref = createRef<EmberHandle>()
+    render(<Ember ref={ref} state="idle" />)
+
+    act(() => ref.current?.cheer())
+    expect(screen.getByRole('img', { name: 'Ember, success' })).toBeInTheDocument()
+
+    advance(2000)
+    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+  })
+
   it('is an image named after its state', () => {
     render(<Ember state="idle" />)
 
