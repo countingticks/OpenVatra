@@ -1,6 +1,15 @@
 // Ember's engine: which frame is wanted, and the picture that blends towards it. No DOM, no timers, no React:
 // the component calls `tick` every 100 ms and `blend` on every screen frame.
-import { composeFrame, mascotSize, nextBlinkTick, playLength, stillTick, type MascotState } from './animation'
+import {
+  composeFrame,
+  mascotSize,
+  nextBlinkTick,
+  playLength,
+  stillTick,
+  withLook,
+  type Look,
+  type MascotState
+} from './animation'
 import { loadAnimation, type Clip } from './loadAnimation'
 
 export interface Player {
@@ -12,6 +21,8 @@ export interface Player {
   show(state: MascotState, progress?: number): void
   /** Plays the happy face over the shown state, then returns to it. Does nothing while a one-shot plays. */
   cheer(): void
+  /** Where the eyes look, in the clip idle only; takes effect with the next tick. */
+  lookAt(look: Look): void
   /** One frame of the clip further; the caller calls it every 100 ms. */
   tick(): void
   /** Moves `pixels` towards the current frame. False when they already show it, so nothing needs drawing. */
@@ -59,6 +70,7 @@ export function createPlayer(
   let shownProgress = progress
   let still = options.still ?? false
   let age = 0
+  let look: Look = [0, 0]
 
   const notify = (): void => listeners.forEach((listener) => listener())
 
@@ -81,9 +93,11 @@ export function createPlayer(
   /** Works out the wanted picture. When nothing may move, it is shown at once. */
   function retarget(): void {
     const bar = clip === 'loading' ? shownProgress : undefined
-    const frame = still
+    const composed = still
       ? composeFrame(animation, stillTick(animation), { progress: bar })
       : composeFrame(animation, tick, { blinkAt, progress: bar })
+    // The eyes of every other clip are the clip's own; nothing moves them while still.
+    const frame = !still && clip === 'idle' ? withLook(composed, look) : composed
     target.fill(0)
     frame.forEach((row, y) => {
       for (let x = 0; x < mascotSize; x++) {
@@ -149,6 +163,10 @@ export function createPlayer(
         retarget()
         notify()
       }
+    },
+
+    lookAt(next) {
+      look = next
     },
 
     cheer() {

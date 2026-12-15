@@ -9,6 +9,7 @@ import {
 import { useReducedMotion } from './useReducedMotion'
 import { mascotSize, type MascotState } from './mascot/animation'
 import { type Clip } from './mascot/loadAnimation'
+import { watchUser, type Attention } from './mascot/attention'
 import { createPlayer, type Player } from './mascot/player'
 
 /** What a parent can ask of Ember. */
@@ -24,8 +25,12 @@ interface EmberProps {
   progress?: number
   /** Whole-number scale keeps every pixel the same size, so the art stays crisp. */
   scale?: 2 | 3
+  /** Looks around and falls asleep while idle. */
+  lively?: boolean
 }
 
+/** Idle this long without a mouse move or key and Ember falls asleep. */
+const sleepAfterMs = 45_000
 /** How often the clip moves one frame on. */
 const tickMs = 100
 /** Blend at most about 60 times a second (a 60 Hz screen, at 16.7 ms, keeps every frame). */
@@ -100,13 +105,20 @@ function createPainter(canvas: HTMLCanvasElement, player: Player): Painter {
 }
 
 /** Ember, the mascot: plays the frames of `state`, then whatever a one-shot (like success) hands over to. */
-export function Ember({ ref, state, progress, scale = 2 }: EmberProps): React.JSX.Element {
+export function Ember({ ref, state, progress, scale = 2, lively = false }: EmberProps): React.JSX.Element {
   const reducedMotion = useReducedMotion()
   const hidden = useSyncExternalStore(subscribeHidden, isHidden)
   const canvas = useRef<HTMLCanvasElement>(null)
   const painter = useRef<Painter | null>(null)
   const [player] = useState(() => createPlayer(state, progress, { still: reducedMotion }))
   const clip = useSyncExternalStore(player.subscribe, () => player.clip)
+
+  // The interval below outlives renders; it reads what is current from here.
+  const latest = useRef({ state, progress })
+  useLayoutEffect(() => {
+    latest.current = { state, progress }
+  })
+  const attention = useRef<Attention | null>(null)
 
   // The first picture is drawn before the browser paints, so Ember is never missing for a frame.
   useLayoutEffect(() => {
@@ -148,10 +160,36 @@ export function Ember({ ref, state, progress, scale = 2 }: EmberProps): React.JS
   }, [hidden, reducedMotion])
 
   // Reduced motion only needs the clock while a one-shot plays, to hand over when it would have ended.
+  // Looks around and sleeps only while idle and free to move; any real mouse move or key wakes it.
+  const watching = lively && !reducedMotion
+  useEffect(() => {
+    if (!watching) return
+    const watcher = watchUser(() => {
+      if (player.clip !== 'sleeping') return
+      player.show(latest.current.state, latest.current.progress)
+      painter.current?.wake(false)
+    })
+    attention.current = watcher
+    return () => {
+      watcher.stop()
+      attention.current = null
+    }
+  }, [player, watching])
+
+  // A fresh idle starts the 45 s again, whether it follows a state or a one-shot.
+  useEffect(() => {
+    if (clip === 'idle') attention.current?.rested()
+  }, [clip])
+
   const running = !hidden && (!reducedMotion || player.oneShot)
   useEffect(() => {
     if (!running) return
     const timer = setInterval(() => {
+      const watcher = attention.current
+      if (watcher && latest.current.state === 'idle' && player.clip === 'idle') {
+        if (watcher.idleMs() >= sleepAfterMs) player.show('sleeping')
+        else if (canvas.current) player.lookAt(watcher.look(canvas.current.getBoundingClientRect()))
+      }
       player.tick()
       painter.current?.wake(reducedMotion)
     }, tickMs)

@@ -39,6 +39,7 @@ export function LiveEmber({
       state={state}
       progress={answer.state === 'loading' ? answer.progress : undefined}
       scale={scale}
+      lively
     />
   )
 }

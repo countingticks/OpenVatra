@@ -191,6 +191,43 @@ describe('createPlayer', () => {
     })
   })
 
+  describe('lookAt', () => {
+    const ink = loadAnimation('idle').palette.K
+    const dark = (player: Player, x: number): boolean =>
+      [10, 11].every(
+        (y) =>
+          pixel(player, x, y).join() ===
+          [1, 3, 5]
+            .map((at) => parseInt(ink.slice(at, at + 2), 16))
+            .concat(255)
+            .join()
+      )
+
+    it('moves the open eyes one pixel on idle', () => {
+      const player = createPlayer('idle', undefined, { random: () => 0.9999 })
+
+      player.lookAt([1, 0])
+      player.tick()
+      settle(player)
+
+      expect([6, 10].map((x) => dark(player, x))).toEqual([false, false])
+      expect([7, 11].map((x) => dark(player, x))).toEqual([true, true])
+    })
+
+    it('changes nothing on thinking', () => {
+      const looking = createPlayer('thinking')
+      const ahead = createPlayer('thinking')
+
+      looking.lookAt([1, 0])
+      ticks(looking, 2)
+      ticks(ahead, 2)
+      settle(looking)
+      settle(ahead)
+
+      expect([...looking.pixels]).toEqual([...ahead.pixels])
+    })
+  })
+
   describe('cheer', () => {
     it('plays success over idle and returns to idle after 20 ticks', () => {
       const player = createPlayer('idle')
