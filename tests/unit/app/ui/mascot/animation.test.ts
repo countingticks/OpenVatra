@@ -115,6 +115,10 @@ describe('the real frame files', () => {
     expect(loadAnimation('success')).toMatchObject({ intro: { length: 20 }, loop: [], then: 'idle' })
   })
 
+  it('draws every success frame on the ground: five R in a row in row 14', () => {
+    for (const frame of loadAnimation('success').intro) expect(frame[14]).toContain('RRRRR')
+  })
+
   it('handles a one-shot idle file with no loop frames (no blink to find)', () => {
     expect(() => parseAnimation(file({ '01': 'A' }, { loop: false }))).not.toThrow()
   })

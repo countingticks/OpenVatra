@@ -815,6 +815,31 @@ describe('ChatScreen', () => {
       expect(await ember('idle')).toBeInTheDocument()
     })
 
+    it('hops when a failed Ember is clicked, and is fine again; the message box keeps the focus', async () => {
+      const { push } = answering()
+      await ember('thinking')
+      await push(
+        event('run.finished', 3, {
+          chatId: 'c1',
+          state: 'failed',
+          error: { code: 'backend_failed', message: 'The model stopped answering.' }
+        })
+      )
+      const failed = await ember('error')
+      message().focus()
+      expect(message()).toHaveFocus()
+
+      // A prevented mousedown is what stops the browser moving the focus onto Ember.
+      expect(fireEvent.mouseDown(failed)).toBe(false)
+      fireEvent.click(failed)
+      expect(await ember('success')).toBeInTheDocument()
+      expect(message()).toHaveFocus()
+
+      // Real time: the hops last two seconds.
+      expect(await screen.findByRole('img', { name: 'Ember, idle' }, { timeout: 4000 })).toBeInTheDocument()
+      expect(message()).toHaveFocus()
+    })
+
     it('shows idle when opening a chat whose last run failed', async () => {
       const failed = run({ state: 'failed', error: { code: 'backend_failed', message: 'x' } })
       show({

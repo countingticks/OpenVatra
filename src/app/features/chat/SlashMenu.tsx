@@ -21,7 +21,7 @@ export function SlashMenu({
       id={id}
       role="listbox"
       aria-label="Commands"
-      className="absolute inset-x-0 bottom-full mb-2 flex flex-col rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
+      className="absolute inset-x-0 bottom-full z-10 mb-2 flex flex-col rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
     >
       {commands.map((command, index) => {
         const reason = commandReason(command, args)

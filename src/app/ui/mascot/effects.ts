@@ -1,0 +1,201 @@
+// Dust and sparks around Ember: a small particle system and the effects built on it. No DOM besides the context
+// that `draw` paints on; the component steps it on every screen frame.
+import { clamp, type Body } from './body'
+
+/** The colours a particle can pass through, by letter (the same in both themes). */
+export type Ink = 'W' | 'Y' | 'O' | 'E' | 'R' | 'd' | 'g' | 'q'
+
+export interface Particle {
+  /** px */
+  x: number
+  y: number
+  /** px/s */
+  vx: number
+  vy: number
+  /** px/s² */
+  ay: number
+  /** 1/s */
+  drag: number
+  /** s */
+  life: number
+  /** px */
+  width: number
+  /** px; 0: as high as wide */
+  height: number
+  grow: number
+  alpha: number
+  inks: readonly Ink[]
+}
+
+export interface Particles {
+  readonly count: number
+  emit(particle: Partial<Particle> & { x: number; y: number }): void
+  step(ms: number): void
+  /** Clears the canvas (`width` × `height` canvas pixels) and paints the particles, `ratio` canvas pixels per CSS px. */
+  draw(context: CanvasRenderingContext2D, width: number, height: number, ratio: number): void
+  clear(): void
+}
+
+const inkColors: Record<Ink, readonly [number, number, number]> = {
+  W: [0xfb, 0xe2, 0xa0],
+  Y: [0xf0, 0xb6, 0x4a],
+  O: [0xee, 0x8a, 0x1e],
+  E: [0xb8, 0x40, 0x2a],
+  R: [0x7a, 0x24, 0x18],
+  d: [0x71, 0x71, 0x7a],
+  g: [0xa1, 0xa1, 0xaa],
+  q: [0xc6, 0xc6, 0xce]
+}
+
+/** More than this many and new ones are dropped, so a burst can't pile up. */
+const mostParticles = 420
+
+interface Live extends Particle {
+  age: number
+}
+
+/** The colour `k` (0–1) of the way along `inks`, as a CSS colour. */
+function blend(inks: readonly Ink[], k: number): string {
+  const position = k * (inks.length - 1)
+  const from = Math.min(Math.floor(position), inks.length - 1)
+  const to = Math.min(from + 1, inks.length - 1)
+  const share = position - from
+  const a = inkColors[inks[from]]
+  const b = inkColors[inks[to]]
+  const channel = (i: number): number => Math.round(a[i] + (b[i] - a[i]) * share)
+  return `rgb(${channel(0)} ${channel(1)} ${channel(2)})`
+}
+
+export function createParticles(): Particles {
+  let live: Live[] = []
+
+  return {
+    get count() {
+      return live.length
+    },
+    emit(particle) {
+      if (live.length >= mostParticles) return
+      live.push({
+        vx: 0,
+        vy: 0,
+        ay: 0,
+        drag: 2.5,
+        life: 0.6,
+        width: 3,
+        height: 0,
+        grow: 0,
+        alpha: 0.9,
+        inks: ['g'],
+        ...particle,
+        age: 0
+      })
+    },
+    step(ms) {
+      const t = ms / 1000
+      live = live.filter((p) => {
+        p.age += t
+        if (p.age >= p.life) return false
+        const slow = Math.exp(-p.drag * t)
+        p.vx *= slow
+        p.vy = p.vy * slow + p.ay * t
+        p.x += p.vx * t
+        p.y += p.vy * t
+        return true
+      })
+    },
+    draw(context, width, height, ratio) {
+      context.clearRect(0, 0, width, height)
+      for (const p of live) {
+        const k = p.age / p.life
+        const wide = p.width + p.grow * k
+        const high = p.height > 0 ? p.height : wide
+        context.globalAlpha = p.alpha * Math.min(1, 9 * k) * (1 - k) ** 1.2
+        context.fillStyle = blend(p.inks, k)
+        context.fillRect((p.x - wide / 2) * ratio, (p.y - high / 2) * ratio, wide * ratio, high * ratio)
+      }
+      context.globalAlpha = 1
+    },
+    clear() {
+      live = []
+    }
+  }
+}
+
+/** Dust and sparks around Ember. Places are px from its home, the top left corner it has at rest. */
+export interface Effects {
+  dust(speed: number, side?: -1 | 1): void
+  spark(x: number, y: number, particle?: Partial<Particle>): void
+  /** Squashes Ember and raises dust, by the speed it came down with (px/s). */
+  land(speed: number): void
+}
+
+export function createEffects(options: {
+  particles: Particles
+  body: Body
+  /** One sprite pixel in px (Ember's scale). */
+  unit(): number
+  /** Ember's home in the particles' canvas, in px. */
+  home(): { x: number; y: number }
+  random?: () => number
+}): Effects {
+  const { particles, body, unit, home } = options
+  const random = options.random ?? Math.random
+  const rnd = (a: number, b: number): number => a + random() * (b - a)
+
+  const effects: Effects = {
+    spark(x, y, particle = {}) {
+      const at = home()
+      particles.emit({
+        vx: rnd(-40, 40),
+        vy: rnd(-90, -30),
+        ay: rnd(-30, 60),
+        drag: 2,
+        life: rnd(0.4, 0.9),
+        width: rnd(2.2, 3.8),
+        inks: ['Y', 'O', 'E', 'R', 'd'],
+        alpha: 1,
+        ...particle,
+        x: at.x + x,
+        y: at.y + y
+      })
+    },
+
+    dust(speed, side) {
+      const u = unit()
+      const s = u / 3
+      // At the feet, which stand 14.5 sprite pixels down, higher by however far Ember is off the ground.
+      const footX = 8 * u
+      const footY = 14.5 * u - body.lift
+      const puffs = Math.round(clamp(speed / 70, 2, 15))
+      for (let i = 0; i < puffs; i++) {
+        const d = side ?? (i % 2 === 0 ? -1 : 1)
+        effects.spark(footX + d * rnd(4, 15) * s, footY, {
+          vx: d * rnd(30, 60 + 0.16 * speed) * s,
+          vy: -rnd(4, 34) * s,
+          ay: -12,
+          drag: 4,
+          life: rnd(0.35, 0.8),
+          width: rnd(2.2, 4) * s,
+          grow: rnd(3, 7) * s,
+          inks: ['g', 'q'],
+          alpha: 0.85
+        })
+      }
+      if (speed <= 520) return
+      for (let i = 0; i < Math.ceil(speed / 170); i++) {
+        effects.spark(footX + rnd(-12, 12) * s, footY - 6 * s, {
+          vx: rnd(-110, 110) * s,
+          vy: rnd(-190, -70) * s,
+          ay: 520,
+          life: rnd(0.3, 0.6)
+        })
+      }
+    },
+
+    land(speed) {
+      body.squash = -clamp(speed / 5200, 0.05, 0.2)
+      effects.dust(speed)
+    }
+  }
+  return effects
+}

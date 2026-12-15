@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { Ember, type EmberHandle } from '@app/ui/Ember'
+import { createParticles } from '@app/ui/mascot/effects'
 import { fakeCanvas } from '../../fakeCanvas'
 
 let canvas: ReturnType<typeof fakeCanvas>
@@ -404,5 +405,174 @@ describe('Ember', () => {
 
       expect(screen.getByRole('img')).toHaveAccessibleName('Ember, idle')
     })
+  })
+})
+
+describe('Ember, clicked', () => {
+  const art = (): HTMLElement => screen.getByRole('img')
+  const click = (): boolean => fireEvent.click(art())
+  const transform = (): string => art().style.transform
+
+  it('crouches and hops, then stands still again', () => {
+    render(<Ember state="idle" lively />)
+
+    click()
+    expect(art()).toHaveAccessibleName('Ember, success')
+    advance(300)
+    expect(transform()).toContain('translateY')
+
+    advance(1000)
+    expect(transform()).toBe('')
+  })
+
+  it('ignores a second click while it hops', () => {
+    const onClick = vi.fn()
+    render(<Ember state="idle" lively onClick={onClick} />)
+
+    click()
+    advance(300)
+    click()
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing while it thinks', () => {
+    const onClick = vi.fn()
+    render(<Ember state="thinking" lively onClick={onClick} />)
+
+    click()
+    advance(300)
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, thinking')
+    expect(transform()).toBe('')
+  })
+
+  it('tells its parent about a click on a failed Ember', () => {
+    const onClick = vi.fn()
+    render(<Ember state="error" lively onClick={onClick} />)
+
+    click()
+
+    expect(onClick).toHaveBeenCalledTimes(1)
+    expect(art()).toHaveAccessibleName('Ember, success')
+  })
+
+  it('keeps the focus where it is: the mouse going down on it is prevented', () => {
+    render(<Ember state="idle" lively />)
+
+    expect(fireEvent.mouseDown(art())).toBe(false)
+  })
+
+  it('does nothing when it is not lively', () => {
+    const onClick = vi.fn()
+    render(<Ember state="idle" onClick={onClick} />)
+
+    click()
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, idle')
+  })
+
+  it('only makes the happy face with reduced motion: no hop', () => {
+    preferReducedMotion()
+    render(<Ember state="idle" lively />)
+
+    click()
+    advance(300)
+
+    expect(art()).toHaveAccessibleName('Ember, success')
+    expect(transform()).toBe('')
+  })
+})
+
+describe('Ember, hops on a fast screen', () => {
+  it('moves the hop on every frame, while its own picture is drawn at most 60 times a second', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(performance.now()), 4)
+    )
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+    const { unmount } = render(<Ember state="idle" lively />)
+    const art = screen.getByRole('img') as HTMLCanvasElement
+    fireEvent.click(art)
+    advance(150)
+    const before = canvas.draws(art)
+
+    const seen: string[] = []
+    for (let i = 0; i < 25; i++) {
+      advance(4)
+      seen.push(art.style.transform)
+    }
+
+    // 4 ms frames: every one of them moves the hop (the transform differs from the frame before).
+    expect(seen.filter((value, i) => i > 0 && value !== seen[i - 1]).length).toBeGreaterThanOrEqual(23)
+    expect(canvas.draws(art) - before).toBeLessThanOrEqual(7)
+    unmount()
+  })
+})
+
+describe('Ember, over a layer', () => {
+  function setup(state: 'idle' | 'thinking'): {
+    layer: HTMLCanvasElement
+    art: HTMLElement
+    calls(): number
+  } {
+    const particles = createParticles()
+    const ref = createRef<HTMLCanvasElement>()
+    render(
+      <>
+        <canvas ref={ref} data-testid="layer" />
+        <Ember state={state} lively layer={{ particles, canvas: ref }} />
+      </>
+    )
+    const layer = screen.getByTestId('layer') as HTMLCanvasElement
+    const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext)
+    const calls = (): number => getContext.mock.contexts.filter((context) => context === layer).length
+    return { layer, art: screen.getByRole('img'), calls }
+  }
+
+  it('leaves the layer alone while nothing moves', () => {
+    const { layer, calls } = setup('thinking')
+    const [width, height, asked] = [layer.width, layer.height, calls()]
+
+    advance(1000)
+
+    expect([layer.width, layer.height, calls()]).toEqual([width, height, asked])
+  })
+
+  it('paints the dust, then clears the layer once when the last particle is gone', () => {
+    const { layer, art } = setup('idle')
+    const context = layer.getContext('2d')!
+    const fill = vi.spyOn(context, 'fillRect')
+    const clear = vi.spyOn(context, 'clearRect')
+
+    fireEvent.click(art)
+    advance(3000)
+
+    expect(fill).toHaveBeenCalled()
+    const lastFill = Math.max(...fill.mock.invocationCallOrder)
+    expect(clear.mock.invocationCallOrder.filter((order) => order > lastFill)).toHaveLength(1)
+    const settled = clear.mock.calls.length
+    advance(1000)
+    expect(clear.mock.calls.length).toBe(settled)
+  })
+
+  it('keeps playing its own picture while dust is still flying', () => {
+    const particles = createParticles()
+    particles.emit({ x: 0, y: 0, life: 60 })
+    const ref = createRef<HTMLCanvasElement>()
+    render(
+      <>
+        <canvas ref={ref} />
+        <Ember state="thinking" layer={{ particles, canvas: ref }} />
+      </>
+    )
+    const art = screen.getByRole('img') as HTMLCanvasElement
+    const before = canvas.draws(art)
+
+    advance(1000)
+
+    expect(particles.count).toBe(1)
+    expect(canvas.draws(art)).toBeGreaterThan(before)
   })
 })
