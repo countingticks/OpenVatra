@@ -102,7 +102,7 @@ export function InputEditor({
             send()
           }
         }}
-        className="w-full resize-none rounded-2xl border border-input bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full resize-none rounded-2xl border border-input bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
       />
       {after > 0 && (
         <p className="text-xs text-muted-foreground">

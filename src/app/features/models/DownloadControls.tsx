@@ -1,8 +1,10 @@
 import { Button } from '@app/ui/button'
+import { DownloadBar } from './DownloadBar'
+import { downloadPercent } from './hfText'
 import { progressText } from './setupText'
 import type { DownloadItem } from '@app/core/types'
 
-/** Download / progress + Cancel / Resume for one catalog model; shared by the welcome card and the Models dialog. */
+/** Download / progress + Cancel / Resume for the welcome card's model. */
 interface DownloadControlsProps {
   item: DownloadItem | undefined
   disabled: boolean
@@ -28,17 +30,9 @@ export function DownloadControls({
   if (item.state === 'done') return <p role="status">Almost ready…</p>
 
   const stuck = item.state === 'paused' || item.state === 'error'
-  const percent = item.total > 0 ? Math.round((item.bytes / item.total) * 100) : 0
   return (
     <div className="flex w-full flex-col items-center gap-2">
-      {!stuck && (
-        <progress
-          aria-label="Download progress"
-          className="h-2 w-full accent-primary"
-          max={100}
-          value={percent}
-        />
-      )}
+      {!stuck && <DownloadBar percent={downloadPercent(item)} className="w-full" />}
       <p className="text-sm" role="status">
         {item.state === 'paused' && `Paused · ${progressText(item)}`}
         {item.state === 'error' && `The download stopped: ${item.error ?? 'something went wrong'}`}

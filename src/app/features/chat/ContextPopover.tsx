@@ -47,7 +47,6 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
   if (context === null || context.size === 0) return null
   const { used, size } = context
   const rows = contextRows(context)
-  const whole = Math.max(size, used)
 
   return (
     <Popover>
@@ -63,17 +62,20 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
       </Hint>
       <PopoverContent side="top" align="end" aria-label="Context usage" className="w-[300px]">
         <h2 className="text-[13px] font-medium">Context</h2>
-        <div aria-hidden className="flex h-2 overflow-hidden rounded-full bg-accent">
-          {rows.map((row) => (
-            <span
-              key={row.key}
-              className={cn('h-full', row.key === 'free' && 'bg-accent')}
-              style={{
-                width: `${(row.tokens / whole) * 100}%`,
-                ...(row.key === 'free' ? {} : { background: swatch[row.key] })
-              }}
-            />
-          ))}
+        <div aria-hidden className="flex h-1 gap-0.5">
+          {rows
+            .filter((row) => row.tokens > 0)
+            .map((row) => (
+              <span
+                key={row.key}
+                className={cn('min-w-0 rounded-[2px]', row.key === 'free' && 'bg-border-strong')}
+                style={{
+                  flexGrow: row.tokens,
+                  flexBasis: 0,
+                  ...(row.key === 'free' ? {} : { background: swatch[row.key] })
+                }}
+              />
+            ))}
         </div>
         <ul className="flex flex-col gap-1.5 text-xs">
           {rows.map((row) => (

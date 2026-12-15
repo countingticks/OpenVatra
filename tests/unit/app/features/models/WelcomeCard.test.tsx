@@ -89,7 +89,10 @@ describe('welcome card', () => {
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('4.1 of 5.0 GB · less than a minute left')
     )
-    expect(screen.getByRole('progressbar', { name: 'Download progress' })).toHaveValue(82)
+    expect(screen.getByRole('progressbar', { name: 'Download progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '82'
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() =>
@@ -116,6 +119,7 @@ describe('welcome card', () => {
 
     setup.emitDownloads([item({ state: 'error', error: 'the connection dropped' })])
     expect(await screen.findByText('The download stopped: the connection dropped')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(coreWrites(coreHttp)).toHaveLength(2))
     expect(coreWrites(coreHttp)[1]).toEqual({
@@ -297,7 +301,10 @@ describe('welcome card with the faster engine', () => {
     )
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('0.3 of 5.7 GB · '))
-    expect(screen.getByRole('progressbar', { name: 'Download progress' })).toHaveValue(5)
+    expect(screen.getByRole('progressbar', { name: 'Download progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '5'
+    )
   })
 
   it('counts a finished engine in full', async () => {
