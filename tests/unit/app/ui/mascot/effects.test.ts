@@ -127,3 +127,36 @@ describe('createParticles', () => {
     expect(rect).toEqual({ x: 16, y: 36, width: 8, height: 8 })
   })
 })
+
+describe('smoke', () => {
+  it('rises from the place it is raised at', () => {
+    const { effects, particles } = setup()
+
+    effects.smoke(30, 40)
+    particles.step(100)
+
+    const [puff] = paint(particles)
+    expect(puff.x + puff.width / 2).toBeCloseTo(30, 0)
+    expect(puff.y + puff.height / 2).toBeLessThan(40)
+  })
+})
+
+describe('dust where Ember shows', () => {
+  it('starts from its feet at the shown place', () => {
+    const body = createBody()
+    body.shown.x = 100
+    const particles = createParticles()
+    const effects = createEffects({
+      particles,
+      body,
+      unit: () => 3,
+      home: () => ({ x: 0, y: 0 }),
+      random: () => 0.5
+    })
+
+    effects.dust(180, 1)
+
+    const [puff] = paint(particles)
+    expect(puff.x).toBeGreaterThan(100)
+  })
+})

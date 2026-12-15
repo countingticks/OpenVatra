@@ -1,0 +1,281 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useRef } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Ember } from '@app/ui/Ember'
+import { fakeCanvas } from '../../../fakeCanvas'
+
+let canvas: ReturnType<typeof fakeCanvas>
+
+const rect = (x: number, y: number, width: number, height: number): DOMRect =>
+  ({
+    x,
+    y,
+    left: x,
+    top: y,
+    width,
+    height,
+    right: x + width,
+    bottom: y + height,
+    toJSON: () => ({})
+  }) as DOMRect
+
+function Harness({
+  roaming = true,
+  onAway,
+  onClick
+}: {
+  roaming?: boolean
+  onAway: (away: boolean) => void
+  onClick?: () => void
+}): React.JSX.Element {
+  const area = useRef<HTMLDivElement>(null)
+  const ground = useRef<HTMLDivElement>(null)
+  return (
+    <div ref={area} data-testid="area">
+      <div ref={ground} data-testid="ground">
+        <Ember state="idle" lively onClick={onClick} roam={roaming ? { area, ground, onAway } : undefined} />
+      </div>
+    </div>
+  )
+}
+
+const art = (): HTMLElement => screen.getByRole('img')
+/** The element that carries the place and tilt. */
+const mover = (): HTMLElement => art().parentElement!
+
+function advance(ms: number): void {
+  act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+
+/** Moves the clock on in frames until `done`; returns how long it took, or fails after `limit` ms. */
+function until(done: () => boolean, limit: number): number {
+  for (let ms = 0; ms <= limit; ms += 10) {
+    if (done()) return ms
+    advance(10)
+  }
+  throw new Error(`not done after ${limit} ms`)
+}
+
+function pointer(
+  type: 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel',
+  x: number,
+  y: number
+): void {
+  act(() => {
+    fireEvent[type](art(), { pointerId: 1, button: 0, clientX: x, clientY: y })
+  })
+}
+
+/** Mocks where things are: area (0, 0, 800, 600), ground (28, 252, 744, 120), Ember at home (46, 207, 48, 48). */
+function layout(): void {
+  vi.spyOn(screen.getByTestId('area'), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 800, 600))
+  vi.spyOn(screen.getByTestId('ground'), 'getBoundingClientRect').mockReturnValue(rect(28, 252, 744, 120))
+  vi.spyOn(mover().parentElement!, 'getBoundingClientRect').mockReturnValue(rect(46, 207, 48, 48))
+}
+
+/** Picks Ember up at (100, 300) and moves it by (dx, dy) in steps, then waits for it to settle. */
+function pickUp(dx: number, dy: number): void {
+  pointer('pointerDown', 100, 300)
+  pointer('pointerMove', 100 + dx, 300 + dy)
+  advance(400)
+}
+
+const emptyPicture = (): boolean =>
+  canvas
+    .pixels(art() as HTMLCanvasElement)
+    .split(',')
+    .every((v, i) => i % 4 !== 3 || v === '0')
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  canvas = fakeCanvas()
+  Element.prototype.setPointerCapture = vi.fn()
+  Element.prototype.releasePointerCapture = vi.fn()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function preferReducedMotion(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(prefers-reduced-motion: reduce)',
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  }))
+}
+
+describe('Ember, dragged', () => {
+  it('cheers for a 3 px click and is only dragged from 5 px', () => {
+    const onAway = vi.fn()
+    const onClick = vi.fn()
+    render(<Harness onAway={onAway} onClick={onClick} />)
+    layout()
+
+    pointer('pointerDown', 100, 300)
+    pointer('pointerMove', 103, 300)
+    pointer('pointerUp', 103, 300)
+    act(() => {
+      fireEvent.click(art())
+    })
+    expect(art()).toHaveAccessibleName('Ember, success')
+    expect(onAway).not.toHaveBeenCalled()
+    advance(2500)
+    expect(art()).toHaveAccessibleName('Ember, idle')
+
+    pointer('pointerDown', 100, 300)
+    pointer('pointerMove', 105, 300)
+    expect(onAway).toHaveBeenCalledExactlyOnceWith(true)
+    pointer('pointerMove', 130, 300)
+    advance(300)
+    expect(mover().style.transform).toContain('translate(')
+    expect(Number.parseFloat(mover().style.transform.slice('translate('.length))).toBeGreaterThan(20)
+    expect(art()).toHaveAccessibleName('Ember, idle')
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not cheer a second time for the click after a drag', () => {
+    const onClick = vi.fn()
+    render(<Harness onAway={vi.fn()} onClick={onClick} />)
+    layout()
+    pickUp(60, 0)
+    pointer('pointerUp', 160, 300)
+
+    act(() => {
+      fireEvent.click(art())
+    })
+
+    expect(onClick).not.toHaveBeenCalled()
+    expect(art()).toHaveAccessibleName('Ember, idle')
+  })
+
+  it('lets go at rest 200 px right and 100 up: falls, hops home once, then cheers', () => {
+    const onAway = vi.fn()
+    render(<Harness onAway={onAway} />)
+    layout()
+
+    pickUp(200, -100)
+    pointer('pointerUp', 300, 200)
+    expect(art()).toHaveAccessibleName('Ember, idle')
+    until(() => onAway.mock.calls.length === 2, 6000)
+
+    expect(onAway.mock.calls).toEqual([[true], [false]])
+    expect(art()).toHaveAccessibleName('Ember, success')
+    until(() => mover().style.transform === '', 500)
+  })
+
+  it('springs home on Esc, swallowing the key, then cheers', () => {
+    const heard = vi.fn()
+    const onAway = vi.fn()
+    render(<Harness onAway={onAway} />)
+    layout()
+    pickUp(100, -50)
+    window.addEventListener('keydown', heard)
+
+    const passed = fireEvent.keyDown(window, { key: 'Escape' })
+    window.removeEventListener('keydown', heard)
+
+    expect(passed).toBe(false)
+    expect(heard).not.toHaveBeenCalled()
+    until(() => mover().style.transform === '', 600)
+    advance(100)
+    expect(onAway).toHaveBeenLastCalledWith(false)
+    expect(art()).toHaveAccessibleName('Ember, success')
+  })
+
+  it('goes out in smoke when let go in the title bar, and lights up at home', () => {
+    const onAway = vi.fn()
+    render(<Harness onAway={onAway} />)
+    layout()
+    pickUp(200, -280)
+    pointer('pointerUp', 300, 20)
+
+    let empty = false
+    until(() => {
+      empty ||= emptyPicture()
+      return onAway.mock.calls.length === 2
+    }, 2500)
+
+    expect(empty).toBe(true)
+    expect(mover().style.transform).toBe('')
+  })
+
+  it('goes straight home, without a cheer, when the roam is taken away during a trip', () => {
+    const onAway = vi.fn()
+    const { rerender } = render(<Harness onAway={onAway} />)
+    layout()
+    pickUp(200, -100)
+    pointer('pointerUp', 300, 200)
+    advance(300)
+
+    rerender(<Harness roaming={false} onAway={onAway} />)
+
+    until(() => mover().style.transform === '', 300)
+    advance(50)
+    expect(onAway.mock.calls).toEqual([[true], [false]])
+    advance(100)
+    expect(art()).toHaveAccessibleName('Ember, idle')
+  })
+
+  it('goes home when the pointer is cancelled, and ignores a new press during the trip', () => {
+    const onAway = vi.fn()
+    render(<Harness onAway={onAway} />)
+    layout()
+    pickUp(150, -30)
+
+    pointer('pointerCancel', 250, 270)
+    advance(100)
+    pointer('pointerDown', 100, 300)
+    pointer('pointerMove', 160, 300)
+
+    expect(onAway.mock.calls).toEqual([[true]])
+    until(() => onAway.mock.calls.length === 2, 3000)
+    until(() => mover().style.transform === '', 500)
+  })
+
+  it('moves nothing without a roam', () => {
+    const onAway = vi.fn()
+    render(<Harness roaming={false} onAway={onAway} />)
+    layout()
+
+    pickUp(200, -100)
+
+    expect(mover().style.transform).toBe('')
+    expect(onAway).not.toHaveBeenCalled()
+  })
+
+  describe('with reduced motion', () => {
+    it('is where the pointer is at once, and home at once when let go', () => {
+      preferReducedMotion()
+      const onAway = vi.fn()
+      render(<Harness onAway={onAway} />)
+      layout()
+
+      pointer('pointerDown', 100, 300)
+      pointer('pointerMove', 130, 280)
+      advance(16)
+      expect(mover().style.transform).toBe('translate(30.00px, -20.00px) rotate(0.00deg)')
+
+      pointer('pointerUp', 130, 280)
+      expect(mover().style.transform).toBe('')
+      expect(onAway.mock.calls).toEqual([[true], [false]])
+    })
+
+    it('does not cheer for the click that follows a drag', () => {
+      preferReducedMotion()
+      render(<Harness onAway={vi.fn()} />)
+      layout()
+      pointer('pointerDown', 100, 300)
+      pointer('pointerMove', 130, 280)
+      pointer('pointerUp', 130, 280)
+
+      fireEvent.click(art())
+
+      expect(art()).toHaveAccessibleName('Ember, idle')
+    })
+  })
+})

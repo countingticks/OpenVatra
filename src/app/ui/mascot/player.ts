@@ -6,11 +6,31 @@ import {
   nextBlinkTick,
   playLength,
   stillTick,
+  withEyes,
+  withLean,
   withLook,
   type Look,
   type MascotState
 } from './animation'
 import { loadAnimation, type Clip } from './loadAnimation'
+
+/** What a trip does to Ember's looks: shut eyes, a lean, and how much of it is gone or not yet lit. */
+export interface Face {
+  shut: boolean
+  lean: -1 | 0 | 1
+  /** 0 whole, 1 gone, pixel by pixel. */
+  gone: number
+  /** 1 whole, 0 nothing, from the ground up. */
+  rise: number
+}
+
+const wholeFace: Face = { shut: false, lean: 0, gone: 0, rise: 1 }
+
+/** A fixed number in 0–1 for each pixel, the same in every run: the order pixels go out in. */
+const grain = Array.from(
+  { length: mascotSize * mascotSize },
+  (_, i) => (((Math.sin(i * 127.1 + 3) * 43758.5453) % 1) + 1) % 1
+)
 
 export interface Player {
   readonly clip: Clip
@@ -23,6 +43,8 @@ export interface Player {
   cheer(): void
   /** Where the eyes look, in the clip idle only; takes effect with the next tick. */
   lookAt(look: Look): void
+  /** Shut eyes, a lean and missing pixels, over whatever plays; the picture follows at the next blend. */
+  setFace(face: Face): void
   /** One frame of the clip further; the caller calls it every 100 ms. */
   tick(): void
   /** Moves `pixels` towards the current frame. False when they already show it, so nothing needs drawing. */
@@ -71,6 +93,9 @@ export function createPlayer(
   let still = options.still ?? false
   let age = 0
   let look: Look = [0, 0]
+  // Some pixels were taken away at once and are not drawn yet.
+  let cut = false
+  let face: Face = wholeFace
 
   const notify = (): void => listeners.forEach((listener) => listener())
 
@@ -97,13 +122,27 @@ export function createPlayer(
       ? composeFrame(animation, stillTick(animation), { progress: bar })
       : composeFrame(animation, tick, { blinkAt, progress: bar })
     // The eyes of every other clip are the clip's own; nothing moves them while still.
-    const frame = !still && clip === 'idle' ? withLook(composed, look) : composed
+    let frame = !still && clip === 'idle' ? withLook(composed, look) : composed
+    // Shut eyes are the middle of the blink; only idle has one.
+    const { blink } = animation
+    if (face.shut && clip === 'idle' && blink)
+      frame = withEyes(frame, blink.steps[Math.floor(blink.steps.length / 2)])
+    frame = withLean(frame, face.lean)
+    const lowest = 16 - 16 * face.rise
     target.fill(0)
     frame.forEach((row, y) => {
       for (let x = 0; x < mascotSize; x++) {
         const color = animation.palette[row[x]]
         if (!color) continue
         const i = (y * mascotSize + x) * 4
+        // Pixels that are gone go at once, not fading: they fall away one by one.
+        if (grain[y * mascotSize + x] < face.gone || y < lowest) {
+          if (current[i + 3] !== 0) {
+            current[i + 3] = 0
+            cut = true
+          }
+          continue
+        }
         target[i] = parseInt(color.slice(1, 3), 16)
         target[i + 1] = parseInt(color.slice(3, 5), 16)
         target[i + 2] = parseInt(color.slice(5, 7), 16)
@@ -169,6 +208,19 @@ export function createPlayer(
       look = next
     },
 
+    setFace(next) {
+      if (
+        next.shut === face.shut &&
+        next.lean === face.lean &&
+        next.gone === face.gone &&
+        next.rise === face.rise
+      ) {
+        return
+      }
+      face = { ...next }
+      retarget()
+    },
+
     cheer() {
       if (Number.isFinite(playLength(animation))) return
       begin('success')
@@ -195,7 +247,8 @@ export function createPlayer(
       const step = Math.min(ms, longestStep)
       const time = age < changeLasts ? changeTime : settledTime
       age += step
-      if (current.every((value, i) => value === target[i])) return false
+      if (!cut && current.every((value, i) => value === target[i])) return false
+      cut = false
 
       const share = 1 - Math.exp(-step / time)
       let close = true

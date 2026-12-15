@@ -1,5 +1,6 @@
 // What a motion asks of Ember's body, and the small machinery that plays a motion over time. No DOM, no timers:
 // the component hands the runner the time that passed on every screen frame.
+import type { Look } from './animation'
 
 /** Where a motion wants Ember. Lengths in CSS px. */
 export interface Body {
@@ -7,10 +8,37 @@ export interface Body {
   squash: number
   /** How far off the ground, during a hop. */
   lift: number
+  /** Where Ember should be, from home; y 0 stands on the message box, below 0 is above it. r in degrees. */
+  x: number
+  y: number
+  r: number
+  /** What shows: follows x, y, r. */
+  shown: { x: number; y: number; r: number }
+  /** Where it looks on a trip; null: the player's own rule. */
+  eyes: Look | null
+  /** Its face and shape, for the player. */
+  shut: boolean
+  lean: -1 | 0 | 1
+  /** 0 whole, 1 gone, pixel by pixel. */
+  gone: number
+  /** 1 whole, 0 nothing, from the ground up. */
+  rise: number
 }
 
 export function createBody(): Body {
-  return { squash: 0, lift: 0 }
+  return {
+    squash: 0,
+    lift: 0,
+    x: 0,
+    y: 0,
+    r: 0,
+    shown: { x: 0, y: 0, r: 0 },
+    eyes: null,
+    shut: false,
+    lean: 0,
+    gone: 0,
+    rise: 1
+  }
 }
 
 /** A motion over time: each `next(ms)` moves it on by that much. The first `next()` only starts it. */
@@ -28,6 +56,32 @@ export function* over(ms: number, step: (k: number) => void): Motion {
 export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+
+/** The squash fades by this time constant (ms) once no motion holds it. */
+const squashTime = 85
+/** Below this much squash, Ember is drawn upright. */
+export const squashRest = 0.002
+
+/** Lets the squash fade; a motion that sets it afterwards still gets its exact value. */
+export function fadeSquash(body: Body, ms: number): void {
+  body.squash *= Math.exp(-ms / squashTime)
+  if (Math.abs(body.squash) < squashRest) body.squash = 0
+}
+
+/**
+ * Moves `shown` towards the wanted place (30 ms; at once while held) and, when free, lets `r` come to rest. True while
+ * anything still moves, the squash included (`fadeSquash`).
+ */
+export function follow(body: Body, ms: number, how: 'held' | 'trip' | 'free'): boolean {
+  const share = how === 'held' ? 1 : 1 - Math.exp(-ms / 30)
+  const { shown } = body
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.05
+  shown.x = near(shown.x, body.x) ? body.x : shown.x + (body.x - shown.x) * share
+  shown.y = near(shown.y, body.y) ? body.y : shown.y + (body.y - shown.y) * share
+  shown.r = near(shown.r, body.r) ? body.r : shown.r + (body.r - shown.r) * share
+  if (how === 'free') body.r = Math.abs(body.r) < 0.05 ? 0 : body.r * Math.exp(-ms / 80)
+  return shown.x !== body.x || shown.y !== body.y || shown.r !== body.r || body.r !== 0 || body.squash !== 0
+}
 
 export interface Runner {
   readonly busy: boolean

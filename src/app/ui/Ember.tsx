@@ -14,6 +14,9 @@ import { watchUser, type Attention } from './mascot/attention'
 import { createPlayer, type Player } from './mascot/player'
 import { createParticles, type Particles } from './mascot/effects'
 import { createHops, pivot, type Hops } from './mascot/hops'
+import { useDrag, type Roam } from './mascot/useDrag'
+
+export type { Roam }
 
 /** What a parent can ask of Ember. */
 export interface EmberHandle {
@@ -43,6 +46,8 @@ interface EmberProps {
   layer?: EmberLayer
   /** A click it reacts to, before the hop. */
   onClick?: () => void
+  /** Lets it be dragged; leaving it out ends a drag or trip and brings it home. */
+  roam?: Roam
 }
 
 /** Idle this long without a mouse move or key and Ember falls asleep. */
@@ -71,6 +76,18 @@ const isHidden = (): boolean => document.hidden
 /** What moves besides the pixels: the hops and the dust. Steps it and says whether it needs more frames. */
 interface Rig {
   step(ms: number): boolean
+}
+
+/** The hops and dust, with the body's face and eyes handed on to the player. */
+function createRig(hops: Hops, player: Player): Rig {
+  return {
+    step(ms) {
+      const moving = hops.step(ms)
+      player.setFace(hops.body)
+      if (hops.body.eyes) player.lookAt(hops.body.eyes)
+      return moving
+    }
+  }
 }
 
 interface Painter {
@@ -107,7 +124,7 @@ function createPainter(canvas: HTMLCanvasElement, player: Player, rig: Rig): Pai
     lastRig = now
     // A 240 Hz screen would blend and draw 240 times a second for a 16×16 picture. The skipped frames keep their
     // time: the next blend gets everything since the last one.
-    if (blending && now - lastBlend >= minBlendGap) {
+    if ((blending || moving) && now - lastBlend >= minBlendGap) {
       blending = player.blend(now - lastBlend)
       lastBlend = now
       if (blending) draw()
@@ -144,11 +161,14 @@ export function Ember({
   scale = 2,
   lively = false,
   layer,
-  onClick
+  onClick,
+  roam
 }: EmberProps): React.JSX.Element {
   const reducedMotion = useReducedMotion()
   const hidden = useSyncExternalStore(subscribeHidden, isHidden)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const mover = useRef<HTMLDivElement>(null)
+  const home = useRef<HTMLDivElement>(null)
   const painter = useRef<Painter | null>(null)
   const [player] = useState(() => createPlayer(state, progress, { still: reducedMotion }))
   const clip = useSyncExternalStore(player.subscribe, () => player.clip)
@@ -164,16 +184,18 @@ export function Ember({
 
   // The first picture is drawn before the browser paints, so Ember is never missing for a frame.
   useLayoutEffect(() => {
-    if (!canvas.current) return
+    if (!canvas.current || !mover.current || !home.current) return
     const element = canvas.current
     const made = createHops({
       element,
+      mover: mover.current,
+      home: home.current,
       layer: () => latest.current.layerCanvas?.current,
       particles,
       unit: () => latest.current.scale
     })
     hops.current = made
-    const painted = createPainter(element, player, made)
+    const painted = createPainter(element, player, createRig(made, player))
     painter.current = painted
     painted.draw()
     return () => {
@@ -187,8 +209,10 @@ export function Ember({
 
   // Still: no motion, the body at rest, nothing flying.
   useLayoutEffect(() => {
-    if (reducedMotion) hops.current?.rest()
-  }, [reducedMotion])
+    if (!reducedMotion) return
+    hops.current?.rest()
+    if (hops.current) player.setFace(hops.current.body)
+  }, [player, reducedMotion])
 
   useLayoutEffect(() => {
     player.setStill(reducedMotion)
@@ -210,24 +234,47 @@ export function Ember({
 
   useImperativeHandle(ref, () => ({ cheer: cheerNow }), [cheerNow])
 
+  // A click is accepted from a resting Ember only; the same test lets it be picked up.
+  const accepts = useCallback(
+    (): boolean => !(hops.current?.busy || player.oneShot || !clickable.includes(player.clip)),
+    [player]
+  )
+  const clicked = useCallback((): void => {
+    if (!accepts()) return
+    latest.current.onClick?.()
+    cheerNow()
+  }, [accepts, cheerNow])
+
+  useDrag({
+    canvas,
+    home,
+    hops,
+    roam,
+    still: reducedMotion,
+    unit: scale,
+    accepts,
+    pickedUp: () => {
+      // Awake for the whole trip.
+      if (player.clip === 'sleeping') player.show(latest.current.state, latest.current.progress)
+      painter.current?.wake(false)
+    },
+    arrived: () => player.cheer(),
+    frames: () => painter.current?.wake(false)
+  })
+
   // Added here, not as JSX props: the lint rules would ask for a key and a role, and a click on Ember is decoration.
   useEffect(() => {
     const element = canvas.current
     if (!element || !lively) return
     // The message box keeps the focus.
     const keepFocus = (event: MouseEvent): void => event.preventDefault()
-    const clicked = (): void => {
-      if (hops.current?.busy || player.oneShot || !clickable.includes(player.clip)) return
-      latest.current.onClick?.()
-      cheerNow()
-    }
     element.addEventListener('mousedown', keepFocus)
     element.addEventListener('click', clicked)
     return () => {
       element.removeEventListener('mousedown', keepFocus)
       element.removeEventListener('click', clicked)
     }
-  }, [lively, player, cheerNow])
+  }, [lively, clicked])
 
   useEffect(() => {
     if (hidden) painter.current?.stop()
@@ -261,9 +308,10 @@ export function Ember({
     if (!running) return
     const timer = setInterval(() => {
       const watcher = attention.current
-      if (watcher && latest.current.state === 'idle' && player.clip === 'idle') {
+      // Away from home it neither sleeps nor looks at the mouse: the trip decides where it looks.
+      if (watcher && latest.current.state === 'idle' && player.clip === 'idle' && !hops.current?.away) {
         if (watcher.idleMs() >= sleepAfterMs) player.show('sleeping')
-        else if (canvas.current) player.lookAt(watcher.look(canvas.current.getBoundingClientRect()))
+        else if (home.current) player.lookAt(watcher.look(home.current.getBoundingClientRect()))
       }
       player.tick()
       painter.current?.wake(reducedMotion)
@@ -274,19 +322,25 @@ export function Ember({
   // Progress is information, not motion: it shows with reduced motion too.
   const size = mascotSize * scale
   return (
-    <canvas
-      ref={canvas}
-      role="img"
-      aria-label={label(clip, clip === 'loading' ? progress : undefined)}
-      width={mascotSize}
-      height={mascotSize}
-      style={{
-        width: size,
-        height: size,
-        imageRendering: 'pixelated',
-        display: 'block',
-        transformOrigin: `50% ${pivot * 100}%`
-      }}
-    />
+    <div ref={home} style={{ width: size, height: size }}>
+      <div ref={mover} style={{ width: size, height: size, transformOrigin: `50% ${pivot * 100}%` }}>
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={label(clip, clip === 'loading' ? progress : undefined)}
+          width={mascotSize}
+          height={mascotSize}
+          style={{
+            width: size,
+            height: size,
+            imageRendering: 'pixelated',
+            display: 'block',
+            transformOrigin: `50% ${pivot * 100}%`,
+            cursor: roam ? 'grab' : undefined,
+            touchAction: roam ? 'none' : undefined
+          }}
+        />
+      </div>
+    </div>
   )
 }

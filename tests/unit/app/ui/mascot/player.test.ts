@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { composeFrame, type Frame } from '@app/ui/mascot/animation'
+import { composeFrame, withEyes, type Frame } from '@app/ui/mascot/animation'
 import { loadAnimation, type Clip } from '@app/ui/mascot/loadAnimation'
 import { createPlayer, type Player } from '@app/ui/mascot/player'
 
@@ -373,5 +373,54 @@ describe('createPlayer', () => {
 
       expect(player.clip).toBe('success')
     })
+  })
+})
+
+describe('setFace', () => {
+  const whole = { shut: false, lean: 0, gone: 0, rise: 1 } as const
+  const alpha = (player: Player, rows: number[]): number[] =>
+    rows.flatMap((y) => Array.from({ length: 16 }, (_, x) => pixel(player, x, y)[3]))
+
+  it('blends to an empty picture when everything is gone', () => {
+    const player = createPlayer('idle', undefined, { random: () => 0.9999 })
+
+    player.setFace({ ...whole, gone: 1.01 })
+    settle(player)
+
+    expect(alpha(player, [...Array(16).keys()]).every((a) => a === 0)).toBe(true)
+  })
+
+  it('shows nothing in the upper rows while it is only half lit', () => {
+    const player = createPlayer('idle', undefined, { random: () => 0.9999 })
+
+    player.setFace({ ...whole, rise: 0.5 })
+    settle(player)
+
+    expect(alpha(player, [0, 1, 2, 3, 4, 5, 6, 7]).every((a) => a === 0)).toBe(true)
+    expect(alpha(player, [8, 9, 10, 11, 12, 13, 14, 15]).some((a) => a > 0)).toBe(true)
+  })
+
+  it('shuts the eyes like the middle of the blink', () => {
+    const player = createPlayer('idle', undefined, { random: () => 0.9999 })
+    const idle = loadAnimation('idle')
+    const shut = withEyes(composeFrame(idle, 0), idle.blink?.steps[1] ?? [])
+    const expected = [9, 10, 11, 12].flatMap((y) =>
+      picture('idle', shut).slice((y * 16 + 5) * 4, (y * 16 + 12) * 4)
+    )
+
+    player.setFace({ ...whole, shut: true })
+    settle(player)
+
+    expect(eyes(player)).toEqual(expected)
+  })
+
+  it('changes nothing when the same face is set again', () => {
+    const player = createPlayer('idle', undefined, { random: () => 0.9999 })
+    player.setFace({ ...whole, lean: 1 })
+    settle(player)
+
+    player.setFace({ ...whole, lean: 1 })
+
+    expect(player.blend(50)).toBe(false)
   })
 })

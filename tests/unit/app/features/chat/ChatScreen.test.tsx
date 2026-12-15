@@ -738,6 +738,41 @@ describe('ChatScreen', () => {
     })
   })
 
+  describe('dragging Ember', () => {
+    /** Picks Ember up and moves it 50 px right; the clock ticks 16 ms every time it is read. */
+    async function drag(): Promise<HTMLElement> {
+      let now = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => (now += 16))
+      Element.prototype.setPointerCapture = vi.fn()
+      Element.prototype.releasePointerCapture = vi.fn()
+      const art = await screen.findByRole('img', { name: 'Ember, idle' })
+      const init = { pointerId: 1, button: 0, clientY: 300 }
+      fireEvent.pointerDown(art, { ...init, clientX: 100 })
+      fireEvent.pointerMove(art, { ...init, clientX: 150 })
+      for (let i = 0; i < 8; i++) nextFrame()
+      return art
+    }
+
+    it('moves Ember on a new chat and lifts it over the sidebar while it is away', async () => {
+      show()
+
+      const art = await drag()
+
+      expect(art.parentElement?.style.transform).toContain('translate(')
+      expect(art.parentElement?.parentElement?.parentElement).toHaveClass('z-[16]')
+    })
+
+    it('does not move Ember in an open chat', async () => {
+      show({ open: { transcript: transcript({ seq: 2, items: [], runs: [] }) } })
+      await screen.findByRole('heading', { name: 'Quantization formats' })
+
+      const art = await drag()
+
+      expect(art.parentElement?.style.transform).toBe('')
+      expect(art.parentElement?.parentElement?.parentElement).toHaveClass('z-[6]')
+    })
+  })
+
   describe('Ember at the end of an answer', () => {
     const running = run({ state: 'running' })
     const completed = (seq: number, partial: boolean): Event =>
