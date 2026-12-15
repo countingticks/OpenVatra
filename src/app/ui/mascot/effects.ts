@@ -162,7 +162,7 @@ export function createEffects(options: {
         inks: ['Y', 'O', 'E', 'R', 'd'],
         alpha: 1,
         ...particle,
-        x: at.x + x,
+        x: at.x + x + body.shove,
         y: at.y + y
       })
     },
@@ -216,7 +216,7 @@ export function createEffects(options: {
         inks: ['g', 'q'],
         alpha: 0.6,
         ...particle,
-        x: at.x + x,
+        x: at.x + x + body.shove,
         y: at.y + y
       })
     },

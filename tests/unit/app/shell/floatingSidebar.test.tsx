@@ -356,6 +356,32 @@ describe('floating sidebar', () => {
   })
 })
 
+describe('floating sidebar over Ember', () => {
+  it('shoves Ember along when the panel floats, and Ember is home 3 s after the mouse left', async () => {
+    // The painter's frames read performance.now(), so it has to move with the other fake clocks.
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance']
+    })
+    show()
+    const ember = screen.getByRole('img', { name: /^Ember/ })
+    const mover = ember.parentElement as HTMLElement
+    // jsdom lays nothing out: the column ends at 224 px, as it does in the app.
+    vi.spyOn(panel().firstElementChild as Element, 'getBoundingClientRect').mockReturnValue({
+      right: 224
+    } as DOMRect)
+
+    float()
+    advance(700)
+    expect(mover.style.transform).toContain('translate(')
+
+    moveTo(400)
+    // The panel closes after 220 ms; React sees it between the two.
+    advance(220)
+    advance(3000)
+    expect(mover.style.transform).toBe('')
+  })
+})
+
 describe('floating panel context', () => {
   function Probe(): React.JSX.Element {
     const { phase, edge } = useFloatingPanel()

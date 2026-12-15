@@ -64,7 +64,9 @@ export function createHops(options: {
   })
 
   function wear(): void {
-    const { x, y, r } = body.shown
+    const { y, r } = body.shown
+    // The push is not smoothed: it is added to where the body shows, as it is.
+    const x = body.shown.x + body.shove
     if (x === 0 && y === 0 && r === 0) {
       if (moved) mover.style.transform = ''
       moved = false
