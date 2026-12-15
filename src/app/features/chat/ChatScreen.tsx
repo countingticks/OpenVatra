@@ -16,13 +16,10 @@ import {
 import { ModelButton, WelcomeCard, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
 import {
-  answerState,
   FindBar,
   lastAnswerSeq,
-  selectSched,
   Transcript,
   useLiveAnswer,
-  useReading,
   useRunView,
   type FindBarHandle,
   type RunView
@@ -32,7 +29,6 @@ import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { navigated, routeReplaced, selectRoute, selectSidebarOpen, settingsOpened } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
-import { Ember } from '@app/ui/Ember'
 import { Hint } from '@app/ui/Hint'
 import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
@@ -51,6 +47,7 @@ import { useChatModel } from './useChatModel'
 import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
 import { Greeting } from './Greeting'
+import { LiveEmber } from './LiveEmber'
 import { useFollowEnd } from './useFollowEnd'
 import { useSendSlide } from './useSendSlide'
 
@@ -67,25 +64,7 @@ function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
   )
 }
 
-// The live answer changes every frame: only these two read it, so the transcript does not re-render with it.
-function LiveEmber({
-  activeRun,
-  hasLiveEntry,
-  modelLoading,
-  scale
-}: {
-  activeRun: RunSnapshot | null
-  hasLiveEntry: boolean
-  modelLoading: boolean
-  scale: 2 | 3
-}): React.JSX.Element {
-  const live = useLiveAnswer(activeRun?.id)
-  const sched = useAppSelector(selectSched)
-  const reading = useReading(live?.progress)
-  const { state, ...rest } = answerState({ activeRun, live, hasLiveEntry, sched, modelLoading, reading })
-  return <Ember state={state} progress={'progress' in rest ? rest.progress : undefined} scale={scale} />
-}
-
+// The live answer changes every frame: only LiveEmber and this read it, so the transcript does not re-render with it.
 function LiveContextPopover({
   context,
   activeRun
@@ -125,7 +104,6 @@ function ChatView(): React.JSX.Element {
   const [customOpen, setCustomOpen] = useState(false)
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
-  const hasLiveEntry = view?.entries.some((entry) => entry.kind === 'live') ?? false
   const [startRun] = useStartRunMutation()
   const [stopRun] = useStopRunMutation()
   const [resumeRun] = useResumeRunMutation()
@@ -477,8 +455,8 @@ function ChatView(): React.JSX.Element {
               className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}
             >
               <LiveEmber
-                activeRun={activeRun}
-                hasLiveEntry={hasLiveEntry}
+                chatId={chatId}
+                view={view}
                 modelLoading={loading}
                 scale={chatId === undefined ? 3 : 2}
               />
