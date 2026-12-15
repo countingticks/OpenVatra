@@ -46,4 +46,18 @@ describe('ContextPopover', () => {
       expect(screen.queryByRole('dialog', { name: 'Context usage' })).not.toBeInTheDocument()
     )
   })
+
+  it.each([
+    ['the file context', context, 3],
+    ['no messages yet', { ...context, used: 900 }, 2],
+    ['a full context', { ...context, used: 32768 }, 2]
+  ])('draws the bar with one part per row that has tokens, for %s', async (_case, value, parts) => {
+    renderWithStore(<ContextPopover context={value} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Context: / }))
+    const dialog = await screen.findByRole('dialog', { name: 'Context usage' })
+
+    const bar = within(dialog).getByRole('heading', { level: 2, name: 'Context' }).nextElementSibling
+    expect(bar?.children).toHaveLength(parts)
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3)
+  })
 })
