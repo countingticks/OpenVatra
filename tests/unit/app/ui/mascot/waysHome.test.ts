@@ -1,0 +1,238 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createBody, createRunner, type Body, type Motion } from '@app/ui/mascot/body'
+import { createEffects, type Particles } from '@app/ui/mascot/effects'
+import { cutShort, goHome, wayHome, type Way, type World } from '@app/ui/mascot/waysHome'
+
+const world: World = { left: -40, right: 676, wallLeft: -60, wallRight: 720, ceiling: -500, floor: 250 }
+
+/** What `emit` was asked for, instead of real particles. */
+function fakeParticles(): Particles & { emitted: number } {
+  const fake = {
+    emitted: 0,
+    count: 0,
+    emit() {
+      fake.emitted++
+    },
+    step: vi.fn(),
+    draw: vi.fn(),
+    clear: vi.fn()
+  }
+  return fake
+}
+
+function setup(): { body: Body; emitted: () => number; tools: Parameters<typeof goHome>[2] } {
+  const body = createBody()
+  const particles = fakeParticles()
+  const effects = createEffects({
+    particles,
+    body,
+    unit: () => 3,
+    home: () => ({ x: 0, y: 0 }),
+    random: () => 0.5
+  })
+  return {
+    body,
+    emitted: () => particles.emitted,
+    tools: { body, effects, world, unit: 3, random: () => 0.5 }
+  }
+}
+
+/** Steps the motion in 10 ms until it is over (or 20 s); calls `each` after every step with the time so far. */
+function play(motion: Motion, each: (ms: number) => void = () => {}): number {
+  const runner = createRunner()
+  runner.run(motion)
+  let ms = 0
+  while (runner.busy && ms < 20_000) {
+    runner.step(10)
+    ms += 10
+    each(ms)
+  }
+  return ms
+}
+
+describe('wayHome', () => {
+  it.each<[string, { x: number; y: number; speed: number; outside: boolean }, Way]>([
+    ['near and slow', { x: 30, y: -30, speed: 100, outside: false }, 'near'],
+    ['near and fast', { x: 30, y: -30, speed: 900, outside: false }, 'fall'],
+    ['high above the box', { x: 200, y: -100, speed: 0, outside: false }, 'fall'],
+    ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'leap'],
+    ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'leap'],
+    ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
+    ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'relight']
+  ])('%s', (_name, drop, way) => {
+    expect(wayHome(drop)).toBe(way)
+  })
+})
+
+describe('goHome', () => {
+  it('springs a near drop back, past home and back', () => {
+    const { body, tools } = setup()
+    body.x = 40
+    let at210 = NaN
+
+    const ms = play(goHome('near', { vx: 0, vy: 0 }, tools), (t) => {
+      if (t === 210) at210 = body.x
+    })
+
+    expect(at210).toBeCloseTo(-4.0, 0)
+    expect(ms).toBe(420)
+    expect(body.x).toBe(0)
+  })
+
+  it('falls onto the box and goes home from there', () => {
+    const { body, tools } = setup()
+    body.x = 100
+    body.y = -190
+    let lowest = -Infinity
+
+    play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
+      lowest = Math.max(lowest, body.y)
+    })
+
+    expect(lowest).toBeLessThanOrEqual(0)
+    expect(body.x).toBe(0)
+    expect(body.y).toBe(0)
+  })
+
+  it('falls beside the box to the floor and leaps home', () => {
+    const { body, tools } = setup()
+    body.x = 700
+    body.y = -190
+    let deepest = -Infinity
+
+    play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
+      deepest = Math.max(deepest, body.y)
+    })
+
+    expect(deepest).toBe(250)
+    expect(body.x).toBe(0)
+    expect(body.y).toBe(0)
+  })
+
+  it('bounces off the window side and never passes it', () => {
+    const { body, tools } = setup()
+    body.x = 100
+    body.y = -60
+    let furthest = -Infinity
+
+    play(goHome('fall', { vx: 1500, vy: -700 }, tools), () => {
+      furthest = Math.max(furthest, body.x)
+    })
+
+    expect(furthest).toBe(720)
+  })
+
+  it('leaps over an arc that peaks above the straight line', () => {
+    const { body, tools } = setup()
+    body.x = 200
+    body.y = 200
+    let middle = NaN
+    let start = -1
+
+    play(goHome('leap', { vx: 0, vy: 0 }, tools), (ms) => {
+      // The crouch takes 170 ms; the flight is 680 ms after it.
+      if (body.y !== 200 && start < 0) start = ms
+      if (start >= 0 && ms === start + 330) middle = body.y
+    })
+
+    expect(Math.abs(middle + 40)).toBeLessThanOrEqual(2)
+  })
+
+  it('hops three times from 180 and takes 765 ms', () => {
+    const { body, tools } = setup()
+    body.x = 180
+    let hops = 0
+    let up = false
+
+    // The drop is at rest on the box, so it settles for 120 ms first.
+    const ms = play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
+      if (body.y < -8 && !up) hops++
+      up = body.y < -8
+    })
+
+    expect(hops).toBe(3)
+    expect(ms).toBeGreaterThanOrEqual(895)
+    expect(ms).toBeLessThanOrEqual(905)
+  })
+
+  it('goes out in smoke, lights up at home and is whole at the end', () => {
+    const { body, tools } = setup()
+    body.x = 300
+    body.y = -100
+    body.shown.x = 300
+    body.shown.y = -100
+    const seen = { goneAt480: 0, xAfterWait: NaN, shownAfterWait: NaN, riseAfterWait: NaN }
+
+    play(goHome('relight', { vx: 0, vy: 0 }, tools), (ms) => {
+      if (ms === 480) seen.goneAt480 = body.gone
+      if (ms === 650) {
+        seen.xAfterWait = body.x
+        seen.shownAfterWait = body.shown.x
+        seen.riseAfterWait = body.rise
+      }
+    })
+
+    expect(seen.goneAt480).toBeGreaterThan(1)
+    expect(seen.xAfterWait).toBe(0)
+    expect(seen.shownAfterWait).toBe(0)
+    expect(seen.riseAfterWait).toBeLessThan(1)
+    expect(body.rise).toBe(1)
+    expect(body.gone).toBe(0)
+  })
+
+  it.each<Way>(['near', 'fall', 'leap', 'relight'])('%s ends whole, at home, with the eyes open', (way) => {
+    const { body, tools } = setup()
+    body.x = 200
+    body.y = -80
+    body.r = 5
+
+    play(goHome(way, { vx: 100, vy: 0 }, tools))
+
+    expect(body).toMatchObject({ x: 0, y: 0, r: 0, gone: 0, rise: 1, shut: false, eyes: null })
+  })
+})
+
+describe('cutShort', () => {
+  it('is at home after 260 ms and has its whole face at once', () => {
+    const { body } = setup()
+    body.x = 300
+    body.y = 100
+    body.shut = true
+    body.gone = 0.5
+    body.rise = 0.2
+
+    const motion = cutShort(body)
+    motion.next()
+    expect(body).toMatchObject({ shut: false, gone: 0, rise: 1, eyes: null })
+
+    const ms = play(motion)
+
+    expect(ms).toBeLessThanOrEqual(270)
+    expect(body.x).toBe(0)
+    expect(body.y).toBe(0)
+  })
+})
+
+describe('trail', () => {
+  function trailed(vx: number, steps: number): number {
+    const body = createBody()
+    const particles = fakeParticles()
+    const effects = createEffects({
+      particles,
+      body,
+      unit: () => 3,
+      home: () => ({ x: 0, y: 0 }),
+      random: () => 0.5
+    })
+    for (let i = 0; i < steps; i++) effects.trail(10, vx, 0)
+    return particles.emitted
+  }
+
+  it('emits nothing at 200 px/s', () => {
+    expect(trailed(200, 100)).toBe(0)
+  })
+
+  it('emits about 31 particles in a second at 1000 px/s', () => {
+    expect(Math.abs(trailed(1000, 100) - 31)).toBeLessThanOrEqual(1)
+  })
+})

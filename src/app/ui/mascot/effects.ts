@@ -127,6 +127,10 @@ export interface Effects {
   spark(x: number, y: number, particle?: Partial<Particle>): void
   /** Squashes Ember and raises dust, by the speed it came down with (px/s). */
   land(speed: number): void
+  /** A puff of smoke at a place, px from home. */
+  smoke(x: number, y: number, particle?: Partial<Particle>): void
+  /** What a fast move leaves behind, for a step of `ms` at this speed (px/s). */
+  trail(ms: number, vx: number, vy: number): void
 }
 
 export function createEffects(options: {
@@ -141,6 +145,9 @@ export function createEffects(options: {
   const { particles, body, unit, home } = options
   const random = options.random ?? Math.random
   const rnd = (a: number, b: number): number => a + random() * (b - a)
+
+  // Trail particles owed from earlier steps, so a slow rate still gets its share.
+  let owed = 0
 
   const effects: Effects = {
     spark(x, y, particle = {}) {
@@ -164,8 +171,8 @@ export function createEffects(options: {
       const u = unit()
       const s = u / 3
       // At the feet, which stand 14.5 sprite pixels down, higher by however far Ember is off the ground.
-      const footX = 8 * u
-      const footY = 14.5 * u - body.lift
+      const footX = body.shown.x + 8 * u
+      const footY = body.shown.y + 14.5 * u - body.lift
       const puffs = Math.round(clamp(speed / 70, 2, 15))
       for (let i = 0; i < puffs; i++) {
         const d = side ?? (i % 2 === 0 ? -1 : 1)
@@ -195,6 +202,53 @@ export function createEffects(options: {
     land(speed) {
       body.squash = -clamp(speed / 5200, 0.05, 0.2)
       effects.dust(speed)
+    },
+
+    smoke(x, y, particle = {}) {
+      const at = home()
+      particles.emit({
+        vx: rnd(-16, 16),
+        vy: rnd(-46, -18),
+        drag: 1.4,
+        life: rnd(0.7, 1.3),
+        width: rnd(2.5, 4),
+        grow: rnd(3, 7),
+        inks: ['g', 'q'],
+        alpha: 0.6,
+        ...particle,
+        x: at.x + x,
+        y: at.y + y
+      })
+    },
+
+    trail(ms, vx, vy) {
+      const speed = Math.hypot(vx, vy)
+      if (speed < 230) {
+        owed = 0
+        return
+      }
+      owed += (clamp(speed / 32, 6, 38) * ms) / 1000
+      const u = unit()
+      const falling = vy > 380
+      for (; owed >= 1; owed--) {
+        const x = body.shown.x + 8 * u + rnd(-5, 5) * u
+        const y = body.shown.y - body.lift + 14.5 * u
+        if (falling && random() < 0.4) {
+          effects.spark(x, y, {
+            vx: 0,
+            vy: vy * 0.25,
+            ay: 0,
+            drag: 5,
+            life: rnd(0.18, 0.32),
+            width: 1.4,
+            height: rnd(9, 20),
+            inks: ['g', 'q'],
+            alpha: 0.5
+          })
+        } else {
+          effects.spark(x, y, { vx: vx * 0.22, vy: vy * 0.22 })
+        }
+      }
     }
   }
   return effects
