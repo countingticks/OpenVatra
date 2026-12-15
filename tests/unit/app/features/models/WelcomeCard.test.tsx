@@ -213,7 +213,7 @@ describe('welcome card', () => {
       expect(coreApi.endpoints.listModels.select()(store.getState()).data?.models).toHaveLength(1)
     )
     // Then the page settles on Chat, the welcome card gone.
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'New chat' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument())
     expect(screen.queryByRole('heading', { name: "Let's get you a model" })).not.toBeInTheDocument()
   })
 })

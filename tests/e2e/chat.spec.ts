@@ -162,7 +162,7 @@ test('an answer keeps streaming through a hidden window and a reloaded page', as
   await mainWindow.reload()
 
   // The same chat opens, and its answer arrives whole: what the partial held plus the deltas after it, once each.
-  await expect(mainWindow.getByRole('heading', { level: 1 })).not.toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute('placeholder', 'Reply…')
   const reloaded = mainWindow.getByRole('log', { name: 'Conversation' })
   await expect(reloaded.getByText(answer, { exact: true })).toHaveCount(1, { timeout: 20_000 })
   await expect(reloaded.getByRole('button', { name: 'Copy answer' })).toHaveCount(1)
@@ -180,7 +180,10 @@ test('a chat keeps its model-made title across a restart and opens from the side
   await launch()
 
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1 })).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await row(mainWindow).click()
 
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
@@ -205,7 +208,10 @@ test('Copy puts the answer on the clipboard, and deleting the open chat opens a 
   await mainWindow.getByRole('menuitem', { name: 'Delete' }).click()
   await mainWindow.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
 
-  await expect(heading).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await expect(chats.getByRole('button', { name: `Actions for ${title}` })).toHaveCount(0)
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeFocused()
 })
@@ -265,7 +271,10 @@ test('Thinking off in the model menu reaches the model server with the next mess
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1 })).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await box.fill('first')
   await box.press('Enter')
   await expect(copies).toHaveCount(1, { timeout: 20_000 })
@@ -301,7 +310,10 @@ test('an attached text file reaches the model inside the message', async () => {
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1 })).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await mainWindow
     .locator('input[type="file"]')
     .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha beta') })
@@ -330,7 +342,10 @@ test('an attached PDF reaches the model as its text, read in a worker', async ()
   mainWindow.on('console', collect)
 
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1 })).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await mainWindow.locator('input[type="file"]').setInputFiles({
     name: 'paper.pdf',
     mimeType: 'application/pdf',
@@ -359,7 +374,10 @@ test('an attached picture reaches the model as an image part, scaled and re-enco
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1 })).toHaveText('New chat')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Ask anything…'
+  )
   await mainWindow.locator('input[type="file"]').setInputFiles({
     name: 'photo.png',
     mimeType: 'image/png',

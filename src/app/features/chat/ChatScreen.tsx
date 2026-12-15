@@ -31,6 +31,7 @@ import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Ember } from '@app/ui/Ember'
 import { Hint } from '@app/ui/Hint'
+import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
@@ -46,6 +47,7 @@ import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
 import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
+import { Greeting } from './Greeting'
 import { useFollowEnd } from './useFollowEnd'
 
 // Text fades in under the title row and out above the composer, where Ember sits.
@@ -64,13 +66,15 @@ function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
 // The live answer changes every frame: only these two read it, so the transcript does not re-render with it.
 function LiveEmber({
   activeRun,
-  hasLiveEntry
+  hasLiveEntry,
+  scale
 }: {
   activeRun: RunSnapshot | null
   hasLiveEntry: boolean
+  scale: 2 | 3
 }): React.JSX.Element {
   const live = useLiveAnswer(activeRun?.id)
-  return <Ember state={answerState(activeRun, live, hasLiveEntry)} scale={2} />
+  return <Ember state={answerState(activeRun, live, hasLiveEntry)} scale={scale} />
 }
 
 function LiveContextPopover({
@@ -369,12 +373,16 @@ function ChatView(): React.JSX.Element {
           data-sidebar={sidebarOpen ? 'open' : 'closed'}
           className="flex h-10 shrink-0 items-center pr-40 pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]"
         >
-          <h1 className="truncate text-sm font-medium">
-            {chatId === undefined ? 'New chat' : (chat?.chat.title ?? '')}
-          </h1>
+          {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
+          {chatId !== undefined && <h1 className="truncate text-sm font-medium">{chat?.chat.title ?? ''}</h1>}
         </div>
         <OverlayScroll
-          className="min-h-0 flex-1"
+          // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and
+          // gives way when the box grows.
+          className={cn(
+            'min-h-0',
+            chatId === undefined ? 'invisible shrink grow-0 basis-[calc(42%-40px)]' : 'flex-1'
+          )}
           insetTop={44}
           insetBottom={72}
           viewport={{
@@ -429,8 +437,17 @@ function ChatView(): React.JSX.Element {
         <Announcer key={chatId ?? 'new'} view={view} />
         <div className="px-7 pb-4">
           <div className="relative mx-auto w-full max-w-[720px]">
-            <div className="absolute -top-[30px] left-[18px]">
-              <LiveEmber activeRun={activeRun} hasLiveEntry={hasLiveEntry} />
+            {chatId === undefined && (
+              <div className="absolute inset-x-0 bottom-full mb-[52px]">
+                <Greeting />
+              </div>
+            )}
+            <div className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}>
+              <LiveEmber
+                activeRun={activeRun}
+                hasLiveEntry={hasLiveEntry}
+                scale={chatId === undefined ? 3 : 2}
+              />
             </div>
             <Composer
               ref={composer}

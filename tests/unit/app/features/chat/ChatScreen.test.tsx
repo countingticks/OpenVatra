@@ -307,6 +307,21 @@ describe('ChatScreen', () => {
     expect(await within(conversation()).findByText('hi')).toBeInTheDocument()
   })
 
+  it('keeps the same message box, focused, through the first send', async () => {
+    const { store } = show()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    const before = message()
+    before.focus()
+
+    await type('hi')
+    enter()
+
+    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+    await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+    expect(message()).toBe(before)
+    expect(message()).toHaveFocus()
+  })
+
   it("shows nothing of the first chat while another chat's messages are on their way", async () => {
     const { coreHttp, store } = show({
       open: { transcript: transcript({ seq: 2, items: [input(1, 'first'), answer(2, 'earlier answer')] }) }
@@ -549,17 +564,20 @@ describe('ChatScreen', () => {
     )
 
     await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
   })
 
-  it("shows the chat's title, and New chat without one", async () => {
+  it("shows the chat's title, and a greeting without one", async () => {
     const { store } = show({ open: {} })
     expect(await screen.findByRole('heading', { level: 1, name: 'Quantization formats' })).toBeInTheDocument()
 
     act(() => {
       store.dispatch(navigated({ tab: 'chat' }))
     })
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    // The greeting waits for the chat list, then is the one h1.
+    const greeting = await screen.findByRole('heading', { level: 1 })
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(greeting).not.toHaveTextContent('Quantization formats')
   })
 
   it('marks the title header open or closed with the sidebar, never with an inline padding', async () => {

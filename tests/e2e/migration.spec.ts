@@ -58,7 +58,7 @@ test.describe('a version-1 settings file', () => {
   })
 
   test('an old file left on the Settings tab opens on Chat', async () => {
-    // The tab, not a heading: the chat's "New chat" heading gives way to the welcome card once core lists no chat
+    // The tab, not a heading: the new chat's greeting gives way to the welcome card once core lists no chat
     // model, and the sidebar is closed (inert) here, hence includeHidden.
     await expect(
       mainWindow
