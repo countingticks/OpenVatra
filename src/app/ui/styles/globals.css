@@ -16,7 +16,7 @@
 :root {
   --panel-ease: cubic-bezier(0.2, 0, 0, 1);
   --radius: 0.625rem;
-  /* An opaque stand-in for the old muted/50 card, so the backdrop never shows through a code block. */
+  /* A code block's surface: half way between muted and the background. */
   --code-block: color-mix(in oklch, var(--muted) 50%, var(--background));
   /* Keyboard focus on buttons, rows and tabs: a neutral fill. What has no surface to fill uses the grey --ring. */
   --focus-fill: color-mix(in oklch, var(--accent), var(--foreground) 9%);
@@ -50,11 +50,6 @@
   --ring: oklch(0.442 0.015 285.8); /* #52525B */
   /* Small ember highlights, e.g. the model status dot. Not for text on white. */
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
-  /* Pixel backdrop steps: neutral (no hue), so the motion never pulls the eye. */
-  --backdrop-1: oklch(0.967 0.001 286.4); /* #F4F4F5 */
-  --backdrop-2: oklch(0.944 0.003 286.3); /* #ECECEE */
-  --backdrop-3: oklch(0.92 0.004 286.3); /* #E4E4E7 */
-  --backdrop-4: oklch(0.89 0.005 286.3); /* #DADADE */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -100,11 +95,6 @@
   /* The deep ember is too faint on near-black; the brighter orange keeps focus and highlights visible. */
   --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
-  /* Smaller steps than light: eyes see differences between dark shades more easily. */
-  --backdrop-1: oklch(0.188 0.004 286); /* #131315 */
-  --backdrop-2: oklch(0.202 0.006 285.9); /* #161619 */
-  --backdrop-3: oklch(0.215 0.008 285.7); /* #19191D */
-  --backdrop-4: oklch(0.228 0.008 285.8); /* #1C1C20 */
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -122,21 +112,22 @@
 
 /*
  * Fonts ship with the app (the CSP allows only our own files); src/app/index.ts imports the Fontsource packages.
- * font-sans is Tailwind's default, so Geist applies everywhere; font-serif is for the model's replies.
+ * font-sans is Tailwind's default, so Geist applies everywhere; font-serif is for the greeting on a new chat, no
+ * longer for replies. The weights are lighter than Geist's defaults (design decision, chat-window): every font-* class
+ * uses them.
  */
 @theme {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
   --font-serif: 'Source Serif 4 Variable', Georgia, serif;
+  --font-weight-normal: 370;
+  --font-weight-medium: 460;
+  --font-weight-semibold: 550;
 }
 
 /* Turns the tokens above into Tailwind classes: --color-background → bg-background, text-background... */
 @theme inline {
   --color-brand: var(--brand);
-  --color-backdrop-1: var(--backdrop-1);
-  --color-backdrop-2: var(--backdrop-2);
-  --color-backdrop-3: var(--backdrop-3);
-  --color-backdrop-4: var(--backdrop-4);
   --color-background: var(--background);
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
@@ -205,7 +196,19 @@
     height: 100%;
   }
   body {
-    @apply bg-background text-foreground text-sm antialiased;
+    @apply bg-background text-foreground font-normal text-sm antialiased;
+  }
+  /* Tailwind's bolder would be 700 from 370; strong and headings use the theme's semibold. */
+  b,
+  strong {
+    font-weight: var(--font-weight-semibold);
+  }
+  /* Code keeps its weight inside bold text and headings. Model ids in other mono text follow the app text. */
+  pre,
+  code,
+  kbd,
+  samp {
+    font-weight: 400;
   }
 }
 

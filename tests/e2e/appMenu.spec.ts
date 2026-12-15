@@ -56,6 +56,10 @@ test('File → Quit OpenVatra ends the app, even though closing would only hide 
     .getByRole('menu', { name: 'File' })
     .getByRole('menuitem', { name: /Quit OpenVatra/ })
     .click()
+    // The app can be gone before the click reports back; that is the point of the test. Any other error still fails.
+    .catch((error: Error) => {
+      if (!error.message.includes('has been closed')) throw error
+    })
 
   await expect.poll(() => exited, { timeout: 15_000 }).toBe(true)
 })

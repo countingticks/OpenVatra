@@ -30,7 +30,8 @@ for (const family of ['Geist Variable', 'Geist Mono Variable', 'Source Serif 4 V
 }
 
 test('uses Geist as the interface font', async () => {
-  const fontFamily = await mainWindow.evaluate(() => getComputedStyle(document.body).fontFamily)
+  const style = await mainWindow.evaluate(() => getComputedStyle(document.body))
 
-  expect(fontFamily).toMatch(/^"?Geist Variable"?/)
+  expect(style.fontFamily).toMatch(/^"?Geist Variable"?/)
+  expect(style.fontWeight).toBe('370')
 })

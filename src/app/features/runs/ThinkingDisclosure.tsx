@@ -13,7 +13,7 @@ export function ThinkingDisclosure({
   const [open, setOpen] = useState(false)
   const id = useId()
   return (
-    <div className="mb-3 font-sans">
+    <div className="mb-3">
       <button
         type="button"
         aria-expanded={open}

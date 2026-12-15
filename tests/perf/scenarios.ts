@@ -15,7 +15,7 @@ export interface Scenario {
 export const scenarios: readonly Scenario[] = [
   {
     name: 'idle',
-    isolates: 'Backdrop and Ember alone',
+    isolates: 'Ember alone',
     model: 'fake',
     tokenDelay: '0',
     burnCpu: 0,
@@ -59,7 +59,7 @@ export const scenarios: readonly Scenario[] = [
   },
   {
     name: 'stream-still',
-    isolates: 'Renderer cost without backdrop and Ember',
+    isolates: 'Renderer cost without Ember',
     model: 'fake',
     tokenDelay: '20ms',
     burnCpu: 0,

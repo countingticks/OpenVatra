@@ -16,7 +16,7 @@ const shortElementError = (message: string | null): Error => {
 if (process.env.CHECK_QUIET) configure({ getElementError: shortElementError })
 
 // jsdom can't draw on a canvas: getContext returns null after logging a "Not implemented" error. Return null
-// quietly instead, so components with a canvas (the pixel backdrop) render without noise. Tests that need
+// quietly instead, so components with a canvas (imageFile.ts) render without noise. Tests that need
 // drawing hand in their own fake context.
 if (typeof HTMLCanvasElement !== 'undefined') {
   HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext

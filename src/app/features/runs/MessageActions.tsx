@@ -8,9 +8,5 @@ export function MessageActions({
   className?: string
   children: React.ReactNode
 }): React.JSX.Element {
-  return (
-    <div className={cn('flex items-center gap-0.5 font-sans text-muted-foreground', className)}>
-      {children}
-    </div>
-  )
+  return <div className={cn('flex items-center gap-0.5 text-muted-foreground', className)}>{children}</div>
 }

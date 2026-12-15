@@ -6,14 +6,14 @@ import { siteOf } from './answerText'
 export function SourceList({ search }: { search: WebSearch }): React.JSX.Element | null {
   if (search.failed) {
     return (
-      <p className="mt-3 font-sans text-sm text-muted-foreground">
+      <p className="mt-3 text-sm text-muted-foreground">
         Search failed: {search.failed} Answered without it.
       </p>
     )
   }
   if (search.sources.length === 0) return null
   return (
-    <div className="mt-3 font-sans text-sm">
+    <div className="mt-3 text-sm">
       <p className="font-medium">Sources:</p>
       <ul aria-label="Sources" className="mt-1 list-disc space-y-0.5 pl-5">
         {search.sources.map((source) => {
