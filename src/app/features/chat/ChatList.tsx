@@ -154,7 +154,7 @@ export function ChatList(): React.JSX.Element {
             event.stopPropagation()
             toggleSearch()
           }}
-          className="mx-2 mb-1.5 rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground ring-1 ring-sidebar-border outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="mx-2 mb-1.5 rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground ring-1 ring-sidebar-border outline-none"
         />
       )}
       {isError ? (
