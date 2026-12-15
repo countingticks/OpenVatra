@@ -13,6 +13,7 @@ import type {
 import type { ModelInfo } from '@app/core/types'
 import { ChatScreen } from '@app/features/chat'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
+import { applyMotion } from '@app/ui/motion'
 import { navigated, selectCanGoBack, selectRoute, sidebarToggled } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -307,6 +308,21 @@ describe('ChatScreen', () => {
     expect(await within(conversation()).findByText('hi')).toBeInTheDocument()
   })
 
+  it('keeps the same message box, focused, through the first send', async () => {
+    const { store } = show()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    const before = message()
+    before.focus()
+
+    await type('hi')
+    enter()
+
+    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+    await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+    expect(message()).toBe(before)
+    expect(message()).toHaveFocus()
+  })
+
   it("shows nothing of the first chat while another chat's messages are on their way", async () => {
     const { coreHttp, store } = show({
       open: { transcript: transcript({ seq: 2, items: [input(1, 'first'), answer(2, 'earlier answer')] }) }
@@ -512,7 +528,11 @@ describe('ChatScreen', () => {
     await type('hi')
     enter()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Install a chat model first.')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Install a chat model first.')
+    // On the model button's row, so it never pushes the button down.
+    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: /^Model: tiny,/ }))
+    expect(await showHint(alert)).toHaveTextContent('Install a chat model first.')
     expect(message()).toHaveValue('hi')
     await type('hi!')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -549,17 +569,20 @@ describe('ChatScreen', () => {
     )
 
     await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
   })
 
-  it("shows the chat's title, and New chat without one", async () => {
+  it("shows the chat's title, and a greeting without one", async () => {
     const { store } = show({ open: {} })
     expect(await screen.findByRole('heading', { level: 1, name: 'Quantization formats' })).toBeInTheDocument()
 
     act(() => {
       store.dispatch(navigated({ tab: 'chat' }))
     })
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    // The greeting waits for the chat list, then is the one h1.
+    const greeting = await screen.findByRole('heading', { level: 1 })
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(greeting).not.toHaveTextContent('Quantization formats')
   })
 
   it('marks the title header open or closed with the sidebar, never with an inline padding', async () => {
@@ -1843,5 +1866,164 @@ describe('ChatScreen image warning', () => {
 
     fireEvent.click(within(menu).getByRole('switch', { name: 'Thinking' }))
     await waitFor(() => expect(modelButton()).toHaveAccessibleName('Model: tiny, not loaded. Change model'))
+  })
+})
+
+describe('ChatScreen sending', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  })
+
+  afterEach(() => {
+    endFakeFrames()
+    vi.restoreAllMocks()
+  })
+
+  describe('sending from a new chat', () => {
+    const animate = vi.fn(() => ({ onfinish: null, oncancel: null, finished: Promise.resolve() }))
+    const dockSlides = (): unknown[][] =>
+      animate.mock.calls.filter((call) => {
+        const [frames] = call as unknown as [{ transform?: string }[]]
+        return frames[0]?.transform?.startsWith('translateY')
+      })
+
+    beforeEach(() => {
+      animate.mockClear()
+      Object.defineProperty(Element.prototype, 'animate', {
+        value: animate,
+        configurable: true,
+        writable: true
+      })
+      // The row that holds the message box sits in the middle of a new chat and at the bottom of an open one.
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const field = this.querySelector('textarea')
+        const top = field === null ? 0 : field.getAttribute('placeholder') === 'Ask anything…' ? 235 : 435
+        return new DOMRect(0, top, 100, 20)
+      })
+      applyMotion(false)
+    })
+
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate')
+    })
+
+    async function sendFirst(): Promise<void> {
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      await type('hi')
+      enter()
+    }
+
+    it('animates the box from where it was, once', async () => {
+      const { store } = show()
+
+      await sendFirst()
+
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(1)
+      expect((dockSlides()[0][0] as { transform: string }[])[0].transform).toBe('translateY(-200px)')
+    })
+
+    it('does not animate when core refuses the send', async () => {
+      const { coreHttp } = show()
+      coreHttp.respond('POST', '/api/runs', () => ({
+        status: 409,
+        body: { error: 'no_chat_model', message: 'Install a chat model first.' }
+      }))
+
+      await sendFirst()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Install a chat model first.')
+      expect(message()).toHaveAttribute('placeholder', 'Ask anything…')
+      expect(dockSlides()).toHaveLength(0)
+    })
+
+    it('does not animate when a saved chat is opened from a new one', async () => {
+      const { store } = show({ open: {} })
+      await screen.findByRole('heading', { level: 1, name: 'Quantization formats' })
+      act(() => {
+        store.dispatch(navigated({ tab: 'chat' }))
+      })
+      await screen.findByRole('heading', { level: 1 })
+
+      act(() => {
+        store.dispatch(navigated({ tab: 'chat', chatId: 'c1' }))
+      })
+
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(0)
+    })
+
+    it('does not animate with animations off', async () => {
+      applyMotion(true)
+      const { store } = show()
+
+      await sendFirst()
+
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+      await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
+      expect(dockSlides()).toHaveLength(0)
+    })
+  })
+
+  describe('rising bubbles', () => {
+    const rises = (text: string): boolean =>
+      (within(conversation()).getByText(text).closest('.flex-col') as HTMLElement).classList.contains(
+        'animate-in'
+      )
+    const earlier = (): Transcript =>
+      transcript({ seq: 3, items: [input(1, 'old'), answer(2, 'old answer')], runs: [run()] })
+
+    it('lifts the message sent in an open chat, not the ones before it', async () => {
+      const { push } = show({ open: { transcript: earlier() } })
+      await within(conversation()).findByText('old answer')
+
+      await type('next')
+      enter()
+      await waitFor(() => expect(message()).toHaveValue(''))
+      await push(event('input.received', 4, { chatId: 'c1', requestId: 'x', text: 'next' }))
+
+      expect(await within(conversation()).findByText('next')).toBeInTheDocument()
+      expect(rises('next')).toBe(true)
+      expect(rises('old')).toBe(false)
+    })
+
+    it('lifts the first message of a new chat', async () => {
+      const { store, push } = show()
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      await type('hello')
+      enter()
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+
+      await push(event('input.received', 2, { chatId: 'c1', requestId: 'x', text: 'hello' }))
+
+      expect(await within(conversation()).findByText('hello')).toBeInTheDocument()
+      expect(rises('hello')).toBe(true)
+    })
+
+    it('stops lifting once the answer is regenerated', async () => {
+      const { push } = show({ open: { transcript: earlier() } })
+      await within(conversation()).findByText('old answer')
+      await type('next')
+      enter()
+      await waitFor(() => expect(message()).toHaveValue(''))
+      await push(
+        event('run.queued', 4, { chatId: 'c1', profile: 'chat', model: 'tiny' }, 'run:r2'),
+        event('input.received', 5, { chatId: 'c1', requestId: 'x', text: 'next' }, 'run:r2'),
+        event(
+          'message.completed',
+          6,
+          { chatId: 'c1', parts: [{ kind: 'text', text: 'new answer' }], stats, partial: false },
+          'run:r2'
+        ),
+        event('run.finished', 7, { chatId: 'c1', state: 'done' }, 'run:r2')
+      )
+      await within(conversation()).findByText('new answer')
+      expect(rises('next')).toBe(true)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Regenerate answer' }))
+
+      expect(rises('next')).toBe(false)
+    })
   })
 })

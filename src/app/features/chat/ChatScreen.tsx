@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
 import {
   useBranchChatMutation,
@@ -31,6 +32,7 @@ import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Ember } from '@app/ui/Ember'
 import { Hint } from '@app/ui/Hint'
+import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
@@ -46,7 +48,9 @@ import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
 import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
+import { Greeting } from './Greeting'
 import { useFollowEnd } from './useFollowEnd'
+import { useSendSlide } from './useSendSlide'
 
 // Text fades in under the title row and out above the composer, where Ember sits.
 const fade =
@@ -64,13 +68,15 @@ function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
 // The live answer changes every frame: only these two read it, so the transcript does not re-render with it.
 function LiveEmber({
   activeRun,
-  hasLiveEntry
+  hasLiveEntry,
+  scale
 }: {
   activeRun: RunSnapshot | null
   hasLiveEntry: boolean
+  scale: 2 | 3
 }): React.JSX.Element {
   const live = useLiveAnswer(activeRun?.id)
-  return <Ember state={answerState(activeRun, live, hasLiveEntry)} scale={2} />
+  return <Ember state={answerState(activeRun, live, hasLiveEntry)} scale={scale} />
 }
 
 function LiveContextPopover({
@@ -125,6 +131,7 @@ function ChatView(): React.JSX.Element {
   const [dropping, setDropping] = useState(false)
   const { storage } = usePlatform()
   const { showLatest, jumpToLatest } = useFollowEnd(scroller, chatId)
+  const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
 
   // Find belongs to the chat it was opened in: another chat closes it (focus stays where the switch put it).
   const [find, setFind] = useState<{ chatId: string | undefined } | null>(null)
@@ -133,6 +140,9 @@ function ChatView(): React.JSX.Element {
     setFind(null)
     setReveal(null)
   }
+  // Inputs after this seq were sent from this box just now: their bubbles rise in. Only for the chat they were sent in.
+  const [sent, setSent] = useState<{ chatId: string | undefined; after: number } | null>(null)
+  if (sent !== null && sent.chatId !== chatId) setSent(null)
   const findBar = useRef<FindBarHandle>(null)
   const beforeFind = useRef<Element | null>(null)
   const findOpen = find !== null
@@ -179,6 +189,8 @@ function ChatView(): React.JSX.Element {
   ): Promise<void> {
     // A new chat carries the options it was given; a saved chat's are core's.
     const options = chatId ? null : parseChatOptions(storage.get(newChatOptionsKey))
+    // Before the request: the message's event can arrive before core's answer.
+    setSent(chatId === undefined ? { chatId, after: 0 } : view === null ? null : { chatId, after: view.seq })
     const ref = await startRun({
       // A new chat names the model it shows, so what is shown is what answers.
       startRun: {
@@ -189,9 +201,21 @@ function ChatView(): React.JSX.Element {
         ...(quotes.length > 0 ? { quotes } : {}),
         ...(attachments.length > 0 ? { attachments } : {})
       }
-    }).unwrap()
+    })
+      .unwrap()
+      .catch((error: unknown) => {
+        setSent(null)
+        throw error
+      })
     if (!chatId) storage.set(newChatOptionsKey, null)
-    if (chatId === undefined) dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+    if (chatId === undefined) {
+      startSlide()
+      // Together, so no render sees the new chat with the old mark (which would clear it).
+      flushSync(() => {
+        setSent({ chatId: ref.chatId, after: 0 })
+        dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
+      })
+    }
   }
 
   function stop(): void {
@@ -203,6 +227,7 @@ function ChatView(): React.JSX.Element {
 
   function regenerate(): void {
     if (chatId === undefined) return
+    setSent(null)
     startRun({ startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last' } })
       .unwrap()
       .catch((error: unknown) => console.error('Could not regenerate the answer', error))
@@ -210,6 +235,7 @@ function ChatView(): React.JSX.Element {
 
   async function edit(runId: string, text: string, quotes: Quote[], attachments: string[]): Promise<void> {
     if (chatId === undefined) return
+    setSent(null)
     try {
       await startRun({
         startRun: {
@@ -369,12 +395,16 @@ function ChatView(): React.JSX.Element {
           data-sidebar={sidebarOpen ? 'open' : 'closed'}
           className="flex h-10 shrink-0 items-center pr-40 pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]"
         >
-          <h1 className="truncate text-sm font-medium">
-            {chatId === undefined ? 'New chat' : (chat?.chat.title ?? '')}
-          </h1>
+          {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
+          {chatId !== undefined && <h1 className="truncate text-sm font-medium">{chat?.chat.title ?? ''}</h1>}
         </div>
         <OverlayScroll
-          className="min-h-0 flex-1"
+          // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and
+          // gives way when the box grows.
+          className={cn(
+            'min-h-0',
+            chatId === undefined ? 'invisible shrink grow-0 basis-[calc(42%-40px)]' : 'flex-1'
+          )}
           insetTop={44}
           insetBottom={72}
           viewport={{
@@ -409,6 +439,7 @@ function ChatView(): React.JSX.Element {
                 key={chatId ?? 'new'}
                 scroller={scroller}
                 reveal={reveal}
+                risingAfter={sent?.after ?? null}
                 view={view}
                 model={model ?? ''}
                 modelLoading={loading}
@@ -427,10 +458,22 @@ function ChatView(): React.JSX.Element {
         </OverlayScroll>
         <CustomStyleDialog chatId={chatId} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
-        <div className="px-7 pb-4">
+        <div ref={dock} className="px-7 pb-4">
           <div className="relative mx-auto w-full max-w-[720px]">
-            <div className="absolute -top-[30px] left-[18px]">
-              <LiveEmber activeRun={activeRun} hasLiveEntry={hasLiveEntry} />
+            {chatId === undefined && (
+              <div className="absolute inset-x-0 bottom-full mb-[52px]">
+                <Greeting ref={greeting} />
+              </div>
+            )}
+            <div
+              ref={ember}
+              className={cn('absolute left-[18px]', chatId === undefined ? '-top-[45px]' : '-top-[30px]')}
+            >
+              <LiveEmber
+                activeRun={activeRun}
+                hasLiveEntry={hasLiveEntry}
+                scale={chatId === undefined ? 3 : 2}
+              />
             </div>
             <Composer
               ref={composer}

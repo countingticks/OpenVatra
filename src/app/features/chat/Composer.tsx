@@ -409,12 +409,17 @@ export function Composer({
           )}
         </div>
       </div>
-      {shown.status === 'failed' && (
-        <p role="alert" className="px-1.5 text-sm text-destructive">
-          {shown.message}
-        </p>
-      )}
-      {footer}
+      {/* An error shares the footer's row, so it never moves the model button; a long one is cut, whole in its hint. */}
+      <div className="flex items-center gap-2">
+        {shown.status === 'failed' && (
+          <Hint label={shown.message}>
+            <p role="alert" className="min-w-0 truncate pl-2 text-xs text-destructive">
+              {shown.message}
+            </p>
+          </Hint>
+        )}
+        <div className="ml-auto shrink-0">{footer}</div>
+      </div>
     </div>
   )
 }

@@ -29,7 +29,7 @@ describe('Shell', () => {
     renderWithStore(<Shell />)
 
     expect(tabButton('Chat')).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
   })
 

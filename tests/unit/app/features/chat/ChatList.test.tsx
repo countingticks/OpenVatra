@@ -203,7 +203,7 @@ describe('ChatList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
 
     expect(routePath(selectRoute(store.getState()))).toBe('chat')
-    expect(screen.getByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
   })
 
   it('hints Search chats and New chat without a native title', async () => {
