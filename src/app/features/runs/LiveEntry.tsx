@@ -37,7 +37,9 @@ export function LiveEntry({
     const searching = live?.search && !live.searched ? searchProgressLine(live.search) : null
     const status =
       line !== null || searching !== null ? (
-        <p className="text-sm text-muted-foreground">{line ?? searching}</p>
+        <p className="text-sm text-muted-foreground">
+          <span className="sweep">{line ?? searching}</span>
+        </p>
       ) : live?.progress ? (
         <PromptProgress progress={live.progress} />
       ) : null

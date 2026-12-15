@@ -25,7 +25,9 @@ export function AnswerBlock({
 }): React.JSX.Element {
   return (
     <div className="group text-[15px] leading-[1.65]">
-      {reasoning !== '' && <ThinkingDisclosure label={thinkingLabel} reasoning={reasoning} />}
+      {reasoning !== '' && (
+        <ThinkingDisclosure label={thinkingLabel} reasoning={reasoning} live={live && text === ''} />
+      )}
       {text !== '' &&
         (quotable ? (
           <div data-quote data-find>

@@ -5,10 +5,13 @@ import { cn } from '@app/lib/utils'
 /** An answer's reasoning behind a button, collapsed until asked for. */
 export function ThinkingDisclosure({
   label,
-  reasoning
+  reasoning,
+  live = false
 }: {
   label: string
   reasoning: string
+  /** The model is thinking now: light sweeps over the label. */
+  live?: boolean
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const id = useId()
@@ -22,7 +25,7 @@ export function ThinkingDisclosure({
         className="inline-flex items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
       >
         <ChevronRight aria-hidden className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
-        {label}
+        <span className={cn(live && 'sweep')}>{label}</span>
       </button>
       {open && (
         <div
