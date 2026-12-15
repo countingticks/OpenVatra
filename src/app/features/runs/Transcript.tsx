@@ -111,7 +111,7 @@ export function Transcript({
               'flex flex-col items-end gap-1',
               risingAfter != null &&
                 entry.seq > risingAfter &&
-                'animate-in fade-in slide-in-from-bottom-2.5 duration-260 ease-(--panel-ease)'
+                'animate-in fade-in slide-in-from-bottom-[10px] duration-260 ease-(--panel-ease)'
             )}
           >
             {entry.attachments.length > 0 && (
