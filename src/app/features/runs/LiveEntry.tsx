@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import type { RunSnapshot } from '@app/core/generated'
 import { useAppSelector } from '@app/store/hooks'
 import { AnswerBlock } from './AnswerBlock'
 import { PromptProgress } from './PromptProgress'
-import { searchProgressLine, thoughtLabel, sourceUrls } from './answerText'
+import { joined, searchProgressLine, thoughtLabel, sourceUrls } from './answerText'
 import { selectSched } from './liveSlice'
-import { waitingLine } from './runView'
+import { waitingLine, type LiveAnswer, type RunView, type TranscriptEntry } from './runView'
 import { useEvenText } from './useEvenText'
 import { useLiveAnswer } from './useLiveAnswer'
 
@@ -15,16 +14,24 @@ import { useLiveAnswer } from './useLiveAnswer'
  */
 export function LiveEntry({
   runId,
-  activeRun,
+  view,
   model,
-  modelLoading
+  modelLoading,
+  final
 }: {
   runId: string
-  activeRun: RunSnapshot | null
+  view: RunView
   model: string
   modelLoading: boolean
+  /** The finished answer, while its last words still come out. */
+  final?: Extract<TranscriptEntry, { kind: 'answer' }>
 }): React.JSX.Element | null {
-  const live = useLiveAnswer(runId)
+  const current = useLiveAnswer(runId)
+  // The store drops the live answer a moment before the view brings the finished one. Until then the last one stays:
+  // without it the words would leave the page and come back, and their fades would start over.
+  const [last, setLast] = useState<{ live: LiveAnswer | undefined; view: RunView }>({ live: current, view })
+  if (current !== undefined && (current !== last.live || view !== last.view)) setLast({ live: current, view })
+  const live = current ?? (last.view === view ? last.live : undefined)
   const sched = useAppSelector(selectSched)
   // Fixed at the first frame with text, so the label stops counting once the model starts answering.
   const [thoughtMs, setThoughtMs] = useState<number | null>(null)
@@ -32,11 +39,23 @@ export function LiveEntry({
     const { reasoningAt } = live
     setThoughtMs(() => Date.now() - reasoningAt)
   }
+  const text = final ? joined(final.parts, 'text') : (live?.text ?? '')
+  const paced = useEvenText(text, final !== undefined)
 
-  const paced = useEvenText(live?.text ?? '', false)
-
+  if (final) {
+    return (
+      <AnswerBlock
+        links={final.search ? sourceUrls(final.search) : undefined}
+        text={paced.text}
+        fresh={paced.fresh}
+        live
+        reasoning={joined(final.parts, 'reasoning')}
+        thinkingLabel={thoughtLabel(thoughtMs === null ? final.stats?.reasoningMs : Math.max(1, thoughtMs))}
+      />
+    )
+  }
   if (live === undefined || (live.text === '' && live.reasoning === '')) {
-    const line = waitingLine({ activeRun, live, sched, model, modelLoading })
+    const line = waitingLine({ activeRun: view.activeRun, live, sched, model, modelLoading })
     const searching = live?.search && !live.searched ? searchProgressLine(live.search) : null
     const status =
       line !== null || searching !== null ? (

@@ -8,7 +8,7 @@ import { AnswerActions } from './AnswerActions'
 import { AnswerBlock } from './AnswerBlock'
 import { AttachmentPreview } from './AttachmentPreview'
 import { FileChip } from './FileChip'
-import { thoughtLabel, sourceUrls } from './answerText'
+import { joined, thoughtLabel, sourceUrls } from './answerText'
 import { InputEditor } from './InputEditor'
 import { LiveEntry } from './LiveEntry'
 import { CopyButton } from '@app/ui/CopyButton'
@@ -20,6 +20,7 @@ import { firstInputs, messagesAfter, type RunView, type TranscriptEntry } from '
 import { SourceList } from './SourceList'
 import { SummaryLine } from './SummaryLine'
 import { batchStart } from './transcriptWindow'
+import { useHeldAnswer } from './useHeldAnswer'
 
 // Failures the model settings can fix (decision 20).
 const settingsFixes = new Set(['model_not_found', 'model_load_failed', 'context_too_small'])
@@ -55,12 +56,6 @@ interface TranscriptProps {
 /** How far above the view the first rendered entry may be before the batch before it mounts. */
 const preload = '1200px 0px 0px 0px'
 
-const joined = (entry: Extract<TranscriptEntry, { kind: 'answer' }>, kind: 'text' | 'reasoning'): string =>
-  entry.parts
-    .filter((part) => part.kind === kind)
-    .map((part) => part.text)
-    .join('')
-
 /** A chat's conversation: the user's bubbles, the answers, the live answer and the notices, in reading order. */
 export function Transcript({
   view,
@@ -79,7 +74,9 @@ export function Transcript({
 }: TranscriptProps): React.JSX.Element {
   const [editing, setEditing] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<Attachment | null>(null)
-  const { start, sentinel } = useWindow(view.entries, scroller, reveal ?? null)
+  // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
+  const entries = useHeldAnswer(view.entries)
+  const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
   // Only the last turn can be regenerated, and nothing is redone while a run is at work.
   // A summary, the "summarising" line and a compact run's notice are not turns.
   const last = view.entries.findLast(
@@ -186,8 +183,8 @@ export function Transcript({
       case 'answer':
         return (
           <AnswerBlock
-            text={joined(entry, 'text')}
-            reasoning={joined(entry, 'reasoning')}
+            text={joined(entry.parts, 'text')}
+            reasoning={joined(entry.parts, 'reasoning')}
             thinkingLabel={thoughtLabel(entry.stats?.reasoningMs)}
             quotable
             links={entry.search ? sourceUrls(entry.search) : undefined}
@@ -236,9 +233,10 @@ export function Transcript({
         return (
           <LiveEntry
             runId={entry.runId}
-            activeRun={view.activeRun}
+            view={view}
             model={model}
             modelLoading={modelLoading}
+            final={entry.final}
           />
         )
       case 'notice':
@@ -273,7 +271,7 @@ export function Transcript({
       {start > 0 && <div ref={sentinel} aria-hidden />}
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
         {start === 0 && header}
-        {view.entries.slice(start).map((entry) => (
+        {entries.slice(start).map((entry) => (
           // Off-screen turns skip layout and paint: the sidebar's slide and window resizes change the column's
           // width every frame, which would otherwise re-wrap and repaint the whole chat. `auto` keeps each turn's
           // last measured height, so the scroll height stays put.
