@@ -8,6 +8,7 @@ import {
   nextBlinkTick,
   parseAnimation,
   playLength,
+  stillTick,
   toRuns,
   type Frame
 } from '@app/ui/mascot/animation'
@@ -98,6 +99,16 @@ describe('toRuns', () => {
       { x: 0, y: 0, width: 2, color: '#111111' },
       { x: 2, y: 0, width: 1, color: '#222222' }
     ])
+  })
+})
+
+describe('stillTick', () => {
+  it.each([
+    ['error', 10],
+    ['idle', 0],
+    ['success', 0]
+  ] as const)('%s stands for itself at tick %i', (state, tick) => {
+    expect(stillTick(loadAnimation(state))).toBe(tick)
   })
 })
 

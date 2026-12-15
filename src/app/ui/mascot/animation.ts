@@ -168,6 +168,11 @@ export function playLength(animation: Animation): number {
   return animation.loop.length > 0 ? Infinity : animation.intro.length
 }
 
+/** The tick whose frame stands for the whole animation when nothing may move. */
+export function stillTick(animation: Animation): number {
+  return animation.loop.length > 0 ? animation.intro.length : 0
+}
+
 export interface PixelRun {
   x: number
   y: number
