@@ -112,12 +112,17 @@
 
 /*
  * Fonts ship with the app (the CSP allows only our own files); src/app/index.ts imports the Fontsource packages.
- * font-sans is Tailwind's default, so Geist applies everywhere; font-serif is for the model's replies.
+ * font-sans is Tailwind's default, so Geist applies everywhere; font-serif is for the greeting on a new chat, no
+ * longer for replies. The weights are lighter than Geist's defaults (design decision, chat-window): every font-* class
+ * uses them.
  */
 @theme {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
   --font-serif: 'Source Serif 4 Variable', Georgia, serif;
+  --font-weight-normal: 370;
+  --font-weight-medium: 460;
+  --font-weight-semibold: 550;
 }
 
 /* Turns the tokens above into Tailwind classes: --color-background → bg-background, text-background... */
@@ -191,7 +196,19 @@
     height: 100%;
   }
   body {
-    @apply bg-background text-foreground text-sm antialiased;
+    @apply bg-background text-foreground font-normal text-sm antialiased;
+  }
+  /* Tailwind's bolder would be 700 from 370; strong and headings use the theme's semibold. */
+  b,
+  strong {
+    font-weight: var(--font-weight-semibold);
+  }
+  /* Code keeps its weight inside bold text and headings. Model ids in other mono text follow the app text. */
+  pre,
+  code,
+  kbd,
+  samp {
+    font-weight: 400;
   }
 }
 
