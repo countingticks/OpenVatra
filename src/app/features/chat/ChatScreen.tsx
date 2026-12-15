@@ -19,8 +19,10 @@ import {
   answerState,
   FindBar,
   lastAnswerSeq,
+  selectSched,
   Transcript,
   useLiveAnswer,
+  useReading,
   useRunView,
   type FindBarHandle,
   type RunView
@@ -69,14 +71,19 @@ function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
 function LiveEmber({
   activeRun,
   hasLiveEntry,
+  modelLoading,
   scale
 }: {
   activeRun: RunSnapshot | null
   hasLiveEntry: boolean
+  modelLoading: boolean
   scale: 2 | 3
 }): React.JSX.Element {
   const live = useLiveAnswer(activeRun?.id)
-  return <Ember state={answerState(activeRun, live, hasLiveEntry)} scale={scale} />
+  const sched = useAppSelector(selectSched)
+  const reading = useReading(live?.progress)
+  const { state, ...rest } = answerState({ activeRun, live, hasLiveEntry, sched, modelLoading, reading })
+  return <Ember state={state} progress={'progress' in rest ? rest.progress : undefined} scale={scale} />
 }
 
 function LiveContextPopover({
@@ -472,6 +479,7 @@ function ChatView(): React.JSX.Element {
               <LiveEmber
                 activeRun={activeRun}
                 hasLiveEntry={hasLiveEntry}
+                modelLoading={loading}
                 scale={chatId === undefined ? 3 : 2}
               />
             </div>

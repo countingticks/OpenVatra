@@ -1,4 +1,5 @@
 export {
+  answerEnd,
   answerState,
   applyRunEvent,
   chatIdOf,
@@ -22,4 +23,5 @@ export { selectSched } from './liveSlice'
 export { Transcript } from './Transcript'
 export { registerRuns } from './sync'
 export { useLiveAnswer } from './useLiveAnswer'
+export { useReading } from './useReading'
 export { useRunView, type RunViewState } from './useRunView'
