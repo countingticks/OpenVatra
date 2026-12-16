@@ -11,23 +11,10 @@ import {
 } from '@app/core/generated'
 import { failureReason } from './modelText'
 import { useSetup } from './useSetup'
+import { downloadName } from './downloadName'
 import type { DownloadItem } from '@app/core/types'
-import type { CatalogView } from './catalogView'
 
 const shown = new Set<DownloadItem['state']>(['queued', 'downloading', 'verifying', 'paused', 'error'])
-
-/** A catalog name, `repo · quant` for a Hugging Face id (`hf:<repo>:<quant>`), else what the queue calls it. */
-function displayName(item: DownloadItem, catalog: CatalogView | null): string {
-  const entry = catalog?.entries.find((candidate) => candidate.id === item.id)
-  if (entry) return entry.name
-  if (item.id.startsWith('hf:')) {
-    const last = item.id.lastIndexOf(':')
-    const repo = item.id.slice(3, last)
-    const quant = item.id.slice(last + 1)
-    if (last > 2 && repo && quant) return `${repo} · ${quant}`
-  }
-  return item.name || item.id
-}
 
 function DownloadRow({ item, name }: { item: DownloadItem; name: string }): React.JSX.Element {
   const [problem, setProblem] = useState<string | null>(null)
@@ -114,7 +101,7 @@ export function DownloadingGroup(): React.JSX.Element | null {
     <SettingGroup title="Downloading">
       <ul>
         {items.map((item) => (
-          <DownloadRow key={item.id} item={item} name={displayName(item, catalog)} />
+          <DownloadRow key={item.id} item={item} name={downloadName(item, catalog)} />
         ))}
       </ul>
     </SettingGroup>

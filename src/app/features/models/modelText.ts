@@ -100,3 +100,10 @@ export function failureReason(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
 }
+
+/** core's error code from a failed call ("not_enough_space"); null when core didn't answer with one. */
+export function failureCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null || !('status' in error)) return null
+  const { status, data } = error as { status: unknown; data?: { error?: unknown } }
+  return typeof status === 'number' && typeof data?.error === 'string' ? data.error : null
+}

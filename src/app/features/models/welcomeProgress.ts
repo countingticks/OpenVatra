@@ -1,7 +1,7 @@
 import type { DownloadItem } from '@app/core/types'
 
 /**
- * The Welcome card's one progress for the model and the engine downloaded before it. undefined until the model
+ * The welcome page's one progress for the model and the engine downloaded before it. undefined until the model
  * is queued.
  */
 export function welcomeProgress(

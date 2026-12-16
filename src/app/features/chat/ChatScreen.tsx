@@ -13,7 +13,7 @@ import {
   type Quote,
   type RunSnapshot
 } from '@app/core/generated'
-import { ModelButton, WelcomeCard, useHeldWelcome, useModels } from '@app/features/models'
+import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
 import {
   FindBar,
@@ -79,20 +79,29 @@ function LiveContextPopover({
   )
 }
 
-/** The Chat tab: one chat's transcript and its message box. The welcome card replaces it while no chat model is installed. */
+/** The Chat tab: one chat's transcript and its message box. The welcome page replaces it while no chat model is installed. */
 export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
-  const welcome = useHeldWelcome(showWelcome)
-  if (!welcome) return <ChatView />
-  return (
-    <div className="flex h-full items-center justify-center p-8">
-      <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))} />
-    </div>
-  )
+  const { shown, finished } = useHeldWelcome(showWelcome)
+  // The chat that takes the page's place fades its greeting and message box in; one that was there from the start doesn't.
+  const [wasShown, setWasShown] = useState(shown)
+  const [afterWelcome, setAfterWelcome] = useState(false)
+  if (shown !== wasShown) {
+    setWasShown(shown)
+    setAfterWelcome(!shown)
+  }
+  if (shown)
+    return (
+      <WelcomePage
+        finished={finished}
+        onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))}
+      />
+    )
+  return <ChatView afterWelcome={afterWelcome} />
 }
 
 /** The open chat (or a new one). Its own component, so the conversation's scroll hooks mount with their element. */
-function ChatView(): React.JSX.Element {
+function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
   const route = useAppSelector(selectRoute)
   const sidebarOpen = useAppSelector(selectSidebarOpen)
@@ -113,6 +122,10 @@ function ChatView(): React.JSX.Element {
   const [rewindChat] = useRewindChatMutation()
   const [branchChat] = useBranchChatMutation()
   const composer = useRef<ComposerHandle>(null)
+  // The first new chat after the welcome page fades in once; opening a chat ends it, so later new chats don't.
+  const [fading, setFading] = useState(afterWelcome)
+  if (fading && chatId !== undefined) setFading(false)
+  const fadeIn = fading ? 'animate-in duration-150 fade-in-0' : undefined
   // Ember's dust and sparks, painted on one canvas over the chat.
   const [particles] = useState(createParticles)
   const dustCanvas = useRef<HTMLCanvasElement>(null)
@@ -463,7 +476,7 @@ function ChatView(): React.JSX.Element {
         <div ref={dock} className="px-7 pb-4">
           <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
-              <div className="absolute inset-x-0 bottom-full mb-[52px]">
+              <div className={cn('absolute inset-x-0 bottom-full mb-[52px]', fadeIn)}>
                 <Greeting ref={greeting} />
               </div>
             )}
@@ -485,60 +498,63 @@ function ChatView(): React.JSX.Element {
                 roam={chatId === undefined ? roam : undefined}
               />
             </div>
-            <Composer
-              ref={composer}
-              chatId={chatId}
-              answering={answering}
-              imageWarning={imageWarning}
-              onSend={send}
-              onStop={stop}
-              menuItems={<WebSearchItem chatId={chatId} />}
-              commands={
-                chatId !== undefined && view !== null
-                  ? [
-                      {
-                        name: 'compact',
-                        description: compactDescription(compactState(view)),
-                        hint: '[focus]',
-                        disabled: compactReason(compactState(view)),
-                        checkArgs: (args) =>
-                          Array.from(args.trim()).length > 1000 ? 'Focus is too long' : null,
-                        run: (args) => compact(args)
-                      },
-                      {
-                        name: 'branch',
-                        description: 'Continue in a new chat from the last answer',
-                        disabled: lastAnswerSeq(view) === null ? 'No answer to branch from yet' : null,
-                        checkArgs: (args) => (args.trim() !== '' ? 'Takes no text' : null),
-                        run: () => {
-                          const seq = lastAnswerSeq(view)
-                          if (seq !== null) void branch(seq)
+            <div className={fadeIn}>
+              <Composer
+                yieldFocus={afterWelcome}
+                ref={composer}
+                chatId={chatId}
+                answering={answering}
+                imageWarning={imageWarning}
+                onSend={send}
+                onStop={stop}
+                menuItems={<WebSearchItem chatId={chatId} />}
+                commands={
+                  chatId !== undefined && view !== null
+                    ? [
+                        {
+                          name: 'compact',
+                          description: compactDescription(compactState(view)),
+                          hint: '[focus]',
+                          disabled: compactReason(compactState(view)),
+                          checkArgs: (args) =>
+                            Array.from(args.trim()).length > 1000 ? 'Focus is too long' : null,
+                          run: (args) => compact(args)
+                        },
+                        {
+                          name: 'branch',
+                          description: 'Continue in a new chat from the last answer',
+                          disabled: lastAnswerSeq(view) === null ? 'No answer to branch from yet' : null,
+                          checkArgs: (args) => (args.trim() !== '' ? 'Takes no text' : null),
+                          run: () => {
+                            const seq = lastAnswerSeq(view)
+                            if (seq !== null) void branch(seq)
+                          }
                         }
-                      }
-                    ]
-                  : undefined
-              }
-              footer={
-                <div className="flex items-center justify-end gap-1 px-1.5">
-                  <ModelButton
-                    model={model}
-                    onPick={pick}
-                    effort={modelEffort === null ? undefined : effortLabels[modelEffort]}
-                    options={(close) => (
-                      <AnswerOptions
-                        chatId={chatId}
-                        model={model}
-                        onCustom={() => {
-                          close()
-                          setCustomOpen(true)
-                        }}
-                      />
-                    )}
-                  />
-                  <LiveContextPopover context={context} activeRun={activeRun} />
-                </div>
-              }
-            />
+                      ]
+                    : undefined
+                }
+                footer={
+                  <div className="flex items-center justify-end gap-1 px-1.5">
+                    <ModelButton
+                      model={model}
+                      onPick={pick}
+                      effort={modelEffort === null ? undefined : effortLabels[modelEffort]}
+                      options={(close) => (
+                        <AnswerOptions
+                          chatId={chatId}
+                          model={model}
+                          onCustom={() => {
+                            close()
+                            setCustomOpen(true)
+                          }}
+                        />
+                      )}
+                    />
+                    <LiveContextPopover context={context} activeRun={activeRun} />
+                  </div>
+                }
+              />
+            </div>
           </div>
         </div>
       </div>

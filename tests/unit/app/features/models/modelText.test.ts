@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Choice } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import {
+  failureCode,
   failureReason,
   kvCacheNote,
   parseWhole,
@@ -34,6 +35,16 @@ describe('failureReason', () => {
     ['a plain string', 'something broke', 'something broke']
   ])('%s', (_case, error, expected) => {
     expect(failureReason(error)).toBe(expected)
+  })
+})
+
+describe('failureCode', () => {
+  it.each([
+    ['a core error', { status: 409, data: { error: 'not_enough_space', message: 'no' } }, 'not_enough_space'],
+    ['no connection to core', { status: 'CORE_UNAVAILABLE' }, null],
+    ['an Error', new Error('disk full'), null]
+  ])('%s', (_case, error, expected) => {
+    expect(failureCode(error)).toBe(expected)
   })
 })
 

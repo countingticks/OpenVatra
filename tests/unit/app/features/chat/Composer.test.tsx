@@ -53,6 +53,40 @@ function show(
 
 const box = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Message' })
 
+describe('Composer yieldFocus', () => {
+  const composer = (yieldFocus: boolean, other: boolean): React.ReactElement => (
+    <>
+      {other && <button ref={(button) => button?.focus()}>Elsewhere</button>}
+      <Composer
+        chatId="c1"
+        answering={false}
+        onSend={vi.fn().mockResolvedValue(undefined)}
+        onStop={vi.fn()}
+        footer={null}
+        yieldFocus={yieldFocus}
+      />
+    </>
+  )
+
+  it('leaves the focus where it is', () => {
+    renderWithStore(composer(true, true))
+
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+  })
+
+  it('takes the focus when nothing has it', () => {
+    renderWithStore(composer(true, false))
+
+    expect(box()).toHaveFocus()
+  })
+
+  it('takes the focus from another button without yieldFocus', () => {
+    renderWithStore(composer(false, true))
+
+    expect(box()).toHaveFocus()
+  })
+})
+
 describe('Composer fill', () => {
   it('puts the text in an empty box, focused with the cursor at the end', () => {
     const { handle } = show()

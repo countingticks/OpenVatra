@@ -28,4 +28,15 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props): Rea
   )
 }
 
-export { RadioGroup, RadioGroupItem }
+/** One option with no dot: its look comes from className, `data-checked` marks the chosen one. */
+function RadioGroupOption({ className, ...props }: RadioPrimitive.Root.Props): React.JSX.Element {
+  return (
+    <RadioPrimitive.Root
+      data-slot="radio-group-option"
+      className={cn('outline-none disabled:cursor-not-allowed disabled:opacity-50', className)}
+      {...props}
+    />
+  )
+}
+
+export { RadioGroup, RadioGroupItem, RadioGroupOption }

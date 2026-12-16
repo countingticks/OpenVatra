@@ -55,6 +55,9 @@ export function registerModels(startListening: AppStartListening): void {
           // The chosen build decides which engine is in use and whether a fallback is worth telling.
           if (event.data.section === 'engine.llamaserver')
             api.dispatch(coreApi.util.invalidateTags(['engines']))
+          // The free space and what is installed depend on the models folder.
+          if (event.data.section === 'provider.llamacpp')
+            api.dispatch(coreApi.util.invalidateTags(['catalog']))
           return
         case 'download.progress': {
           // A CUDA build that just finished changes what /api/engines reports; ask once, on the change.

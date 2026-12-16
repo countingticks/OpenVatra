@@ -79,6 +79,8 @@ interface ComposerProps {
   footer: React.ReactNode
   /** Slash commands offered when the draft starts with `/`. */
   commands?: SlashCommand[]
+  /** On mount, take the focus only when nothing else has it. Default false: take it, as a chat opening does. */
+  yieldFocus?: boolean
 }
 
 /** The message box: a growing textarea with Send (or Stop while answering), its draft kept per chat. */
@@ -91,7 +93,8 @@ export function Composer({
   onStop,
   menuItems,
   footer,
-  commands = []
+  commands = [],
+  yieldFocus = false
 }: ComposerProps): React.JSX.Element {
   const { storage } = usePlatform()
   const key = draftKey(chatId)
@@ -141,9 +144,16 @@ export function Composer({
     shownNow.current = key
   }, [key])
 
+  // Only the first mount may yield: a change of chat focuses the field as always.
+  const [yieldsAtMount] = useState(yieldFocus)
+  const mounted = useRef(false)
   useEffect(() => {
+    const first = !mounted.current
+    mounted.current = true
+    const { activeElement } = document
+    if (first && yieldsAtMount && activeElement !== null && activeElement !== document.body) return
     field.current?.focus()
-  }, [chatId])
+  }, [chatId, yieldsAtMount])
 
   function change(next: string): void {
     setText(next)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useListChatsQuery } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
+import { PageTitle } from '@app/ui/PageTitle'
 import { pickGreeting } from './greetings'
 
 const storageKey = 'chat.greeting'
@@ -42,12 +43,5 @@ export function Greeting({ ref }: { ref?: React.Ref<HTMLHeadingElement> }): Reac
   }, [ready, data, storage])
 
   if (line === null) return null
-  return (
-    <h1
-      ref={ref}
-      className="text-balance text-center font-serif text-[38px] leading-[1.2] font-[330] tracking-[-0.01em]"
-    >
-      {line}
-    </h1>
-  )
+  return <PageTitle ref={ref}>{line}</PageTitle>
 }

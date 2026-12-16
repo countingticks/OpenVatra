@@ -1,6 +1,6 @@
 export { ModelButton } from './ModelButton'
 export { ResumeDownloadsDialog } from './ResumeDownloadsDialog'
-export { WelcomeCard } from './WelcomeCard'
+export { WelcomePage } from './WelcomePage'
 export { GpuSection } from './GpuSection'
 export { DownloadingGroup } from './DownloadingGroup'
 export { InstalledList } from './InstalledList'
