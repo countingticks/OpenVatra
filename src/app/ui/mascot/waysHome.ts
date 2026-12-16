@@ -1,12 +1,13 @@
 // Ember's ways home after it was let go: plain functions over time, like the cheer. They move the body's wanted
 // place (x, y, r) and face; the component makes `shown` follow.
 import { clamp, inOut, out, over, type Body, type Motion } from './body'
+import { balloon } from './balloon'
 import { parachute } from './parachute'
 import { rocket } from './rocket'
 import { skateboard } from './skateboard'
 import { feet, tumble, type Tools } from './trip'
 
-export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'leap' | 'rocket' | 'skate'
+export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'rocket' | 'skate' | 'balloon'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
   if (drop.outside) return 'relight'
@@ -15,7 +16,7 @@ export function wayHome(drop: { x: number; y: number; speed: number; outside: bo
   if (drop.y < -110) return 'chute'
   if (drop.y < -6) return 'skate'
   if (drop.y > 150) return 'rocket'
-  return 'leap'
+  return 'balloon'
 }
 
 export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools): Motion {
@@ -27,7 +28,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     else if (way === 'fall') yield* fall(from, tools)
     else if (way === 'rocket') yield* rocket(tools)
     else if (way === 'skate') yield* skateboard(from, tools)
-    else yield* leap(tools)
+    else yield* balloon(tools)
     body.x = 0
     body.y = 0
     body.r = 0

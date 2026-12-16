@@ -1,6 +1,6 @@
 // The rocket: dropped far below the box, it builds itself, shakes, lifts off in a cloud, hangs a moment above the box and
 // lands on its own flame. Then it topples over.
-import { approach, back, clamp, every, inOut, out, over, part, type Motion } from './body'
+import { approach, back, clamp, every, inOut, out, over, overBy, part, type Motion } from './body'
 import { feet, type Tools } from './trip'
 
 export function* rocket(tools: Tools): Motion {
@@ -40,19 +40,10 @@ export function* rocket(tools: Tools): Motion {
     })
   }
 
-  /** Runs a phase like `over`, and also tells the step how many ms the step is long. */
-  function* phase(ms: number, step: (k: number, dms: number) => void): Motion {
-    let before = 0
-    yield* over(ms, (k) => {
-      step(k, (k - before) * ms)
-      before = k
-    })
-  }
-
   // It builds itself and shakes until it takes off.
   const builds = 900
   const jetBuild = every(16)
-  yield* phase(builds, (k) => {
+  yield* overBy(builds, (k) => {
     const on = part(k, 0.5, 1)
     gear.show(part(k, 0, 0.42))
     gear.y = -10 * (1 - back(part(k, 0, 0.45)))
@@ -71,7 +62,7 @@ export function* rocket(tools: Tools): Motion {
   const jetFly = every(16)
   let tilt = 0
   let lastX = x0
-  yield* phase(flies, (k, dms) => {
+  yield* overBy(flies, (k, dms) => {
     const x = x0 * (1 - inOut(part(k, 0.08, 1)))
     if (dms > 0) tilt = approach(tilt, clamp(0.037 * (((x - lastX) / dms) * 1000), -15, 15), dms, 130)
     lastX = x
@@ -89,7 +80,7 @@ export function* rocket(tools: Tools): Motion {
   body.eyes = [0, 1]
   const down = 1150
   const jetDown = every(16)
-  yield* phase(down, (k, dms) => {
+  yield* overBy(down, (k, dms) => {
     body.y = apex * (1 - inOut(k))
     body.x = 3 * (1 - k) * Math.sin(9 * k)
     if (dms > 0) tilt = approach(tilt, 0, dms, 230)

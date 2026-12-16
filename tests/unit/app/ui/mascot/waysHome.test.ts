@@ -65,10 +65,10 @@ describe('wayHome', () => {
     ['above the box, not high enough', { x: 200, y: -110, speed: 0, outside: false }, 'skate'],
     ['high above the box, thrown fast', { x: 200, y: -190, speed: 900, outside: false }, 'fall'],
     ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'skate'],
-    ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'leap'],
-    ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'leap'],
+    ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'balloon'],
+    ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'balloon'],
     ['far below, just past the line', { x: 200, y: 151, speed: 0, outside: false }, 'rocket'],
-    ['far below, on the line', { x: 200, y: 150, speed: 0, outside: false }, 'leap'],
+    ['far below, on the line', { x: 200, y: 150, speed: 0, outside: false }, 'balloon'],
     ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
     ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'relight']
   ])('%s', (_name, drop, way) => {
@@ -134,22 +134,6 @@ describe('goHome', () => {
     expect(furthest).toBe(720)
   })
 
-  it('leaps over an arc that peaks above the straight line', () => {
-    const { body, tools } = setup()
-    body.x = 200
-    body.y = 200
-    let middle = NaN
-    let start = -1
-
-    play(goHome('leap', { vx: 0, vy: 0 }, tools), (ms) => {
-      // The crouch takes 170 ms; the flight is 680 ms after it.
-      if (body.y !== 200 && start < 0) start = ms
-      if (start >= 0 && ms === start + 330) middle = body.y
-    })
-
-    expect(Math.abs(middle + 40)).toBeLessThanOrEqual(2)
-  })
-
   it('hops three times from 180 and takes 765 ms', () => {
     const { body, tools } = setup()
     body.x = 180
@@ -195,7 +179,7 @@ describe('goHome', () => {
     expect(body.gone).toBe(0)
   })
 
-  it.each<Way>(['near', 'chute', 'fall', 'leap', 'relight', 'rocket', 'skate'])(
+  it.each<Way>(['near', 'chute', 'fall', 'balloon', 'relight', 'rocket', 'skate'])(
     '%s ends whole, at home, with the eyes open',
     (way) => {
       const { body, gears, tools } = setup()
@@ -421,6 +405,43 @@ describe('skateboard', () => {
     )
 
     expect(furthest).toBe(720)
+  })
+})
+
+describe('balloon', () => {
+  const rest = { vx: 0, vy: 0 }
+
+  it.each<[string, number, number, number]>([
+    ['a middle way', 200, 100, 3960],
+    ['the shortest float', 60, 20, 3580],
+    ['the longest float', 760, 150, 5580]
+  ])('floats home from %s and takes %d ms', (_name, x, y, expected) => {
+    const { body, gears, tools } = setup()
+    body.x = x
+    body.y = y
+
+    const ms = play(goHome('balloon', rest, tools), undefined, gears)
+
+    expect(Math.abs(ms - expected)).toBeLessThanOrEqual(20)
+  })
+
+  it('has two gears while it floats, and both are gone 1000 ms after the trip', () => {
+    const { body, gears, tools } = setup()
+    body.x = 200
+    body.y = 100
+    let floating = 0
+
+    play(
+      goHome('balloon', rest, tools),
+      (ms) => {
+        if (ms === 2000) floating = gears.all.length
+      },
+      gears
+    )
+
+    expect(floating).toBe(2)
+    for (let ms = 0; ms < 1000; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
   })
 })
 

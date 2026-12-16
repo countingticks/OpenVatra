@@ -59,6 +59,15 @@ export function* over(ms: number, step: (k: number) => void): Motion {
   } while (passed < ms)
 }
 
+/** Like `over`, and the step also gets how many ms it is long, for what eases by time (`approach`). */
+export function* overBy(ms: number, step: (k: number, dms: number) => void): Motion {
+  let before = 0
+  yield* over(ms, (k) => {
+    step(k, (k - before) * ms)
+    before = k
+  })
+}
+
 export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
