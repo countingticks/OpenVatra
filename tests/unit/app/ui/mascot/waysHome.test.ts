@@ -60,10 +60,10 @@ function play(motion: Motion, each: (ms: number) => void = () => {}, gears?: Gea
 describe('wayHome', () => {
   it.each<[string, { x: number; y: number; speed: number; outside: boolean }, Way]>([
     ['near and slow', { x: 30, y: -30, speed: 100, outside: false }, 'near'],
-    ['near and fast', { x: 30, y: -30, speed: 900, outside: false }, 'fall'],
+    ['near and fast', { x: 30, y: -30, speed: 900, outside: false }, 'plane'],
     ['high above the box', { x: 200, y: -190, speed: 0, outside: false }, 'chute'],
     ['above the box, not high enough', { x: 200, y: -110, speed: 0, outside: false }, 'skate'],
-    ['high above the box, thrown fast', { x: 200, y: -190, speed: 900, outside: false }, 'fall'],
+    ['high above the box, thrown fast', { x: 200, y: -190, speed: 900, outside: false }, 'plane'],
     ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'skate'],
     ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'balloon'],
     ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'balloon'],
@@ -89,66 +89,6 @@ describe('goHome', () => {
     expect(Math.abs(at210 + 4.0)).toBeLessThanOrEqual(0.1)
     expect(ms).toBe(420)
     expect(body.x).toBe(0)
-  })
-
-  it('falls onto the box and goes home from there', () => {
-    const { body, tools } = setup()
-    body.x = 100
-    body.y = -190
-    let lowest = -Infinity
-
-    play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
-      lowest = Math.max(lowest, body.y)
-    })
-
-    expect(lowest).toBeLessThanOrEqual(0)
-    expect(body.x).toBe(0)
-    expect(body.y).toBe(0)
-  })
-
-  it('falls beside the box to the floor and leaps home', () => {
-    const { body, tools } = setup()
-    body.x = 700
-    body.y = -190
-    let deepest = -Infinity
-
-    play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
-      deepest = Math.max(deepest, body.y)
-    })
-
-    expect(deepest).toBe(250)
-    expect(body.x).toBe(0)
-    expect(body.y).toBe(0)
-  })
-
-  it('bounces off the window side and never passes it', () => {
-    const { body, tools } = setup()
-    body.x = 100
-    body.y = -60
-    let furthest = -Infinity
-
-    play(goHome('fall', { vx: 1500, vy: -700 }, tools), () => {
-      furthest = Math.max(furthest, body.x)
-    })
-
-    expect(furthest).toBe(720)
-  })
-
-  it('hops three times from 180 and takes 765 ms', () => {
-    const { body, tools } = setup()
-    body.x = 180
-    let hops = 0
-    let up = false
-
-    // The drop is at rest on the box, so it settles for 120 ms first.
-    const ms = play(goHome('fall', { vx: 0, vy: 0 }, tools), () => {
-      if (body.y < -8 && !up) hops++
-      up = body.y < -8
-    })
-
-    expect(hops).toBe(3)
-    expect(ms).toBeGreaterThanOrEqual(895)
-    expect(ms).toBeLessThanOrEqual(905)
   })
 
   it('goes out in smoke, lights up at home and is whole at the end', () => {
@@ -179,7 +119,7 @@ describe('goHome', () => {
     expect(body.gone).toBe(0)
   })
 
-  it.each<Way>(['near', 'chute', 'fall', 'balloon', 'relight', 'rocket', 'skate'])(
+  it.each<Way>(['near', 'chute', 'plane', 'balloon', 'relight', 'rocket', 'skate'])(
     '%s ends whole, at home, with the eyes open',
     (way) => {
       const { body, gears, tools } = setup()
@@ -302,6 +242,75 @@ describe('rocket', () => {
 
     for (let ms = 0; ms < 30; ms += 10) gears.step(10)
     expect(gears.all).toHaveLength(0)
+  })
+})
+
+describe('paper plane', () => {
+  it('flies a loop for 2300 ms and is over after 2520 ms', () => {
+    const { body, gears, tools } = setup()
+    body.x = 100
+    body.y = -60
+    let least = Infinity
+    let most = -Infinity
+    let highest = 0
+
+    const ms = play(
+      goHome('plane', { vx: 1500, vy: -700 }, tools),
+      () => {
+        least = Math.min(least, body.x)
+        most = Math.max(most, body.x)
+        highest = Math.min(highest, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(ms - 2520)).toBeLessThanOrEqual(10)
+    expect(least).toBeGreaterThanOrEqual(-55)
+    expect(most).toBeLessThanOrEqual(318)
+    expect(Math.abs(highest + 187)).toBeLessThanOrEqual(2)
+  })
+
+  it('points left first when thrown to the left, and stays inside the window', () => {
+    const { body, gears, tools } = setup()
+    body.x = 500
+    body.y = -60
+    let least = Infinity
+    let most = -Infinity
+    let first = NaN
+
+    play(
+      goHome('plane', { vx: -1500, vy: -700 }, tools),
+      () => {
+        least = Math.min(least, body.x)
+        most = Math.max(most, body.x)
+        if (Number.isNaN(first) && gears.all.length > 0) first = gears.all[0].sx
+      },
+      gears
+    )
+
+    expect(first).toBeLessThan(0)
+    expect(least).toBeGreaterThanOrEqual(-2)
+    expect(most).toBeLessThanOrEqual(502)
+  })
+
+  it('keeps 30 px from the wall and the floor when thrown towards them', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    let lowest = -Infinity
+    let furthest = -Infinity
+
+    play(
+      goHome('plane', { vx: 1500, vy: 700 }, tools),
+      () => {
+        lowest = Math.max(lowest, body.y)
+        furthest = Math.max(furthest, body.x)
+      },
+      gears
+    )
+
+    expect(lowest).toBeLessThanOrEqual(200)
+    expect(furthest).toBeLessThanOrEqual(690)
   })
 })
 
@@ -516,31 +525,35 @@ describe('trail with hops', () => {
 })
 
 describe('squash on a trip', () => {
-  it('fades after a landing: close to 0 by the middle of the next hop', () => {
+  it('fades after a landing: close to 0 220 ms later', () => {
     const element = document.createElement('canvas')
     const mover = document.createElement('div')
+    // A gear that left is put in the home, in front of the mover.
+    const home = document.createElement('div')
+    home.append(mover)
     const hops = createHops({
       element,
       mover,
-      home: mover,
+      home,
       layer: () => null,
       particles: createParticles(),
       unit: () => 3
     })
-    hops.body.x = 180
+    hops.body.x = 200
+    hops.body.y = 200
     hops.run(
       goHome(
-        'fall',
+        'rocket',
         { vx: 0, vy: 0 },
         { body: hops.body, effects: hops.effects, gears: hops.gears, world, unit: 3 }
       )
     )
 
-    // The landing squashes at once; the settle is 120 ms and the first hop's middle is 130 ms after it.
+    // The rocket lands at 3100 ms and squashes at once.
     let squashAtLanding = 0
-    for (let ms = 10; ms <= 260; ms += 10) {
+    for (let ms = 10; ms <= 3330; ms += 10) {
       hops.step(10)
-      if (ms === 20) squashAtLanding = hops.body.squash
+      if (ms === 3110) squashAtLanding = hops.body.squash
     }
 
     expect(squashAtLanding).toBeLessThan(-0.05)

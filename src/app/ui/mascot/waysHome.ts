@@ -1,18 +1,19 @@
 // Ember's ways home after it was let go: plain functions over time, like the cheer. They move the body's wanted
 // place (x, y, r) and face; the component makes `shown` follow.
-import { clamp, inOut, out, over, type Body, type Motion } from './body'
+import { inOut, out, over, type Body, type Motion } from './body'
 import { balloon } from './balloon'
+import { paperPlane } from './paperPlane'
 import { parachute } from './parachute'
 import { rocket } from './rocket'
 import { skateboard } from './skateboard'
-import { feet, tumble, type Tools } from './trip'
+import { feet, type Tools } from './trip'
 
-export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'rocket' | 'skate' | 'balloon'
+export type Way = 'relight' | 'near' | 'plane' | 'chute' | 'rocket' | 'skate' | 'balloon'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
   if (drop.outside) return 'relight'
   if (Math.hypot(drop.x, drop.y) < 56 && drop.speed < 900) return 'near'
-  if (drop.speed >= 900) return 'fall'
+  if (drop.speed >= 900) return 'plane'
   if (drop.y < -110) return 'chute'
   if (drop.y < -6) return 'skate'
   if (drop.y > 150) return 'rocket'
@@ -25,7 +26,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     if (way === 'near') yield* near(tools)
     else if (way === 'relight') yield* relight(tools)
     else if (way === 'chute') yield* parachute(tools)
-    else if (way === 'fall') yield* fall(from, tools)
+    else if (way === 'plane') yield* paperPlane(from, tools)
     else if (way === 'rocket') yield* rocket(tools)
     else if (way === 'skate') yield* skateboard(from, tools)
     else yield* balloon(tools)
@@ -70,65 +71,6 @@ function* near({ body }: Tools): Motion {
     body.y = y * (1 - e)
     body.r = r * (1 - out(k))
   })
-}
-
-function* settle({ body, effects }: Tools, speed: number): Motion {
-  effects.land(speed)
-  body.shut = true
-  yield* over(120, () => {})
-  body.shut = false
-}
-
-function* fall(from: { vx: number; vy: number }, tools: Tools): Motion {
-  yield* tumble(from, tools)
-  yield* settle(tools, 500)
-  if (tools.body.y === 0) yield* hop(tools)
-  else yield* leap(tools)
-}
-
-function* hop(tools: Tools): Motion {
-  const { body, effects } = tools
-  const x0 = body.x
-  const n = clamp(Math.round(Math.abs(x0) / 60), 1, 7)
-  let landed = 0
-  body.eyes = [(-Math.sign(x0) || 0) as -1 | 0 | 1, 0]
-  yield* over(n * 215 + 120, (k) => {
-    const part = k * n
-    const h = part - Math.floor(part)
-    body.x = x0 * (1 - inOut(k))
-    body.y = -68 * h * (1 - h)
-    body.r = -Math.sign(x0) * 5 * Math.sin(Math.PI * k)
-    const done = Math.floor(part + 1e-9)
-    if (done > landed) {
-      landed = done
-      effects.land(600)
-    }
-  })
-  body.y = 0
-}
-
-function* leap(tools: Tools): Motion {
-  const { body, effects } = tools
-  const { x: x0, y: y0 } = body
-  const side = (-Math.sign(x0) || 0) as -1 | 0 | 1
-  body.eyes = [side, -1]
-  yield* over(170, (k) => {
-    body.squash = -0.17 * inOut(k)
-  })
-  effects.dust(620)
-  const height = 80 + 0.3 * Math.abs(y0)
-  yield* over(680, (k) => {
-    const e = k + (0.12 * Math.sin(2 * Math.PI * k)) / Math.PI
-    body.x = x0 * (1 - e)
-    body.y = y0 * (1 - k) - 4 * height * k * (1 - k)
-    body.r = -Math.sign(x0) * 14 * Math.sin(Math.PI * k)
-    body.squash = 0.12 * (1 - 2 * k) * (k > 0.5 ? -0.6 : 1)
-  })
-  body.x = 0
-  body.y = 0
-  body.r = 0
-  body.eyes = null
-  yield* settle(tools, 900)
 }
 
 function* relight(tools: Tools): Motion {
