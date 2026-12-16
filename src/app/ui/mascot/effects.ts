@@ -3,7 +3,7 @@
 import { clamp, type Body } from './body'
 
 /** The colours a particle can pass through, by letter (the same in both themes). */
-export type Ink = 'W' | 'Y' | 'O' | 'E' | 'R' | 'd' | 'g' | 'q'
+export type Ink = 'W' | 'Y' | 'O' | 'E' | 'R' | 'd' | 'g' | 'q' | 'k' | 'p' | 'b' | 'm' | 'n'
 
 export interface Particle {
   /** px */
@@ -36,7 +36,7 @@ export interface Particles {
   clear(): void
 }
 
-const inkColors: Record<Ink, readonly [number, number, number]> = {
+export const inkColors: Record<Ink, readonly [number, number, number]> = {
   W: [0xfb, 0xe2, 0xa0],
   Y: [0xf0, 0xb6, 0x4a],
   O: [0xee, 0x8a, 0x1e],
@@ -44,7 +44,12 @@ const inkColors: Record<Ink, readonly [number, number, number]> = {
   R: [0x7a, 0x24, 0x18],
   d: [0x71, 0x71, 0x7a],
   g: [0xa1, 0xa1, 0xaa],
-  q: [0xc6, 0xc6, 0xce]
+  q: [0xc6, 0xc6, 0xce],
+  k: [0x52, 0x52, 0x5b],
+  p: [0xe4, 0xe4, 0xe7],
+  b: [0x5b, 0x8d, 0xb8],
+  m: [0xa8, 0x71, 0x3c],
+  n: [0x7c, 0x4f, 0x27]
 }
 
 /** More than this many and new ones are dropped, so a burst can't pile up. */

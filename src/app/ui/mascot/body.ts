@@ -18,6 +18,8 @@ export interface Body {
   shown: { x: number; y: number; r: number }
   /** Where it looks on a trip; null: the player's own rule. */
   eyes: Look | null
+  /** Leaves no trail: something carries it. */
+  quiet: boolean
   /** Its face and shape, for the player. */
   shut: boolean
   lean: -1 | 0 | 1
@@ -37,6 +39,7 @@ export function createBody(): Body {
     shove: 0,
     shown: { x: 0, y: 0, r: 0 },
     eyes: null,
+    quiet: false,
     shut: false,
     lean: 0,
     gone: 0,
@@ -59,6 +62,14 @@ export function* over(ms: number, step: (k: number) => void): Motion {
 export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+/** How far `k` is from `from` to `to`, 0–1. */
+export const part = (k: number, from: number, to: number): number => clamp((k - from) / (to - from), 0, 1)
+/** 0 to 1, a little past 1 on the way: 1 + 2.4(k-1)³ + 1.4(k-1)². */
+export const back = (k: number): number => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2
+
+/** 0 to 1 that speeds up, holds one speed and slows down; never faster than 1.25 times the average. */
+export const glide = (k: number): number =>
+  k < 0.2 ? 3.125 * k * k : k < 0.8 ? 1.25 * (k - 0.1) : 1 - 3.125 * (1 - k) ** 2
 
 /** The squash fades by this time constant (ms) once no motion holds it. */
 const squashTime = 85

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { createBody, createRunner, type Body, type Motion } from '@app/ui/mascot/body'
 import { createEffects, createParticles, type Particles } from '@app/ui/mascot/effects'
 import { createHops } from '@app/ui/mascot/hops'
-import { cutShort, goHome, wayHome, type Way, type World } from '@app/ui/mascot/waysHome'
+import { createGears, type Gears } from '@app/ui/mascot/gears'
+import type { World } from '@app/ui/mascot/trip'
+import { cutShort, goHome, wayHome, type Way } from '@app/ui/mascot/waysHome'
 
 const world: World = { left: -40, right: 676, wallLeft: -60, wallRight: 720, ceiling: -500, floor: 250 }
 
@@ -21,7 +23,7 @@ function fakeParticles(): Particles & { emitted: number } {
   return fake
 }
 
-function setup(): { body: Body; emitted: () => number; tools: Parameters<typeof goHome>[2] } {
+function setup(): { body: Body; gears: Gears; emitted: () => number; tools: Parameters<typeof goHome>[2] } {
   const body = createBody()
   const particles = fakeParticles()
   const effects = createEffects({
@@ -31,20 +33,23 @@ function setup(): { body: Body; emitted: () => number; tools: Parameters<typeof 
     home: () => ({ x: 0, y: 0 }),
     random: () => 0.5
   })
+  const gears = createGears({ body, effects, unit: () => 3, random: () => 0.5 })
   return {
     body,
+    gears,
     emitted: () => particles.emitted,
-    tools: { body, effects, world, unit: 3, random: () => 0.5 }
+    tools: { body, effects, gears, world, unit: 3, random: () => 0.5 }
   }
 }
 
-/** Steps the motion in 10 ms until it is over (or 20 s); calls `each` after every step with the time so far. */
-function play(motion: Motion, each: (ms: number) => void = () => {}): number {
+/** Steps the motion (and the gears) in 10 ms until it is over (or 20 s); calls `each` after every step with the time so far. */
+function play(motion: Motion, each: (ms: number) => void = () => {}, gears?: Gears): number {
   const runner = createRunner()
   runner.run(motion)
   let ms = 0
   while (runner.busy && ms < 20_000) {
     runner.step(10)
+    gears?.step(10)
     ms += 10
     each(ms)
   }
@@ -55,7 +60,10 @@ describe('wayHome', () => {
   it.each<[string, { x: number; y: number; speed: number; outside: boolean }, Way]>([
     ['near and slow', { x: 30, y: -30, speed: 100, outside: false }, 'near'],
     ['near and fast', { x: 30, y: -30, speed: 900, outside: false }, 'fall'],
-    ['high above the box', { x: 200, y: -100, speed: 0, outside: false }, 'fall'],
+    ['high above the box', { x: 200, y: -190, speed: 0, outside: false }, 'chute'],
+    ['above the box, not high enough', { x: 200, y: -110, speed: 0, outside: false }, 'fall'],
+    ['high above the box, thrown fast', { x: 200, y: -190, speed: 900, outside: false }, 'fall'],
+    ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'fall'],
     ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'leap'],
     ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'leap'],
     ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
@@ -184,16 +192,71 @@ describe('goHome', () => {
     expect(body.gone).toBe(0)
   })
 
-  it.each<Way>(['near', 'fall', 'leap', 'relight'])('%s ends whole, at home, with the eyes open', (way) => {
-    const { body, tools } = setup()
+  it.each<Way>(['near', 'chute', 'fall', 'leap', 'relight'])(
+    '%s ends whole, at home, with the eyes open',
+    (way) => {
+      const { body, gears, tools } = setup()
+      body.x = 200
+      body.y = -80
+      body.r = 5
+      body.lean = 1
+
+      play(goHome(way, { vx: 100, vy: 0 }, tools), undefined, gears)
+
+      expect(body).toMatchObject({
+        x: 0,
+        y: 0,
+        r: 0,
+        gone: 0,
+        rise: 1,
+        shut: false,
+        quiet: false,
+        lean: 0,
+        eyes: null
+      })
+    }
+  )
+
+  it('comes down on a parachute that crumbles after it landed', () => {
+    const { body, gears, tools } = setup()
     body.x = 200
-    body.y = -80
-    body.r = 5
-    body.lean = 1
+    body.y = -190
+    let lowest = -Infinity
 
-    play(goHome(way, { vx: 100, vy: 0 }, tools))
+    const ms = play(
+      goHome('chute', { vx: 0, vy: 0 }, tools),
+      () => {
+        lowest = Math.max(lowest, body.y)
+      },
+      gears
+    )
 
-    expect(body).toMatchObject({ x: 0, y: 0, r: 0, gone: 0, rise: 1, shut: false, lean: 0, eyes: null })
+    expect(Math.abs(ms - 2210)).toBeLessThanOrEqual(20)
+    expect(lowest).toBeLessThanOrEqual(0)
+    expect(gears.all).toHaveLength(1)
+    for (let left = 0; left < 1060; left += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
+  })
+
+  it('hangs longer from further out, and drifts sideways slowly', () => {
+    const { body, gears, tools } = setup()
+    body.x = 700
+    body.y = -190
+    let before = body.x
+    let fastest = 0
+
+    const ms = play(
+      goHome('chute', { vx: 0, vy: 0 }, tools),
+      () => {
+        fastest = Math.max(fastest, Math.abs(body.x - before))
+        before = body.x
+      },
+      gears
+    )
+
+    expect(Math.abs(ms - 4180)).toBeLessThanOrEqual(20)
+    expect(ms).toBeGreaterThan(2210)
+    expect(fastest).toBeLessThanOrEqual(2.8)
   })
 })
 
@@ -205,10 +268,11 @@ describe('cutShort', () => {
     body.shut = true
     body.gone = 0.5
     body.rise = 0.2
+    body.quiet = true
 
     const motion = cutShort(body)
     motion.next()
-    expect(body).toMatchObject({ shut: false, gone: 0, rise: 1, eyes: null })
+    expect(body).toMatchObject({ shut: false, quiet: false, gone: 0, rise: 1, eyes: null })
 
     const ms = play(motion)
 
@@ -242,6 +306,30 @@ describe('trail', () => {
   })
 })
 
+describe('trail with hops', () => {
+  function trailedBy(quiet: boolean): number {
+    const element = document.createElement('canvas')
+    const mover = document.createElement('div')
+    const particles = fakeParticles()
+    const hops = createHops({ element, mover, home: mover, layer: () => null, particles, unit: () => 3 })
+    hops.away = true
+    hops.body.quiet = quiet
+    for (let i = 0; i < 30; i++) {
+      hops.body.x += 10
+      hops.step(10)
+    }
+    return particles.emitted
+  }
+
+  it('leaves a trail when it moves fast', () => {
+    expect(trailedBy(false)).toBeGreaterThan(0)
+  })
+
+  it('leaves none when something carries it', () => {
+    expect(trailedBy(true)).toBe(0)
+  })
+})
+
 describe('squash on a trip', () => {
   it('fades after a landing: close to 0 by the middle of the next hop', () => {
     const element = document.createElement('canvas')
@@ -255,7 +343,13 @@ describe('squash on a trip', () => {
       unit: () => 3
     })
     hops.body.x = 180
-    hops.run(goHome('fall', { vx: 0, vy: 0 }, { body: hops.body, effects: hops.effects, world, unit: 3 }))
+    hops.run(
+      goHome(
+        'fall',
+        { vx: 0, vy: 0 },
+        { body: hops.body, effects: hops.effects, gears: hops.gears, world, unit: 3 }
+      )
+    )
 
     // The landing squashes at once; the settle is 120 ms and the first hop's middle is 130 ms after it.
     let squashAtLanding = 0

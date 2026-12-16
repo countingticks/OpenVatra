@@ -12,6 +12,7 @@ import {
   type Look,
   type MascotState
 } from './animation'
+import { grain } from './grain'
 import { loadAnimation, type Clip } from './loadAnimation'
 
 /** What a trip does to Ember's looks: shut eyes, a lean, and how much of it is gone or not yet lit. */
@@ -25,12 +26,6 @@ export interface Face {
 }
 
 const wholeFace: Face = { shut: false, lean: 0, gone: 0, rise: 1 }
-
-/** A fixed number in 0–1 for each pixel, the same in every run: the order pixels go out in. */
-const grain = Array.from(
-  { length: mascotSize * mascotSize },
-  (_, i) => (((Math.sin(i * 127.1 + 3) * 43758.5453) % 1) + 1) % 1
-)
 
 export interface Player {
   readonly clip: Clip

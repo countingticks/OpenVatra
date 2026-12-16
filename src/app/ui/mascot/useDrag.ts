@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { clamp, type Body, type Motion } from './body'
 import { cheer } from './cheer'
 import type { Hops } from './hops'
-import { cutShort, goHome, wayHome, type World } from './waysHome'
+import type { World } from './trip'
+import { cutShort, goHome, wayHome } from './waysHome'
 
 export interface Roam {
   /** What Ember stands on: an element as wide as the message box. */
@@ -198,7 +199,7 @@ export function useDrag(options: DragOptions): void {
           goHome(
             'near',
             { vx: 0, vy: 0 },
-            { body: h.body, effects: h.effects, world, unit: latest.current.unit }
+            { body: h.body, effects: h.effects, gears: h.gears, world, unit: latest.current.unit }
           ),
           true
         )
@@ -253,7 +254,13 @@ export function useDrag(options: DragOptions): void {
           goHome(
             way,
             { vx, vy },
-            { body: h.body, effects: h.effects, world: bounds, unit: latest.current.unit }
+            {
+              body: h.body,
+              effects: h.effects,
+              gears: h.gears,
+              world: bounds,
+              unit: latest.current.unit
+            }
           ),
           true
         )
@@ -335,7 +342,13 @@ export function useDrag(options: DragOptions): void {
       element.style.cursor = latest.current.roam ? 'grab' : ''
       if (phase === 'held') release()
       const h = hops()
-      if (leaving.current || !h || (phase !== 'held' && phase !== 'trip')) return
+      if (leaving.current || !h) return
+      // Gear left over from a trip that is already done must not ride along when the box slides down.
+      if (h.gears.all.length > 0) {
+        h.gears.dissolve()
+        latest.current.frames()
+      }
+      if (phase !== 'held' && phase !== 'trip') return
       h.held = false
       h.cancel()
       if (latest.current.still) {
