@@ -69,8 +69,8 @@ describe('wayHome', () => {
     ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'balloon'],
     ['far below, just past the line', { x: 200, y: 151, speed: 0, outside: false }, 'rocket'],
     ['far below, on the line', { x: 200, y: 150, speed: 0, outside: false }, 'balloon'],
-    ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
-    ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'relight']
+    ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'match'],
+    ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'match']
   ])('%s', (_name, drop, way) => {
     expect(wayHome(drop)).toBe(way)
   })
@@ -91,35 +91,51 @@ describe('goHome', () => {
     expect(body.x).toBe(0)
   })
 
-  it('goes out in smoke, lights up at home and is whole at the end', () => {
-    const { body, emitted, tools } = setup()
+  it('goes out in smoke, is struck alight by a match at home and is whole at the end', () => {
+    const { body, gears, emitted, tools } = setup()
     body.x = 300
     body.y = -100
     body.shown.x = 300
     body.shown.y = -100
-    const seen = { goneAt480: 0, xAfterWait: NaN, shownAfterWait: NaN, riseAfterWait: NaN }
+    const seen = {
+      goneAt480: 0,
+      at650: { x: NaN, shown: NaN, rise: NaN, front: false },
+      at1750: { x: NaN, rise: NaN, front: false },
+      riseAt2520: NaN
+    }
 
-    play(goHome('relight', { vx: 0, vy: 0 }, tools), (ms) => {
-      if (ms === 480) seen.goneAt480 = body.gone
-      // The first step after the wait: it is home, and not lit at all yet.
-      if (Number.isNaN(seen.xAfterWait) && ms > 480 && body.x === 0) {
-        seen.xAfterWait = body.x
-        seen.shownAfterWait = body.shown.x
-        seen.riseAfterWait = body.rise
-      }
-    })
+    const ms = play(
+      goHome('match', { vx: 0, vy: 0 }, tools),
+      (t) => {
+        if (t === 480) seen.goneAt480 = body.gone
+        if (t === 650) {
+          seen.at650 = {
+            x: body.x,
+            shown: body.shown.x,
+            rise: body.rise,
+            front: gears.all[0]?.front ?? false
+          }
+        }
+        if (t === 1750) seen.at1750 = { x: body.x, rise: body.rise, front: gears.all[0]?.front ?? false }
+        if (t === 2520) seen.riseAt2520 = body.rise
+      },
+      gears
+    )
 
     expect(seen.goneAt480).toBeGreaterThan(1)
-    expect(seen.xAfterWait).toBe(0)
-    expect(seen.shownAfterWait).toBe(0)
-    expect(seen.riseAfterWait).toBeLessThan(0.05)
-    // A spark and smoke every 45 ms, five more puffs, and the sparks of the light.
+    expect(seen.at650).toEqual({ x: 0, shown: 0, rise: 0, front: true })
+    expect(seen.at1750).toEqual({ x: 0, rise: 0, front: true })
+    expect(seen.riseAt2520).toBe(1)
+    expect(Math.abs(ms - 2640)).toBeLessThanOrEqual(10)
     expect(emitted()).toBeGreaterThanOrEqual(28)
     expect(body.rise).toBe(1)
     expect(body.gone).toBe(0)
+    expect(gears.all).toHaveLength(1)
+    for (let left = 0; left < 890; left += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
   })
 
-  it.each<Way>(['near', 'chute', 'plane', 'balloon', 'relight', 'rocket', 'skate'])(
+  it.each<Way>(['near', 'chute', 'plane', 'balloon', 'match', 'rocket', 'skate'])(
     '%s ends whole, at home, with the eyes open',
     (way) => {
       const { body, gears, tools } = setup()

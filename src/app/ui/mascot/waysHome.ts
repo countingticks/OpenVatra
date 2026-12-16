@@ -1,17 +1,18 @@
 // Ember's ways home after it was let go: plain functions over time, like the cheer. They move the body's wanted
 // place (x, y, r) and face; the component makes `shown` follow.
-import { inOut, out, over, type Body, type Motion } from './body'
+import { out, over, type Body, type Motion } from './body'
 import { balloon } from './balloon'
+import { match } from './match'
 import { paperPlane } from './paperPlane'
 import { parachute } from './parachute'
 import { rocket } from './rocket'
 import { skateboard } from './skateboard'
-import { feet, type Tools } from './trip'
+import type { Tools } from './trip'
 
-export type Way = 'relight' | 'near' | 'plane' | 'chute' | 'rocket' | 'skate' | 'balloon'
+export type Way = 'near' | 'match' | 'plane' | 'chute' | 'rocket' | 'skate' | 'balloon'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
-  if (drop.outside) return 'relight'
+  if (drop.outside) return 'match'
   if (Math.hypot(drop.x, drop.y) < 56 && drop.speed < 900) return 'near'
   if (drop.speed >= 900) return 'plane'
   if (drop.y < -110) return 'chute'
@@ -24,7 +25,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
   const { body } = tools
   function* run(): Motion {
     if (way === 'near') yield* near(tools)
-    else if (way === 'relight') yield* relight(tools)
+    else if (way === 'match') yield* match(tools)
     else if (way === 'chute') yield* parachute(tools)
     else if (way === 'plane') yield* paperPlane(from, tools)
     else if (way === 'rocket') yield* rocket(tools)
@@ -70,49 +71,5 @@ function* near({ body }: Tools): Motion {
     body.x = x * (1 - e)
     body.y = y * (1 - e)
     body.r = r * (1 - out(k))
-  })
-}
-
-function* relight(tools: Tools): Motion {
-  const { body, effects, unit } = tools
-  const random = tools.random ?? Math.random
-  const rnd = (a: number, b: number): number => a + random() * (b - a)
-  const middle = (): { x: number; y: number } => ({ x: body.shown.x + 8 * unit, y: body.shown.y + 8 * unit })
-
-  body.shut = true
-  let nextPuff = 45
-  const feetAt = (): { x: number; y: number } => feet(body, unit)
-  yield* over(480, (k) => {
-    body.gone = 1.01 * inOut(k)
-    while (k * 480 >= nextPuff) {
-      nextPuff += 45
-      const at = feetAt()
-      effects.spark(at.x + rnd(-4, 4) * unit, at.y - rnd(1.3, 11) * unit)
-      effects.smoke(at.x + rnd(-3, 3) * unit, at.y - rnd(4.7, 11) * unit)
-    }
-  })
-  const at = feetAt()
-  for (let i = 0; i < 5; i++) {
-    effects.smoke(at.x + rnd(-2, 2) * unit, at.y - rnd(2, 6) * unit, { life: rnd(1, 1.7) })
-  }
-  yield* over(160, () => {})
-
-  body.x = 0
-  body.y = 0
-  body.r = 0
-  body.shown.x = 0
-  body.shown.y = 0
-  body.shown.r = 0
-  body.gone = 0
-  body.rise = 0
-  body.shut = false
-  let nextSpark = 40
-  yield* over(640, (k) => {
-    body.rise = out(k)
-    while (k < 0.8 && k * 640 >= nextSpark) {
-      nextSpark += 40
-      const at = middle()
-      effects.spark(at.x + rnd(-6, 6) * unit, at.y + rnd(0, 6) * unit)
-    }
   })
 }

@@ -204,10 +204,28 @@ describe('Ember, dragged', () => {
     until(() => {
       empty ||= emptyPicture()
       return onAway.mock.calls.length === 2
-    }, 2500)
+    }, 4000)
 
     expect(empty).toBe(true)
     expect(mover().style.transform).toBe('')
+  })
+
+  it('goes straight home and takes the match away when the roam goes while Ember is out', () => {
+    const onAway = vi.fn()
+    const { rerender } = render(<Harness onAway={onAway} />)
+    layout()
+    pickUp(200, -280)
+    pointer('pointerUp', 300, 20)
+    advance(1500)
+    expect(emptyPicture()).toBe(true)
+    expect(document.querySelectorAll('canvas')).toHaveLength(2)
+
+    rerender(<Harness roaming={false} onAway={onAway} />)
+    advance(300)
+
+    expect(emptyPicture()).toBe(false)
+    expect(mover().style.transform).toBe('')
+    expect(document.querySelectorAll('canvas')).toHaveLength(1)
   })
 
   it('goes straight home, without a cheer, when the roam is taken away during a trip', () => {
