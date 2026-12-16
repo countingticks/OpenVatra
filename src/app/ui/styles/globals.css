@@ -197,6 +197,15 @@
   }
   body {
     @apply bg-background text-foreground font-normal text-sm antialiased;
+    user-select: none;
+  }
+  /* The app's own text can't be selected, as in a native app. Text boxes, code and errors can; message text and
+     paths opt in with select-text. */
+  input,
+  textarea,
+  pre,
+  [role='alert'] {
+    user-select: text;
   }
   /* Tailwind's bolder would be 700 from 370; strong and headings use the theme's semibold. */
   b,

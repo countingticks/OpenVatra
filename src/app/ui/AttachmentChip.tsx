@@ -77,7 +77,7 @@ export function AttachmentChip({
             {name}
           </span>
         )}
-        {failed && <span className="text-xs leading-4 text-destructive">{error}</span>}
+        {failed && <span className="text-xs leading-4 text-destructive select-text">{error}</span>}
         {!failed && warning && (
           <span className="flex flex-col items-start gap-0.5 text-xs leading-4">
             <span className="text-warning">{warning.text}</span>

@@ -41,7 +41,7 @@ export function SummaryLine({
       </div>
       {open && (
         <div id={id} className="mt-3 border-l-2 pl-3 text-sm text-muted-foreground">
-          {focus !== null && <p className="mb-2 text-xs">{`Focus: ${focus}`}</p>}
+          {focus !== null && <p className="mb-2 text-xs select-text">{`Focus: ${focus}`}</p>}
           <Markdown text={text} />
         </div>
       )}

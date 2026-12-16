@@ -132,7 +132,7 @@ export function Transcript({
               <div
                 data-find
                 className={cn(
-                  'max-w-[80%] rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap',
+                  'max-w-[80%] rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap select-text',
                   entry.queued && 'opacity-60'
                 )}
               >
@@ -249,7 +249,7 @@ export function Transcript({
           </div>
         ) : (
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span className="text-destructive">{entry.error.message}</span>
+            <span className="text-destructive select-text">{entry.error.message}</span>
             {settingsFixes.has(entry.error.code) && (
               <Button variant="outline" size="sm" onClick={onOpenModelSettings}>
                 Open model settings

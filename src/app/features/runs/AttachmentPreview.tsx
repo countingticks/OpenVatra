@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@app/ui/d
 function TextBody({ id }: { id: string }): React.JSX.Element {
   const { data, isError, isLoading } = useAttachmentTextQuery({ id })
   if (isLoading) return <p className="text-muted-foreground">Loading…</p>
-  if (isError || data === undefined) return <p className="text-destructive">Couldn&apos;t load this file.</p>
+  if (isError || data === undefined)
+    return <p className="text-destructive select-text">Couldn&apos;t load this file.</p>
   return (
     <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted p-3 font-mono text-sm whitespace-pre-wrap">
       {data}
@@ -17,7 +18,8 @@ function TextBody({ id }: { id: string }): React.JSX.Element {
 function ImageBody({ id, name }: { id: string; name: string }): React.JSX.Element {
   const { data, isError, isLoading } = useAttachmentImageQuery({ id, thumb: false })
   if (isLoading) return <p className="text-muted-foreground">Loading…</p>
-  if (isError || data === undefined) return <p className="text-destructive">Couldn&apos;t load this image.</p>
+  if (isError || data === undefined)
+    return <p className="text-destructive select-text">Couldn&apos;t load this image.</p>
   return <img src={data} alt={name} className="mx-auto block max-h-[70vh] max-w-full object-contain" />
 }
 

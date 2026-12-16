@@ -108,6 +108,7 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - The renderer uses no Node APIs; it reaches core over loopback HTTP with a `ui` token, and everything else
   privileged goes through `window.api`, typed in `src/shared/ipc.ts`.
 - Keep comments for the _why_; the code should say the _what_.
+- App text is not selectable (`globals.css`); text worth copying (messages, errors, paths) opts in with `select-text`.
 - Layers, lowest first: `shared → lib/ui → platform/core/store → features → shell/app root → host`. A folder
   imports only layers below it; a feature imports another only as `@app/features/<name>`, along the edges listed in
   `eslint.config.mjs`; cross-folder imports use the alias, never `../`. Lint enforces all of it.

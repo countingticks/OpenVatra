@@ -31,7 +31,7 @@ export function ThinkingDisclosure({
       {open && (
         <div
           id={id}
-          className="mt-2 border-l-2 pl-3 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground"
+          className="mt-2 border-l-2 pl-3 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground select-text"
         >
           <ReasoningText text={reasoning} live={live} />
         </div>

@@ -37,7 +37,7 @@ export function UnreadableRow({ model }: { model: ModelInfo }): React.JSX.Elemen
           {model.id}
         </span>
         <span
-          className="min-w-0 flex-1 truncate text-xs text-destructive"
+          className="min-w-0 flex-1 truncate text-xs text-destructive select-text"
           title={model.error ?? 'The file could not be read.'}
         >
           {model.error ?? 'The file could not be read.'}

@@ -240,14 +240,14 @@ export const Markdown = memo(function Markdown({
   if (!live) {
     return (
       <AllowedLinks.Provider value={allowed}>
-        <div className="break-words">{parsedAnswer(text)}</div>
+        <div className="break-words select-text">{parsedAnswer(text)}</div>
       </AllowedLinks.Provider>
     )
   }
   const chunks = splitLive(text)
   const last = chunks.length - 1
   return (
-    <div className="break-words">
+    <div className="break-words select-text">
       <AllowedLinks.Provider value={allowed}>
         <CollapsibleBlocks.Provider value={false}>
           {chunks.map((chunk, i) => (

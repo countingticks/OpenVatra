@@ -23,7 +23,7 @@ export function DownloadNotes({ download }: { download: RowDownload }): React.JS
         {question ? (
           <div
             role="alert"
-            className="mb-2.5 flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm"
+            className="mb-2.5 flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm select-none"
           >
             <p className="min-w-0">Too big for your PC. It may not work.</p>
             <div className="flex shrink-0 gap-2">
