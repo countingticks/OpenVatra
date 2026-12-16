@@ -3,6 +3,7 @@ import { Pager } from './Pager'
 import { SuggestedRow } from './SuggestedRow'
 import { useListPages } from './useListPages'
 import { formatSize, wholeGigabytes } from './modelText'
+import { offeredModels, type ModelWord } from './offeredModels'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { cn } from '@app/lib/utils'
 import type { DownloadItem } from '@app/core/types'
@@ -29,6 +30,11 @@ export function SuggestedList({
   const [askingId, setAskingId] = useState<string | null>(null)
   const rows = entries.slice(first, first + perPage)
   const pages = Math.max(1, Math.ceil(entries.length / perPage))
+  // The words are picked from the whole catalog, so a row on another page can still hold one.
+  const words = new Map<string, ModelWord>()
+  for (const offered of offeredModels(catalog)) {
+    if (offered.word) words.set(offered.entry.id, offered.word)
+  }
 
   return (
     <SettingGroup
@@ -51,7 +57,7 @@ export function SuggestedList({
           <SuggestedRow
             key={entry.id}
             entry={entry}
-            recommended={entry.id === catalog.recommended}
+            word={words.get(entry.id) ?? null}
             item={downloads.find((download) => download.id === entry.id)}
             asking={askingId === entry.id}
             onAsking={(open) => setAskingId(open ? entry.id : null)}

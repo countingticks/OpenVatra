@@ -4,10 +4,12 @@ import { useRowDownload } from './useRowDownload'
 import { formatSize } from './modelText'
 import type { DownloadItem } from '@app/core/types'
 import type { CatalogEntry } from './catalogView'
+import type { ModelWord } from './offeredModels'
 
 interface SuggestedRowProps {
   entry: CatalogEntry
-  recommended: boolean
+  /** Smartest, Balanced or Fastest, as the welcome page names it; null when the model has no word. */
+  word: ModelWord | null
   /** This entry's place in the download queue, if it has one. */
   item: DownloadItem | undefined
   /** The too big question is open on this row. */
@@ -18,13 +20,7 @@ interface SuggestedRowProps {
 const capitalised = (tag: string): string => tag.charAt(0).toUpperCase() + tag.slice(1)
 
 /** One suggested model on one 44px line: name, its tags, size, and the one thing you can do with it right now. */
-export function SuggestedRow({
-  entry,
-  recommended,
-  item,
-  asking,
-  onAsking
-}: SuggestedRowProps): React.JSX.Element {
+export function SuggestedRow({ entry, word, item, asking, onAsking }: SuggestedRowProps): React.JSX.Element {
   const download = useRowDownload({
     name: entry.name,
     start: { catalogId: entry.id },
@@ -35,10 +31,9 @@ export function SuggestedRow({
     asking,
     onAsking
   })
-  const tags = [
-    ...entry.tags.filter((tag) => tag !== 'chat').map(capitalised),
-    ...(recommended ? ['Recommended'] : [])
-  ].join(' · ')
+  const tags = [...entry.tags.filter((tag) => tag !== 'chat').map(capitalised), ...(word ? [word] : [])].join(
+    ' · '
+  )
 
   return (
     <li className="flex flex-col">
