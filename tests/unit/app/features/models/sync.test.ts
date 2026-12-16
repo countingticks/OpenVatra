@@ -171,4 +171,27 @@ describe('registerModels', () => {
     expect(fetchingEngines(store)).toBe(false)
     expect(engineFetches()).toBe(1)
   })
+
+  it('refetches the catalog when the models folder settings change, not for the engine settings', async () => {
+    const { store, http, engineFetches } = await storeWithEngines()
+    http.answer('/api/catalog', { entries: [], diskFreeBytes: null, recommended: null })
+    await store.dispatch(coreApi.endpoints.getCatalog.initiate())
+    const catalogFetches = (): number =>
+      http.requests.filter((request) => request.url.endsWith('/api/catalog')).length
+    const changed = (section: string): Event => ({
+      time: 1,
+      stream: 'system',
+      type: 'config.changed',
+      v: 1,
+      data: { section, rev: 2 }
+    })
+    expect(catalogFetches()).toBe(1)
+
+    store.dispatch(coreEvent(changed('engine.llamaserver')))
+    await vi.waitFor(() => expect(engineFetches()).toBe(2))
+    expect(catalogFetches()).toBe(1)
+
+    store.dispatch(coreEvent(changed('provider.llamacpp')))
+    await vi.waitFor(() => expect(catalogFetches()).toBe(2))
+  })
 })

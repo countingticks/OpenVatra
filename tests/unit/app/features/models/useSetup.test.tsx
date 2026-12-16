@@ -20,7 +20,7 @@ const running = {
 const ready = { status: 'ready', port: 1234, version: '1', connection: exampleConnection } as const
 
 function Probe(): React.JSX.Element {
-  const { hardware, catalog, downloads, refreshCatalog } = useSetup()
+  const { hardware, catalog, downloads, refreshCatalog, failed, retry } = useSetup()
   return (
     <div>
       <p>{hardware ? `ram ${hardware.ramBytes}` : 'no hardware'}</p>
@@ -28,7 +28,9 @@ function Probe(): React.JSX.Element {
         {catalog ? catalog.entries.map((entry) => `${entry.id} ${entry.sizeBytes}`).join(', ') : 'no catalog'}
       </p>
       <p>{downloads.map((item) => `${item.id} ${item.state}`).join(', ') || 'empty'}</p>
+      <p>{failed ? 'failed' : 'not failed'}</p>
       <button onClick={refreshCatalog}>Refresh</button>
+      <button onClick={retry}>Retry</button>
     </div>
   )
 }
@@ -100,5 +102,59 @@ describe('useSetup', () => {
     act(() => screen.getByRole('button', { name: 'Refresh' }).click())
 
     await vi.waitFor(() => expect(catalogRequests(coreHttp.requests)).toBe(2))
+  })
+
+  describe('failed', () => {
+    const good = { entries: [exampleCatalogEntry()], diskFreeBytes: null, recommended: null }
+    const down = { status: 500, body: { error: { code: 'internal', message: 'down' } } }
+    const retry = (): void => act(() => screen.getByRole('button', { name: 'Retry' }).click())
+
+    it('is not failed before core is there', async () => {
+      const { coreHttp } = renderWithStore(<Probe />, {}, { coreState: { status: 'starting' } })
+      coreHttp.answer('/api/catalog', {}, { status: 500 })
+
+      expect(await screen.findByText('not failed')).toBeInTheDocument()
+      expect(screen.queryByText('failed')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      { path: '/api/catalog', fixed: good, shown: 'qwen3-4b 1024' },
+      { path: '/api/hardware', fixed: { gpu: null, ramBytes: 77 }, shown: 'ram 77' }
+    ])('is failed when $path answers 500, and Retry reads it again', async ({ path, fixed, shown }) => {
+      const { core, coreHttp } = renderWithStore(<Probe />, {}, { coreState: { status: 'starting' } })
+      coreHttp.answer(path, down.body, { status: down.status })
+      core.emitState(ready)
+
+      expect(await screen.findByText('failed')).toBeInTheDocument()
+
+      coreHttp.answer(path, fixed)
+      retry()
+
+      expect(await screen.findByText(shown)).toBeInTheDocument()
+      await vi.waitFor(() => expect(screen.getByText('not failed')).toBeInTheDocument())
+    })
+
+    it('is failed when the catalog is not the shape expected', async () => {
+      const { core, coreHttp } = renderWithStore(<Probe />, {}, { coreState: { status: 'starting' } })
+      coreHttp.answer('/api/catalog', {})
+      core.emitState(ready)
+
+      expect(await screen.findByText('failed')).toBeInTheDocument()
+    })
+
+    it('keeps an older answer and is not failed when a refresh fails', async () => {
+      const { coreHttp } = renderWithStore(<Probe />, {}, { setup: { catalog: { ...good, entries: [] } } })
+      await vi.waitFor(() => expect(catalogRequests(coreHttp.requests)).toBe(1))
+      coreHttp.answer('/api/catalog', good)
+      act(() => screen.getByRole('button', { name: 'Refresh' }).click())
+      expect(await screen.findByText('qwen3-4b 1024')).toBeInTheDocument()
+
+      coreHttp.answer('/api/catalog', down.body, { status: down.status })
+      act(() => screen.getByRole('button', { name: 'Refresh' }).click())
+      await vi.waitFor(() => expect(catalogRequests(coreHttp.requests)).toBe(3))
+
+      expect(screen.getByText('qwen3-4b 1024')).toBeInTheDocument()
+      expect(screen.getByText('not failed')).toBeInTheDocument()
+    })
   })
 })
