@@ -1,8 +1,9 @@
 import type { DownloadItem } from '@app/core/types'
 import type { CatalogView } from './catalogView'
 
-/** A catalog name, `repo · quant` for a Hugging Face id (`hf:<repo>:<quant>`), else what the queue calls it. */
+/** "Faster engine", a catalog name, `repo · quant` for a Hugging Face id (`hf:<repo>:<quant>`), else what the queue calls it. */
 export function downloadName(item: DownloadItem, catalog: CatalogView | null): string {
+  if (item.id === 'engine-cuda') return 'Faster engine'
   const entry = catalog?.entries.find((candidate) => candidate.id === item.id)
   if (entry) return entry.name
   if (item.id.startsWith('hf:')) {
