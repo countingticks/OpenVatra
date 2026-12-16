@@ -29,11 +29,16 @@ export function useStill(): boolean {
   return reduced || hidden
 }
 
-/** The part of a growing text to show now, and which of it is fresh. `ended`: no more text comes. */
-export function useEvenText(text: string, ended: boolean): EvenText {
+/**
+ * The part of a growing text to show now, and which of it is fresh. `ended`: no more text comes. `whole`: the text there
+ * at the first render is out at once, however short. Read once, when the hook mounts.
+ */
+export function useEvenText(text: string, ended: boolean, whole = false): EvenText {
   const still = useStill()
   // An answer opened in the middle is there from the first render, not a frame later.
-  const [first] = useState(() => stepPace(startPace, text, 0, null))
+  const [first] = useState(() =>
+    whole ? { ...startPace, text, at: text.length, shown: text.length } : stepPace(startPace, text, 0, null)
+  )
   const pace = useRef(first)
   const [out, setOut] = useState<EvenText>(() => ({ text: text.slice(0, first.shown), fresh: first.fresh }))
   if (still) {

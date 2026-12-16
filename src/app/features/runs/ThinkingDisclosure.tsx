@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useId, useState } from 'react'
 import { cn } from '@app/lib/utils'
+import { ReasoningText } from './ReasoningText'
 
 /** An answer's reasoning behind a button, collapsed until asked for. */
 export function ThinkingDisclosure({
@@ -32,7 +33,7 @@ export function ThinkingDisclosure({
           id={id}
           className="mt-2 border-l-2 pl-3 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground"
         >
-          {reasoning}
+          <ReasoningText text={reasoning} live={live} />
         </div>
       )}
     </div>
