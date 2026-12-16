@@ -27,7 +27,11 @@ if (selectors.length === 0) {
 
 // A throwaway profile, like the e2e tests: never touch the real %APPDATA%\OpenVatra.
 const userDataDir = await mkdtemp(join(tmpdir(), 'openvatra-inspect-'))
-const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`] })
+const app = await electron.launch({
+  args: ['.', `--user-data-dir=${userDataDir}`],
+  // Like the e2e tests: the window is invisible and never takes focus, and core exits with the app.
+  env: { ...process.env, OPENVATRA_E2E: '1' }
+})
 
 try {
   const page = await app.firstWindow()

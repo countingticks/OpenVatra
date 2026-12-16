@@ -5,6 +5,7 @@ import appIcon from '../../resources/icon.png?asset'
 import iconForDarkTaskbar from '../../resources/tray-dark.png?asset'
 import iconForLightTaskbar from '../../resources/tray-light.png?asset'
 import { readTaskbarIsLight } from './taskbarTheme'
+import { isE2eRun } from './window'
 
 export interface AppTray {
   /** Shows a Windows notification; clicking it opens the window. */
@@ -40,6 +41,7 @@ export function createTray(actions: { open: () => void; quit: () => void }): App
     // A real toast, not tray.displayBalloon(): on Windows 11 the legacy balloon never appeared, while
     // Notification did (checked against Windows' notification database).
     notify: (title, body) => {
+      if (isE2eRun()) return
       const notification = new Notification({ title, body, icon: appIcon })
       notification.on('click', actions.open)
       notification.show()

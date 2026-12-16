@@ -53,6 +53,8 @@ test('maximizes and restores from its own button, and the label follows', async 
 test('follows a maximize it did not cause', async () => {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize())
   await expect(mainWindow.getByRole('button', { name: 'Restore' })).toBeVisible()
+  // Maximizing activates a focusable window, which would take the developer's focus during a local run.
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused())).toBe(false)
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize())
   await expect(mainWindow.getByRole('button', { name: 'Maximize' })).toBeVisible()

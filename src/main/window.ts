@@ -13,8 +13,7 @@ import { safeWindowBounds } from './windowBounds'
 /** How long the window must be still before its position is saved; a drag fires many move events. */
 const saveBoundsDelayMs = 500
 
-/** `show: false` keeps the window hidden (started at login: only the tray icon appears). */
-/** e2e runs only: windows show without being activated, so a local test run never takes the developer's focus. */
+/** e2e runs only: nothing appears on the developer's screen and the window never takes their focus. */
 export function isE2eRun(): boolean {
   return !app.isPackaged && process.env['OPENVATRA_E2E'] === '1'
 }
@@ -24,6 +23,7 @@ export function showWindow(window: BrowserWindow): void {
   else window.show()
 }
 
+/** `show: false` keeps the window hidden (started at login: only the tray icon appears). */
 export function createMainWindow(appUrl: string, store: SettingsStore, show: boolean): BrowserWindow {
   // Displays are read now, not when the bounds were saved: monitors may have changed since.
   const bounds = safeWindowBounds(
@@ -38,6 +38,10 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
     minHeight: windowMinSize.height,
     title: 'OpenVatra',
     show: false,
+    // Showing inactive isn't enough: maximize() activates the window too, unless it can't be focused at all.
+    focusable: !isE2eRun(),
+    // Transparent rather than hidden or off-screen: the page still renders and the window keeps its real bounds.
+    opacity: isE2eRun() ? 0 : 1,
     autoHideMenuBar: true,
     // No Windows caption: the UI draws its own title bar and window buttons. Resize borders, the shadow and
     // Aero Snap (drag to a screen edge) stay.
@@ -54,6 +58,8 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
     }
   })
 
+  // An invisible window must not swallow the developer's clicks; Playwright's input doesn't go through Windows.
+  if (isE2eRun()) window.setIgnoreMouseEvents(true)
   rememberBounds(window, store)
   followThemeBackground(window)
   // The UI's maximize button shows Maximize or Restore. Maximizing can also happen without it (double-click on

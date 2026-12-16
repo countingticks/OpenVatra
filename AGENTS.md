@@ -149,7 +149,10 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 
 ## Boundaries
 
-- **Always:** keep the renderer sandboxed; add or update tests with every behavior change; keep this file
+- **Always:** launch the app from tests and scripts with `OPENVATRA_E2E=1` (the Playwright configs and
+  `npm run inspect` set it), so nothing appears on the developer's screen or takes their focus; never call `show()`,
+  `focus()`, `bringToFront()` or `setOpacity()` there, and skip anything new that pops up (toasts, dialogs) when
+  `isE2eRun()`; keep the renderer sandboxed; add or update tests with every behavior change; keep this file
   current when commands or structure change.
 - **Ask first:** new dependencies; changes to the security rules; changes to the IPC contract shape.
 - **Never:** disable tests to make CI pass; commit secrets or large binaries; push to `main` directly.
