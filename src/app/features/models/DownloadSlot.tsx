@@ -64,7 +64,11 @@ export function DownloadSlot({ download }: { download: RowDownload }): React.JSX
         </span>
       )
     case 'verifying':
-      return <span className={text}>Checking…</span>
+      return (
+        <span className={text}>
+          <span className="sweep">Checking…</span>
+        </span>
+      )
     case 'paused':
       return (
         <span className="flex items-center gap-1.5">
