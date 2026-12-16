@@ -44,6 +44,7 @@ type DownloadItem struct {
 var (
 	ErrUnknown      = errors.New("not a catalog model or engine")
 	ErrNoFolder     = errors.New("no models folder is set")
+	ErrFolder       = errors.New("the models folder can't be written to")
 	ErrInstalled    = errors.New("already installed")
 	ErrNoSpace      = errors.New("not enough disk space")
 	ErrNotResumable = errors.New("only a paused or failed download can be resumed")
@@ -265,7 +266,10 @@ func (m *Manager) enqueue(id string, mustBeStopped bool) error {
 
 	// The folder doesn't exist before the first download; the drive check needs a folder that does.
 	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return err
+		if id == EngineID {
+			return err // the engines folder is core's own, not the models folder
+		}
+		return fmt.Errorf("%w: %w", ErrFolder, err)
 	}
 	if free, err := m.cfg.DiskFree(folder); err == nil && uint64(missing+t.extra)+diskSpare > free {
 		return ErrNoSpace // an unreadable drive never blocks a download, as in the catalog

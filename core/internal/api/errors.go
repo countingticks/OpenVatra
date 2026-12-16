@@ -62,6 +62,7 @@ var errorTable = []mapped{
 	{removal.ErrTrashFailed, http.StatusInternalServerError, "trash_failed", removal.ErrTrashFailed.Error()},
 	{catalog.ErrNoFolder, http.StatusConflict, "no_models_folder", "no models folder is set"},
 	{downloads.ErrNoFolder, http.StatusConflict, "no_models_folder", "no models folder is set"},
+	{downloads.ErrFolder, http.StatusConflict, "models_folder_unwritable", "The models folder can't be written to."},
 	{downloads.ErrNoDownload, http.StatusNotFound, "no_download", "there is no such download"},
 	{downloads.ErrInstalled, http.StatusConflict, "already_installed", "that model is already installed"},
 	{downloads.ErrNoSpace, http.StatusConflict, "not_enough_space", "not enough disk space"},

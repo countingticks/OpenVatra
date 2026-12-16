@@ -134,8 +134,8 @@ func downloadRoutes(dl Downloads, h HF) []Route {
 				return accepted, dl.Start(in.CatalogID)
 			}).
 			WithStatus(http.StatusAccepted).
-			WithErrors("invalid_request", "bad_request", "unknown_model", "no_models_folder", "already_installed",
-				"not_enough_space", "hf_repo_not_found", "hf_gated", "hf_unreachable", "hf_bad_answer",
+			WithErrors("invalid_request", "bad_request", "unknown_model", "no_models_folder", "models_folder_unwritable",
+				"already_installed", "not_enough_space", "hf_repo_not_found", "hf_gated", "hf_unreachable", "hf_bad_answer",
 				"hf_rate_limited", "hf_quant_not_found", "hf_incomplete_model", "downloads_unavailable", "internal"),
 		JSON(http.MethodDelete, "/api/downloads/{id}", UI, "cancelDownload", "Cancel a download and drop its partial files",
 			func(_ context.Context, in ModelPath) (StatusBody, error) { return accepted, dl.Cancel(in.ID) }).
@@ -144,8 +144,8 @@ func downloadRoutes(dl Downloads, h HF) []Route {
 		JSON(http.MethodPost, "/api/downloads/{id}/resume", UI, "resumeDownload", "Resume a paused or failed download",
 			func(_ context.Context, in ModelPath) (StatusBody, error) { return accepted, dl.Resume(in.ID) }).
 			WithStatus(http.StatusAccepted).
-			WithErrors("unknown_model", "no_download", "no_models_folder", "already_installed", "not_enough_space",
-				"not_paused", "internal"),
+			WithErrors("unknown_model", "no_download", "no_models_folder", "models_folder_unwritable", "already_installed",
+				"not_enough_space", "not_paused", "internal"),
 		JSON(http.MethodPost, "/api/downloads/{id}/pause", UI, "pauseDownload", "Pause a download",
 			func(_ context.Context, in ModelPath) (StatusBody, error) { return accepted, dl.Pause(in.ID) }).
 			WithStatus(http.StatusAccepted).
