@@ -1,3 +1,5 @@
+import { PageTitle } from './PageTitle'
+
 interface ComingSoonProps {
   title: string
   description: string
@@ -10,7 +12,7 @@ export function ComingSoon({ title, description, art }: ComingSoonProps): React.
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
       {art && <div className="mb-2">{art}</div>}
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <PageTitle>{title}</PageTitle>
       <p className="max-w-sm text-muted-foreground">{description}</p>
     </div>
   )
