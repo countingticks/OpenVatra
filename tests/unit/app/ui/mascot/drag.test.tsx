@@ -221,6 +221,64 @@ describe('Ember, dragged', () => {
     expect(art()).toHaveAccessibleName('Ember, idle')
   })
 
+  describe('dropped high above the box', () => {
+    const canvases = (): number => document.querySelectorAll('canvas').length
+
+    function dropHigh(onAway: (away: boolean) => void): ReturnType<typeof render> {
+      const rendered = render(<Harness onAway={onAway} />)
+      layout()
+      pickUp(200, -150)
+      pointer('pointerUp', 300, 150)
+      return rendered
+    }
+
+    it('comes down on a parachute that is gone 1.5 s after the cheer starts', () => {
+      const onAway = vi.fn()
+      dropHigh(onAway)
+
+      until(() => canvases() === 2, 400)
+      until(() => onAway.mock.calls.length === 2, 4000)
+
+      expect(art()).toHaveAccessibleName('Ember, success')
+      advance(1500)
+      expect(canvases()).toBe(1)
+    })
+
+    it('takes the parachute away with the trip when the roam goes during it', () => {
+      const onAway = vi.fn()
+      const { rerender } = dropHigh(onAway)
+      advance(800)
+      expect(canvases()).toBe(2)
+
+      rerender(<Harness roaming={false} onAway={onAway} />)
+
+      until(() => onAway.mock.calls.length === 2 && canvases() === 1, 300)
+      expect(art()).toHaveAccessibleName('Ember, idle')
+    })
+
+    it('takes the leftover parachute away when the roam goes right after the trip', () => {
+      const onAway = vi.fn()
+      const { rerender } = dropHigh(onAway)
+      until(() => onAway.mock.calls.length === 2, 4000)
+      expect(canvases()).toBe(2)
+
+      rerender(<Harness roaming={false} onAway={onAway} />)
+
+      until(() => canvases() === 1, 200)
+    })
+
+    it('has no parachute with reduced motion', () => {
+      preferReducedMotion()
+      const onAway = vi.fn()
+      dropHigh(onAway)
+
+      for (let ms = 0; ms < 1000; ms += 10) {
+        expect(canvases()).toBe(1)
+        advance(10)
+      }
+    })
+  })
+
   it('goes home when the pointer is cancelled, and ignores a new press during the trip', () => {
     const onAway = vi.fn()
     render(<Harness onAway={onAway} />)

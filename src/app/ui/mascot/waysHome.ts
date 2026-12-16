@@ -1,44 +1,28 @@
 // Ember's ways home after it was let go: plain functions over time, like the cheer. They move the body's wanted
 // place (x, y, r) and face; the component makes `shown` follow.
 import { clamp, inOut, out, over, type Body, type Motion } from './body'
-import type { Effects } from './effects'
+import { parachute } from './parachute'
+import { feet, longestSimStep, type Tools } from './trip'
 
-/** What Ember can hit, as offsets of its top left corner from home. */
-export interface World {
-  /** The box's edge to stand on: from left to right. */
-  left: number
-  right: number
-  wallLeft: number
-  wallRight: number
-  ceiling: number
-  floor: number
-}
-
-export type Way = 'relight' | 'near' | 'fall' | 'leap'
+export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'leap'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
   if (drop.outside) return 'relight'
   if (Math.hypot(drop.x, drop.y) < 56 && drop.speed < 900) return 'near'
-  if (drop.speed >= 900 || drop.y < -6) return 'fall'
+  if (drop.speed >= 900) return 'fall'
+  if (drop.y < -110) return 'chute'
+  if (drop.y < -6) return 'fall'
   return 'leap'
 }
 
-interface Tools {
-  body: Body
-  effects: Effects
-  world: World
-  unit: number
-  random?: () => number
-}
-
 const gravity = 2400
-const longestSimStep = 32
 
 export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools): Motion {
   const { body } = tools
   function* run(): Motion {
     if (way === 'near') yield* near(tools)
     else if (way === 'relight') yield* relight(tools)
+    else if (way === 'chute') yield* parachute(tools)
     else if (way === 'fall') yield* fall(from, tools)
     else yield* leap(tools)
     body.x = 0
@@ -72,11 +56,6 @@ export function* cutShort(body: Body): Motion {
   })
   body.x = body.y = body.r = 0
   body.shown.x = body.shown.y = body.shown.r = 0
-}
-
-/** Where the feet show now, px from home. */
-function feet(body: Body, unit: number): { x: number; y: number } {
-  return { x: body.shown.x + 8 * unit, y: body.shown.y - body.lift + 14.5 * unit }
 }
 
 function* near({ body }: Tools): Motion {

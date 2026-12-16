@@ -67,6 +67,10 @@ export const part = (k: number, from: number, to: number): number => clamp((k - 
 /** 0 to 1, a little past 1 on the way: 1 + 2.4(k-1)³ + 1.4(k-1)². */
 export const back = (k: number): number => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2
 
+/** 0 to 1 that speeds up, holds one speed and slows down; never faster than 1.25 times the average. */
+export const glide = (k: number): number =>
+  k < 0.2 ? 3.125 * k * k : k < 0.8 ? 1.25 * (k - 0.1) : 1 - 3.125 * (1 - k) ** 2
+
 /** The squash fades by this time constant (ms) once no motion holds it. */
 const squashTime = 85
 /** Below this much squash, Ember is drawn upright. */
