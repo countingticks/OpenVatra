@@ -51,6 +51,7 @@ describe('watchUser', () => {
   })
 
   it('counts a move and a key as activity, and a move to the same place as none', () => {
+    move(5, 5)
     move(10, 10)
     move(10, 10)
     expect(activity).toHaveBeenCalledTimes(1)
@@ -59,7 +60,27 @@ describe('watchUser', () => {
     expect(activity).toHaveBeenCalledTimes(2)
   })
 
+  it('takes the first move as where the mouse rests: looked at, not activity', () => {
+    vi.advanceTimersByTime(5000)
+
+    move(624, 532)
+
+    expect(activity).not.toHaveBeenCalled()
+    expect(watcher.idleMs()).toBe(5000)
+    expect(watcher.look(box)).toEqual([1, 0])
+  })
+
+  it('counts the first move after the mouse came back to the page as activity', () => {
+    move(624, 532)
+    document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))
+
+    move(624, 532)
+
+    expect(activity).toHaveBeenCalledTimes(1)
+  })
+
   it('counts the idle time from the last activity, or from rested', () => {
+    move(5, 5)
     vi.advanceTimersByTime(5000)
     expect(watcher.idleMs()).toBe(5000)
 

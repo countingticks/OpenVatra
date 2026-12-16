@@ -57,7 +57,11 @@ describe('Ember, lively', () => {
     advance(200)
     expect(screen.getByRole('img', { name: 'Ember, sleeping' })).toBeInTheDocument()
 
+    // The first move only says where the mouse rests.
     mouse(10)
+    expect(sleeping()).toBe(true)
+
+    mouse(20)
     expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
   })
 

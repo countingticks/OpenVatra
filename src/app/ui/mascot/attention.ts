@@ -52,6 +52,7 @@ const isField = (target: EventTarget | null): target is Field =>
 export function watchUser(onActivity: () => void): Attention {
   let lastActivity = performance.now()
   let mouse: { x: number; y: number } | null = null
+  let placed = false
   let typed: { field: Field; at: number } | null = null
 
   const active = (): void => {
@@ -62,6 +63,11 @@ export function watchUser(onActivity: () => void): Attention {
     // Chromium sends a move by itself when the page changes under a resting mouse; it is not the user.
     if (mouse && mouse.x === event.clientX && mouse.y === event.clientY) return
     mouse = { x: event.clientX, y: event.clientY }
+    // The first one only says where the mouse rests (it may be that same automatic move).
+    if (!placed) {
+      placed = true
+      return
+    }
     active()
   }
   const onInput = (event: Event): void => {
