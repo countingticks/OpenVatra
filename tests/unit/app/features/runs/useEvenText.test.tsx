@@ -44,6 +44,19 @@ describe('useEvenText', () => {
     expect(results[1].fresh).toEqual([{ from: 0, to: 4, age: 0 }])
   })
 
+  it('with whole, has the first text out at once and lets the rest out word by word', () => {
+    const { result, rerender } = renderHook(({ text }: { text: string }) => useEvenText(text, false, true), {
+      initialProps: { text: 'one two ' }
+    })
+    expect(result.current).toEqual({ text: 'one two ', fresh: [] })
+
+    rerender({ text: 'one two three four ' })
+    frame()
+
+    expect(result.current.text).toBe('one two three ')
+    expect(result.current.fresh).toMatchObject([{ from: 8, to: 14 }])
+  })
+
   it('lets nothing out on a frame less than 31 ms after the last step, and counts its time in the next', () => {
     const { result } = even('some words '.repeat(15))
     frame()
