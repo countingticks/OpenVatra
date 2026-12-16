@@ -41,6 +41,8 @@ const huge = entry({
 })
 const full = entry({ id: 'mid-14b', name: 'Mid 14B', sizeBytes: 9 * GB, diskShortBytes: 2 * GB })
 const have = entry({ id: 'small-3b', name: 'Small 3B', sizeBytes: 2 * GB, fit: 'slower', installed: true })
+const mid6 = entry({ id: 'mid-6b', name: 'Mid 6B', needsGB: 6, sizeBytes: 3 * GB })
+const small4 = entry({ id: 'small-4b', name: 'Small 4B', needsGB: 4, sizeBytes: 1 * GB })
 
 const catalog = (...entries: CatalogEntry[]): CatalogView => ({
   entries,
@@ -66,11 +68,14 @@ async function openDialog(
 }
 
 describe('Get more models', () => {
-  it('lists each model with tags, size and the Recommended mark, with no fit words, and downloads one', async () => {
-    const { coreHttp, dialog } = await openDialog(catalog(qwen, huge, full, have))
+  it('lists each model with tags, size and its word, with no fit words, and downloads one', async () => {
+    const { coreHttp, dialog } = await openDialog(catalog(qwen, huge, full, have, mid6, small4))
 
     await within(dialog).findByText('Qwen3 8B')
-    expect(within(dialog).getByText('Recommended')).toBeInTheDocument()
+    expect(within(dialog).getByText('Smartest')).toBeInTheDocument()
+    expect(within(dialog).getByText('Balanced')).toBeInTheDocument()
+    expect(within(dialog).getByText('Fastest')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Recommended')).not.toBeInTheDocument()
     expect(within(dialog).getByText('Large')).toBeInTheDocument()
     expect(within(dialog).getByText('5.0 GB')).toBeInTheDocument()
     expect(within(dialog).getByText('Installed')).toBeInTheDocument()
@@ -83,6 +88,13 @@ describe('Get more models', () => {
         { method: 'POST', path: '/api/downloads', body: { catalogId: 'qwen3-8b' } }
       ])
     )
+  })
+
+  it('gives no word to the only model offered', async () => {
+    const { dialog } = await openDialog(catalog(qwen))
+
+    await within(dialog).findByText('Qwen3 8B')
+    expect(within(dialog).queryByText(/^(Smartest|Balanced|Fastest)$/)).not.toBeInTheDocument()
   })
 
   it("shows core's reason when it refuses a download", async () => {
