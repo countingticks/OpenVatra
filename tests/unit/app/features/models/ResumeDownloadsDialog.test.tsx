@@ -1,9 +1,10 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import type { Settings } from '@shared/settings'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
-import type { DownloadItem } from '@app/core/types'
+import type { DownloadItem, ModelInfo } from '@app/core/types'
 import type { CatalogEntry } from '@app/features/models/catalogView'
 
 const GB = 1024 ** 3
@@ -36,30 +37,64 @@ const paused = (id: string): DownloadItem => ({
   speed: 0
 })
 
-function start(downloads: DownloadItem[]): ReturnType<typeof renderWithStore> {
-  return renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog, downloads } })
+const chatModel: ModelInfo = {
+  id: 'Qwen3-8B',
+  state: 'stopped',
+  busy: false,
+  sizeBytes: 5 * GB,
+  kind: 'chat',
+  context: null,
+  maxContext: null,
+  moe: false,
+  name: 'Qwen3-8B',
+  quant: null,
+  tags: [],
+  memory: null
+}
+
+function start(
+  downloads: DownloadItem[],
+  { models = [chatModel], saved = {} }: { models?: ModelInfo[]; saved?: Partial<Settings> } = {}
+): ReturnType<typeof renderWithStore> {
+  return renderWithStore(<Shell />, saved, { coreState: ready, models, setup: { catalog, downloads } })
+}
+
+const dialog = (): Promise<HTMLElement> => screen.findByRole('dialog', { name: 'Finish downloading?' })
+const noDialog = (): void => {
+  expect(screen.queryByRole('dialog', { name: 'Finish downloading?' })).not.toBeInTheDocument()
+}
+const settled = async (): Promise<void> => {
+  await waitFor(() => expect(screen.getByRole('main')).toBeInTheDocument())
+  await act(async () => {})
 }
 
 describe('offer to resume unfinished downloads', () => {
   it('asks once about a single paused download, and resumes it', async () => {
     const { coreHttp } = start([paused('qwen3-8b')])
 
-    expect(await screen.findByText(/Qwen3 8B didn't finish downloading \(2\.1 of 5\.0 GB\)/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    const box = await dialog()
+    expect(within(box).getByText('Qwen3 8B')).toBeVisible()
+    expect(within(box).getByText('2.1 of 5.0 GB')).toBeVisible()
+    expect(within(box).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42')
+    const resume = within(box).getByRole('button', { name: 'Resume' })
+    await waitFor(() => expect(resume).toHaveFocus())
+    fireEvent.click(resume)
 
     await waitFor(() =>
       expect(coreWrites(coreHttp)).toEqual([
         { method: 'POST', path: '/api/downloads/qwen3-8b/resume', body: undefined }
       ])
     )
-    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument()
+    noDialog()
   })
 
   it('lists several in one dialog, with Resume all', async () => {
     const { coreHttp } = start([paused('qwen3-8b'), paused('small-3b')])
 
-    expect(await screen.findByText(/Small 3B \(2\.1 of 5\.0 GB\)/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Resume all' }))
+    const box = await dialog()
+    expect(within(box).getByText('Qwen3 8B')).toBeVisible()
+    expect(within(box).getByText('Small 3B')).toBeVisible()
+    fireEvent.click(within(box).getByRole('button', { name: 'Resume all' }))
 
     await waitFor(() =>
       expect(coreWrites(coreHttp)).toEqual([
@@ -69,29 +104,39 @@ describe('offer to resume unfinished downloads', () => {
     )
   })
 
-  it('"Not now" leaves them paused', async () => {
+  it('"Not now" posts nothing and closes it', async () => {
     const { coreHttp } = start([paused('qwen3-8b')])
 
     fireEvent.click(await screen.findByRole('button', { name: 'Not now' }))
 
-    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument()
+    await waitFor(noDialog)
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+
+  it('Escape posts nothing and closes it', async () => {
+    const { coreHttp } = start([paused('qwen3-8b')])
+    await dialog()
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    await waitFor(noDialog)
     expect(coreWrites(coreHttp)).toEqual([])
   })
 
   it('stays quiet when nothing is paused', async () => {
     start([{ ...paused('qwen3-8b'), state: 'downloading', speed: 1 }])
 
-    await waitFor(() => expect(screen.getByRole('main')).toBeInTheDocument())
-    expect(screen.queryByText(/didn't finish downloading/)).not.toBeInTheDocument()
+    await settled()
+    noDialog()
   })
 
   it('does not ask about a download that pauses later in this run', async () => {
     const { setup } = start([{ ...paused('qwen3-8b'), state: 'downloading', speed: 1 }])
-    await waitFor(() => expect(screen.getByRole('main')).toBeInTheDocument())
+    await settled()
 
     setup.emitDownloads([paused('qwen3-8b')])
 
-    expect(screen.queryByText(/didn't finish downloading/)).not.toBeInTheDocument()
+    noDialog()
   })
 
   it('waits for core to be ready', async () => {
@@ -102,15 +147,15 @@ describe('offer to resume unfinished downloads', () => {
     )
 
     await act(async () => {})
-    expect(screen.queryByText(/didn't finish downloading/)).not.toBeInTheDocument()
+    noDialog()
   })
 })
 
 describe('offer to resume a Hugging Face download', () => {
-  it('names it by its file and resumes it by its encoded id', async () => {
+  it('names it by repo and quant and resumes it by its encoded id', async () => {
     const { coreHttp } = start([{ ...paused('hf:o/r:Q4_K_M'), name: 'r-Q4_K_M.gguf' }])
 
-    expect(await screen.findByText(/r-Q4_K_M\.gguf didn't finish downloading/)).toBeVisible()
+    expect(await within(await dialog()).findByText('o/r · Q4_K_M')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
 
     await waitFor(() =>
@@ -118,5 +163,44 @@ describe('offer to resume a Hugging Face download', () => {
         { method: 'POST', path: '/api/downloads/hf%3Ao%2Fr%3AQ4_K_M/resume', body: undefined }
       ])
     )
+  })
+})
+
+describe('offer to resume the engine', () => {
+  it('calls it the faster engine', async () => {
+    start([paused('engine-cuda')])
+
+    expect(await within(await dialog()).findByText('Faster engine')).toBeVisible()
+  })
+})
+
+describe('offer to resume with the welcome page', () => {
+  it("leaves out the page's download and the engine", async () => {
+    start([paused('qwen3-8b'), paused('engine-cuda')], { models: [] })
+
+    expect(await screen.findByRole('button', { name: 'Resume Qwen3 8B' })).toBeVisible()
+    await settled()
+    noDialog()
+  })
+
+  it('still offers the other paused downloads', async () => {
+    start([paused('qwen3-8b'), paused('small-3b')], { models: [] })
+
+    const box = await dialog()
+    expect(within(box).getByText('Small 3B')).toBeVisible()
+    expect(within(box).queryByText('Qwen3 8B')).not.toBeInTheDocument()
+    expect(within(box).getByRole('button', { name: 'Resume' })).toBeVisible()
+  })
+
+  it('offers the engine when it is the only download', async () => {
+    start([paused('engine-cuda')], { models: [] })
+
+    expect(await within(await dialog()).findByText('Faster engine')).toBeVisible()
+  })
+
+  it('offers it when the Chat tab is not open', async () => {
+    start([paused('qwen3-8b')], { models: [], saved: { lastRoute: 'code' } })
+
+    expect(await within(await dialog()).findByText('Qwen3 8B')).toBeVisible()
   })
 })
