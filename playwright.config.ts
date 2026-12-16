@@ -9,8 +9,8 @@ process.env.OPENVATRA_E2E = '1'
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 30_000,
-  // Each spec file launches its own app with its own temporary profile and core, and the windows show without taking
-  // focus, so files run side by side (the tests within a file share one app and run in order). CI runners have 4
+  // Each spec file launches its own app with its own temporary profile and core, and the windows are invisible and
+  // never take focus, so files run side by side (the tests within a file share one app and run in order). CI runners have 4
   // cores; an app plus its core needs about two.
   workers: process.env.CI ? 2 : 3,
   fullyParallel: false,

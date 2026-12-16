@@ -39,6 +39,14 @@ test.afterAll(async () => {
   await removeUserDataDir(userDataDir)
 })
 
+test('stays invisible and unfocused, so a local run never disturbs the developer', async () => {
+  const state = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    return { opacity: window.getOpacity(), focused: window.isFocused() }
+  })
+  expect(state).toEqual({ opacity: 0, focused: false })
+})
+
 test('closing the window hides it to the tray instead of quitting', async () => {
   // The window shows itself on 'ready-to-show', which can come after firstWindow() returns on a slow machine;
   // closing before that would let it show itself again right after.
@@ -53,7 +61,7 @@ test('closing the window hides it to the tray instead of quitting', async () => 
     BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), destroyed: w.isDestroyed() }))
   )
   expect(window).toEqual([{ visible: false, destroyed: false }])
-  // The one-time notice was shown, and is remembered so it won't show again.
+  // The one-time notice is remembered so it won't show again (e2e runs skip the notification itself).
   await expect.poll(() => settingsOnDisk()).toMatchObject({ closeToTrayNoticeShown: true })
 
   // Core keeps running behind the hidden window: the same one is there when it comes back.
