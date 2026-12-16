@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { selectActiveTab, selectRoute } from '@app/store/uiSlice'
@@ -38,6 +38,18 @@ describe('Shell', () => {
 
     expect(tabButton('Automations')).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { level: 1, name: 'Automations' })).toBeInTheDocument()
+  })
+
+  it.each(['code', 'automations'] as const)('shows Ember asleep on %s, awake after a key', (lastRoute) => {
+    renderWithStore(<Shell />, { lastRoute })
+
+    expect(screen.getByRole('img', { name: 'Ember, sleeping' })).toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+    })
+
+    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
   })
 
   it('switches tabs when a sidebar item is clicked', () => {
