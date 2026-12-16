@@ -138,7 +138,7 @@ describe('leave', () => {
 
     for (let ms = 10; ms <= 1240; ms += 10) {
       gears.step(10)
-      if (ms === 440) expect(gear.amount).toBe(1)
+      if (ms <= 560) expect(gear.amount).toBe(1)
     }
     expect(gears.all).toContain(gear)
     expect(gear.amount).toBeLessThan(1)
