@@ -45,7 +45,7 @@ export function ModelChoice({
             key={entry.id}
             value={entry.id}
             aria-label={`${entry.name}, ${word}, ${size(offeredModel)}`}
-            className="group/choice flex h-11 min-w-0 flex-1 cursor-default flex-col items-start justify-center rounded-[10px] px-2.5 text-left hover:bg-hover-fill focus-visible:bg-focus-fill data-checked:bg-accent dark:data-checked:bg-foreground/9"
+            className="group/choice flex h-11 min-w-0 flex-1 cursor-default flex-col items-start justify-center rounded-[10px] px-2.5 text-left not-data-checked:hover:bg-hover-fill not-data-checked:focus-visible:bg-focus-fill data-checked:bg-accent data-checked:focus-visible:bg-focus-fill dark:data-checked:bg-foreground/9 dark:data-checked:focus-visible:bg-focus-fill"
           >
             <span
               className="max-w-full truncate text-[13.5px] leading-[19px] font-medium text-muted-foreground group-data-checked/choice:text-foreground"

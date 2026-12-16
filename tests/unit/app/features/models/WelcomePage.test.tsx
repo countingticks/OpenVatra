@@ -446,6 +446,33 @@ describe('welcome page, a download', () => {
   })
 })
 
+describe('welcome page, a cancel before the catalog', () => {
+  it('chooses the cancelled model even when the catalog answered after the queue', async () => {
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { coreHttp, setup, store } = renderWithStore(
+      <Shell />,
+      {},
+      { coreState: ready, setup: { catalog: three(), downloads: [item({ id: 'small-4b' })] } }
+    )
+    const original = coreHttp.fetch
+    vi.stubGlobal('fetch', (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (new URL(url).pathname === '/api/catalog') await held
+      return original(input, init)
+    }) as typeof fetch)
+    await waitFor(() => expect(coreApi.endpoints.listDownloads.select()(store.getState()).data).toBeDefined())
+    release()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Small 4B' }))
+    setup.emitDownloads([])
+
+    expect(await screen.findByRole('radio', { name: 'Small 4B, Fastest, 3.2 GB' })).toBeChecked()
+  })
+})
+
 describe('welcome page, focus', () => {
   it('keeps the focus on the button that replaces the one pressed', async () => {
     const { setup } = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog } })
@@ -803,13 +830,15 @@ describe('welcome page held for the burst', () => {
       expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
     })
 
-    it('does not hold the page for a download that finished earlier', async () => {
-      const { core, store } = renderWithStore(
+    it('does not hold the page for a download that finished while it stayed', async () => {
+      const { core, setup, store } = renderWithStore(
         <Shell />,
         {},
-        { coreState: ready, setup: { catalog: three(), downloads: [small({ state: 'done' })] } }
+        { coreState: ready, setup: { catalog: three(), downloads: [small()] } }
       )
-      await screen.findByRole('heading', { name: title })
+      await screen.findByText('Checking…')
+      setup.emitDownloads([small({ state: 'done' })])
+      await screen.findByRole('radiogroup', { name: 'Model' })
       core.emitModels([chatModel])
       await modelListed(store)
 

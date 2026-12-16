@@ -44,13 +44,8 @@ export function WelcomePage({
   const offered = useMemo(() => (catalog ? offeredModels(catalog) : []), [catalog])
 
   const [chosen, setChosen] = useState<string | null>(null)
-  // A cancelled download goes back to the choice with its model chosen, when it is one of those offered.
-  const [seen, setSeen] = useState<string | undefined>(undefined)
-  if (modelItem?.id !== seen) {
-    setSeen(modelItem?.id)
-    if (modelItem && offered.some((offeredModel) => offeredModel.entry.id === modelItem.id))
-      setChosen(modelItem.id)
-  }
+  // A cancelled download goes back to the choice with its model chosen; the catalog may answer after the queue.
+  if (modelItem && modelItem.id !== chosen) setChosen(modelItem.id)
   const chosenModel = offered.find((offeredModel) => offeredModel.entry.id === chosen) ?? offered[0]
 
   const loading = (!hardware || !catalog) && !failed
