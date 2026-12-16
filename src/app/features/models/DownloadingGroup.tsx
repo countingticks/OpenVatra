@@ -64,7 +64,7 @@ function DownloadRow({ item, name }: { item: DownloadItem; name: string }): Reac
             role="status"
             className={cn('truncate text-[12.5px]', failed ? 'text-destructive' : 'text-muted-foreground')}
           >
-            {downloadText(item)}
+            {state === 'verifying' ? <span className="sweep">{downloadText(item)}</span> : downloadText(item)}
           </p>
         )}
       </div>
