@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { coreApi } from '@app/core/coreApi'
+import { settingsOpened } from '@app/store/uiSlice'
 import { WelcomePage } from '@app/features/models'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites } from '../../../fakeCoreHttp'
@@ -709,7 +710,7 @@ describe('welcome page held for the burst', () => {
     expect(heading()).toBeInTheDocument()
 
     setup.emitDownloads([item({ state: 'done', bytes: 5 * GB })])
-    // Ember's burst and "Checking…" for a done item come with the finished download (the next task).
+    expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument(), {
       timeout: 2000
     })
@@ -761,5 +762,82 @@ describe('welcome page held for the burst', () => {
     core.emitState({ status: 'starting' })
 
     await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
+  })
+
+  describe('for a model that is not the recommended one', () => {
+    const small = (patch: Partial<DownloadItem> = {}): DownloadItem =>
+      item({ id: 'small-4b', state: 'verifying', bytes: 3.2 * GB, total: 3.2 * GB, ...patch })
+
+    it('holds the page through the burst, then gives the message field the focus', async () => {
+      const { core, setup, store } = renderWithStore(
+        <Shell />,
+        {},
+        { coreState: ready, setup: { catalog: three(), downloads: [small()] } }
+      )
+      expect(await screen.findByText('Checking…')).toBeInTheDocument()
+      core.emitModels([chatModel])
+      await modelListed(store)
+      expect(heading()).toBeInTheDocument()
+
+      setup.emitDownloads([small({ state: 'done' })])
+
+      expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+      expect(screen.getByText('Checking…')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toHaveFocus(), {
+        timeout: 2000
+      })
+    })
+
+    it('keeps showing it when the next download has started', async () => {
+      const { core, setup, store } = renderWithStore(
+        <Shell />,
+        {},
+        { coreState: ready, setup: { catalog: three(), downloads: [small()] } }
+      )
+      await screen.findByText('Checking…')
+      core.emitModels([chatModel])
+      await modelListed(store)
+
+      setup.emitDownloads([small({ state: 'done' }), item({ id: 'mid-9b', state: 'downloading' })])
+
+      expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+    })
+
+    it('does not hold the page for a download that finished earlier', async () => {
+      const { core, store } = renderWithStore(
+        <Shell />,
+        {},
+        { coreState: ready, setup: { catalog: three(), downloads: [small({ state: 'done' })] } }
+      )
+      await screen.findByRole('heading', { name: title })
+      core.emitModels([chatModel])
+      await modelListed(store)
+
+      await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
+    })
+
+    it('leaves the focus in Settings when the model arrives behind it', async () => {
+      const { core, setup, store } = renderWithStore(
+        <Shell />,
+        {},
+        { coreState: ready, setup: { catalog: three(), downloads: [small({ state: 'downloading' })] } }
+      )
+      await screen.findByRole('button', { name: 'Pause Small 4B' })
+      act(() => {
+        store.dispatch(settingsOpened({ section: 'general' }))
+      })
+      const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
+
+      setup.emitDownloads([small()])
+      core.emitModels([chatModel])
+      await modelListed(store)
+      setup.emitDownloads([small({ state: 'done' })])
+      await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument(), {
+        timeout: 2000
+      })
+
+      expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    })
   })
 })

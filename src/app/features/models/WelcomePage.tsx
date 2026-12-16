@@ -25,10 +25,19 @@ const quiet =
  * Shown in the Chat tab while there are no chat models: the new chat page, with a choice of models where the message
  * box will be. While one downloads, the box shows it.
  */
-export function WelcomePage({ onSeeOtherModels }: { onSeeOtherModels: () => void }): React.JSX.Element {
+export function WelcomePage({
+  onSeeOtherModels,
+  finished
+}: {
+  onSeeOtherModels: () => void
+  /** The download that brought the model, while the page is held for Ember's burst: shown by id, also when done. */
+  finished?: string
+}): React.JSX.Element {
   const { hardware, catalog, downloads, failed, retry } = useSetup()
   const { files } = usePlatform()
-  const modelItem = welcomeDownload(downloads)
+  const modelItem =
+    (finished ? downloads.find((download) => download.id === finished) : undefined) ??
+    welcomeDownload(downloads)
   const engineItem = downloads.find((download) => download.id === 'engine-cuda')
   const progress = modelItem ? welcomeProgress(modelItem, engineItem) : undefined
   const calls = useWelcomeDownload(hardware, modelItem, engineItem)
