@@ -40,6 +40,12 @@ describe('Shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Automations' })).toBeInTheDocument()
   })
 
+  it.each(['code', 'automations'] as const)('shows Ember awake on %s', (lastRoute) => {
+    renderWithStore(<Shell />, { lastRoute })
+
+    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+  })
+
   it('switches tabs when a sidebar item is clicked', () => {
     renderWithStore(<Shell />)
 
