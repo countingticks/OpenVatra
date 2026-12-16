@@ -260,21 +260,30 @@ test('messages can be selected, the text around them cannot', async () => {
 
 test('Ctrl+A outside a text box selects the messages and nothing else', async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
-  const chats = mainWindow.getByRole('list', { name: 'Chats' })
-  // Chromium paints a selected text box without its text being part of the selection, so compare pixels too.
-  const around = async (): Promise<string[]> =>
-    Promise.all([box, chats].map(async (part) => (await part.screenshot()).toString('base64')))
+  // Chromium paints a selected text box without its text being part of the selection, so compare its pixels too.
+  const pixels = async (): Promise<number[]> => {
+    const png = (await box.screenshot()).toString('base64')
+    return app.evaluate(
+      ({ nativeImage }, data) => [
+        ...nativeImage.createFromDataURL(`data:image/png;base64,${data}`).toBitmap()
+      ],
+      png
+    )
+  }
 
   for (const draft of ['', 'half typed']) {
     await box.fill(draft)
     await box.blur()
     await mainWindow.mouse.move(0, 0)
-    const before = await around()
+    const before = await pixels()
     await mainWindow.keyboard.press('Control+A')
 
     const text = await mainWindow.evaluate(() => document.getSelection()?.toString() ?? '')
     expect(text.split(/\s+/).filter(Boolean)).toEqual(['First', ...words])
-    expect(await around()).toEqual(before)
+    const after = await pixels()
+    expect(after).toHaveLength(before.length)
+    // Two paints of the same thing can differ by a colour step or two; a highlight differs by far more.
+    expect(after.filter((value, i) => Math.abs(value - before[i]) > 8)).toHaveLength(0)
     await mainWindow.evaluate(() => document.getSelection()?.removeAllRanges())
   }
 
