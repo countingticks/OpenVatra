@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRef, StrictMode } from 'react'
+import { createRef } from 'react'
 import { Ember, type EmberHandle } from '@app/ui/Ember'
 import { createParticles } from '@app/ui/mascot/effects'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
@@ -102,69 +102,6 @@ describe('Ember, lively', () => {
     advance(60_000)
 
     expect(sleeping()).toBe(false)
-  })
-
-  describe('starting asleep', () => {
-    const key = (): void => {
-      act(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
-      })
-    }
-
-    it('is asleep at once, wakes on a key and sleeps again after 45 s', () => {
-      render(<Ember state="idle" lively asleep />)
-      expect(sleeping()).toBe(true)
-
-      advance(1000)
-      expect(sleeping()).toBe(true)
-
-      key()
-      expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
-
-      advance(45_100)
-      expect(sleeping()).toBe(true)
-    })
-
-    it('stays asleep after mounting in StrictMode', () => {
-      render(
-        <StrictMode>
-          <Ember state="idle" lively asleep />
-        </StrictMode>
-      )
-
-      expect(sleeping()).toBe(true)
-    })
-
-    it('wakes on the second mouse move, to another place, not the first', () => {
-      render(<Ember state="idle" lively asleep />)
-
-      mouse(10)
-      expect(sleeping()).toBe(true)
-
-      mouse(20)
-      expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
-    })
-
-    it('stays asleep when animations go off after mounting, and a key does not wake it', async () => {
-      render(<Ember state="idle" lively asleep />)
-
-      await act(async () => document.documentElement.setAttribute('data-motion', 'reduce'))
-      expect(sleeping()).toBe(true)
-
-      key()
-      advance(1000)
-      expect(sleeping()).toBe(true)
-    })
-
-    it('without asleep, wakes when animations go off after it fell asleep', async () => {
-      render(<Ember state="idle" lively />)
-      advance(45_100)
-      expect(sleeping()).toBe(true)
-
-      await act(async () => document.documentElement.setAttribute('data-motion', 'reduce'))
-
-      expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
-    })
   })
 
   it('leaves no timer behind when it goes', () => {

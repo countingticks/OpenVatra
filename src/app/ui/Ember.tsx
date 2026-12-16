@@ -46,8 +46,6 @@ interface EmberProps {
    * `canvas` is the one they are drawn on, over the chat.
    */
   layer?: EmberLayer
-  /** Starts asleep; with `lively`, a mouse move or key wakes it into `state`. Read once, when Ember mounts. */
-  asleep?: boolean
   /** A click it reacts to, before the hop. */
   onClick?: () => void
   /** Lets it be dragged; leaving it out ends a drag or trip and brings it home. */
@@ -166,7 +164,6 @@ export function Ember({
   progress,
   scale = 2,
   lively = false,
-  asleep = false,
   layer,
   onClick,
   roam
@@ -177,8 +174,7 @@ export function Ember({
   const mover = useRef<HTMLDivElement>(null)
   const home = useRef<HTMLDivElement>(null)
   const painter = useRef<Painter | null>(null)
-  const [player] = useState(() => createPlayer(state, progress, { still: reducedMotion, asleep }))
-  const [startedAsleep] = useState(asleep)
+  const [player] = useState(() => createPlayer(state, progress, { still: reducedMotion }))
   const clip = useSyncExternalStore(player.subscribe, () => player.clip)
   const [particles] = useState(() => layer?.particles ?? createParticles())
   const hops = useRef<Hops | null>(null)
@@ -245,16 +241,10 @@ export function Ember({
   }, [player, reducedMotion])
 
   // A new state from the parent restarts the animation; new progress alone only changes the ash line.
-  // Only a change of value: right after mounting, `show` would wake an Ember that started asleep.
-  const lastShown = useRef({ state, progress, reducedMotion })
   useLayoutEffect(() => {
-    const last = lastShown.current
-    lastShown.current = { state, progress, reducedMotion }
-    const changed = last.state !== state || last.progress !== progress
-    // The app applies Settings → Animations just after the first render; that must not wake it.
-    if (changed || (last.reducedMotion !== reducedMotion && !startedAsleep)) player.show(state, progress)
+    player.show(state, progress)
     painter.current?.wake(reducedMotion)
-  }, [player, state, progress, reducedMotion, startedAsleep])
+  }, [player, state, progress, reducedMotion])
 
   // The happy face; with it the hops, unless motion is off or they are already under way.
   const cheerNow = useCallback((): void => {

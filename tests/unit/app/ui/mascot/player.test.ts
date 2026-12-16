@@ -123,18 +123,6 @@ describe('createPlayer', () => {
     expect(player.clip).toBe('idle')
   })
 
-  it('starts fast asleep when asked, and a later show of idle plays idle', () => {
-    const sleeping = loadAnimation('sleeping')
-    const player = createPlayer('idle', undefined, { asleep: true })
-
-    expect(player.clip).toBe('sleeping')
-    expect([...player.pixels]).toEqual(picture('sleeping', composeFrame(sleeping, sleeping.intro.length)))
-
-    player.show('idle')
-
-    expect(player.clip).toBe('idle')
-  })
-
   describe('the burst between loading and the answer', () => {
     it.each(['thinking', 'streaming'] as const)('plays ready for 4 ticks, then %s', (state) => {
       const player = createPlayer('loading')

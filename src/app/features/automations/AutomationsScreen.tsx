@@ -6,7 +6,7 @@ export function AutomationsScreen(): React.JSX.Element {
     <ComingSoon
       title="Automations"
       description="Tasks that run on their own, on your PC. Coming in a later version."
-      art={<Ember state="idle" scale={3} lively asleep />}
+      art={<Ember state="idle" scale={3} lively />}
     />
   )
 }

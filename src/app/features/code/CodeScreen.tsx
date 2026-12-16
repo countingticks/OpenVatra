@@ -6,7 +6,7 @@ export function CodeScreen(): React.JSX.Element {
     <ComingSoon
       title="Code"
       description="A coding agent for your projects. Coming in a later version."
-      art={<Ember state="idle" scale={3} lively asleep />}
+      art={<Ember state="idle" scale={3} lively />}
     />
   )
 }
