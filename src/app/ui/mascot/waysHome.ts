@@ -47,6 +47,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     body.gone = 0
     body.rise = 1
     body.shut = false
+    body.quiet = false
     body.lean = 0
     body.eyes = null
   }
@@ -58,6 +59,7 @@ export function* cutShort(body: Body): Motion {
   // From where it shows, and with no lag: this is the one motion that has to be over in time.
   const { x, y, r } = body.shown
   body.shut = false
+  body.quiet = false
   body.lean = 0
   body.gone = 0
   body.rise = 1

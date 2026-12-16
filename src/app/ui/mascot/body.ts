@@ -18,6 +18,8 @@ export interface Body {
   shown: { x: number; y: number; r: number }
   /** Where it looks on a trip; null: the player's own rule. */
   eyes: Look | null
+  /** Leaves no trail: something carries it. */
+  quiet: boolean
   /** Its face and shape, for the player. */
   shut: boolean
   lean: -1 | 0 | 1
@@ -37,6 +39,7 @@ export function createBody(): Body {
     shove: 0,
     shown: { x: 0, y: 0, r: 0 },
     eyes: null,
+    quiet: false,
     shut: false,
     lean: 0,
     gone: 0,

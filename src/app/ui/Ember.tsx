@@ -350,8 +350,11 @@ export function Ember({
   // Progress is information, not motion: it shows with reduced motion too.
   const size = mascotSize * scale
   return (
-    <div ref={home} style={{ width: size, height: size }}>
-      <div ref={mover} style={{ width: size, height: size, transformOrigin: `50% ${pivot * 100}%` }}>
+    <div ref={home} style={{ width: size, height: size, position: 'relative' }}>
+      <div
+        ref={mover}
+        style={{ width: size, height: size, position: 'relative', transformOrigin: `50% ${pivot * 100}%` }}
+      >
         <canvas
           ref={canvas}
           role="img"
@@ -363,6 +366,7 @@ export function Ember({
             height: size,
             imageRendering: 'pixelated',
             display: 'block',
+            position: 'relative',
             transformOrigin: `50% ${pivot * 100}%`,
             cursor: roam ? 'grab' : undefined,
             touchAction: roam ? 'none' : undefined

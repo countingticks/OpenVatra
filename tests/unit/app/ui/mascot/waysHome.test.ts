@@ -205,10 +205,11 @@ describe('cutShort', () => {
     body.shut = true
     body.gone = 0.5
     body.rise = 0.2
+    body.quiet = true
 
     const motion = cutShort(body)
     motion.next()
-    expect(body).toMatchObject({ shut: false, gone: 0, rise: 1, eyes: null })
+    expect(body).toMatchObject({ shut: false, quiet: false, gone: 0, rise: 1, eyes: null })
 
     const ms = play(motion)
 
@@ -239,6 +240,30 @@ describe('trail', () => {
 
   it('emits about 31 particles in a second at 1000 px/s', () => {
     expect(Math.abs(trailed(1000, 100) - 31)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('trail with hops', () => {
+  function trailedBy(quiet: boolean): number {
+    const element = document.createElement('canvas')
+    const mover = document.createElement('div')
+    const particles = fakeParticles()
+    const hops = createHops({ element, mover, home: mover, layer: () => null, particles, unit: () => 3 })
+    hops.away = true
+    hops.body.quiet = quiet
+    for (let i = 0; i < 30; i++) {
+      hops.body.x += 10
+      hops.step(10)
+    }
+    return particles.emitted
+  }
+
+  it('leaves a trail when it moves fast', () => {
+    expect(trailedBy(false)).toBeGreaterThan(0)
+  })
+
+  it('leaves none when something carries it', () => {
+    expect(trailedBy(true)).toBe(0)
   })
 })
 

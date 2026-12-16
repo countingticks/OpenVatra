@@ -4,6 +4,8 @@
 import { createBody, createRunner, fadeSquash, follow, squashRest, type Body, type Motion } from './body'
 import { cheer } from './cheer'
 import { createEffects, type Effects, type Particles } from './effects'
+import { createGearView } from './gearView'
+import { createGears, type Gears } from './gears'
 /** The canvas pivots near its feet, so a squash keeps them on the ground. */
 export const pivot = 0.94
 
@@ -11,6 +13,8 @@ export interface Hops {
   /** What the motions move; the player reads its face from here. */
   readonly body: Body
   readonly effects: Effects
+  /** The gadgets Ember wears or left behind. */
+  readonly gears: Gears
   /** Starts the cheer; refused (false) while a motion runs. */
   cheer(): boolean
   /** Starts any motion; refused (false) while another runs. */
@@ -63,6 +67,9 @@ export function createHops(options: {
     }
   })
 
+  const gears = createGears({ body, effects, unit })
+  const view = createGearView({ mover, home: options.home })
+
   function wear(): void {
     const { y, r } = body.shown
     // The push is not smoothed: it is added to where the body shows, as it is.
@@ -107,6 +114,7 @@ export function createHops(options: {
   return {
     body,
     effects,
+    gears,
     get held() {
       return held
     },
@@ -138,16 +146,26 @@ export function createHops(options: {
       const how = held ? 'held' : away || runner.busy ? 'trip' : 'free'
       const [fromX, fromY] = [body.shown.x, body.shown.y]
       const moving = follow(body, ms, how)
-      if (how !== 'free' && ms > 0) {
+      if (how !== 'free' && ms > 0 && !body.quiet) {
         effects.trail(ms, ((body.shown.x - fromX) / ms) * 1000, ((body.shown.y - fromY) / ms) * 1000)
       }
+      gears.step(ms)
       wear()
+      view.draw(gears.all)
       particles.step(ms)
       if (particles.count > 0 || painted) {
         const over = layer()
         if (over) paint(over)
       }
-      return runner.busy || held || away || moving || body.lift !== 0 || particles.count > 0
+      return (
+        runner.busy ||
+        held ||
+        away ||
+        moving ||
+        body.lift !== 0 ||
+        particles.count > 0 ||
+        gears.all.length > 0
+      )
     },
     rest() {
       runner.stop()
@@ -155,7 +173,9 @@ export function createHops(options: {
       held = false
       away = false
       particles.clear()
+      gears.clear()
       wear()
+      view.draw(gears.all)
       const over = layer()
       if (painted) over?.getContext('2d')?.clearRect(0, 0, over.width, over.height)
       painted = false

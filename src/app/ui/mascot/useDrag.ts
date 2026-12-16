@@ -335,7 +335,13 @@ export function useDrag(options: DragOptions): void {
       element.style.cursor = latest.current.roam ? 'grab' : ''
       if (phase === 'held') release()
       const h = hops()
-      if (leaving.current || !h || (phase !== 'held' && phase !== 'trip')) return
+      if (leaving.current || !h) return
+      // Gear left over from a trip that is already done must not ride along when the box slides down.
+      if (h.gears.all.length > 0) {
+        h.gears.dissolve()
+        latest.current.frames()
+      }
+      if (phase !== 'held' && phase !== 'trip') return
       h.held = false
       h.cancel()
       if (latest.current.still) {
