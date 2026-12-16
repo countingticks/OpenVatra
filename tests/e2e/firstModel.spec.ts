@@ -87,12 +87,12 @@ test.afterAll(async () => {
   await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
-test('welcome card → Download → the model shows up in the model button', async () => {
+test('welcome page → Download → the model shows up in the model button', async () => {
   const welcome = mainWindow.getByRole('region', { name: "Let's get you a model" })
   await expect(welcome).toContainText('Tiny Test Model', { timeout: 20_000 })
-  await welcome.getByRole('button', { name: 'Download' }).click()
+  await welcome.getByRole('button', { name: 'Download Tiny Test Model' }).click()
 
-  // Once the file is checked and in place, the card gives way to the chat.
+  // Once the file is checked and in place, the welcome page gives way to the chat.
   await expect(welcome).toBeHidden({ timeout: 20_000 })
 
   await mainWindow.getByRole('button', { name: /^Model:/ }).click()

@@ -13,7 +13,7 @@ export function Routes(): React.JSX.Element {
   const connection = useAppSelector(selectConnection)
   const { data } = useListModelsQuery(undefined, { skip: connection === null })
   // Only once core is up and has listed the models: before that the list is empty just because nobody has answered
-  // yet, and the welcome card would flash over the chat (and its model button) at every start.
+  // yet, and the welcome page would flash over the chat (and its model button) at every start.
   const showWelcome =
     coreState?.status === 'ready' && data !== undefined && data.models.every((model) => model.kind !== 'chat')
   switch (useAppSelector(selectActiveTab)) {

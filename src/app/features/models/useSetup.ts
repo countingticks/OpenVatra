@@ -21,7 +21,7 @@ interface SetupInfo {
 }
 
 /**
- * What the welcome card needs: the PC's hardware, the catalog, and the live download queue. Null until answered.
+ * What the welcome page needs: the PC's hardware, the catalog, and the live download queue. Null until answered.
  * All three come from core. While core restarts the last hardware and catalog answers stay on screen (RTK Query
  * keeps `data` through a failed refetch); the new connection reads them again.
  */

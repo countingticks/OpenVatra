@@ -8,7 +8,7 @@ import { useModels } from './useModels'
 export const burstMs = 700
 
 /**
- * `wanted`, but still true for `burstMs` after the recommended model's download ended the need for the card.
+ * `wanted`, but still true for `burstMs` after the recommended model's download ended the need for the page.
  * Core announces the new model before it marks the download done, so the item may still read downloading.
  */
 export function useHeldWelcome(wanted: boolean): boolean {

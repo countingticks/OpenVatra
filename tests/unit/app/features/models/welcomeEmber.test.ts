@@ -26,6 +26,7 @@ describe('welcomeEmber', () => {
     ['verifying with every byte', item({ state: 'verifying', bytes: 4 }), { state: 'loading' }],
     ['an unknown total', item({ bytes: 1, total: 0 }), { state: 'loading' }],
     ['paused', item({ state: 'paused', bytes: 1 }), { state: 'sleeping' }],
+    ['paused with a reason', item({ state: 'paused', bytes: 1, error: 'No connection' }), { state: 'error' }],
     ['an error', item({ state: 'error', error: 'dropped' }), { state: 'error' }],
     ['done', item({ state: 'done', bytes: 4 }), { state: 'loading', progress: 1 }]
   ])('%s', (_name, download, expected) => {

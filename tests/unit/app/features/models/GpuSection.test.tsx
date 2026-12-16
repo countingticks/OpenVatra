@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
+import { coreApi } from '@app/core/coreApi'
 import type { LlamaServerSettings } from '@app/core/generated'
 import { settingsClosed, settingsOpened } from '@app/store/uiSlice'
 import type { DownloadItem, HardwareReport, ModelInfo } from '@app/core/types'
@@ -446,6 +447,10 @@ describe('the memory bar', () => {
       <Shell />,
       {},
       { coreState: ready, engines: { cuda: 'none' }, models: [] }
+    )
+    // The settings asked for before core's connection arrived stay unanswered; the welcome page used to read them.
+    await rendered.store.dispatch(
+      coreApi.endpoints.getConfigProviderLlamacpp.initiate(undefined, { forceRefetch: true })
     )
     const original = rendered.coreHttp.fetch
     vi.stubGlobal('fetch', (async (input, init) => {
