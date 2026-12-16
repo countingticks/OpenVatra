@@ -110,6 +110,16 @@ test('a long code block collapses behind Expand, on an opaque card', async () =>
   expect(background).not.toMatch(/\/\s*0?\.\d+\s*\)|rgba\([^)]*,\s*0?\.\d+\s*\)/)
 })
 
+test('selecting everything takes the code, not its language label', async () => {
+  await mainWindow.getByRole('textbox', { name: 'Message' }).blur()
+  await mainWindow.keyboard.press('Control+A')
+
+  const text = await mainWindow.evaluate(() => document.getSelection()?.toString() ?? '')
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '')
+  expect(lines).toEqual(['Show code', 'Here is the code.', ...source.split('\n')])
+  await mainWindow.evaluate(() => document.getSelection()?.removeAllRanges())
+})
+
 test('hovering Copy answer shows its styled hint', async () => {
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
 
