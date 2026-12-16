@@ -68,7 +68,12 @@ const returnClip = (requested: Clip): Clip =>
 export function createPlayer(
   state: MascotState,
   progress?: number,
-  options: { still?: boolean; random?: () => number } = {}
+  options: {
+    still?: boolean
+    random?: () => number
+    /** Starts fast asleep, whatever `state` says. */
+    asleep?: boolean
+  } = {}
 ): Player {
   // Read at each call, so a test can spy on Math.random after the player exists.
   const random = (): number => (options.random ?? Math.random)()
@@ -78,7 +83,7 @@ export function createPlayer(
   const target = new Float32Array(channels)
   const pixels = new Uint8ClampedArray(channels)
 
-  let requested = wantedClip(state, progress)
+  let requested = options.asleep ? 'sleeping' : wantedClip(state, progress)
   let base = returnClip(requested)
   let clip: Clip = requested
   let animation = loadAnimation(clip)
@@ -160,6 +165,11 @@ export function createPlayer(
   }
 
   begin(clip)
+  if (options.asleep) {
+    // As if the falling asleep were over.
+    tick = stillTick(animation)
+    retarget()
+  }
   current.set(target)
   writePixels()
 
