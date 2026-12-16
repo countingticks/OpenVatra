@@ -59,11 +59,39 @@ export function* over(ms: number, step: (k: number) => void): Motion {
   } while (passed < ms)
 }
 
+/** Like `over`, and the step also gets how many ms it is long, for what eases by time (`approach`). */
+export function* overBy(ms: number, step: (k: number, dms: number) => void): Motion {
+  let before = 0
+  yield* over(ms, (k) => {
+    step(k, (k - before) * ms)
+    before = k
+  })
+}
+
 export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 /** How far `k` is from `from` to `to`, 0–1. */
 export const part = (k: number, from: number, to: number): number => clamp((k - from) / (to - from), 0, 1)
+/** `from` moved towards `to` by `ms` of a decay with this time constant (ms): frame-rate independent easing. */
+export const approach = (from: number, to: number, ms: number, time: number): number =>
+  to + (from - to) * Math.exp(-ms / time)
+
+/**
+ * Acts once for each full `ms` that passed, the first after `ms`. `passed` is the time since the phase began; a frame that
+ * spans several periods acts several times. Each phase makes its own.
+ */
+export function every(ms: number): (passed: number, act: () => void) => void {
+  let done = 0
+  return (passed, act) => {
+    const due = Math.floor(passed / ms + 1e-9)
+    while (done < due) {
+      done++
+      act()
+    }
+  }
+}
+
 /** 0 to 1, a little past 1 on the way: 1 + 2.4(k-1)³ + 1.4(k-1)². */
 export const back = (k: number): number => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2
 

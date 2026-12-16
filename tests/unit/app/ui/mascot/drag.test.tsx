@@ -153,7 +153,7 @@ describe('Ember, dragged', () => {
     expect(art()).toHaveAccessibleName('Ember, idle')
   })
 
-  it('lets go at rest 200 px right and 100 up: falls, hops home once, then cheers', () => {
+  it('lets go at rest 200 px right and 100 up: falls, rides home on a skateboard, then cheers', () => {
     const onAway = vi.fn()
     render(<Harness onAway={onAway} />)
     layout()
@@ -161,8 +161,14 @@ describe('Ember, dragged', () => {
     pickUp(200, -100)
     pointer('pointerUp', 300, 200)
     expect(art()).toHaveAccessibleName('Ember, idle')
-    until(() => onAway.mock.calls.length === 2, 6000)
+    // The board is a canvas of its own.
+    let boardSeen = false
+    until(() => {
+      if (document.querySelectorAll('canvas').length > 1) boardSeen = true
+      return onAway.mock.calls.length === 2
+    }, 6000)
 
+    expect(boardSeen).toBe(true)
     expect(onAway.mock.calls).toEqual([[true], [false]])
     expect(art()).toHaveAccessibleName('Ember, success')
     until(() => mover().style.transform === '', 500)

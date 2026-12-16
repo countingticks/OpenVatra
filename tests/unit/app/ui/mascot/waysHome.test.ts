@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createBody, createRunner, type Body, type Motion } from '@app/ui/mascot/body'
 import { createEffects, createParticles, type Particles } from '@app/ui/mascot/effects'
 import { createHops } from '@app/ui/mascot/hops'
+import { pictureOf } from '@app/ui/mascot/gearArt'
 import { createGears, type Gears } from '@app/ui/mascot/gears'
 import type { World } from '@app/ui/mascot/trip'
 import { cutShort, goHome, wayHome, type Way } from '@app/ui/mascot/waysHome'
@@ -61,11 +62,13 @@ describe('wayHome', () => {
     ['near and slow', { x: 30, y: -30, speed: 100, outside: false }, 'near'],
     ['near and fast', { x: 30, y: -30, speed: 900, outside: false }, 'fall'],
     ['high above the box', { x: 200, y: -190, speed: 0, outside: false }, 'chute'],
-    ['above the box, not high enough', { x: 200, y: -110, speed: 0, outside: false }, 'fall'],
+    ['above the box, not high enough', { x: 200, y: -110, speed: 0, outside: false }, 'skate'],
     ['high above the box, thrown fast', { x: 200, y: -190, speed: 900, outside: false }, 'fall'],
-    ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'fall'],
-    ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'leap'],
-    ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'leap'],
+    ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'skate'],
+    ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'balloon'],
+    ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'balloon'],
+    ['far below, just past the line', { x: 200, y: 151, speed: 0, outside: false }, 'rocket'],
+    ['far below, on the line', { x: 200, y: 150, speed: 0, outside: false }, 'balloon'],
     ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
     ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'relight']
   ])('%s', (_name, drop, way) => {
@@ -131,22 +134,6 @@ describe('goHome', () => {
     expect(furthest).toBe(720)
   })
 
-  it('leaps over an arc that peaks above the straight line', () => {
-    const { body, tools } = setup()
-    body.x = 200
-    body.y = 200
-    let middle = NaN
-    let start = -1
-
-    play(goHome('leap', { vx: 0, vy: 0 }, tools), (ms) => {
-      // The crouch takes 170 ms; the flight is 680 ms after it.
-      if (body.y !== 200 && start < 0) start = ms
-      if (start >= 0 && ms === start + 330) middle = body.y
-    })
-
-    expect(Math.abs(middle + 40)).toBeLessThanOrEqual(2)
-  })
-
   it('hops three times from 180 and takes 765 ms', () => {
     const { body, tools } = setup()
     body.x = 180
@@ -192,7 +179,7 @@ describe('goHome', () => {
     expect(body.gone).toBe(0)
   })
 
-  it.each<Way>(['near', 'chute', 'fall', 'leap', 'relight'])(
+  it.each<Way>(['near', 'chute', 'fall', 'balloon', 'relight', 'rocket', 'skate'])(
     '%s ends whole, at home, with the eyes open',
     (way) => {
       const { body, gears, tools } = setup()
@@ -257,6 +244,204 @@ describe('goHome', () => {
     expect(Math.abs(ms - 4180)).toBeLessThanOrEqual(20)
     expect(ms).toBeGreaterThan(2210)
     expect(fastest).toBeLessThanOrEqual(2.8)
+  })
+})
+
+describe('rocket', () => {
+  it('builds for 900 ms, lifts to -150 and is over after 3340 ms', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    let yAt900 = NaN
+    let yAt1950 = NaN
+    let least = Infinity
+
+    const ms = play(
+      goHome('rocket', { vx: 0, vy: 0 }, tools),
+      (t) => {
+        if (t === 900) yAt900 = body.y
+        if (t === 1950) yAt1950 = body.y
+        least = Math.min(least, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(ms - 3340)).toBeLessThanOrEqual(10)
+    expect(yAt900).toBe(200)
+    expect(Math.abs(yAt1950 + 150)).toBeLessThanOrEqual(1)
+    expect(least).toBeGreaterThanOrEqual(-150)
+  })
+
+  it('stops lower under a low ceiling', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    tools.world = { ...world, ceiling: -200 }
+    let least = Infinity
+
+    play(
+      goHome('rocket', { vx: 0, vy: 0 }, tools),
+      () => {
+        least = Math.min(least, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(least + 104)).toBeLessThanOrEqual(1)
+  })
+
+  it('keeps its gear for 1040 ms after the trip and loses it by 1070', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    play(goHome('rocket', { vx: 0, vy: 0 }, tools), undefined, gears)
+    expect(gears.all).toHaveLength(1)
+
+    for (let ms = 0; ms < 1040; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(1)
+
+    for (let ms = 0; ms < 30; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
+  })
+})
+
+describe('skateboard', () => {
+  const rest = { vx: 0, vy: 0 }
+
+  it('falls, rolls in, rides over the ollie and is over after 2500 ms', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = -40
+    let highest = 0
+
+    const ms = play(
+      goHome('skate', rest, tools),
+      (t) => {
+        if (t >= 800 && t <= 1950) highest = Math.min(highest, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(ms - 2500)).toBeLessThanOrEqual(20)
+    expect(Math.abs(highest + 43)).toBeLessThanOrEqual(1)
+  })
+
+  it('rides without an ollie from 150', () => {
+    const { body, gears, tools } = setup()
+    body.x = 150
+    body.y = -40
+    let least = Infinity
+    let most = -Infinity
+
+    play(
+      goHome('skate', rest, tools),
+      (t) => {
+        if (t < 800 || t > 1650) return
+        least = Math.min(least, body.y)
+        most = Math.max(most, body.y)
+      },
+      gears
+    )
+
+    expect(least).toBeGreaterThanOrEqual(-10)
+    expect(most).toBeLessThanOrEqual(-8)
+  })
+
+  it('takes the rocket when it falls beside the box', () => {
+    const { body, gears, tools } = setup()
+    body.x = 700
+    body.y = -40
+    let deepest = -Infinity
+    const seen = { rocket: false, board: false }
+    const rocketPicture = pictureOf('rocket')
+    const boardPicture = pictureOf('board')
+
+    play(
+      goHome('skate', rest, tools),
+      () => {
+        deepest = Math.max(deepest, body.y)
+        for (const gear of gears.all) {
+          if (gear.picture === rocketPicture) seen.rocket = true
+          if (gear.picture === boardPicture) seen.board = true
+        }
+      },
+      gears
+    )
+
+    expect(deepest).toBe(250)
+    expect(seen).toEqual({ rocket: true, board: false })
+    expect(body).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('has the board come in from the left when it landed left of home', () => {
+    const { body, gears, tools } = setup()
+    body.x = -30
+    body.y = -60
+    let first = NaN
+
+    play(
+      goHome('skate', rest, tools),
+      () => {
+        if (Number.isNaN(first) && gears.all.length > 0 && gears.all[0].amount > 0) first = gears.all[0].x
+      },
+      gears
+    )
+
+    expect(first).toBeLessThan(0)
+  })
+
+  it('bounces off the window side and never passes it', () => {
+    const { body, gears, tools } = setup()
+    body.x = 100
+    body.y = -60
+    let furthest = -Infinity
+
+    play(
+      goHome('skate', { vx: 1500, vy: -700 }, tools),
+      () => {
+        furthest = Math.max(furthest, body.x)
+      },
+      gears
+    )
+
+    expect(furthest).toBe(720)
+  })
+})
+
+describe('balloon', () => {
+  const rest = { vx: 0, vy: 0 }
+
+  it.each<[string, number, number, number]>([
+    ['a middle way', 200, 100, 3960],
+    ['the shortest float', 60, 20, 3580],
+    ['the longest float', 760, 150, 5580]
+  ])('floats home from %s and takes %d ms', (_name, x, y, expected) => {
+    const { body, gears, tools } = setup()
+    body.x = x
+    body.y = y
+
+    const ms = play(goHome('balloon', rest, tools), undefined, gears)
+
+    expect(Math.abs(ms - expected)).toBeLessThanOrEqual(20)
+  })
+
+  it('has two gears while it floats, and both are gone 1000 ms after the trip', () => {
+    const { body, gears, tools } = setup()
+    body.x = 200
+    body.y = 100
+    let floating = 0
+
+    play(
+      goHome('balloon', rest, tools),
+      (ms) => {
+        if (ms === 2000) floating = gears.all.length
+      },
+      gears
+    )
+
+    expect(floating).toBe(2)
+    for (let ms = 0; ms < 1000; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
   })
 })
 

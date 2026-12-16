@@ -1,21 +1,23 @@
 // Ember's ways home after it was let go: plain functions over time, like the cheer. They move the body's wanted
 // place (x, y, r) and face; the component makes `shown` follow.
 import { clamp, inOut, out, over, type Body, type Motion } from './body'
+import { balloon } from './balloon'
 import { parachute } from './parachute'
-import { feet, longestSimStep, type Tools } from './trip'
+import { rocket } from './rocket'
+import { skateboard } from './skateboard'
+import { feet, tumble, type Tools } from './trip'
 
-export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'leap'
+export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'rocket' | 'skate' | 'balloon'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
   if (drop.outside) return 'relight'
   if (Math.hypot(drop.x, drop.y) < 56 && drop.speed < 900) return 'near'
   if (drop.speed >= 900) return 'fall'
   if (drop.y < -110) return 'chute'
-  if (drop.y < -6) return 'fall'
-  return 'leap'
+  if (drop.y < -6) return 'skate'
+  if (drop.y > 150) return 'rocket'
+  return 'balloon'
 }
-
-const gravity = 2400
 
 export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools): Motion {
   const { body } = tools
@@ -24,7 +26,9 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     else if (way === 'relight') yield* relight(tools)
     else if (way === 'chute') yield* parachute(tools)
     else if (way === 'fall') yield* fall(from, tools)
-    else yield* leap(tools)
+    else if (way === 'rocket') yield* rocket(tools)
+    else if (way === 'skate') yield* skateboard(from, tools)
+    else yield* balloon(tools)
     body.x = 0
     body.y = 0
     body.r = 0
@@ -76,65 +80,9 @@ function* settle({ body, effects }: Tools, speed: number): Motion {
 }
 
 function* fall(from: { vx: number; vy: number }, tools: Tools): Motion {
-  const { body, effects, world, unit } = tools
-  let vx = clamp(from.vx, -2200, 2200)
-  let vy = clamp(from.vy, -1800, 1800)
-  let resting = false
-  const random = tools.random ?? Math.random
-  const rnd = (a: number, b: number): number => a + random() * (b - a)
-
-  function advance(ms: number): void {
-    const t = ms / 1000
-    vy += gravity * t
-    const before = body.y
-    body.x += vx * t
-    body.y += vy * t
-    if (body.x < world.wallLeft || body.x > world.wallRight) {
-      // The sparks fly away from the wall it hit.
-      const side = body.x < world.wallLeft ? 1 : -1
-      body.x = side === 1 ? world.wallLeft : world.wallRight
-      const at = feet(body, unit)
-      for (let i = 0; i < Math.abs(vx) / 110; i++) {
-        effects.spark(at.x - side * 7 * unit, at.y - rnd(2, 13) * unit, {
-          vx: side * rnd(30, 190),
-          vy: rnd(-110, 60),
-          ay: 300
-        })
-      }
-      vx *= -0.6
-    }
-    if (body.y < world.ceiling) {
-      body.y = world.ceiling
-      vy = 0.4 * Math.abs(vy)
-    }
-    // In the air it squashes by its speed; at a slow pace the squash is left to fade by itself.
-    if (Math.abs(vy) > 300) body.squash = clamp(Math.abs(vy) / 9000, 0, 0.12)
-    const onBox = before <= 0 && body.y >= 0 && vy > 0 && body.x > world.left && body.x < world.right
-    if (onBox || (body.y >= world.floor && vy > 0)) {
-      body.y = onBox ? 0 : world.floor
-      vx *= 0.6
-      effects.land(vy)
-      if (vy < 240) {
-        resting = true
-        body.r = 0
-        return
-      }
-      vy *= -0.42
-    }
-    body.r += (clamp(0.014 * vx, -16, 16) - body.r) * (1 - Math.exp(-ms / 80))
-    body.eyes = [0, vy > 0 ? 1 : -1]
-  }
-
-  let ms: number
-  do {
-    ms = yield
-    const steps = Math.max(1, Math.ceil(ms / longestSimStep))
-    for (let i = 0; i < steps && !resting; i++) advance(ms / steps)
-  } while (!resting)
-
-  body.eyes = null
+  yield* tumble(from, tools)
   yield* settle(tools, 500)
-  if (body.y === 0) yield* hop(tools)
+  if (tools.body.y === 0) yield* hop(tools)
   else yield* leap(tools)
 }
 
