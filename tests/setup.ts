@@ -31,10 +31,22 @@ afterEach(() => {
   if (typeof document !== 'undefined') document.documentElement.removeAttribute('data-motion')
 })
 
-// The store tells its subscribers on the next frame. Let the last one run while the file still has its jsdom: a
-// frame lost with it leaves the store's fallback timer to throw, which fails the whole run. Taken here, before a
-// test can put its own in place.
-const nextFrame = typeof window === 'undefined' ? undefined : window.requestAnimationFrame.bind(window)
-afterAll(async () => {
-  if (nextFrame) await new Promise((done) => nextFrame(done))
-})
+// The store tells its subscribers on the next frame, with a timer as a fallback, and RTK Query dispatches from timers
+// of its own up to a minute later. One that fires after the file's jsdom is gone throws, which fails the whole run.
+// So when a file ends, let the last frame run and cancel the timers still waiting. The frame function is taken here,
+// before a test can put its own in place.
+if (typeof window !== 'undefined') {
+  const nextFrame = window.requestAnimationFrame.bind(window)
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  globalThis.setTimeout = new Proxy(globalThis.setTimeout, {
+    apply(target, self, args) {
+      const timer = Reflect.apply(target, self, args) as ReturnType<typeof setTimeout>
+      timers.add(timer)
+      return timer
+    }
+  })
+  afterAll(async () => {
+    await new Promise((done) => nextFrame(done))
+    for (const timer of timers) clearTimeout(timer)
+  })
+}

@@ -152,7 +152,7 @@ export function ChatRow({
   return (
     <li>
       <ContextMenu onOpenChangeComplete={onMenuClosed}>
-        <ContextMenuTrigger className="group relative flex select-auto">
+        <ContextMenuTrigger className="group relative flex">
           {editing ? (
             <input
               ref={input}

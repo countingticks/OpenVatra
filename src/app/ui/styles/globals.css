@@ -207,6 +207,12 @@
   [role='alert'] {
     user-select: text;
   }
+  /* Ctrl+A outside a text box highlights every box, placeholder included, whatever its user-select says: only
+     the focused box shows a selection. */
+  input:not(:focus)::selection,
+  textarea:not(:focus)::selection {
+    background: transparent;
+  }
   /* Tailwind's bolder would be 700 from 370; strong and headings use the theme's semibold. */
   b,
   strong {
