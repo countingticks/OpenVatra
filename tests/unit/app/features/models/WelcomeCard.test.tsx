@@ -102,6 +102,31 @@ describe('welcome card', () => {
     )
   })
 
+  it("shows the download in Ember's face", async () => {
+    const { setup } = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog } })
+    expect(await screen.findByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+
+    setup.emitDownloads([item()])
+    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+
+    setup.emitDownloads([item({ state: 'error', error: 'the connection dropped' })])
+    expect(await screen.findByRole('img', { name: 'Ember, error' })).toBeInTheDocument()
+  })
+
+  it('counts the engine in Ember while the model waits behind it', async () => {
+    renderWithStore(
+      <Shell />,
+      {},
+      {
+        coreState: ready,
+        setup: { catalog, downloads: [item({ state: 'queued', bytes: 0 }), engineItem()] },
+        engines: { cudaBytes: 0.7 * GB }
+      }
+    )
+
+    expect(await screen.findByRole('img', { name: 'Ember, loading 5%' })).toBeInTheDocument()
+  })
+
   it('offers Resume when paused and Try again after an error', async () => {
     const { coreHttp, setup } = renderWithStore(
       <Shell />,

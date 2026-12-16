@@ -11,6 +11,7 @@ import { useCudaEngine } from './useCudaEngine'
 import { useEngineSettings } from './useEngineSettings'
 import { useLlamacppSettings } from './useLlamacppSettings'
 import { welcomeProgress } from './welcomeProgress'
+import { welcomeEmber } from './welcomeEmber'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useSetup } from './useSetup'
 import { failureReason, formatSize } from './modelText'
@@ -66,13 +67,14 @@ export function WelcomeCard({ onSeeOtherModels }: WelcomeCardProps): React.JSX.E
           .then(() => startDownload({ startDownload: { catalogId: id } }).unwrap())
       : startDownload({ startDownload: { catalogId: id } }).unwrap()
   const change = (): void => act(async () => files?.pick('modelsDir'))
+  const progress = welcomeProgress(modelItem, engineItem)
 
   return (
     <section
       aria-labelledby="welcome-title"
       className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-border bg-popover p-6 text-center"
     >
-      <Ember state="idle" scale={3} />
+      <Ember {...welcomeEmber(progress)} scale={3} />
       <h1 id="welcome-title" className="text-xl font-semibold tracking-tight">
         Let&apos;s get you a model
       </h1>
@@ -88,7 +90,7 @@ export function WelcomeCard({ onSeeOtherModels }: WelcomeCardProps): React.JSX.E
             </span>
           </div>
           <DownloadControls
-            item={welcomeProgress(modelItem, engineItem)}
+            item={progress}
             disabled={entry.diskShortBytes > 0}
             onDownload={() => act(() => download(entry.id))}
             onCancel={() =>
