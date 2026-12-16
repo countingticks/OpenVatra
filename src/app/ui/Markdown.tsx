@@ -4,7 +4,6 @@ import {
   useContext,
   useMemo,
   useRef,
-  useState,
   type ComponentProps,
   type ReactElement,
   type ReactNode
@@ -17,9 +16,10 @@ import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
 import { CopyButton } from '@app/ui/CopyButton'
 import { Expandable } from '@app/ui/Expandable'
-import type { FreshText } from '@app/ui/freshText'
+import { FreshParts } from '@app/ui/FreshParts'
+import type { FreshText, TextPart } from '@app/ui/freshText'
 import { normalizeMath } from '@app/ui/normalizeMath'
-import { freshTag, rehypeFresh, type TextPart } from '@app/ui/rehypeFresh'
+import { freshTag, rehypeFresh } from '@app/ui/rehypeFresh'
 import { isWebUrl } from '@app/ui/webUrl'
 import { endsInOpenFence, splitLive } from '@app/ui/splitLive'
 
@@ -133,34 +133,10 @@ const components: Components = {
   td: ({ children }) => <td className="border-b px-3 py-1.5">{children}</td>
 }
 
-/** Words that just came out. The delay is the age they mount at: in a new element, their fade goes on where it was. */
-function FreshWords({ age, children }: { age: number; children: string }): React.JSX.Element {
-  const [delay] = useState(() => `${-Math.round(age)}ms`)
-  return (
-    <span data-fresh style={{ animationDelay: delay }}>
-      {children}
-    </span>
-  )
-}
-
-/**
- * A text node with fresh words in it. It keys them itself: react-markdown numbers the children it is given, so when an
- * older piece goes, the next would take over its element and its running animation.
- */
-function FreshNode({ node }: { node?: { data?: { parts?: TextPart[] } } }): React.JSX.Element {
-  return (
-    <>
-      {node?.data?.parts?.map((part) =>
-        typeof part === 'string' ? (
-          part
-        ) : (
-          <FreshWords key={part.from} age={part.age}>
-            {part.text}
-          </FreshWords>
-        )
-      )}
-    </>
-  )
+/** A text node with fresh words in it. */
+function FreshNode({ node }: { node?: { data?: { parts?: TextPart[] } } }): React.JSX.Element | null {
+  const parts = node?.data?.parts
+  return parts ? <FreshParts parts={parts} /> : null
 }
 
 // Components is typed by HTML's own tags; the cast lets ours in.

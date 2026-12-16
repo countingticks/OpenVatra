@@ -1,10 +1,7 @@
-import type { FreshText } from './freshText'
+import { cutFresh, type FreshText } from './freshText'
 
 /** The element a text node with fresh words becomes; Markdown's components render it. */
 export const freshTag = 'fresh-text'
-
-/** A stretch of a text node: plain, or the part of a fresh piece that lies in it. */
-export type TextPart = string | { from: number; age: number; text: string }
 
 /** The little of hast this plugin touches. */
 interface Node {
@@ -38,23 +35,6 @@ function startOf(value: string, source: string, from: number, to: number): numbe
   return from + raw.trimEnd().length - value.trimEnd().length
 }
 
-/** Cuts a text that starts at `start` along the fresh pieces; null when none lies in it. */
-function cut(value: string, start: number, fresh: readonly FreshText[]): TextPart[] | null {
-  const parts: TextPart[] = []
-  let done = 0
-  for (const piece of fresh) {
-    const from = Math.max(done, piece.from - start)
-    const to = Math.min(value.length, piece.to - start)
-    if (from >= to) continue
-    if (from > done) parts.push(value.slice(done, from))
-    parts.push({ from: piece.from, age: piece.age, text: value.slice(from, to) })
-    done = to
-  }
-  if (done === 0) return null
-  if (done < value.length) parts.push(value.slice(done))
-  return parts
-}
-
 /** Marks the fresh words of a growing chunk. Goes last, so formulas and highlighted code are there to be left alone. */
 export function rehypeFresh({ fresh, source, added, openFence }: FreshOptions): (tree: Node) => void {
   const sourceEnd = source.trimEnd().length
@@ -68,7 +48,7 @@ export function rehypeFresh({ fresh, source, added, openFence }: FreshOptions): 
       if (node.type === 'text' && node.value !== undefined) {
         const at = place ?? fence
         if (at === null) return
-        const parts = cut(node.value, startOf(node.value, source, at.from, at.to) - added, fresh)
+        const parts = cutFresh(node.value, startOf(node.value, source, at.from, at.to) - added, fresh)
         if (parts === null) return
         parent.children![index] = {
           type: 'element',
