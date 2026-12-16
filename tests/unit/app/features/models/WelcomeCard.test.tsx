@@ -102,6 +102,31 @@ describe('welcome card', () => {
     )
   })
 
+  it("shows the download in Ember's face", async () => {
+    const { setup } = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog } })
+    expect(await screen.findByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+
+    setup.emitDownloads([item()])
+    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+
+    setup.emitDownloads([item({ state: 'error', error: 'the connection dropped' })])
+    expect(await screen.findByRole('img', { name: 'Ember, error' })).toBeInTheDocument()
+  })
+
+  it('counts the engine in Ember while the model waits behind it', async () => {
+    renderWithStore(
+      <Shell />,
+      {},
+      {
+        coreState: ready,
+        setup: { catalog, downloads: [item({ state: 'queued', bytes: 0 }), engineItem()] },
+        engines: { cudaBytes: 0.7 * GB }
+      }
+    )
+
+    expect(await screen.findByRole('img', { name: 'Ember, loading 5%' })).toBeInTheDocument()
+  })
+
   it('offers Resume when paused and Try again after an error', async () => {
     const { coreHttp, setup } = renderWithStore(
       <Shell />,
@@ -215,6 +240,82 @@ describe('welcome card', () => {
     // Then the page settles on Chat, the welcome card gone.
     await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument())
     expect(screen.queryByRole('heading', { name: "Let's get you a model" })).not.toBeInTheDocument()
+  })
+})
+
+describe('welcome card held for the burst', () => {
+  const heading = (): HTMLElement | null => screen.queryByRole('heading', { name: "Let's get you a model" })
+  const modelListed = async (store: ReturnType<typeof renderWithStore>['store']): Promise<void> => {
+    await waitFor(() =>
+      expect(coreApi.endpoints.listModels.select()(store.getState()).data?.models).toHaveLength(1)
+    )
+  }
+
+  it('keeps the card until Ember has burst, then shows the chat page', async () => {
+    const { core, setup, store } = renderWithStore(
+      <Shell />,
+      {},
+      { coreState: ready, setup: { catalog, downloads: [item()] } }
+    )
+    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    setup.emitDownloads([item({ state: 'verifying', bytes: 5 * GB })])
+    core.emitModels([chatModel])
+    await modelListed(store)
+    expect(heading()).toBeInTheDocument()
+
+    setup.emitDownloads([item({ state: 'done', bytes: 5 * GB })])
+    expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument(), {
+      timeout: 2000
+    })
+    expect(heading()).not.toBeInTheDocument()
+  })
+
+  it('keeps the card when the model arrives while still downloading', async () => {
+    const { core, store } = renderWithStore(
+      <Shell />,
+      {},
+      { coreState: ready, setup: { catalog, downloads: [item()] } }
+    )
+    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    core.emitModels([chatModel])
+    await modelListed(store)
+
+    expect(heading()).toBeInTheDocument()
+  })
+
+  it('drops the card at once with animations off', async () => {
+    const { core, store } = renderWithStore(
+      <Shell />,
+      { motion: 'off' },
+      { coreState: ready, setup: { catalog, downloads: [item()] } }
+    )
+    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    core.emitModels([chatModel])
+    await modelListed(store)
+
+    await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
+  })
+
+  it('drops the card at once when no download brought the model', async () => {
+    const { core, store } = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog } })
+    await screen.findByRole('heading', { name: "Let's get you a model" })
+    core.emitModels([chatModel])
+    await modelListed(store)
+
+    await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
+  })
+
+  it('drops the card at once when core stops being ready', async () => {
+    const { core } = renderWithStore(
+      <Shell />,
+      {},
+      { coreState: ready, setup: { catalog, downloads: [item({ state: 'verifying', bytes: 5 * GB })] } }
+    )
+    expect(await screen.findByRole('img', { name: 'Ember, loading' })).toBeInTheDocument()
+    core.emitState({ status: 'starting' })
+
+    await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
   })
 })
 

@@ -13,7 +13,7 @@ import {
   type Quote,
   type RunSnapshot
 } from '@app/core/generated'
-import { ModelButton, WelcomeCard, useModels } from '@app/features/models'
+import { ModelButton, WelcomeCard, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
 import {
   FindBar,
@@ -82,7 +82,8 @@ function LiveContextPopover({
 /** The Chat tab: one chat's transcript and its message box. The welcome card replaces it while no chat model is installed. */
 export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
-  if (!showWelcome) return <ChatView />
+  const welcome = useHeldWelcome(showWelcome)
+  if (!welcome) return <ChatView />
   return (
     <div className="flex h-full items-center justify-center p-8">
       <WelcomeCard onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))} />
