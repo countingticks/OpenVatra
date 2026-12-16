@@ -239,7 +239,7 @@ function Form({ chatId, onClose }: { chatId: string | undefined; onClose(): void
               if (isSeed(text)) setSeed(text)
             }}
             // As wide as its number, up to the longest seed. No focus ring: the owner wants only the caret here.
-            className="h-8 max-w-[104px] min-w-[74px] rounded-md border border-input bg-background px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content placeholder:text-muted-foreground"
+            className="h-8 max-w-[104px] min-w-[74px] rounded-md border border-input bg-transparent px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content placeholder:text-muted-foreground"
           />
           <ResetButton
             name="Seed"
