@@ -59,6 +59,10 @@ export function* over(ms: number, step: (k: number) => void): Motion {
 export const inOut = (k: number): number => (1 - Math.cos(Math.PI * k)) / 2
 export const out = (k: number): number => 1 - (1 - k) ** 3
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+/** How far `k` is from `from` to `to`, 0–1. */
+export const part = (k: number, from: number, to: number): number => clamp((k - from) / (to - from), 0, 1)
+/** 0 to 1, a little past 1 on the way: 1 + 2.4(k-1)³ + 1.4(k-1)². */
+export const back = (k: number): number => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2
 
 /** The squash fades by this time constant (ms) once no motion holds it. */
 const squashTime = 85
