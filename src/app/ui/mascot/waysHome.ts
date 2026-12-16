@@ -2,9 +2,10 @@
 // place (x, y, r) and face; the component makes `shown` follow.
 import { clamp, inOut, out, over, type Body, type Motion } from './body'
 import { parachute } from './parachute'
+import { rocket } from './rocket'
 import { feet, longestSimStep, type Tools } from './trip'
 
-export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'leap'
+export type Way = 'relight' | 'near' | 'chute' | 'fall' | 'leap' | 'rocket'
 
 export function wayHome(drop: { x: number; y: number; speed: number; outside: boolean }): Way {
   if (drop.outside) return 'relight'
@@ -12,6 +13,7 @@ export function wayHome(drop: { x: number; y: number; speed: number; outside: bo
   if (drop.speed >= 900) return 'fall'
   if (drop.y < -110) return 'chute'
   if (drop.y < -6) return 'fall'
+  if (drop.y > 150) return 'rocket'
   return 'leap'
 }
 
@@ -24,6 +26,7 @@ export function goHome(way: Way, from: { vx: number; vy: number }, tools: Tools)
     else if (way === 'relight') yield* relight(tools)
     else if (way === 'chute') yield* parachute(tools)
     else if (way === 'fall') yield* fall(from, tools)
+    else if (way === 'rocket') yield* rocket(tools)
     else yield* leap(tools)
     body.x = 0
     body.y = 0

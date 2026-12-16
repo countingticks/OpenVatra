@@ -66,6 +66,8 @@ describe('wayHome', () => {
     ['a little above the box', { x: 200, y: -100, speed: 0, outside: false }, 'fall'],
     ['just at the box edge', { x: 200, y: -6, speed: 0, outside: false }, 'leap'],
     ['under the box edge', { x: 200, y: 100, speed: 0, outside: false }, 'leap'],
+    ['far below, just past the line', { x: 200, y: 151, speed: 0, outside: false }, 'rocket'],
+    ['far below, on the line', { x: 200, y: 150, speed: 0, outside: false }, 'leap'],
     ['outside, near', { x: 30, y: -30, speed: 100, outside: true }, 'relight'],
     ['outside, far and fast', { x: 400, y: -300, speed: 2000, outside: true }, 'relight']
   ])('%s', (_name, drop, way) => {
@@ -192,7 +194,7 @@ describe('goHome', () => {
     expect(body.gone).toBe(0)
   })
 
-  it.each<Way>(['near', 'chute', 'fall', 'leap', 'relight'])(
+  it.each<Way>(['near', 'chute', 'fall', 'leap', 'relight', 'rocket'])(
     '%s ends whole, at home, with the eyes open',
     (way) => {
       const { body, gears, tools } = setup()
@@ -257,6 +259,64 @@ describe('goHome', () => {
     expect(Math.abs(ms - 4180)).toBeLessThanOrEqual(20)
     expect(ms).toBeGreaterThan(2210)
     expect(fastest).toBeLessThanOrEqual(2.8)
+  })
+})
+
+describe('rocket', () => {
+  it('builds for 900 ms, lifts to -150 and is over after 3340 ms', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    let yAt900 = NaN
+    let yAt1950 = NaN
+    let least = Infinity
+
+    const ms = play(
+      goHome('rocket', { vx: 0, vy: 0 }, tools),
+      (t) => {
+        if (t === 900) yAt900 = body.y
+        if (t === 1950) yAt1950 = body.y
+        least = Math.min(least, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(ms - 3340)).toBeLessThanOrEqual(10)
+    expect(yAt900).toBe(200)
+    expect(Math.abs(yAt1950 + 150)).toBeLessThanOrEqual(1)
+    expect(least).toBeGreaterThanOrEqual(-150)
+  })
+
+  it('stops lower under a low ceiling', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    tools.world = { ...world, ceiling: -200 }
+    let least = Infinity
+
+    play(
+      goHome('rocket', { vx: 0, vy: 0 }, tools),
+      () => {
+        least = Math.min(least, body.y)
+      },
+      gears
+    )
+
+    expect(Math.abs(least + 104)).toBeLessThanOrEqual(1)
+  })
+
+  it('keeps its gear for 1040 ms after the trip and loses it by 1070', () => {
+    const { body, gears, tools } = setup()
+    body.x = 300
+    body.y = 200
+    play(goHome('rocket', { vx: 0, vy: 0 }, tools), undefined, gears)
+    expect(gears.all).toHaveLength(1)
+
+    for (let ms = 0; ms < 1040; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(1)
+
+    for (let ms = 0; ms < 30; ms += 10) gears.step(10)
+    expect(gears.all).toHaveLength(0)
   })
 })
 

@@ -63,6 +63,16 @@ describe('dust', () => {
     expect(rects.every((rect) => rect.x + rect.width / 2 > feet)).toBe(true)
   })
 
+  it('rises at a given place instead of at the feet', () => {
+    const { effects, particles } = setup()
+
+    effects.dust(180, undefined, { x: 200, y: 0 })
+
+    const rects = paint(particles)
+    expect(rects).toHaveLength(3)
+    expect(rects.every((rect) => Math.abs(rect.x + rect.width / 2 - 200) < 20)).toBe(true)
+  })
+
   it('goes left and right in turn by default', () => {
     const { effects, particles } = setup()
     const feet = 8 * 3

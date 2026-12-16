@@ -128,7 +128,8 @@ export function createParticles(): Particles {
 
 /** Dust and sparks around Ember. Places are px from its home, the top left corner it has at rest. */
 export interface Effects {
-  dust(speed: number, side?: -1 | 1): void
+  /** `at`: where the puffs rise, px from home; without it, at the feet. */
+  dust(speed: number, side?: -1 | 1, at?: { x: number; y: number }): void
   spark(x: number, y: number, particle?: Partial<Particle>): void
   /** Squashes Ember and raises dust, by the speed it came down with (px/s). */
   land(speed: number): void
@@ -172,12 +173,12 @@ export function createEffects(options: {
       })
     },
 
-    dust(speed, side) {
+    dust(speed, side, at) {
       const u = unit()
       const s = u / 3
       // At the feet, which stand 14.5 sprite pixels down, higher by however far Ember is off the ground.
-      const footX = body.shown.x + 8 * u
-      const footY = body.shown.y + 14.5 * u - body.lift
+      const footX = at ? at.x : body.shown.x + 8 * u
+      const footY = at ? at.y : body.shown.y + 14.5 * u - body.lift
       const puffs = Math.round(clamp(speed / 70, 2, 15))
       for (let i = 0; i < puffs; i++) {
         const d = side ?? (i % 2 === 0 ? -1 : 1)
