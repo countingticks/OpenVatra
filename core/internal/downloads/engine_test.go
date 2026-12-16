@@ -468,3 +468,16 @@ func TestOnEngineReadyDoesNotRunForAnInstalledEngine(t *testing.T) {
 		t.Fatal("an engine installed at start must not call OnEngineReady")
 	}
 }
+
+func TestEngineFolderErrorIsNotTheModelsFolderError(t *testing.T) {
+	f := newEngineFixture(t, false, fakeExtract)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.engine.Dir = file
+	err := f.m.StartEngine()
+	if err == nil || errors.Is(err, ErrFolder) {
+		t.Fatalf("StartEngine = %v, want a plain error", err)
+	}
+}

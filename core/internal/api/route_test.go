@@ -248,6 +248,7 @@ func TestErrorMapping(t *testing.T) {
 		{downloads.ErrUnknown, 404, "unknown_model"},
 		{catalog.ErrNoFolder, 409, "no_models_folder"},
 		{downloads.ErrNoFolder, 409, "no_models_folder"},
+		{downloads.ErrFolder, 409, "models_folder_unwritable"},
 		{downloads.ErrNoDownload, 404, "no_download"},
 		{downloads.ErrInstalled, 409, "already_installed"},
 		{downloads.ErrNoSpace, 409, "not_enough_space"},

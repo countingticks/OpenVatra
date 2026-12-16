@@ -230,6 +230,7 @@ func TestDownloadErrorsMapToStatuses(t *testing.T) {
 		{downloads.ErrInstalled, 409, "already_installed"},
 		{downloads.ErrNoSpace, 409, "not_enough_space"},
 		{downloads.ErrNoFolder, 409, "no_models_folder"},
+		{downloads.ErrFolder, 409, "models_folder_unwritable"},
 		{downloads.ErrNotResumable, 409, "not_paused"},
 	}
 	for _, c := range cases {

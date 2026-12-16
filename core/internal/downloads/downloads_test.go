@@ -355,6 +355,19 @@ func TestRefusals(t *testing.T) {
 	if err := f.m.Start("a"); !errors.Is(err, ErrNoFolder) {
 		t.Fatalf("no folder = %v", err)
 	}
+	// MkdirAll below an ordinary file always fails.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.m.cfg.ModelsDir = func() string { return file }
+	f.m.cfg.DiskFree = func(string) (uint64, error) { return 1 << 40, nil }
+	if err := f.m.Start("a"); !errors.Is(err, ErrFolder) {
+		t.Fatalf("unwritable folder = %v", err)
+	}
+	if items := f.m.Items(); len(items) != 0 {
+		t.Fatalf("queued after a refusal: %+v", items)
+	}
 }
 
 func TestSubscribersAreToldAboutChanges(t *testing.T) {
