@@ -44,7 +44,7 @@ export function DownloadLine({
             role="status"
             className={cn(
               'shrink-0 text-xs text-muted-foreground tabular-nums',
-              stopped && 'text-destructive'
+              stopped && 'text-destructive select-text'
             )}
           >
             {status}

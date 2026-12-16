@@ -739,6 +739,9 @@ describe('ChatScreen', () => {
   })
 
   describe('dragging Ember', () => {
+    // It only moves with animations on.
+    beforeEach(() => applyMotion(false))
+
     /** Picks Ember up and moves it 50 px right; the clock ticks 16 ms every time it is read. */
     async function drag(): Promise<HTMLElement> {
       let now = 0

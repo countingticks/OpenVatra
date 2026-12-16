@@ -99,6 +99,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  document.documentElement.removeAttribute('data-motion')
 })
 
 function preferReducedMotion(): void {
@@ -290,17 +291,6 @@ describe('Ember, dragged', () => {
 
       until(() => canvases() === 1, 200)
     })
-
-    it('has no parachute with reduced motion', () => {
-      preferReducedMotion()
-      const onAway = vi.fn()
-      dropHigh(onAway)
-
-      for (let ms = 0; ms < 1000; ms += 10) {
-        expect(canvases()).toBe(1)
-        advance(10)
-      }
-    })
   })
 
   it('goes home when the pointer is cancelled, and ignores a new press during the trip', () => {
@@ -331,7 +321,7 @@ describe('Ember, dragged', () => {
   })
 
   describe('with reduced motion', () => {
-    it('is where the pointer is at once, and home at once when let go', () => {
+    it('cannot be dragged, but still cheers for a click', () => {
       preferReducedMotion()
       const onAway = vi.fn()
       render(<Harness onAway={onAway} />)
@@ -340,24 +330,28 @@ describe('Ember, dragged', () => {
       pointer('pointerDown', 100, 300)
       pointer('pointerMove', 130, 280)
       advance(16)
-      expect(mover().style.transform).toBe('translate(30.00px, -20.00px) rotate(0.00deg)')
-
-      pointer('pointerUp', 130, 280)
       expect(mover().style.transform).toBe('')
-      expect(onAway.mock.calls).toEqual([[true], [false]])
-    })
-
-    it('does not cheer for the click that follows a drag', () => {
-      preferReducedMotion()
-      render(<Harness onAway={vi.fn()} />)
-      layout()
-      pointer('pointerDown', 100, 300)
-      pointer('pointerMove', 130, 280)
+      expect(art().style.cursor).toBe('')
       pointer('pointerUp', 130, 280)
+      expect(onAway).not.toHaveBeenCalled()
 
       fireEvent.click(art())
+      expect(art()).toHaveAccessibleName('Ember, success')
+    })
 
-      expect(art()).toHaveAccessibleName('Ember, idle')
+    it('is home at once when motion goes off while it is held, and can be dragged once it is back on', async () => {
+      const onAway = vi.fn()
+      render(<Harness onAway={onAway} />)
+      layout()
+      pickUp(200, -100)
+
+      await act(async () => document.documentElement.setAttribute('data-motion', 'reduce'))
+      expect(mover().style.transform).toBe('')
+      expect(onAway.mock.calls).toEqual([[true], [false]])
+
+      await act(async () => document.documentElement.setAttribute('data-motion', 'full'))
+      pickUp(200, -100)
+      expect(onAway.mock.calls).toEqual([[true], [false], [true]])
     })
   })
 })

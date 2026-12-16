@@ -14,7 +14,10 @@ export function RemoveConfirm({
   onKeep: () => void
 }): React.JSX.Element {
   return (
-    <div role="alert" className="flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm">
+    <div
+      role="alert"
+      className="flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm select-none"
+    >
       {/* Only the name gives way, so a long one keeps the question and the buttons on one line. */}
       <p className="flex min-w-0 whitespace-pre">
         <span className="shrink-0">Are you sure you want to remove </span>

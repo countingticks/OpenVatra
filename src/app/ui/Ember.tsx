@@ -48,7 +48,7 @@ interface EmberProps {
   layer?: EmberLayer
   /** A click it reacts to, before the hop. */
   onClick?: () => void
-  /** Lets it be dragged; leaving it out ends a drag or trip and brings it home. */
+  /** Lets it be dragged, unless motion is off; leaving it out ends a drag or trip and brings it home. */
   roam?: Roam
 }
 
@@ -169,6 +169,7 @@ export function Ember({
   roam
 }: EmberProps): React.JSX.Element {
   const reducedMotion = useReducedMotion()
+  const dragging = reducedMotion ? undefined : roam
   const hidden = useSyncExternalStore(subscribeHidden, isHidden)
   const canvas = useRef<HTMLCanvasElement>(null)
   const mover = useRef<HTMLDivElement>(null)
@@ -271,7 +272,7 @@ export function Ember({
     canvas,
     home,
     hops,
-    roam,
+    roam: dragging,
     still: reducedMotion,
     unit: scale,
     accepts,
@@ -368,8 +369,8 @@ export function Ember({
             display: 'block',
             position: 'relative',
             transformOrigin: `50% ${pivot * 100}%`,
-            cursor: roam ? 'grab' : undefined,
-            touchAction: roam ? 'none' : undefined
+            cursor: dragging ? 'grab' : undefined,
+            touchAction: dragging ? 'none' : undefined
           }}
         />
       </div>

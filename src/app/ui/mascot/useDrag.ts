@@ -23,7 +23,7 @@ interface DragOptions {
   home: React.RefObject<HTMLElement | null>
   hops: React.RefObject<Hops | null>
   roam: Roam | undefined
-  /** Nothing moves: no delay, tilt or trip. */
+  /** Motion is off: a roam that goes brings Ember home at once, without a trip. */
   still: boolean
   /** One sprite pixel in px. */
   unit: number
@@ -69,7 +69,7 @@ export function useDrag(options: DragOptions): void {
   }, [])
 
   const enabled = options.roam !== undefined
-  const { canvas, still } = options
+  const { canvas } = options
 
   useEffect(() => {
     const found = canvas.current
@@ -189,7 +189,7 @@ export function useDrag(options: DragOptions): void {
       endHold()
       const h = hops()
       const world = measure()
-      if (latest.current.still || !h || !world) {
+      if (!h || !world) {
         homeAtOnce()
         return
       }
@@ -229,10 +229,8 @@ export function useDrag(options: DragOptions): void {
       latest.current.pickedUp()
       onAway(true)
       window.addEventListener('keydown', escape, true)
-      if (!latest.current.still) {
-        h.run(holding(h.body))
-        latest.current.frames()
-      }
+      h.run(holding(h.body))
+      latest.current.frames()
     }
 
     function drop(event: PointerEvent): void {
@@ -242,7 +240,7 @@ export function useDrag(options: DragOptions): void {
       const outside = isOutside(event.clientX, event.clientY)
       const [x, y] = h ? [h.body.x, h.body.y] : [0, 0]
       endHold()
-      if (latest.current.still || !h) {
+      if (!h) {
         homeAtOnce()
         return
       }
@@ -290,13 +288,6 @@ export function useDrag(options: DragOptions): void {
       if (phase === 'pressed') {
         if (Math.hypot(goal.x, goal.y) < dragAfter) return
         pickUp()
-      }
-      if (phase === 'held' && latest.current.still) {
-        const h = hops()
-        if (!h) return
-        h.body.x = goal.x
-        h.body.y = goal.y
-        h.step(0)
       }
     }
 
@@ -360,5 +351,5 @@ export function useDrag(options: DragOptions): void {
       h.run(arriving(cutShort(h.body), false))
       latest.current.frames()
     }
-  }, [enabled, still, canvas])
+  }, [enabled, canvas])
 }

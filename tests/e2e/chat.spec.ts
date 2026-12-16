@@ -244,6 +244,20 @@ test('Rewind removes the second turn and puts its text in the message box in pla
   await expect(box).toBeFocused()
 })
 
+test('messages can be selected, the text around them cannot', async () => {
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+  const selected = (): Promise<string> =>
+    mainWindow.evaluate(() => document.getSelection()?.toString().trim() ?? '')
+
+  await conversation.getByText('First', { exact: true }).dblclick()
+  expect(await selected()).toBe('First')
+  await conversation.getByText(answer, { exact: true }).dblclick()
+  expect(await selected()).toMatch(/^w\d+$/)
+  await mainWindow.evaluate(() => document.getSelection()?.removeAllRanges())
+  await conversation.getByRole('time').first().dblclick()
+  expect(await selected()).toBe('')
+})
+
 test('Quote with a reply puts a card in the box, and sends it on its own', async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
