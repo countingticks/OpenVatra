@@ -459,6 +459,19 @@ func TestRunStopsOnShutdownRequest(t *testing.T) {
 	waitExit(t, done)
 }
 
+func TestShutdownDoesNotWaitOnAConnectionWithoutARequest(t *testing.T) {
+	d, done := startCore(t)
+	// A spare connection, as Go's transport or Chromium's preconnect opens: Shutdown alone waits 5 s on it.
+	spare, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", d.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spare.Close()
+
+	shutdown(t, d.Port, d.Token)
+	waitExit(t, done)
+}
+
 func TestModelArgs(t *testing.T) {
 	c := llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"qwen": {Args: "--temp 0.7"}}}.Resolve("")
 	got := modelArgs(c, "qwen")
