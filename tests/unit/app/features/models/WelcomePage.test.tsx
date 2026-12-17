@@ -329,13 +329,13 @@ describe('welcome page, a download', () => {
 
   it("shows the download in Ember's face", async () => {
     const { setup } = renderWithStore(<Shell />, {}, { coreState: ready, setup: { catalog } })
-    expect(await screen.findByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument())
 
     setup.emitDownloads([item()])
-    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument())
 
     setup.emitDownloads([item({ state: 'error', error: 'the connection dropped' })])
-    expect(await screen.findByRole('img', { name: 'Ember, error' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, error' })).toBeInTheDocument())
   })
 
   it('pauses the model', async () => {
@@ -389,7 +389,7 @@ describe('welcome page, a download', () => {
     setup.emitDownloads([item({ state: 'paused', speed: 0 })])
 
     expect(await screen.findByText('Paused · 4.1 of 5.0 GB')).toBeInTheDocument()
-    expect(await screen.findByRole('img', { name: 'Ember, sleeping' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, sleeping' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Resume Qwen3 8B', hidden: true }))
     await waitFor(() => expect(writes(coreHttp)).toEqual(['POST /api/downloads/qwen3-8b/resume']))
   })
@@ -413,7 +413,7 @@ describe('welcome page, a download', () => {
 
     const status = await screen.findByText(text)
     expect(status).toHaveClass('text-destructive')
-    expect(await screen.findByRole('img', { name: 'Ember, error' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, error' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Try again Qwen3 8B', hidden: true }))
     await waitFor(() => expect(writes(coreHttp)).toEqual(['POST /api/downloads/qwen3-8b/resume']))
   })
@@ -730,14 +730,14 @@ describe('welcome page held for the burst', () => {
       {},
       { coreState: ready, setup: { catalog, downloads: [item()] } }
     )
-    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument())
     setup.emitDownloads([item({ state: 'verifying', bytes: 5 * GB })])
     core.emitModels([chatModel])
     await modelListed(store)
     expect(heading()).toBeInTheDocument()
 
     setup.emitDownloads([item({ state: 'done', bytes: 5 * GB })])
-    expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, ready' })).toBeInTheDocument())
     await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument(), {
       timeout: 2000
     })
@@ -750,7 +750,7 @@ describe('welcome page held for the burst', () => {
       {},
       { coreState: ready, setup: { catalog, downloads: [item()] } }
     )
-    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument())
     core.emitModels([chatModel])
     await modelListed(store)
 
@@ -763,7 +763,7 @@ describe('welcome page held for the burst', () => {
       { motion: 'off' },
       { coreState: ready, setup: { catalog, downloads: [item()] } }
     )
-    expect(await screen.findByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, loading 82%' })).toBeInTheDocument())
     core.emitModels([chatModel])
     await modelListed(store)
 
@@ -785,7 +785,7 @@ describe('welcome page held for the burst', () => {
       {},
       { coreState: ready, setup: { catalog, downloads: [item({ state: 'verifying', bytes: 5 * GB })] } }
     )
-    expect(await screen.findByRole('img', { name: 'Ember, loading' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, loading' })).toBeInTheDocument())
     core.emitState({ status: 'starting' })
 
     await waitFor(() => expect(heading()).not.toBeInTheDocument(), { timeout: 300 })
@@ -808,7 +808,7 @@ describe('welcome page held for the burst', () => {
 
       setup.emitDownloads([small({ state: 'done' })])
 
-      expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, ready' })).toBeInTheDocument())
       expect(screen.getByText('Checking…')).toBeInTheDocument()
       await waitFor(() => expect(screen.getByPlaceholderText('Ask anything…')).toHaveFocus(), {
         timeout: 2000
@@ -827,7 +827,7 @@ describe('welcome page held for the burst', () => {
 
       setup.emitDownloads([small({ state: 'done' }), item({ id: 'mid-9b', state: 'downloading' })])
 
-      expect(await screen.findByRole('img', { name: 'Ember, ready' })).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('img', { name: 'Ember, ready' })).toBeInTheDocument())
     })
 
     it('does not hold the page for a download that finished while it stayed', async () => {

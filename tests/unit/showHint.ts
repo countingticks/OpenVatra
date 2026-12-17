@@ -9,7 +9,8 @@ export async function showHint(trigger: HTMLElement): Promise<HTMLElement> {
       if (!hint) throw new Error('no hint shown')
       return hint
     },
-    { timeout: 2000 }
+    // CI runners under load have taken over 2s for the open delay to pass.
+    { timeout: 5000 }
   )
 }
 
