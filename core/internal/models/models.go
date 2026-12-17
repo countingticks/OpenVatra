@@ -46,6 +46,9 @@ type Model struct {
 	// Thinking is from the first file's tokenizer.chat_template; zero for embedding and unreadable models (callers
 	// ignore it there).
 	Thinking Thinking
+	// Sampling is from the first file's general.sampling.* keys, else familySampling; callers ignore it for embedding
+	// and unreadable models.
+	Sampling ModelSampling
 	// Name, Quant and Tags are set by Describe.
 	Name  string
 	Quant string // "" = unknown
@@ -252,7 +255,7 @@ func build(found []Model, projectors map[string][]string, sizes map[string]int64
 		// Read the header only for models that stay listed. Rerankers are hidden until a RAG step can use one.
 		info := inspect(m.Path, true)
 		m.Kind, m.Error, m.Shape, m.GeneralName = info.kind, info.msg, info.shape, info.name
-		m.Thinking = info.thinking
+		m.Thinking, m.Sampling = info.thinking, info.sampling
 		blocks := info.blocks
 		if n := partCount[m.Path]; n > 1 && m.Kind != KindUnreadable {
 			m.Shape, blocks = withParts(m, n, info)
