@@ -59,6 +59,10 @@ export function registerModels(startListening: AppStartListening): void {
           if (event.data.section === 'provider.llamacpp')
             api.dispatch(coreApi.util.invalidateTags(['catalog']))
           return
+        case 'catalog.updated':
+          // Core refreshed the suggestions on its own: what Get more models lists has changed.
+          api.dispatch(coreApi.util.invalidateTags(['catalog']))
+          return
         case 'download.progress': {
           // A CUDA build that just finished changes what /api/engines reports; ask once, on the change.
           const before = coreApi.endpoints.listDownloads.select()(api.getState()).data

@@ -1,5 +1,5 @@
 import type { CoreState } from '@shared/core'
-import type { AppWindowApi, FilesApi, SettingsApi } from '@shared/ipc'
+import type { ApiKeyAction, AppWindowApi, FilesApi, SettingsApi } from '@shared/ipc'
 
 /** A small string store; `set(key, null)` removes the key. */
 export interface PlatformStorage {
@@ -28,4 +28,6 @@ export interface Platform {
   files?: FilesApi
   /** Desktop only. */
   quit?(): Promise<void>
+  /** Desktop only. */
+  apiKey?(action: ApiKeyAction): Promise<string>
 }

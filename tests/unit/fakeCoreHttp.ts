@@ -3,7 +3,7 @@
 // so the real base query and event stream run against it.
 
 import { defaultEngineSettings, defaultLlamacppSettings } from '@app/features/models/modelSettings'
-import type { Choice, SearchSettings } from '@app/core/generated'
+import type { Choice, LocalApiStatus, SearchSettings } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import type { DownloadItem } from '@app/core/types'
 
@@ -19,7 +19,7 @@ export interface CoreRequest {
 
 type Handler = (request: CoreRequest) => { status?: number; body?: unknown }
 
-export type ConfigSection = 'engine.llamaserver' | 'provider.llamacpp' | 'chat' | 'search'
+export type ConfigSection = 'engine.llamaserver' | 'provider.llamacpp' | 'chat' | 'search' | 'api' | 'catalog'
 
 export interface ConfigEntry {
   rev: number
@@ -54,6 +54,8 @@ export interface FakeCoreHttp {
   searchKeySet: boolean
   /** What GET /api/hf answers as the token; PUT /api/hf/token sets 'saved', DELETE /api/hf/token 'none'. */
   hfToken: 'none' | 'saved'
+  /** What GET /api/api answers; default off, port 11435, not listening, no key yet. */
+  localApi: LocalApiStatus
   /** The hello each new stream starts with; default { log: 'log-1', head: 0, reset: false }. */
   hello: { log: string; head: number; reset: boolean }
 }
@@ -178,7 +180,9 @@ export function createFakeCoreHttp(): FakeCoreHttp {
   const config = new Map<string, ConfigEntry>([
     ['engine.llamaserver', { rev: 1, value: { ...defaultEngineSettings } }],
     ['provider.llamacpp', { rev: 1, value: { ...defaultLlamacppSettings } }],
-    ['search', { rev: 1, value: { provider: 'duckduckgo', searxngUrl: null } }]
+    ['search', { rev: 1, value: { provider: 'duckduckgo', searxngUrl: null } }],
+    ['api', { rev: 1, value: { enabled: false, port: 11435 } }],
+    ['catalog', { rev: 1, value: { autoRefresh: false } }]
   ])
   const handlers = new Map<string, Handler>()
   const streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
@@ -233,6 +237,7 @@ export function createFakeCoreHttp(): FakeCoreHttp {
     hello: { log: 'log-1', head: 0, reset: false },
     searchKeySet: false,
     hfToken: 'none',
+    localApi: { enabled: false, port: 11435, listening: false, keySet: false },
     fetch: async (input, init) => {
       const { signal, contentType, ...described } = describeCall(input, init)
       // Awaiting only when there is a body keeps a GET as quick as core's other answers (the stream tests count turns).
@@ -268,6 +273,7 @@ export function createFakeCoreHttp(): FakeCoreHttp {
         fake.searchKeySet = false
         return reply(204, undefined)
       }
+      if (call.method === 'GET' && path === '/api/api') return reply(200, fake.localApi)
       if (call.method === 'GET' && path === '/api/hf') return reply(200, { token: fake.hfToken })
       if (call.method === 'PUT' && path === '/api/hf/token') {
         fake.hfToken = 'saved'
