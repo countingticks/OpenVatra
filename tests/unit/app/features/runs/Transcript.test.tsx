@@ -15,6 +15,7 @@ import { runView, Transcript } from '@app/features/runs'
 import { applyMotion } from '@app/ui/motion'
 import { fullTime } from '@app/ui/relativeTime'
 import { endFakeFrames } from '../../../endFakeFrames'
+import type { OptionalMember } from '../../../fakePlatform'
 import { renderWithStore } from '../../../renderWithStore'
 import { hintShown, showHint } from '../../../showHint'
 
@@ -110,6 +111,8 @@ function show(
     header?: React.ReactNode
     reveal?: string | null
     risingAfter?: number | null
+    /** Platform members left out, as on a host without them. */
+    omit?: readonly OptionalMember[]
   } = {}
 ): Shown {
   const onContinue = vi.fn<(runId: string) => void>()
@@ -137,7 +140,9 @@ function show(
       scroller={options.scroller}
       reveal={options.reveal}
       risingAfter={options.risingAfter}
-    />
+    />,
+    {},
+    { omit: options.omit }
   )
   const push = (event: Event): void => {
     act(() => {
@@ -708,7 +713,20 @@ describe('Transcript', () => {
     expect(screen.getByText('The model could not load.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open model settings' }))
     expect(loadFailed.onOpenModelSettings).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Open log' }))
+    expect(loadFailed.platform.core.openCoreLog).toHaveBeenCalledOnce()
     loadFailed.unmount()
+
+    const webHost = show(
+      transcript(
+        [input(1, 'Hi')],
+        [run({ state: 'failed', error: { code: 'model_load_failed', message: 'The model could not load.' } })]
+      ),
+      { omit: ['openCoreLog'] }
+    )
+    expect(screen.getByRole('button', { name: 'Open model settings' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open log' })).toBeNull()
+    webHost.unmount()
 
     show(
       transcript(
@@ -718,6 +736,7 @@ describe('Transcript', () => {
     )
     expect(screen.getByText('The model stopped answering.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Open model settings' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open log' })).toBeNull()
   })
 
   it('offers Regenerate under the last answer only, and not while a run is active', () => {

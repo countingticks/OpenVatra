@@ -7,11 +7,13 @@ import { useLlamacppSettings } from './useLlamacppSettings'
 import { useOpenModel } from './useOpenModel'
 import { Button } from '@app/ui/button'
 import { Fold } from '@app/ui/Fold'
+import { usePlatform } from '@app/platform/usePlatform'
 import { useUnloadModelMutation, type ModelOptions } from '@app/core/generated'
 
 /** A model's settings on a page of its own: its options as rows, and under them Reset, Unload and Remove. */
 export function ModelPage({ id }: { id: string }): React.JSX.Element {
   const model = useOpenModel(id)
+  const { core } = usePlatform()
   const { value: settings, update } = useLlamacppSettings()
   const [problem, setProblem] = useState<string>()
   // Reset starts the fields anew: a Custom box or a half-typed number goes with it.
@@ -53,6 +55,18 @@ export function ModelPage({ id }: { id: string }): React.JSX.Element {
 
   return (
     <div className="flex flex-col">
+      {/* State, not news: no role="alert". */}
+      {model.state === 'error' && model.error && (
+        <p className="mb-3 flex items-center gap-2 text-xs text-destructive">
+          <span className="select-text">{model.error}</span>
+          {core.openCoreLog && (
+            // A failure is already logged by main, which falls back to Explorer: nothing to show here.
+            <Button variant="ghost" size="sm" onClick={() => core.openCoreLog?.().catch(() => undefined)}>
+              Open log
+            </Button>
+          )}
+        </p>
+      )}
       <ModelOptionsForm key={resets} model={model} options={options} onChange={save} onRefused={refused} />
       <div className="mt-4 flex items-center justify-between gap-2">
         <div className="-ml-2.5 flex gap-1">

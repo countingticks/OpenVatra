@@ -46,6 +46,31 @@ describe('a model’s page', () => {
       expect(screen.getByText('Not enough memory')).toHaveAttribute('title', gpu)
     })
 
+    it('shows a failed model’s full error with Open log, which opens core’s log', async () => {
+      const gpu = 'The GPU ran out of memory while loading. Try a smaller context or placement.'
+      const rendered = await openModelPage({ ...qwen, state: 'error', error: gpu })
+
+      expect(screen.getByText(gpu)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open log' }))
+      expect(rendered.platform.core.openCoreLog).toHaveBeenCalledOnce()
+    })
+
+    it('shows neither the error nor Open log for a ready model', async () => {
+      // Only the state decides: an error left from an earlier load is not shown.
+      await openModelPage({ ...qwen, state: 'ready', error: 'out of memory' })
+
+      expect(screen.queryByText('out of memory')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Open log' })).toBeNull()
+    })
+
+    it('shows the error without Open log on a host that can’t open core’s log', async () => {
+      const gpu = 'The GPU ran out of memory while loading. Try a smaller context or placement.'
+      await openModelPage({ ...qwen, state: 'error', error: gpu }, {}, undefined, { omit: ['openCoreLog'] })
+
+      expect(screen.getByText(gpu)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Open log' })).toBeNull()
+    })
+
     it('gives Back the focus, and the row when it comes back', async () => {
       const { group } = await openModelPage(qwen)
       const back = screen.getByRole('button', { name: 'Back to Models' })
