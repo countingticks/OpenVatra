@@ -433,6 +433,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		OnFinish:      lc.Notify,
 		OnEngineReady: onEngineReady,
 		Picks:         picks,
+		HFToken:       tokens.Get,
 	})
 	defer dl.Close()
 	if cuda != nil {

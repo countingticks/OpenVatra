@@ -201,6 +201,62 @@ func TestHuggingFaceHost(t *testing.T) {
 	}
 }
 
+func TestSendsToken(t *testing.T) {
+	cases := []struct {
+		host  string
+		local bool
+		want  bool
+	}{
+		{"huggingface.co", false, true},
+		{"cdn-lfs.hf.co", false, true},
+		{"evilhf.co", false, false},
+		{"github.com", false, false},
+		{"127.0.0.1", true, true},
+		{"127.0.0.1", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.host+" local="+strconv.FormatBool(tc.local), func(t *testing.T) {
+			if got := sendsToken(tc.host, tc.local); got != tc.want {
+				t.Fatalf("sendsToken(%q, %v) = %v, want %v", tc.host, tc.local, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFetchSendsTheTokenOnlyWhenGiven(t *testing.T) {
+	var auth atomic.Value
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth.Store(r.Header.Get("Authorization"))
+		http.ServeContent(w, r, "m.gguf", time.Time{}, strings.NewReader(string(payload)))
+	}))
+	defer srv.Close()
+	d := newTestDownloader(srv)
+	d.AllowLocalHTTP = true
+	for token, want := range map[string]string{"t0k": "Bearer t0k", "": ""} {
+		req := request(t, srv.URL)
+		req.Token = token
+		if err := d.Fetch(context.Background(), req, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := auth.Load(); got != want {
+			t.Errorf("token %q: Authorization = %q, want %q", token, got, want)
+		}
+	}
+}
+
+func TestFetchDeniedIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "gated", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	err := newTestDownloader(srv).Fetch(context.Background(), request(t, srv.URL), nil)
+	if !errors.Is(err, ErrDenied) || calls.Load() != 1 {
+		t.Fatalf("err = %v, calls = %d; want ErrDenied after one request", err, calls.Load())
+	}
+}
+
 func TestFetchStopsOnCancel(t *testing.T) {
 	srv := rangeServer(t)
 	ctx, cancel := context.WithCancel(context.Background())

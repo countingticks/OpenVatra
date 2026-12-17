@@ -17,6 +17,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/catalog"
 	"github.com/countingticks/openvatra/core/internal/download"
+	"github.com/countingticks/openvatra/core/internal/hf"
 )
 
 var payload = []byte(strings.Repeat("openvatra-queue-bytes-", 2000))
@@ -40,6 +41,9 @@ type fixture struct {
 	ready   atomic.Int32 // OnEngineReady calls
 	gate    chan struct{}
 	stall   atomic.Bool
+	deny    atomic.Bool  // answer 403, as Hugging Face does for a gated file
+	token   atomic.Value // string: what HFToken answers; unset = ""
+	auth    atomic.Value // string: the last request's Authorization header
 }
 
 // stallAt is how many bytes a stalled response sends before it hangs.
@@ -80,6 +84,11 @@ func newFixture(t *testing.T, gated bool, ids ...string) *fixture {
 				return
 			}
 		}
+		f.auth.Store(r.Header.Get("Authorization"))
+		if f.deny.Load() {
+			http.Error(w, "gated", http.StatusForbidden)
+			return
+		}
 		serve(w, r, payload, f.stall.Load())
 	}))
 	t.Cleanup(f.srv.Close)
@@ -93,6 +102,10 @@ func newFixture(t *testing.T, gated bool, ids ...string) *fixture {
 		DiskFree:      func(string) (uint64, error) { return 1 << 40, nil },
 		OnFinish:      func() { f.done.Add(1) },
 		OnEngineReady: func() { f.ready.Add(1) },
+		HFToken: func() string {
+			tok, _ := f.token.Load().(string)
+			return tok
+		},
 	})
 	t.Cleanup(f.m.Close)
 	return f
@@ -336,6 +349,30 @@ func TestDamagedFileFails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, "a", "a.gguf")); err == nil {
 		t.Fatal("a damaged file got its final name")
+	}
+}
+
+func TestTheTokenGoesWithTheFileRequest(t *testing.T) {
+	f := newFixture(t, false, "a")
+	f.token.Store("t0k")
+	if err := f.m.Start("a"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, "a", Done)
+	if got := f.auth.Load(); got != "Bearer t0k" {
+		t.Fatalf("Authorization = %q, want the token", got)
+	}
+}
+
+func TestDeniedFileFailsWithTheLicenceSentence(t *testing.T) {
+	f := newFixture(t, false, "a")
+	f.deny.Store(true)
+	if err := f.m.Start("a"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, "a", Failed)
+	if it := item(f.m, "a"); it.Error != hf.ErrGated.Error() {
+		t.Fatalf("error = %q, want the licence sentence", it.Error)
 	}
 }
 

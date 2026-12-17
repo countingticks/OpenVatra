@@ -25,6 +25,8 @@ var (
 	ErrDamaged = errors.New("download: file is damaged")
 	// ErrPaused: the network kept failing after every retry. The .part file is kept so Resume can continue it.
 	ErrPaused = errors.New("download: paused, no connection")
+	// ErrDenied: the server answered 401 or 403, as Hugging Face does for a gated file without an accepted licence.
+	ErrDenied = errors.New("download: access denied")
 )
 
 // permanent marks errors that retrying cannot fix (a 404, say).
@@ -40,6 +42,9 @@ type Request struct {
 	SHA256 string // lowercase hex
 	// AllowHost replaces the downloader's host list for this file (the engine comes from GitHub, not Hugging Face).
 	AllowHost func(host string) bool
+	// Token is the user's Hugging Face token; "" = none. It goes only to Hugging Face hosts (see sendsToken), whatever
+	// AllowHost says.
+	Token string
 }
 
 // Progress is reported while bytes arrive. Done includes bytes already in the .part file when resuming.
@@ -70,6 +75,12 @@ func New() *Downloader {
 // The dot before "hf.co" matters: "evilhf.co" must not pass.
 func HuggingFaceHost(host string) bool {
 	return host == "huggingface.co" || host == "hf.co" || strings.HasSuffix(host, ".hf.co")
+}
+
+// sendsToken says whether a request to host may carry the user's Hugging Face token: a Hugging Face host, or, when
+// local test servers are allowed, the loopback one.
+func sendsToken(host string, local bool) bool {
+	return HuggingFaceHost(host) || (local && (host == "127.0.0.1" || host == "localhost"))
 }
 
 // GitHubReleaseHost allows github.com and the two hosts its release downloads redirect to. Exact names, not a
@@ -187,12 +198,18 @@ func (d *Downloader) stream(ctx context.Context, req Request, part string, offse
 		if len(via) >= 10 {
 			return errors.New("too many redirects")
 		}
+		if !sendsToken(r.URL.Hostname(), d.AllowLocalHTTP) {
+			r.Header.Del("Authorization")
+		}
 		return d.checkURL(r.URL.String(), req.AllowHost)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil {
 		return offset, permanent{err}
+	}
+	if req.Token != "" && sendsToken(httpReq.URL.Hostname(), d.AllowLocalHTTP) {
+		httpReq.Header.Set("Authorization", "Bearer "+req.Token)
 	}
 	if offset > 0 {
 		httpReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
@@ -222,6 +239,8 @@ func (d *Downloader) stream(ctx context.Context, req Request, part string, offse
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
 		_ = os.Remove(part) // our part doesn't match the file any more; the retry starts clean
 		return 0, fmt.Errorf("download: range not satisfiable")
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return offset, permanent{fmt.Errorf("%w: server answered %s", ErrDenied, resp.Status)}
 	case resp.StatusCode >= 500:
 		return offset, fmt.Errorf("download: server answered %s", resp.Status)
 	default:
