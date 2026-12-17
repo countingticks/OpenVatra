@@ -17,3 +17,6 @@
 
 # Captured program output, kept byte for byte (CRLF included)
 core/internal/hw/testdata/** -text
+
+# The signed suggested-models list: its .sig covers these exact bytes
+catalog/** -text
