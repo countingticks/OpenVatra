@@ -68,7 +68,8 @@ const api: Api = {
       }
     },
     restart: () => ipcRenderer.invoke(ipcChannels.coreRestart),
-    openLog: () => ipcRenderer.invoke(ipcChannels.coreOpenLog)
+    openLog: () => ipcRenderer.invoke(ipcChannels.coreOpenLog),
+    openCoreLog: () => ipcRenderer.invoke(ipcChannels.coreOpenCoreLog)
   })
 }
 

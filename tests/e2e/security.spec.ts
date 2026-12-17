@@ -127,7 +127,8 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     app: ['quit'],
     appFrozen: true,
     // Added in T37: watch the models service, restart it, open its log. Never its token.
-    core: ['getState', 'onState', 'openLog', 'restart'],
+    // 218 (audit decision 90, approved 2026-12-17) adds openCoreLog: no argument, main picks core.log.
+    core: ['getState', 'onState', 'openCoreLog', 'openLog', 'restart'],
     coreFrozen: true
   })
 })

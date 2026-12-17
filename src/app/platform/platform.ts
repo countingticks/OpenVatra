@@ -10,12 +10,13 @@ export interface PlatformStorage {
 /** Everything the UI needs from the host it runs in. The desktop shell fills all of it; a host may leave out the optional parts. */
 export interface Platform {
   kind: 'desktop' | 'web'
-  /** How to reach core, and changes to it. restart/openLog: desktop only. */
+  /** How to reach core, and changes to it. restart/openLog/openCoreLog: desktop only. */
   core: {
     state(): Promise<CoreState>
     onState(callback: (state: CoreState) => void): () => void
     restart?(): Promise<void>
     openLog?(): Promise<void>
+    openCoreLog?(): Promise<void>
   }
   /** The host's own preferences (desktop: settings.json through main). */
   prefs: SettingsApi
