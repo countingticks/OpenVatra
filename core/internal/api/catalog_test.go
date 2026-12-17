@@ -141,3 +141,50 @@ func TestRemoveCatalogEntryAllowsUIToken(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
 }
+
+// stubRefresh answers every refresh with result and err.
+type stubRefresh struct {
+	result catalog.RefreshResult
+	err    error
+}
+
+func (s stubRefresh) Refresh(context.Context) (catalog.RefreshResult, error) { return s.result, s.err }
+
+func TestRefreshCatalog(t *testing.T) {
+	h := testHandler(t, Deps{CatalogRefresh: stubRefresh{result: catalog.RefreshResult{Updated: true, Version: 2}}})
+	rec := postPath(t, h, issueUI(t, h), "/api/catalog/refresh")
+	var got catalog.RefreshResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if got != (catalog.RefreshResult{Updated: true, Version: 2}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRefreshCatalogErrors(t *testing.T) {
+	tests := []struct {
+		err     error
+		code    string
+		message string
+	}{
+		{fmt.Errorf("%w: boom", catalog.ErrUnreachable), "catalog_unreachable",
+			"Couldn't reach the suggestions list. Check the connection and try again."},
+		{catalog.ErrBadSignature, "catalog_bad_signature",
+			"The new suggestions list isn't signed by OpenVatra, so it wasn't used."},
+		{fmt.Errorf("%w: version 0", catalog.ErrBadFile), "catalog_bad_file",
+			"This version of OpenVatra can't read the new suggestions list."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			rec := postPath(t, testHandler(t, Deps{CatalogRefresh: stubRefresh{err: tt.err}}), testToken, "/api/catalog/refresh")
+			var body ErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("body %s: %v", rec.Body, err)
+			}
+			if rec.Code != http.StatusBadGateway || body.Error != tt.code || body.Message != tt.message {
+				t.Errorf("got %d %+v, want 502 %s %q", rec.Code, body, tt.code, tt.message)
+			}
+		})
+	}
+}

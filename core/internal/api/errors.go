@@ -110,6 +110,12 @@ var errorTable = []mapped{
 	{hf.ErrBadToken, http.StatusBadRequest, "invalid_key", "The token must be 1 to 200 printable characters."},
 	{search.ErrBadKey, http.StatusBadRequest, "invalid_key", "The key must be 1 to 200 printable characters."},
 	{search.ErrKeyProvider, http.StatusBadRequest, "invalid_request", "This search provider takes no key."},
+	{catalog.ErrUnreachable, http.StatusBadGateway, "catalog_unreachable",
+		"Couldn't reach the suggestions list. Check the connection and try again."},
+	{catalog.ErrBadSignature, http.StatusBadGateway, "catalog_bad_signature",
+		"The new suggestions list isn't signed by OpenVatra, so it wasn't used."},
+	{catalog.ErrBadFile, http.StatusBadGateway, "catalog_bad_file",
+		"This version of OpenVatra can't read the new suggestions list."},
 }
 
 // toError turns any error into the answer the client gets; an error with no mapping is 500 internal.

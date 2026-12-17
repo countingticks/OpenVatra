@@ -32,6 +32,20 @@ const (
 	sigSuffix  = ".sig"
 )
 
+// SettingsID is the config section of catalog refreshes.
+const SettingsID = "catalog"
+
+// CatalogSettings is the "catalog" config section.
+type CatalogSettings struct {
+	AutoRefresh bool `json:"autoRefresh" doc:"check once a day for a newer signed list"`
+}
+
+// DefaultSettings is off: core reaches the repo only when the user asks or turns this on.
+func DefaultSettings() CatalogSettings { return CatalogSettings{AutoRefresh: false} }
+
+// Validate accepts every value: the one field is a switch.
+func (CatalogSettings) Validate() error { return nil }
+
 // RefresherConfig is what a Refresher reads and writes.
 type RefresherConfig struct {
 	Catalog  *Catalog

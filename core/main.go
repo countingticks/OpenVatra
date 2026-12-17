@@ -440,6 +440,23 @@ func run(args []string, stdout, stderr io.Writer) error {
 		// In a goroutine: NVIDIA may probe the hardware.
 		go prepareEngines(config.Get[llamaserver.LlamaServerSettings](cfg, llamaserver.ID), env, dl.StartEngine, logger)
 	}
+	// A newer signed list of suggested models: the one a past refresh kept, then on demand or once a day.
+	refresher := catalog.NewRefresher(catalog.RefresherConfig{
+		Catalog: cat, Dir: *dataDir, Version: version, Logger: logger,
+		Busy: func() []string {
+			var ids []string
+			for _, it := range dl.Items() {
+				ids = append(ids, it.ID)
+			}
+			return ids
+		},
+		OnUpdate: func(v int) { eventLog.Publish("system", event.CatalogUpdated{Version: v}) },
+	})
+	refresher.LoadStored()
+	refreshTicker := time.NewTicker(time.Hour)
+	defer refreshTicker.Stop()
+	go refresher.Auto(ctx, func() bool { return config.Get[catalog.CatalogSettings](cfg, catalog.SettingsID).AutoRefresh },
+		refreshTicker.C)
 	remover := removal.New(removal.Config{
 		Resident: lc, Catalog: cat, Downloads: dl, ModelsDir: func() string { return resolve().ModelsDir },
 		List: listModels, Trash: trash.Move, Logger: logger,
@@ -495,7 +512,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
 		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
-		Logger: logger,
+		Logger: logger, CatalogRefresh: refresher,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).
 	keys := api.NewAPIKeys(*dataDir, logger)
@@ -556,6 +573,7 @@ func registerSections(cfg *config.Store, env llamaserver.Env, home string) {
 	config.Register[chats.Settings, struct{}](cfg, chats.ID, chats.DefaultSettings(), nil)
 	config.Register[search.SearchSettings, struct{}](cfg, search.ID, search.DefaultSettings(), nil)
 	config.Register[api.LocalAPISettings, struct{}](cfg, api.LocalAPIID, api.DefaultLocalAPISettings(), nil)
+	config.Register[catalog.CatalogSettings, struct{}](cfg, catalog.SettingsID, catalog.DefaultSettings(), nil)
 }
 
 // localSearchBase accepts only a loopback http origin with a port, like --hf-base: e2e's fake Brave.

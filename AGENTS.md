@@ -132,6 +132,9 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   returned by the API.
 - Hugging Face requests may carry the user's token (DPAPI-encrypted in `data/secrets/hf.token`), to Hugging Face
   hosts only; never logged or returned by the API.
+- Core may fetch a newer list of suggested models from the repo's `catalog/catalog.json` (`catalog.PublishedURL`)
+  and uses it only when its ed25519 signature checks against the key built into core; nothing else from that
+  address is used.
 - With the `api` section on, core opens a second listener on `127.0.0.1:<port>` for `/v1/models`,
   `/v1/chat/completions` and `/v1/embeddings` only, with its own key (DPAPI-encrypted in `data/secrets/api.key`,
   given only to the shell token); it refuses requests that carry an Origin.

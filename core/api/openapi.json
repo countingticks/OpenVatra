@@ -108,6 +108,63 @@
         ],
         "type": "object"
       },
+      "CatalogSettings": {
+        "properties": {
+          "autoRefresh": {
+            "description": "check once a day for a newer signed list",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "autoRefresh"
+        ],
+        "type": "object"
+      },
+      "CatalogUpdated": {
+        "properties": {
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "CatalogUpdatedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogUpdated"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "catalog.updated"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "chat": {
@@ -1307,6 +1364,9 @@
           },
           {
             "$ref": "#/components/schemas/SchedStateEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogUpdatedEvent"
           }
         ]
       },
@@ -2445,6 +2505,22 @@
           "type",
           "v",
           "data"
+        ],
+        "type": "object"
+      },
+      "RefreshResult": {
+        "properties": {
+          "updated": {
+            "type": "boolean"
+          },
+          "version": {
+            "description": "the list in use after the check",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "version"
         ],
         "type": "object"
       },
@@ -4091,6 +4167,38 @@
         "x-scope": "ui"
       }
     },
+    "/api/catalog/refresh": {
+      "post": {
+        "operationId": "refreshCatalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: catalog_unreachable, catalog_bad_signature, catalog_bad_file."
+          }
+        },
+        "summary": "Check for a newer signed list of suggested models",
+        "tags": [
+          "catalog"
+        ],
+        "x-scope": "ui"
+      }
+    },
     "/api/catalog/{id}/remove": {
       "post": {
         "operationId": "removeCatalogEntry",
@@ -4714,6 +4822,114 @@
           }
         },
         "summary": "Replace the api config section if rev is still current",
+        "tags": [
+          "config"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/config/catalog": {
+      "get": {
+        "operationId": "getConfigCatalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "rev": {
+                      "type": "integer"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/CatalogSettings"
+                    }
+                  },
+                  "required": [
+                    "rev",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: internal."
+          }
+        },
+        "summary": "The catalog config section",
+        "tags": [
+          "config"
+        ],
+        "x-scope": "ui"
+      },
+      "put": {
+        "operationId": "putConfigCatalog",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "rev": {
+                    "type": "integer"
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/CatalogSettings"
+                  }
+                },
+                "required": [
+                  "rev",
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "rev": {
+                      "type": "integer"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/CatalogSettings"
+                    }
+                  },
+                  "required": [
+                    "rev",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, invalid_config, config_conflict, config_unavailable, shell_only_field, internal."
+          }
+        },
+        "summary": "Replace the catalog config section if rev is still current",
         "tags": [
           "config"
         ],

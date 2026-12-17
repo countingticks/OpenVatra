@@ -49,6 +49,10 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/catalog` }),
         providesTags: ['catalog']
       }),
+      refreshCatalog: build.mutation<RefreshCatalogApiResponse, RefreshCatalogApiArg>({
+        query: () => ({ url: `/api/catalog/refresh`, method: 'POST' }),
+        invalidatesTags: ['catalog']
+      }),
       removeCatalogEntry: build.mutation<RemoveCatalogEntryApiResponse, RemoveCatalogEntryApiArg>({
         query: (queryArg) => ({
           url: `/api/catalog/${encodeURIComponent(String(queryArg.id))}/remove`,
@@ -126,6 +130,14 @@ const injectedRtkApi = api
       }),
       putConfigApi: build.mutation<PutConfigApiApiResponse, PutConfigApiApiArg>({
         query: (queryArg) => ({ url: `/api/config/api`, method: 'PUT', body: queryArg.body }),
+        invalidatesTags: ['config']
+      }),
+      getConfigCatalog: build.query<GetConfigCatalogApiResponse, GetConfigCatalogApiArg>({
+        query: () => ({ url: `/api/config/catalog` }),
+        providesTags: ['config']
+      }),
+      putConfigCatalog: build.mutation<PutConfigCatalogApiResponse, PutConfigCatalogApiArg>({
+        query: (queryArg) => ({ url: `/api/config/catalog`, method: 'PUT', body: queryArg.body }),
         invalidatesTags: ['config']
       }),
       getConfigChat: build.query<GetConfigChatApiResponse, GetConfigChatApiArg>({
@@ -366,6 +378,8 @@ export type GetAttachmentApiArg = {
 }
 export type GetCatalogApiResponse = /** status 200 OK */ View
 export type GetCatalogApiArg = void
+export type RefreshCatalogApiResponse = /** status 200 OK */ RefreshResult
+export type RefreshCatalogApiArg = void
 export type RemoveCatalogEntryApiResponse = unknown
 export type RemoveCatalogEntryApiArg = {
   id: string
@@ -439,6 +453,21 @@ export type PutConfigApiApiArg = {
   body: {
     rev: number
     value: LocalApiSettings
+  }
+}
+export type GetConfigCatalogApiResponse = /** status 200 OK */ {
+  rev: number
+  value: CatalogSettings
+}
+export type GetConfigCatalogApiArg = void
+export type PutConfigCatalogApiResponse = /** status 200 OK */ {
+  rev: number
+  value: CatalogSettings
+}
+export type PutConfigCatalogApiArg = {
+  body: {
+    rev: number
+    value: CatalogSettings
   }
 }
 export type GetConfigChatApiResponse = /** status 200 OK */ {
@@ -667,6 +696,11 @@ export type View = {
   entries: Item[]
   recommended: string | null
 }
+export type RefreshResult = {
+  updated: boolean
+  /** the list in use after the check */
+  version: number
+}
 export type ActiveRun = {
   id: string
   state: 'queued' | 'running' | 'interrupted'
@@ -877,6 +911,10 @@ export type LocalApiSettings = {
   enabled: boolean
   /** 1024 to 65535; default 11435 */
   port: number
+}
+export type CatalogSettings = {
+  /** check once a day for a newer signed list */
+  autoRefresh: boolean
 }
 export type LastOptions = {
   effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -1439,6 +1477,18 @@ export type SchedStateEvent = {
   type: 'sched.state'
   v: number
 }
+export type CatalogUpdated = {
+  version: number
+}
+export type CatalogUpdatedEvent = {
+  data: CatalogUpdated
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'catalog.updated'
+  v: number
+}
 export type Event =
   | ConfigChangedEvent
   | ModelStateEvent
@@ -1470,6 +1520,7 @@ export type Event =
   | SearchFailedEvent
   | SearchProgressEvent
   | SchedStateEvent
+  | CatalogUpdatedEvent
 export type Gpu = {
   freeBytes: number
   name: string
@@ -1567,6 +1618,7 @@ export const {
   useDeleteAttachmentMutation,
   useGetAttachmentQuery,
   useGetCatalogQuery,
+  useRefreshCatalogMutation,
   useRemoveCatalogEntryMutation,
   useListChatsQuery,
   useDeleteChatMutation,
@@ -1580,6 +1632,8 @@ export const {
   useGetConfigQuery,
   useGetConfigApiQuery,
   usePutConfigApiMutation,
+  useGetConfigCatalogQuery,
+  usePutConfigCatalogMutation,
   useGetConfigChatQuery,
   usePutConfigChatMutation,
   useGetConfigEngineLlamaserverQuery,
