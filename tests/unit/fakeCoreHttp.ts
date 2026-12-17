@@ -52,6 +52,8 @@ export interface FakeCoreHttp {
   openStreams(): number
   /** Whether the current provider's key is saved: what GET /api/search answers, set by PUT and DELETE /api/search/keys/{provider}. */
   searchKeySet: boolean
+  /** What GET /api/hf answers as the token; PUT /api/hf/token sets 'saved', DELETE /api/hf/token 'none'. */
+  hfToken: 'none' | 'saved'
   /** The hello each new stream starts with; default { log: 'log-1', head: 0, reset: false }. */
   hello: { log: string; head: number; reset: boolean }
 }
@@ -230,6 +232,7 @@ export function createFakeCoreHttp(): FakeCoreHttp {
     },
     hello: { log: 'log-1', head: 0, reset: false },
     searchKeySet: false,
+    hfToken: 'none',
     fetch: async (input, init) => {
       const { signal, contentType, ...described } = describeCall(input, init)
       // Awaiting only when there is a body keeps a GET as quick as core's other answers (the stream tests count turns).
@@ -263,6 +266,15 @@ export function createFakeCoreHttp(): FakeCoreHttp {
       }
       if (call.method === 'DELETE' && path.startsWith('/api/search/keys/')) {
         fake.searchKeySet = false
+        return reply(204, undefined)
+      }
+      if (call.method === 'GET' && path === '/api/hf') return reply(200, { token: fake.hfToken })
+      if (call.method === 'PUT' && path === '/api/hf/token') {
+        fake.hfToken = 'saved'
+        return reply(204, undefined)
+      }
+      if (call.method === 'DELETE' && path === '/api/hf/token') {
+        fake.hfToken = 'none'
         return reply(204, undefined)
       }
       if (call.method === 'POST' && path === '/api/search/test')

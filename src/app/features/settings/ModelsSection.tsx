@@ -11,7 +11,8 @@ import {
   useFreshHardware,
   useModelGone,
   useModels,
-  VramHeadroom
+  VramHeadroom,
+  HfTokenRow
 } from '@app/features/models'
 import { Dropdown } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
@@ -258,6 +259,7 @@ export function ModelsSection(): React.JSX.Element {
                 </div>
               </SettingRow>
               <VramHeadroom />
+              <HfTokenRow />
               <EmbeddingSelect />
               {(core.openLog || core.restart) && (
                 <SettingRow label="Models service">

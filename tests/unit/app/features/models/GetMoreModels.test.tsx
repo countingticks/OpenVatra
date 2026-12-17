@@ -592,6 +592,20 @@ describe('Get more models: searching Hugging Face', () => {
     }
   })
 
+  it('marks a gated repo in its button name and leaves an open one alone', async () => {
+    const { coreHttp, dialog } = await openDialog(catalog(qwen))
+    coreHttp.answer('/api/hf/search', {
+      repos: [repo({ gated: true }), repo({ id: 'a/b', owner: 'a', name: 'b', gated: false })]
+    })
+
+    fireEvent.submit(await search(dialog, 'qwen'))
+
+    expect(
+      await within(dialog).findByRole('button', { name: 'Files in unsloth/Qwen3-Coder-GGUF, gated' })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Files in a/b' })).toBeInTheDocument()
+  })
+
   it('says when Hugging Face could not be reached, and asks again on Enter', async () => {
     const { coreHttp, dialog } = await openDialog(catalog(qwen))
     coreHttp.answer(

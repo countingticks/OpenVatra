@@ -213,16 +213,12 @@ describe('a Hugging Face repo opened to its quants', () => {
     expect(fileRequests(coreHttp)).toBe(1)
   })
 
-  it('says a gated model needs a Hugging Face account', async () => {
-    const { dialog, chevron } = await openRepo({
-      status: 403,
-      body: { error: 'hf_gated', message: 'This model needs a Hugging Face account' }
-    })
+  it('says how to open a gated model', async () => {
+    const message = 'Accept the licence on Hugging Face, then add your token in Settings.'
+    const { dialog, chevron } = await openRepo({ status: 403, body: { error: 'hf_gated', message } })
     fireEvent.click(chevron)
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'This model needs a Hugging Face account'
-    )
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
   })
 
   it('adds Vision to the row when the listing has a projector', async () => {

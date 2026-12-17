@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useId, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Lock } from 'lucide-react'
 import { HfFileGroups } from './HfFileGroups'
 import { repoFacts } from './hfText'
 import { Fold } from '@app/ui/Fold'
@@ -24,7 +24,7 @@ export function HfRepoRow({ repo, open, onToggle }: HfRepoRowProps): React.JSX.E
     <li className="flex flex-col">
       <button
         type="button"
-        aria-label={`Files in ${repo.owner}/${repo.name}`}
+        aria-label={`Files in ${repo.owner}/${repo.name}${repo.gated ? ', gated' : ''}`}
         aria-expanded={open}
         aria-describedby={facts}
         onClick={onToggle}
@@ -35,6 +35,7 @@ export function HfRepoRow({ repo, open, onToggle }: HfRepoRowProps): React.JSX.E
             <span className="min-w-0 truncate text-[13.5px]" title={repo.id}>
               {repo.name}
             </span>
+            {repo.gated && <Lock aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
             {tags.length > 0 && (
               <span className="shrink-0 text-xs text-muted-foreground">
                 {tags.map((tag, index) => (
