@@ -117,11 +117,22 @@ describe('AnswerOptions', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   })
 
-  it('changes the note to the NoThinking temperature when Thinking is off', async () => {
-    show({ thinking: toggle, sampling: sets, options: { ...defaults, thinking: false } })
+  it('changes the note to the NoThinking temperature when Thinking is switched off', async () => {
+    // A new chat keeps its options in storage, which updates the render at once; a saved chat waits for core.
+    show({ chatId: undefined, thinking: toggle, sampling: sets })
     const dialog = await open()
+    const toggleSwitch = await within(dialog).findByRole('switch', { name: 'Thinking' })
+    await waitFor(() => expect(toggleSwitch).toBeChecked())
+    expect(await modelDefaultsItem(dialog)).toHaveTextContent('temp 0.6')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menuitemradio')).toBeNull())
 
-    expect(await modelDefaultsItem(dialog)).toHaveTextContent('temp 0.7')
+    // Escape may have closed the whole popover; the options are kept, so reopening shows the same switch.
+    const again = screen.queryByRole('dialog', { name: 'Models service' }) ?? (await open())
+    fireEvent.click(await within(again).findByRole('switch', { name: 'Thinking' }))
+
+    await waitFor(() => expect(within(again).getByRole('switch', { name: 'Thinking' })).not.toBeChecked())
+    expect(await modelDefaultsItem(again)).toHaveTextContent('temp 0.7')
   })
 
   it('shows no temp note when the model has no temperature', async () => {
