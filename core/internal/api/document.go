@@ -7,7 +7,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/api/openapi"
 )
 
-var scopeNames = map[Scope]string{None: "none", UI: "ui", Shell: "shell"}
+var scopeNames = map[Scope]string{None: "none", UI: "ui", Shell: "shell", API: "api"}
 
 // Document is the OpenAPI document of Routes(d), deterministic for equal Deps. Handlers are never called.
 func Document(d Deps) []byte { return documentOf(Routes(d), d.Version) }
