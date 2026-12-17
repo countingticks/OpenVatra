@@ -10,7 +10,7 @@ export const exampleLocations: FileLocations = {
   logsFolder: 'C:\\Users\\ana\\AppData\\Roaming\\OpenVatra\\logs'
 }
 
-export type OptionalMember = 'window' | 'files' | 'quit' | 'restart' | 'openLog'
+export type OptionalMember = 'window' | 'files' | 'quit' | 'restart' | 'openLog' | 'openCoreLog'
 
 export interface FakePlatformOptions {
   /** What core.state() answers; omitted: it never answers until core.answer() (store-only tests stay offline). */
@@ -37,6 +37,7 @@ export interface FakePlatform {
     state: Mock<() => Promise<CoreState>>
     restart: Mock<() => Promise<void>>
     openLog: Mock<() => Promise<void>>
+    openCoreLog: Mock<() => Promise<void>>
     /** Plays main's core:state push. */
     emit(state: CoreState): void
     /** Resolves a state() call that is still pending (only when coreState was omitted). */
@@ -106,6 +107,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     ),
     restart: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     openLog: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    openCoreLog: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     emit: (state) => statePushes.emit(state),
     answer: (state) => pending.splice(0).forEach((resolve) => resolve(state))
   }
@@ -145,7 +147,8 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
       state: core.state,
       onState: statePushes.add,
       ...(omit.has('restart') ? {} : { restart: core.restart }),
-      ...(omit.has('openLog') ? {} : { openLog: core.openLog })
+      ...(omit.has('openLog') ? {} : { openLog: core.openLog }),
+      ...(omit.has('openCoreLog') ? {} : { openCoreLog: core.openCoreLog })
     },
     prefs: { get: prefs.get, update: prefs.update, onChange: settingsPushes.add },
     storage: { get: storage.get, set: storage.set },

@@ -26,7 +26,8 @@ export const ipcChannels = {
   /** Main → UI: sent with the new CoreState on every change. */
   coreStateChanged: 'core:state-changed',
   coreRestart: 'core:restart',
-  coreOpenLog: 'core:open-log'
+  coreOpenLog: 'core:open-log',
+  coreOpenCoreLog: 'core:open-core-log'
 } as const
 
 /** The Edit menu's commands, run by Chromium on whatever is focused in the page. */
@@ -112,6 +113,8 @@ export interface CoreApi {
   restart(): Promise<void>
   /** Opens main.log in the default app (or shows it in Explorer); rejects if it can't. */
   openLog(): Promise<void>
+  /** Opens core.log (core's log, with the model servers' output) in the default app (or shows it in Explorer); rejects if it can't. */
+  openCoreLog(): Promise<void>
 }
 
 export interface Api {

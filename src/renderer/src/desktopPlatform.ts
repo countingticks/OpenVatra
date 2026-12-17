@@ -32,7 +32,8 @@ export function desktopPlatform(api: Api): Platform {
       state: () => api.core.getState(),
       onState: (callback) => api.core.onState(callback),
       restart: () => api.core.restart(),
-      openLog: () => api.core.openLog()
+      openLog: () => api.core.openLog(),
+      openCoreLog: () => api.core.openCoreLog()
     },
     prefs: api.settings,
     storage: localStorageBacked(),

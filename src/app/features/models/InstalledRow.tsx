@@ -4,7 +4,7 @@ import { RemoveConfirm } from './RemoveModel'
 import { useRemove } from './useRemove'
 import { Button } from '@app/ui/button'
 import { Fold } from '@app/ui/Fold'
-import { formatSize, shortContext, stateDot } from './modelText'
+import { formatSize, shortContext, shortReason, stateDot } from './modelText'
 import { cn } from '@app/lib/utils'
 import type { ModelInfo } from '@app/core/types'
 
@@ -106,7 +106,7 @@ export function InstalledRow({ model, onOpen, focused = false }: InstalledRowPro
         )}
         {model.state === 'error' && (
           <span className="shrink-0 text-xs text-destructive" title={model.error ?? undefined}>
-            Failed to load
+            {shortReason(model.error ?? '')}
           </span>
         )}
         {model.tags.map((tag) => (

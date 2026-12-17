@@ -45,12 +45,15 @@ export function shortContext(tokens: number): string {
 }
 
 /**
- * The short reason a model's load error shows on its menu row. The two texts are core's: `crashedMessage` in
- * core/internal/provider/llamacpp/llamacpp.go and `waitHealthy` in core/internal/engine/runner.go.
+ * The short reason a model's load error shows on its menu row. The texts are core's: `crashedMessage` in
+ * core/internal/provider/llamacpp/llamacpp.go and the sentences in core/internal/engine/llamaserver/diagnose.go.
  */
 export function shortReason(error: string): string {
   if (error === 'The model stopped unexpectedly.') return 'Stopped'
-  if (error.startsWith('health check timed out after')) return 'Timed out'
+  if (error.startsWith('The GPU ran out of memory') || error.startsWith('The PC ran out of memory')) {
+    return 'Not enough memory'
+  }
+  if (error === 'The model took too long to load.') return 'Timed out'
   return 'Failed to load'
 }
 

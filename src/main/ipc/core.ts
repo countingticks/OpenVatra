@@ -36,4 +36,15 @@ export function registerCoreIpc(
       shell.showItemInFolder(logFile)
     }
   })
+
+  // No argument: main picks core.log, where the model servers' lines go.
+  ipcMain.handle(ipcChannels.coreOpenCoreLog, async (event): Promise<void> => {
+    sender.assertFromApp(event)
+    const logFile = join(locations.logsFolder, 'core.log')
+    const failure = await shell.openPath(logFile)
+    if (failure) {
+      log.warn(`Could not open core's log: ${failure}`)
+      shell.showItemInFolder(logFile)
+    }
+  })
 }

@@ -11,7 +11,8 @@ function buildApi(): Api {
       getState: vi.fn().mockResolvedValue('state'),
       onState: vi.fn().mockReturnValue('off-state'),
       restart: vi.fn().mockResolvedValue('restart'),
-      openLog: vi.fn().mockResolvedValue('log')
+      openLog: vi.fn().mockResolvedValue('log'),
+      openCoreLog: vi.fn().mockResolvedValue('core-log')
     },
     settings: {
       get: vi.fn().mockResolvedValue(defaultSettings),
@@ -53,6 +54,8 @@ describe('desktopPlatform', () => {
     expect(api.core.onState).toHaveBeenCalledWith(callback)
     expect(await platform.core.restart?.()).toBe('restart')
     expect(await platform.core.openLog?.()).toBe('log')
+    expect(await platform.core.openCoreLog?.()).toBe('core-log')
+    expect(api.core.openCoreLog).toHaveBeenCalledOnce()
 
     expect(platform.prefs.onChange(changeCallback)).toBe('off-change')
     expect(api.settings.onChange).toHaveBeenCalledWith(changeCallback)
