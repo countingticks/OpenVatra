@@ -1801,6 +1801,61 @@
         ],
         "type": "object"
       },
+      "LocalAPIKeyBody": {
+        "properties": {
+          "key": {
+            "description": "the local API key; send it as Authorization: Bearer on 127.0.0.1:<port>",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "LocalAPISettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "port": {
+            "description": "1024 to 65535; default 11435",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "port"
+        ],
+        "type": "object"
+      },
+      "LocalAPIStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "description": "why it is on but not listening",
+            "type": "string"
+          },
+          "keySet": {
+            "type": "boolean"
+          },
+          "listening": {
+            "type": "boolean"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "port",
+          "listening",
+          "keySet"
+        ],
+        "type": "object"
+      },
       "Memory": {
         "properties": {
           "ramBytes": {
@@ -3742,6 +3797,100 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/api": {
+      "get": {
+        "operationId": "getLocalApi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAPIStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error."
+          }
+        },
+        "summary": "Whether the local OpenAI API is on and listening",
+        "tags": [
+          "api"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/api/key": {
+      "get": {
+        "operationId": "getLocalApiKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAPIKeyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: internal."
+          }
+        },
+        "summary": "The local API key, made when none is saved",
+        "tags": [
+          "api"
+        ],
+        "x-scope": "shell"
+      },
+      "post": {
+        "operationId": "rotateLocalApiKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAPIKeyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: internal."
+          }
+        },
+        "summary": "Replace the local API key with a new one",
+        "tags": [
+          "api"
+        ],
+        "x-scope": "shell"
+      }
+    },
     "/api/attachments": {
       "post": {
         "operationId": "uploadAttachment",
@@ -4457,6 +4606,114 @@
           }
         },
         "summary": "Every config section",
+        "tags": [
+          "config"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/config/api": {
+      "get": {
+        "operationId": "getConfigApi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "rev": {
+                      "type": "integer"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/LocalAPISettings"
+                    }
+                  },
+                  "required": [
+                    "rev",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: internal."
+          }
+        },
+        "summary": "The api config section",
+        "tags": [
+          "config"
+        ],
+        "x-scope": "ui"
+      },
+      "put": {
+        "operationId": "putConfigApi",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "rev": {
+                    "type": "integer"
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/LocalAPISettings"
+                  }
+                },
+                "required": [
+                  "rev",
+                  "value"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "rev": {
+                      "type": "integer"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/LocalAPISettings"
+                    }
+                  },
+                  "required": [
+                    "rev",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, invalid_config, config_conflict, config_unavailable, shell_only_field, internal."
+          }
+        },
+        "summary": "Replace the api config section if rev is still current",
         "tags": [
           "config"
         ],

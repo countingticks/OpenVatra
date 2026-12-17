@@ -1,5 +1,6 @@
 import { emptyApi as api } from './emptyApi'
 export const addTagTypes = [
+  'api',
   'attachments',
   'catalog',
   'chats',
@@ -21,6 +22,18 @@ const injectedRtkApi = api
   })
   .injectEndpoints({
     endpoints: (build) => ({
+      getLocalApi: build.query<GetLocalApiApiResponse, GetLocalApiApiArg>({
+        query: () => ({ url: `/api/api` }),
+        providesTags: ['api']
+      }),
+      getLocalApiKey: build.query<GetLocalApiKeyApiResponse, GetLocalApiKeyApiArg>({
+        query: () => ({ url: `/api/api/key` }),
+        providesTags: ['api']
+      }),
+      rotateLocalApiKey: build.mutation<RotateLocalApiKeyApiResponse, RotateLocalApiKeyApiArg>({
+        query: () => ({ url: `/api/api/key`, method: 'POST' }),
+        invalidatesTags: ['api']
+      }),
       deleteAttachment: build.mutation<DeleteAttachmentApiResponse, DeleteAttachmentApiArg>({
         query: (queryArg) => ({
           url: `/api/attachments/${encodeURIComponent(String(queryArg.id))}`,
@@ -106,6 +119,14 @@ const injectedRtkApi = api
       getConfig: build.query<GetConfigApiResponse, GetConfigApiArg>({
         query: () => ({ url: `/api/config` }),
         providesTags: ['config']
+      }),
+      getConfigApi: build.query<GetConfigApiApiResponse, GetConfigApiApiArg>({
+        query: () => ({ url: `/api/config/api` }),
+        providesTags: ['config']
+      }),
+      putConfigApi: build.mutation<PutConfigApiApiResponse, PutConfigApiApiArg>({
+        query: (queryArg) => ({ url: `/api/config/api`, method: 'PUT', body: queryArg.body }),
+        invalidatesTags: ['config']
       }),
       getConfigChat: build.query<GetConfigChatApiResponse, GetConfigChatApiArg>({
         query: () => ({ url: `/api/config/chat` }),
@@ -329,6 +350,12 @@ const injectedRtkApi = api
     overrideExisting: false
   })
 export { injectedRtkApi as generatedApi }
+export type GetLocalApiApiResponse = /** status 200 OK */ LocalApiStatus
+export type GetLocalApiApiArg = void
+export type GetLocalApiKeyApiResponse = /** status 200 OK */ LocalApiKeyBody
+export type GetLocalApiKeyApiArg = void
+export type RotateLocalApiKeyApiResponse = /** status 200 OK */ LocalApiKeyBody
+export type RotateLocalApiKeyApiArg = void
 export type DeleteAttachmentApiResponse = unknown
 export type DeleteAttachmentApiArg = {
   id: string
@@ -399,6 +426,21 @@ export type RewindChatApiArg = {
 }
 export type GetConfigApiResponse = /** status 200 OK */ ConfigAll
 export type GetConfigApiArg = void
+export type GetConfigApiApiResponse = /** status 200 OK */ {
+  rev: number
+  value: LocalApiSettings
+}
+export type GetConfigApiApiArg = void
+export type PutConfigApiApiResponse = /** status 200 OK */ {
+  rev: number
+  value: LocalApiSettings
+}
+export type PutConfigApiApiArg = {
+  body: {
+    rev: number
+    value: LocalApiSettings
+  }
+}
 export type GetConfigChatApiResponse = /** status 200 OK */ {
   rev: number
   value: Settings
@@ -571,11 +613,23 @@ export type GetVersionApiResponse = /** status 200 OK */ VersionBody
 export type GetVersionApiArg = void
 export type HealthApiResponse = /** status 200 OK */ StatusBody
 export type HealthApiArg = void
+export type LocalApiStatus = {
+  enabled: boolean
+  /** why it is on but not listening */
+  error?: string
+  keySet: boolean
+  listening: boolean
+  port: number
+}
 export type ErrorBody = {
   /** 409 config_conflict only: the section as it is now */
   current?: any
   error: string
   message: string
+}
+export type LocalApiKeyBody = {
+  /** the local API key; send it as Authorization: Bearer on 127.0.0.1:<port> */
+  key: string
 }
 export type Attachment = {
   id: string
@@ -818,6 +872,11 @@ export type ConfigAll = {
   sections: {
     [key: string]: SectionEntry
   }
+}
+export type LocalApiSettings = {
+  enabled: boolean
+  /** 1024 to 65535; default 11435 */
+  port: number
 }
 export type LastOptions = {
   effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -1502,6 +1561,9 @@ export type VersionBody = {
   version: string
 }
 export const {
+  useGetLocalApiQuery,
+  useGetLocalApiKeyQuery,
+  useRotateLocalApiKeyMutation,
   useDeleteAttachmentMutation,
   useGetAttachmentQuery,
   useGetCatalogQuery,
@@ -1516,6 +1578,8 @@ export const {
   useGetTranscriptQuery,
   useRewindChatMutation,
   useGetConfigQuery,
+  useGetConfigApiQuery,
+  usePutConfigApiMutation,
   useGetConfigChatQuery,
   usePutConfigChatMutation,
   useGetConfigEngineLlamaserverQuery,

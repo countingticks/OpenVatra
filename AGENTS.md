@@ -11,7 +11,7 @@ It is built from these parts; only core and llama-server listen, both on `127.0.
 
 | Part                     | Role                                                                                                                                                                    |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| core (`core.exe`, Go)    | The local program the window talks to: chats, models, downloads, web search and the HTTP API; keeps running when the window closes                                      |
+| core (`core.exe`, Go)    | The local program the window talks to: chats, models, downloads, web search, the HTTP API and, opt-in, a local OpenAI API; keeps running when the window closes         |
 | llama-server (llama.cpp) | Runs the GGUF models; core keeps at most one chat model and one embedding model loaded (pinned build in `resources/llama/llama.json`, Vulkan by default, CUDA optional) |
 | SQLite (`openvatra.db`)  | Core's store in its data folder: chats, model settings and fit measurements                                                                                             |
 | Hugging Face             | Model search and downloads over HTTPS                                                                                                                                   |
@@ -132,6 +132,9 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   returned by the API.
 - Hugging Face requests may carry the user's token (DPAPI-encrypted in `data/secrets/hf.token`), to Hugging Face
   hosts only; never logged or returned by the API.
+- With the `api` section on, core opens a second listener on `127.0.0.1:<port>` for `/v1/models`,
+  `/v1/chat/completions` and `/v1/embeddings` only, with its own key (DPAPI-encrypted in `data/secrets/api.key`,
+  given only to the shell token); it refuses requests that carry an Origin.
 - Never commit secrets, tokens, keys, `.env` files or model files.
 
 ## Git workflow

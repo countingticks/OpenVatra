@@ -24,6 +24,7 @@ const (
 	None  Scope = iota // /health only: the gate's loopback and Host checks
 	UI                 // the renderer, and any surface later
 	Shell              // main: everything UI has, plus starting programs, tokens, shutdown
+	API                // the local API key: only the local listener's rows take it, and it takes nothing else
 )
 
 // Route is one row of core's HTTP contract.

@@ -43,6 +43,7 @@ type Deps struct {
 	Engines   func() downloads.EnginesBody // the llama.cpp builds on disk; nil = an unknown bundled build only
 	HF        HF                           // nil only in tests that do not call the hf routes
 	HFToken   HFToken                      // nil only in tests that do not call the hf token routes
+	LocalAPI  LocalAPI                     // nil only in tests that do not call the local api routes
 	Log       event.Log
 	// Chats and Runs are nil without a writable database: the run and chat routes then answer 503.
 	Chats *chats.Service
@@ -104,6 +105,7 @@ func routes(d Deps, t *tokens) []Route {
 	routes = append(routes, attachmentRoutes(d.Attachments)...)
 	routes = append(routes, hfRoutes(d.HF, d.HFToken)...)
 	routes = append(routes, searchRoutes(d.Search)...)
+	routes = append(routes, localAPIRoutes(d.LocalAPI)...)
 	return append(routes,
 		Raw(http.MethodGet, "/v1/models", UI, "openaiModels", "List the models on disk, OpenAI style",
 			modelList(d.ListModels)).
