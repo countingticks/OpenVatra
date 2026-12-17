@@ -621,3 +621,50 @@ describe('Hugging Face token', () => {
     expect(input).toHaveValue('hf_x')
   })
 })
+
+describe('Suggested models', () => {
+  const catalogPuts = (http: FakeCoreHttp): unknown[] =>
+    coreWrites(http)
+      .filter((write) => write.method === 'PUT' && write.path === '/api/config/catalog')
+      .map((write) => (write.body as { value: unknown }).value)
+
+  it('saves the daily check switch', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Update suggestions automatically' }))
+
+    await waitFor(() => expect(catalogPuts(coreHttp)).toEqual([{ autoRefresh: true }]))
+  })
+
+  it.each([
+    [{ updated: true, version: 2 }, 'New suggestions are in Get more models.'],
+    [{ updated: false, version: 1 }, 'You have the newest suggestions.']
+  ])('Check now with %j says "%s"', async (answer, text) => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    coreHttp.respond('POST', '/api/catalog/refresh', () => ({ body: answer }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }))
+
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(coreWrites(coreHttp).map((write) => `${write.method} ${write.path}`)).toContain(
+      'POST /api/catalog/refresh'
+    )
+  })
+
+  it("shows core's message when the new list can't be used", async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    coreHttp.respond('POST', '/api/catalog/refresh', () => ({
+      status: 502,
+      body: {
+        error: 'catalog_bad_signature',
+        message: "The new suggestions list isn't signed by OpenVatra, so it wasn't used."
+      }
+    }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "The new suggestions list isn't signed by OpenVatra, so it wasn't used."
+    )
+  })
+})

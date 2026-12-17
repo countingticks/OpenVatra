@@ -194,4 +194,19 @@ describe('registerModels', () => {
     store.dispatch(coreEvent(changed('provider.llamacpp')))
     await vi.waitFor(() => expect(catalogFetches()).toBe(2))
   })
+
+  it('refetches the catalog when core refreshed the suggestions on its own', async () => {
+    const { store, http } = await storeWithEngines()
+    http.answer('/api/catalog', { entries: [], diskFreeBytes: null, recommended: null })
+    await store.dispatch(coreApi.endpoints.getCatalog.initiate())
+    const catalogFetches = (): number =>
+      http.requests.filter((request) => request.url.endsWith('/api/catalog')).length
+    expect(catalogFetches()).toBe(1)
+
+    store.dispatch(
+      coreEvent({ time: 1, stream: 'system', type: 'catalog.updated', v: 1, data: { version: 2 } })
+    )
+
+    await vi.waitFor(() => expect(catalogFetches()).toBe(2))
+  })
 })

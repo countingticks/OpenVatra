@@ -17,7 +17,9 @@ export const coreApi = generatedApi.enhanceEndpoints({
     putConfigProviderLlamacpp: { invalidatesTags: [] },
     putConfigChat: { invalidatesTags: [] },
     // The globe reads GET /api/search, which mirrors this section.
-    putConfigSearch: { invalidatesTags: ['search'] }
+    putConfigSearch: { invalidatesTags: ['search'] },
+    // The Local API rows read GET /api/api (listening, error), which follows this section.
+    putConfigApi: { invalidatesTags: ['api'] }
   }
 })
 

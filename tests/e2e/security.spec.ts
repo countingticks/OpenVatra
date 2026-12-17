@@ -124,7 +124,9 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     appWindow: ['close', 'edit', 'isMaximized', 'minimize', 'onMaximizedChange', 'toggleMaximize'],
     appWindowFrozen: true,
     // Added in T28 (approved 2026-11-02): File → Quit and Ctrl+Q.
-    app: ['quit'],
+    // 222 (audit decision 101, approved 2026-12-17) adds apiKey: 'show' or 'new'; main asks core with its own token,
+    // the window never sees that token.
+    app: ['apiKey', 'quit'],
     appFrozen: true,
     // Added in T37: watch the models service, restart it, open its log. Never its token.
     // 218 (audit decision 90, approved 2026-12-17) adds openCoreLog: no argument, main picks core.log.
