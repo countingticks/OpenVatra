@@ -22,6 +22,9 @@ import (
 //go:embed catalog.json
 var builtin []byte
 
+// BuiltinVersion is catalog.json's version: raise it with every edit, then sign (cmd/catalogsign).
+const BuiltinVersion = 1
+
 const gib = 1 << 30
 
 // diskSpare is left free on the drive after a download, so Windows and the other apps keep room to work.
@@ -85,17 +88,25 @@ func parse(data []byte, allowBase bool) ([]Entry, error) {
 	if err := dec.Decode(&entries); err != nil {
 		return nil, err
 	}
+	if err := check(entries, allowBase); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+// check holds every entry to validate's rules and each id to one use.
+func check(entries []Entry, allowBase bool) error {
 	seen := map[string]bool{}
 	for _, e := range entries {
 		if err := e.validate(allowBase); err != nil {
-			return nil, fmt.Errorf("catalog entry %q: %w", e.ID, err)
+			return fmt.Errorf("catalog entry %q: %w", e.ID, err)
 		}
 		if seen[e.ID] {
-			return nil, fmt.Errorf("catalog entry %q: id used twice", e.ID)
+			return fmt.Errorf("catalog entry %q: id used twice", e.ID)
 		}
 		seen[e.ID] = true
 	}
-	return entries, nil
+	return nil
 }
 
 func (e Entry) validate(allowBase bool) error {
