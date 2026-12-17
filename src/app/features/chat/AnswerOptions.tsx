@@ -11,11 +11,11 @@ import {
 } from '@app/ui/dropdown-menu'
 import { Label } from '@app/ui/label'
 import { Switch } from '@app/ui/switch'
-import { answerSampling, effortLabels, effortLevels, shownEffort } from './chatOptions'
+import { effortLabels, effortLevels, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
 
 const presets = [
-  { value: 'default', label: 'Model defaults' },
+  { value: 'default', label: 'Default' },
   { value: 'precise', label: 'Precise' },
   { value: 'creative', label: 'Creative' },
   { value: 'custom', label: 'Custom' }
@@ -26,7 +26,6 @@ const presets = [
 // Written out in full: Tailwind finds classes by scanning for whole strings.
 const switchFocus =
   'focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-hidden focus-visible:data-unchecked:bg-[color-mix(in_oklch,var(--border-strong),var(--foreground)_20%)] dark:focus-visible:data-unchecked:bg-[color-mix(in_oklch,var(--border-strong),var(--foreground)_20%)]'
-const round2 = (value: number): number => Math.round(value * 100) / 100
 const row = 'flex h-7 w-full items-center justify-between gap-3 rounded-sm px-2.5 text-[13px]'
 // Geist's glyphs sit high in their line box: trimming to cap height and baseline centres them optically.
 const trim = '[text-box:trim-both_cap_alphabetic]'
@@ -42,7 +41,7 @@ function ChoiceRow<T extends string>({
 }: {
   label: string
   value: T
-  choices: readonly { value: T; label: string; note?: string }[]
+  choices: readonly { value: T; label: string }[]
   onChange(value: T): void
   /** Called for every click on an item, also on the checked one (onChange is not). */
   onItemClick?(value: T): void
@@ -78,9 +77,6 @@ function ChoiceRow<T extends string>({
               onClick={onItemClick && (() => onItemClick(choice.value))}
             >
               <span className="text-[13px]">{choice.label}</span>
-              {choice.note !== undefined && (
-                <span className="ml-auto text-[13px] text-muted-foreground">{choice.note}</span>
-              )}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -103,8 +99,7 @@ export function AnswerOptions({
   const thinkingId = useId()
   const { options, set } = useChatOptions(chatId)
   const [failed, setFailed] = useState(false)
-  const entry = useModels().find((candidate) => candidate.id === model)
-  const thinking = entry?.thinking ?? {
+  const thinking = useModels().find((entry) => entry.id === model)?.thinking ?? {
     mode: 'none',
     efforts: []
   }
@@ -113,13 +108,6 @@ export function AnswerOptions({
     .filter((level) => thinking.efforts.includes(level))
     .map((level) => ({ value: level, label: effortLabels[level] }))
   const effort = shownEffort(thinking, options)
-  // Derived on render, so it follows the Thinking switch at once.
-  const temperature = answerSampling(entry, options).temperature
-  const styles = presets.map((preset) =>
-    preset.value === 'default' && typeof temperature === 'number'
-      ? { ...preset, note: `temp ${round2(temperature)}` }
-      : preset
-  )
 
   function change(next: ChatOptions): void {
     set(next).then(
@@ -160,7 +148,7 @@ export function AnswerOptions({
       <ChoiceRow
         label="Style"
         value={options.preset}
-        choices={styles}
+        choices={presets}
         onChange={(preset) => {
           if (preset !== 'custom') change({ ...options, preset })
         }}

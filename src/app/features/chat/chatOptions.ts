@@ -170,7 +170,7 @@ export function shownEffort(
 }
 
 /**
- * The sampling a chat answers with under Model defaults: the model's NoThinking set when the answer doesn't think (no
+ * The sampling a chat answers with under the Default style: the model's NoThinking set when the answer doesn't think (no
  * thinking, or a toggle model with Thinking off), else its Thinking set; {} when the model or its defaults are unknown.
  */
 export function answerSampling(
