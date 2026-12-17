@@ -387,6 +387,19 @@ func TestStartThatOutlastsLoadTimeoutFailsTheLoad(t *testing.T) {
 	}
 }
 
+func TestFailedLoadKeepsTheReason(t *testing.T) {
+	r := newTestProvider(&eventLog{}, func(string) func() error {
+		return func() error { return &engine.StartError{Reason: "Because."} }
+	})
+	if _, _, err := r.Acquire(context.Background(), provider.KindChat, "a"); err == nil {
+		t.Fatal("Acquire succeeded although the start failed")
+	}
+	snap := r.States()
+	if len(snap) != 1 || snap[0].ID != "a" || snap[0].State != provider.StateError || snap[0].Error != "Because." {
+		t.Fatalf("snapshot = %+v, want a in error with Because.", snap)
+	}
+}
+
 func TestEmbeddingUsesItsOwnSlotAndIgnoresBodyModel(t *testing.T) {
 	ev := &eventLog{}
 	r := newTestProvider(ev, nil)

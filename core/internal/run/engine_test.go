@@ -20,6 +20,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/attachments"
 	"github.com/countingticks/openvatra/core/internal/budget"
+	"github.com/countingticks/openvatra/core/internal/engine"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
@@ -1132,6 +1133,15 @@ func TestFailures(t *testing.T) {
 		broken := f.send("hi", "req-2")
 		if fin := f.finished(broken.RunID); fin.Error == nil || fin.Error.Code != "model_load_failed" ||
 			fin.Error.Message != "The model failed to load. Check its settings." {
+			t.Fatalf("finished %+v", fin)
+		}
+	})
+
+	t.Run("a load that failed with a reason says it", func(t *testing.T) {
+		reason := "The GPU ran out of memory while loading. Try a smaller context or placement."
+		f := newFixture(t, providertest.Turn{Err: &provider.LoadError{Model: "m1", Err: &engine.StartError{Reason: reason}}})
+		ref := f.send("hi", "req-1")
+		if fin := f.finished(ref.RunID); fin.Error == nil || fin.Error.Code != "model_load_failed" || fin.Error.Message != reason {
 			t.Fatalf("finished %+v", fin)
 		}
 	})
