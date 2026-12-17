@@ -104,9 +104,24 @@ func TestStateMergesRouterWithDiscoveredModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(body)
-	want := `{"models":[{"id":"a","state":"stopped","busy":false,"sizeBytes":10,"kind":"embedding","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null},{"id":"b","state":"ready","busy":true,"sizeBytes":20,"projector":"mmproj-b.gguf","kind":"chat","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"toggle","efforts":[]}},{"id":"c","state":"stopped","busy":false,"sizeBytes":5,"kind":"unreadable","error":"not a GGUF file","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null}]}`
+	want := `{"models":[{"id":"a","state":"stopped","busy":false,"sizeBytes":10,"kind":"embedding","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null},{"id":"b","state":"ready","busy":true,"sizeBytes":20,"projector":"mmproj-b.gguf","kind":"chat","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null,"thinking":{"mode":"toggle","efforts":[]},"sampling":{"thinking":{},"noThinking":{}}},{"id":"c","state":"stopped","busy":false,"sizeBytes":5,"kind":"unreadable","error":"not a GGUF file","context":null,"maxContext":null,"moe":false,"name":"","quant":null,"tags":[],"memory":null}]}`
 	if strings.TrimSpace(string(got)) != want {
 		t.Fatalf("body = %s\nwant   %s", got, want)
+	}
+}
+
+func TestStateListsAChatModelsDefaultSampling(t *testing.T) {
+	temp := 0.6
+	list := func() ([]models.Model, error) {
+		return []models.Model{{ID: "q", Kind: models.KindChat, Sampling: models.ModelSampling{Thinking: models.Sampling{Temperature: &temp}}}}, nil
+	}
+	body, err := State(&stubRouter{}, list, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(body)
+	if want := `"sampling":{"thinking":{"temperature":0.6},"noThinking":{}}`; !strings.Contains(string(got), want) {
+		t.Fatalf("body = %s, want it to hold %s", got, want)
 	}
 }
 

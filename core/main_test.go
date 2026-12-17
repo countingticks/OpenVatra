@@ -1352,6 +1352,45 @@ func TestToProviderModels(t *testing.T) {
 			t.Fatalf("models = %+v", got)
 		}
 	})
+	t.Run("a chat model's sampling defaults come through, the user's arguments over them", func(t *testing.T) {
+		fp := func(v float64) *float64 { return &v }
+		ip := func(v int) *int { return &v }
+		qwen3 := models.ModelSampling{
+			Thinking:   models.Sampling{Temperature: fp(0.6), TopK: ip(20), TopP: fp(0.95), MinP: fp(0)},
+			NoThinking: models.Sampling{Temperature: fp(0.7), TopK: ip(20), TopP: fp(0.8), MinP: fp(0)},
+		}
+		run := func(args string) provider.ModelSampling {
+			t.Helper()
+			m := []models.Model{{ID: "q", Kind: models.KindChat, Sampling: qwen3}}
+			got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"q": {Args: args}}}), m, hw.Report{}, plain(unknownNeeds), false, nil)
+			if len(got) != 1 {
+				t.Fatalf("models = %+v", got)
+			}
+			return got[0].Sampling
+		}
+		if got := run(""); *got.Thinking.Temperature != 0.6 || *got.Thinking.TopK != 20 || *got.NoThinking.TopP != 0.8 || *got.NoThinking.MinP != 0 {
+			t.Fatalf("no args: %+v", got)
+		}
+		got := run("--temp 0.5 --top-k 10")
+		if *got.Thinking.Temperature != 0.5 || *got.NoThinking.Temperature != 0.5 || *got.Thinking.TopK != 10 || *got.NoThinking.TopK != 10 || *got.Thinking.TopP != 0.95 {
+			t.Fatalf("--temp 0.5 --top-k 10: %+v", got)
+		}
+		if got := run("--temperature 0.4 --temp 0.3"); *got.Thinking.Temperature != 0.3 {
+			t.Fatalf("twice: %+v", got)
+		}
+		for _, args := range []string{"--temp abc", "--temp"} {
+			if got := run(args); *got.Thinking.Temperature != 0.6 || *got.NoThinking.Temperature != 0.7 {
+				t.Fatalf("%q: %+v", args, got)
+			}
+		}
+	})
+	t.Run("an embedding model has no sampling", func(t *testing.T) {
+		m := []models.Model{{ID: "e", Kind: models.KindEmbedding, Sampling: models.ModelSampling{Thinking: models.Sampling{Temperature: new(float64)}}}}
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), m, hw.Report{}, plain(unknownNeeds), false, nil)
+		if len(got) != 1 || !reflect.DeepEqual(got[0].Sampling, provider.ModelSampling{}) {
+			t.Fatalf("models = %+v", got)
+		}
+	})
 	t.Run("--no-mmproj takes Vision away", func(t *testing.T) {
 		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"qwen": {Args: "--no-mmproj"}}}), found, hw.Report{}, plain(unknownNeeds), false, nil)
 		if got[0].Vision {

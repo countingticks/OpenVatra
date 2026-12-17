@@ -2259,6 +2259,17 @@
               "null"
             ]
           },
+          "sampling": {
+            "description": "chat models only: the sampling the model answers with by default, its arguments included; an absent value is llama.cpp's own",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelSampling"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sizeBytes": {
             "type": "integer"
           },
@@ -2354,6 +2365,21 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ModelSampling": {
+        "properties": {
+          "noThinking": {
+            "$ref": "#/components/schemas/Sampling"
+          },
+          "thinking": {
+            "$ref": "#/components/schemas/Sampling"
+          }
+        },
+        "required": [
+          "thinking",
+          "noThinking"
+        ],
         "type": "object"
       },
       "ModelStateEvent": {
@@ -2994,6 +3020,41 @@
           "v",
           "data"
         ],
+        "type": "object"
+      },
+      "Sampling": {
+        "properties": {
+          "minP": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "repeatPenalty": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "temperature": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "topK": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "topP": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SchedState": {

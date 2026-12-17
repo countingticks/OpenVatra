@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/downloads"
@@ -163,6 +165,47 @@ func visionOf(c llamacpp.Resolved, m models.Model) bool {
 	return m.Kind == models.KindChat && m.MMProj != "" && c.UseMMProj(m.ID)
 }
 
+// samplingFor is chat model m's default sampling under c: the file's or the family's, with the user's own sampling
+// arguments over both.
+func samplingFor(c llamacpp.Resolved, m models.Model) models.ModelSampling {
+	out := m.Sampling
+	args := c.Args(m.ID)
+	for i := 0; i+1 < len(args); i++ {
+		flag, next := args[i], args[i+1]
+		if flag == "--top-k" {
+			if v, err := strconv.Atoi(next); err == nil && v >= 0 {
+				out.Thinking.TopK, out.NoThinking.TopK = &v, &v
+			}
+			continue
+		}
+		v, err := strconv.ParseFloat(next, 64)
+		if err != nil || v < 0 || math.IsNaN(v) {
+			continue
+		}
+		for _, s := range []*models.Sampling{&out.Thinking, &out.NoThinking} {
+			switch flag {
+			case "--temp", "--temperature":
+				s.Temperature = &v
+			case "--top-p":
+				s.TopP = &v
+			case "--min-p":
+				s.MinP = &v
+			case "--repeat-penalty":
+				s.RepeatPenalty = &v
+			}
+		}
+	}
+	return out
+}
+
+// toProviderSampling converts field by field: provider must not import models.
+func toProviderSampling(m models.ModelSampling) provider.ModelSampling {
+	one := func(s models.Sampling) provider.Sampling {
+		return provider.Sampling{Temperature: s.Temperature, TopK: s.TopK, TopP: s.TopP, MinP: s.MinP, RepeatPenalty: s.RepeatPenalty}
+	}
+	return provider.ModelSampling{Thinking: one(m.Thinking), NoThinking: one(m.NoThinking)}
+}
+
 // toProviderModels is the models folder as the provider seam shows it: readable chat and embedding models, in order.
 // A chat model's Context is currentChoice's: what it runs with while it is loaded, else the size it loads with under r.
 func toProviderModels(c llamacpp.Resolved, found []models.Model, r hw.Report, needs needsFor, mixed bool,
@@ -176,6 +219,7 @@ func toProviderModels(c llamacpp.Resolved, found []models.Model, r hw.Report, ne
 				ID: m.ID, Kind: provider.ModelChat, Vision: visionOf(c, m),
 				Context:  currentChoice(c, m, r, needs, mixed, loaded).Context,
 				Thinking: provider.Thinking{Mode: m.Thinking.Mode, Efforts: m.Thinking.Efforts},
+				Sampling: toProviderSampling(samplingFor(c, m)),
 			})
 		case models.KindEmbedding:
 			out = append(out, provider.Model{ID: m.ID, Kind: provider.ModelEmbedding})

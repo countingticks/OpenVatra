@@ -32,7 +32,13 @@ type Model struct {
 	ToolCalls bool // false for llama.cpp until Step 6
 	// Thinking is what the chat template says about reasoning; the zero value (Mode "") reads as none.
 	Thinking Thinking
+	// Sampling is the model's default sampling; the zero value means none known.
+	Sampling ModelSampling
 }
+
+// ModelSampling is what a chat model answers with by default: Thinking while it thinks, NoThinking when it has no
+// thinking or it is switched off. Seed and DRY stay unset.
+type ModelSampling struct{ Thinking, NoThinking Sampling }
 
 // Thinking modes, the same strings as models.Thinking.
 const (
