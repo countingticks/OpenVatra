@@ -161,7 +161,7 @@ func (c *Client) extendSearch(ctx context.Context, q, sort string, e searchEntry
 				"expand[]":  {"downloads", "likes", "lastModified", "tags", "pipeline_tag", "siblings"},
 			})
 		}
-		body, header, err := c.fetch(ctx, u)
+		body, header, err := c.fetch(ctx, u, false)
 		if err != nil {
 			return e, read, err
 		}

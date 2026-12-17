@@ -387,7 +387,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	tokens := hf.NewTokens(*dataDir, logger)
 	hfClient, err := hf.New(hf.Config{BaseURL: *hfBase, Version: version, Hardware: hardware.Get,
-		ModelsDir: func() string { return resolve().ModelsDir }, Logger: logger})
+		ModelsDir: func() string { return resolve().ModelsDir }, Logger: logger, Token: tokens.Get})
 	if err != nil {
 		return fmt.Errorf("--hf-base: %w", err)
 	}

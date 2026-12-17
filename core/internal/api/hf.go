@@ -64,7 +64,8 @@ func hfRoutes(h HF, token HFToken) []Route {
 			WithErrors("invalid_request", "bad_request", "hf_unreachable", "hf_bad_answer", "hf_rate_limited"),
 		JSON(http.MethodGet, "/api/hf/repos/{owner}/{name}/files", UI, "listHfFiles", "A Hugging Face repo's GGUF files for this PC",
 			func(ctx context.Context, in HFRepoPath) (hf.Listing, error) { return h.Files(ctx, in.Owner, in.Name) }).
-			WithErrors("hf_repo_not_found", "hf_gated", "hf_unreachable", "hf_bad_answer", "hf_rate_limited"),
+			WithErrors("hf_repo_not_found", "hf_gated", "hf_token_refused", "hf_unreachable", "hf_bad_answer",
+				"hf_rate_limited"),
 		JSON(http.MethodGet, "/api/hf", UI, "getHf", "Whether a Hugging Face token is saved",
 			func(context.Context, struct{}) (HFStatus, error) {
 				if token.Saved() {

@@ -1,5 +1,7 @@
 // Package hf asks Hugging Face, only when the user asks, for GGUF repos and the files of one repo.
-// It sends no token, no cookie and no header that says who the user is, and it never logs the search text.
+// It sends the user's Hugging Face token, when one is saved, to Hugging Face's own hosts only, and only with a repo's
+// info, its file list and file checks; search goes without it. It sends no cookie, and it never logs the search text
+// or the token.
 package hf
 
 import (
@@ -37,6 +39,7 @@ type Config struct {
 	Logger    *slog.Logger                     // nil = discard
 	Now       func() time.Time                 // nil = time.Now; the cache's clock
 	Timeout   time.Duration                    // 0 = 15 s, per request
+	Token     func() string                    // the user's Hugging Face token, read on every request; nil = none
 }
 
 // Client talks to Hugging Face. It is safe for use by several goroutines.
@@ -49,6 +52,7 @@ type Client struct {
 	diskFree  func(dir string) (uint64, error)
 	log       *slog.Logger
 	now       func() time.Time
+	token     func() string
 	http      *http.Client
 	checkHTTP *http.Client // Check's: a large vocabulary makes a header several MB, so it gets twice the time
 	cache     *cache
@@ -104,6 +108,10 @@ func New(cfg Config) (*Client, error) {
 		diskFree:  cfg.DiskFree,
 		log:       cfg.Logger,
 		now:       cfg.Now,
+		token:     cfg.Token,
+	}
+	if c.token == nil {
+		c.token = func() string { return "" }
 	}
 	if c.hardware == nil {
 		c.hardware = func() hw.Report { return hw.Report{} }
@@ -142,7 +150,8 @@ func localBase(raw string) bool {
 
 // checkRedirect follows Hugging Face's own hosts over https (or, in tests, the same loopback server) and nothing
 // else. The headers are set afresh, so nothing the standard client would copy rides along; only Check's Range is
-// carried over from the first request.
+// carried over from the first request, and the token when the first request carried it and authorize accepts the new
+// URL.
 func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > maxRedirects {
 		return errRedirect
@@ -159,7 +168,27 @@ func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
 	if r := via[0].Header.Get("Range"); r != "" {
 		req.Header.Set("Range", r)
 	}
+	if via[0].Header.Get("Authorization") != "" {
+		c.authorize(req)
+	}
 	return nil
+}
+
+// authorize adds the user's token, when one is saved, to a request for Hugging Face's own hosts over https, or, in
+// tests, for the loopback base; any other URL gets nothing.
+func (c *Client) authorize(req *http.Request) {
+	token := c.token()
+	if token == "" {
+		return
+	}
+	u := req.URL
+	allowed := u.Scheme == "https" && download.HuggingFaceHost(u.Hostname()) && (u.Port() == "" || u.Port() == "443")
+	if c.local && u.Scheme == c.base.Scheme && u.Host == c.base.Host {
+		allowed = true
+	}
+	if allowed {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 }
 
 func (c *Client) setHeaders(req *http.Request) {
@@ -184,9 +213,9 @@ func (c *Client) rateLimited(resp *http.Response) error {
 	return &RateLimitedError{Wait: d}
 }
 
-// fetch takes a token, then GETs u and returns its body (at most 8 MiB) and headers. Errors wrap ErrUnreachable,
-// ErrBadAnswer or ErrRateLimited, or are the context's.
-func (c *Client) fetch(ctx context.Context, u *url.URL) ([]byte, http.Header, error) {
+// fetch takes a rate-limit token, then GETs u, with the user's token when auth is set, and returns its body (at most
+// 8 MiB) and headers. Errors wrap ErrUnreachable, ErrBadAnswer or ErrRateLimited, or are the context's.
+func (c *Client) fetch(ctx context.Context, u *url.URL, auth bool) ([]byte, http.Header, error) {
 	if err := c.limit.take(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -195,6 +224,9 @@ func (c *Client) fetch(ctx context.Context, u *url.URL) ([]byte, http.Header, er
 		return nil, nil, ErrBadAnswer
 	}
 	c.setHeaders(req)
+	if auth {
+		c.authorize(req)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, errRedirect) {

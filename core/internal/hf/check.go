@@ -57,6 +57,8 @@ func (c *Client) checkFile(ctx context.Context, repo, revision, filePath string)
 	}
 	c.setHeaders(req)
 	req.Header.Set("Range", checkRange)
+	withToken := c.token() != ""
+	c.authorize(req)
 	resp, err := c.checkHTTP.Do(req)
 	if err != nil {
 		if errors.Is(err, errRedirect) {
@@ -69,6 +71,11 @@ func (c *Client) checkFile(ctx context.Context, repo, revision, filePath string)
 	case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent:
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return "", c.rateLimited(resp)
+	case withToken && resp.StatusCode == http.StatusUnauthorized:
+		return "", ErrTokenRefused
+	// Without a token a refusal is the licence too: the listing the user picked from was read while one was saved.
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return "", ErrGated
 	case resp.StatusCode >= 500:
 		return "", &statusError{code: resp.StatusCode, err: ErrUnreachable}
 	default:

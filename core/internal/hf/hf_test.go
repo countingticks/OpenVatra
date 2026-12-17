@@ -154,6 +154,16 @@ func (f *fakeHF) filesClient(t *testing.T, dir string) *Client {
 	})
 }
 
+// tokenClient is filesClient with the user's token saved as token ("" = none).
+func (f *fakeHF) tokenClient(t *testing.T, dir, token string) *Client {
+	return f.client(t, Config{
+		Hardware:  testPC,
+		ModelsDir: func() string { return dir },
+		DiskFree:  func(string) (uint64, error) { return 77, nil },
+		Token:     func() string { return token },
+	})
+}
+
 func TestSearchRecordedAnswer(t *testing.T) {
 	f := newFakeHF(t, map[string]http.HandlerFunc{"/api/models": serveFile(t, "search-qwen-coder.json")})
 	answer, err := f.client(t, Config{}).Search(context.Background(), "qwen coder", "", 0)
@@ -240,12 +250,15 @@ func TestSearchSendsNoIdentityAlsoAfterARedirect(t *testing.T) {
 		},
 		"/moved": serveBody("[]"),
 	})
-	if _, err := f.client(t, Config{}).Search(context.Background(), "qwen", "", 0); err != nil {
-		t.Fatal(err)
+	// A saved token changes nothing: search goes without it.
+	for _, cfg := range []Config{{}, {Token: func() string { return "t0k" }}} {
+		if _, err := f.client(t, cfg).Search(context.Background(), "qwen", "", 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 	reqs := f.requests()
-	if len(reqs) != 2 || reqs[1].URL.Path != "/moved" {
-		t.Fatalf("requests = %d, want the redirect followed", len(reqs))
+	if len(reqs) != 4 || reqs[1].URL.Path != "/moved" || reqs[3].URL.Path != "/moved" {
+		t.Fatalf("requests = %d, want the redirect followed twice", len(reqs))
 	}
 	for _, r := range reqs {
 		if got := r.Header.Get("User-Agent"); got != "OpenVatra/test" {

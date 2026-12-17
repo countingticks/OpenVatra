@@ -1439,6 +1439,7 @@ export type Group = {
 }
 export type Listing = {
   diskFreeBytes: number | null
+  gated: boolean
   groups: Group[]
   repo: string
   revision: string

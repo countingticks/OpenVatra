@@ -1683,6 +1683,9 @@
               "null"
             ]
           },
+          "gated": {
+            "type": "boolean"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/Group"
@@ -1707,7 +1710,8 @@
           "revision",
           "tags",
           "groups",
-          "diskFreeBytes"
+          "diskFreeBytes",
+          "gated"
         ],
         "type": "object"
       },
@@ -4961,7 +4965,7 @@
                 }
               }
             },
-            "description": "Error. Codes: invalid_request, bad_request, unknown_model, no_models_folder, models_folder_unwritable, already_installed, not_enough_space, hf_repo_not_found, hf_gated, hf_unreachable, hf_bad_answer, hf_rate_limited, hf_quant_not_found, hf_incomplete_model, downloads_unavailable, internal."
+            "description": "Error. Codes: invalid_request, bad_request, unknown_model, no_models_folder, models_folder_unwritable, already_installed, not_enough_space, hf_repo_not_found, hf_gated, hf_unreachable, hf_bad_answer, hf_rate_limited, hf_token_refused, hf_quant_not_found, hf_incomplete_model, downloads_unavailable, internal."
           }
         },
         "summary": "Queue a catalog model, the CUDA engine or a Hugging Face quant",
@@ -5333,7 +5337,7 @@
                 }
               }
             },
-            "description": "Error. Codes: hf_repo_not_found, hf_gated, hf_unreachable, hf_bad_answer, hf_rate_limited."
+            "description": "Error. Codes: hf_repo_not_found, hf_gated, hf_token_refused, hf_unreachable, hf_bad_answer, hf_rate_limited."
           }
         },
         "summary": "A Hugging Face repo's GGUF files for this PC",
