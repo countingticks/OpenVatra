@@ -6,6 +6,7 @@ import { ipcChannels } from '../shared/ipc'
 import { defaultSettingsFile, type SettingsFile } from '../shared/settings'
 import { applyStartWithWindows, wasStartedAtLogin } from './autostart'
 import { createChatExport } from './core/chatExport'
+import { createLocalApiKey } from './core/localApiKey'
 import { createConfigClient } from './core/configClient'
 import { createHost, type Host } from './core/host'
 import { registerIpc } from './ipc'
@@ -183,7 +184,8 @@ function start(): void {
       locations: { settingsFile: settingsPath, logsFolder: logsFolder() },
       config: configClient,
       core: { state: core.state, restart: core.restart },
-      chats: createChatExport(request)
+      chats: createChatExport(request),
+      apiKey: createLocalApiKey(request)
     })
 
     // At startup too, so the Run entry points at this install even if the app moved since it was written.

@@ -6,7 +6,7 @@ import { defaultSettings } from '@shared/settings'
 
 function buildApi(): Api {
   return {
-    app: { quit: vi.fn().mockResolvedValue('quit') },
+    app: { quit: vi.fn().mockResolvedValue('quit'), apiKey: vi.fn().mockResolvedValue('the-key') },
     core: {
       getState: vi.fn().mockResolvedValue('state'),
       onState: vi.fn().mockReturnValue('off-state'),
@@ -78,6 +78,9 @@ describe('desktopPlatform', () => {
     expect(api.files.exportChat).toHaveBeenCalledWith('c1')
 
     expect(await platform.quit?.()).toBe('quit')
+
+    expect(await platform.apiKey?.('new')).toBe('the-key')
+    expect(api.app.apiKey).toHaveBeenCalledWith('new')
   })
 
   it('hands out the settings api object itself as prefs', () => {

@@ -53,7 +53,8 @@ const api: Api = {
     edit: (command) => ipcRenderer.invoke(ipcChannels.windowEdit, command)
   }),
   app: Object.freeze({
-    quit: () => ipcRenderer.invoke(ipcChannels.appQuit)
+    quit: () => ipcRenderer.invoke(ipcChannels.appQuit),
+    apiKey: (action) => ipcRenderer.invoke(ipcChannels.appApiKey, action)
   }),
   core: Object.freeze({
     getState: () => ipcRenderer.invoke(ipcChannels.coreGetState),

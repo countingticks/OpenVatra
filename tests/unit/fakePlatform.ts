@@ -10,7 +10,7 @@ export const exampleLocations: FileLocations = {
   logsFolder: 'C:\\Users\\ana\\AppData\\Roaming\\OpenVatra\\logs'
 }
 
-export type OptionalMember = 'window' | 'files' | 'quit' | 'restart' | 'openLog' | 'openCoreLog'
+export type OptionalMember = 'window' | 'files' | 'quit' | 'apiKey' | 'restart' | 'openLog' | 'openCoreLog'
 
 export interface FakePlatformOptions {
   /** What core.state() answers; omitted: it never answers until core.answer() (store-only tests stay offline). */
@@ -60,6 +60,7 @@ export interface FakePlatform {
     exportChat: Mock<FilesApi['exportChat']>
   }
   quit: Mock<() => Promise<void>>
+  apiKey: Mock<NonNullable<Platform['apiKey']>>
   /** A Map-backed storage: `values` is what it holds now. */
   storage: {
     values: Map<string, string>
@@ -130,6 +131,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     exportChat: vi.fn<FilesApi['exportChat']>().mockResolvedValue(false)
   }
   const quit = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+  const apiKey = vi.fn<NonNullable<Platform['apiKey']>>().mockResolvedValue('ov-' + 'a'.repeat(64))
 
   const values = new Map<string, string>(Object.entries(options.storage ?? {}))
   const storage: FakePlatform['storage'] = {
@@ -165,8 +167,9 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
           }
         }),
     ...(omit.has('files') ? {} : { files }),
-    ...(omit.has('quit') ? {} : { quit })
+    ...(omit.has('quit') ? {} : { quit }),
+    ...(omit.has('apiKey') ? {} : { apiKey })
   }
 
-  return { platform, prefs, core, window: windowFake, files, quit, storage }
+  return { platform, prefs, core, window: windowFake, files, quit, apiKey, storage }
 }

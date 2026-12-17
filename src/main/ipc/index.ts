@@ -2,6 +2,7 @@
 import type { FileLocations } from '../../shared/ipc'
 import type { ChatExport } from '../core/chatExport'
 import type { ConfigClient } from '../core/configClient'
+import type { LocalApiKey } from '../core/localApiKey'
 import type { SettingsService } from '../settingsService'
 import { registerAppIpc } from './app'
 import { registerCoreIpc, type CoreControl } from './core'
@@ -19,6 +20,7 @@ export interface IpcDeps {
   config: Pick<ConfigClient, 'getEngine' | 'getLlamacpp' | 'setModelPath'>
   core: CoreControl
   chats: ChatExport
+  apiKey: LocalApiKey
 }
 
 export function registerIpc(deps: IpcDeps): void {
@@ -26,6 +28,6 @@ export function registerIpc(deps: IpcDeps): void {
   registerSettingsIpc(deps, sender)
   registerFilesIpc(deps, sender)
   registerWindowIpc(sender)
-  registerAppIpc(sender)
+  registerAppIpc(deps, sender)
   registerCoreIpc(deps, sender)
 }

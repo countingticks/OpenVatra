@@ -22,6 +22,7 @@ export const ipcChannels = {
   windowMaximizedChanged: 'window:maximized-changed',
   windowEdit: 'window:edit',
   appQuit: 'app:quit',
+  appApiKey: 'app:api-key',
   coreGetState: 'core:get-state',
   /** Main → UI: sent with the new CoreState on every change. */
   coreStateChanged: 'core:state-changed',
@@ -34,9 +35,14 @@ export const ipcChannels = {
 export const editCommands = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'] as const
 export type EditCommand = (typeof editCommands)[number]
 
+export const apiKeyActions = ['show', 'new'] as const
+export type ApiKeyAction = (typeof apiKeyActions)[number]
+
 export interface AppApi {
   /** Quits OpenVatra (File → Quit, Ctrl+Q), whatever "Keep running when closed" says. */
   quit(): Promise<void>
+  /** The local API key: 'show' the current one (core makes one if none), 'new' replaces it. Rejects when core can't answer. */
+  apiKey(action: ApiKeyAction): Promise<string>
 }
 
 /** The window's own buttons, drawn by the UI because the native title bar is hidden. */
