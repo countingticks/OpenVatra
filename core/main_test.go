@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/countingticks/openvatra/core/internal/api"
 	"github.com/countingticks/openvatra/core/internal/chats"
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/engine"
@@ -134,6 +135,36 @@ func request(t *testing.T, method string, port int, path, token string) int {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// requestJSON sends body (nil = none) as JSON to core with token, decodes the JSON answer into out (nil = skip) and
+// returns the status code.
+func requestJSON(t *testing.T, method string, port int, path, token string, body, out any) int {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), rd)
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatalf("%s %s: %d, %v", method, path, resp.StatusCode, err)
+		}
+	}
 	return resp.StatusCode
 }
 
@@ -360,6 +391,55 @@ func waitExit(t *testing.T, done <-chan error) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("core did not exit")
+	}
+}
+
+func TestLocalAPIFollowsTheSection(t *testing.T) {
+	d, done := startCore(t)
+	defer func() {
+		shutdown(t, d.Port, d.Token)
+		waitExit(t, done)
+	}()
+
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+
+	put := func(enabled bool) {
+		t.Helper()
+		var cur struct {
+			Rev int `json:"rev"`
+		}
+		if code := requestJSON(t, http.MethodGet, d.Port, "/api/config/api", d.Token, nil, &cur); code != http.StatusOK {
+			t.Fatalf("GET /api/config/api = %d", code)
+		}
+		body := map[string]any{"rev": cur.Rev, "value": map[string]any{"enabled": enabled, "port": port}}
+		if code := requestJSON(t, http.MethodPut, d.Port, "/api/config/api", d.Token, body, nil); code != http.StatusOK {
+			t.Fatalf("PUT /api/config/api enabled %v = %d", enabled, code)
+		}
+	}
+
+	put(true)
+	var st api.LocalAPIStatus
+	if code := requestJSON(t, http.MethodGet, d.Port, "/api/api", d.Token, nil, &st); code != http.StatusOK ||
+		!st.Listening || st.Port != port {
+		t.Fatalf("GET /api/api = %d %+v; want listening on %d", code, st, port)
+	}
+	var key api.LocalAPIKeyBody
+	if code := requestJSON(t, http.MethodGet, d.Port, "/api/api/key", d.Token, nil, &key); code != http.StatusOK {
+		t.Fatalf("GET /api/api/key = %d", code)
+	}
+	if code := request(t, http.MethodGet, port, "/v1/models", key.Key); code != http.StatusOK {
+		t.Fatalf("GET /v1/models on the local port = %d; want 200", code)
+	}
+
+	put(false)
+	if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second); err == nil {
+		c.Close()
+		t.Fatal("the local port still takes connections once the section is off")
 	}
 }
 

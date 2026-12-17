@@ -491,17 +491,36 @@ func run(args []string, stdout, stderr io.Writer) error {
 		// close. It writes nothing, so the next start marks the open runs interrupted.
 		defer engine.Close()
 	}
+	deps := api.Deps{
+		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
+		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
+		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
+		Logger: logger,
+	}
+	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).
+	keys := api.NewAPIKeys(*dataDir, logger)
+	local := api.NewLocalServer(api.LocalServerConfig{
+		Settings:    func() api.LocalAPISettings { return config.Get[api.LocalAPISettings](cfg, api.LocalAPIID) },
+		Keys:        keys,
+		Handler:     func(port int) http.Handler { return api.NewLocalHandler(deps, keys, port) },
+		BaseContext: ctx,
+		Logger:      logger,
+	})
+	deps.LocalAPI = local
+	// Deferred last, so it runs first on return: right after the main server's Shutdown, before the provider closes.
+	defer local.Close()
+	cfg.Subscribe(func(section string, _ int) {
+		if section == api.LocalAPIID {
+			local.Apply()
+		}
+	})
 	// BaseContext ties every request to ctx: once we are told to exit, long-lived requests (the event stream the UI
 	// keeps open) end at once instead of making Shutdown wait out its whole grace period.
 	srv := &http.Server{
-		Handler: api.NewHandler(api.Deps{
-			Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
-			Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-			Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
-			Logger: logger,
-		}),
+		Handler:     api.NewHandler(deps),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	local.Apply()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
