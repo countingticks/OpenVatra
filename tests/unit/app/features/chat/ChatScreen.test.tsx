@@ -942,7 +942,7 @@ describe('ChatScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Model:/ }))
     const popover = await screen.findByRole('dialog', { name: 'Models service' })
-    fireEvent.click(await within(popover).findByRole('button', { name: 'Style: Default' }))
+    fireEvent.click(await within(popover).findByRole('button', { name: 'Style: Model defaults' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: /Custom/ }))
 
     const box = await screen.findByRole('dialog', { name: 'Custom style' })

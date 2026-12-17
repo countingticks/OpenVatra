@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  answerSampling,
   defaultChatOptions,
   effortFor,
   fromLastOptions,
@@ -146,5 +147,27 @@ describe('shownEffort', () => {
     ]
   ] as const)('gives %s', (_name, thinking, options, expected) => {
     expect(shownEffort(thinking as never, options)).toBe(expected)
+  })
+})
+
+describe('answerSampling', () => {
+  const sampling = { thinking: { temperature: 0.6 }, noThinking: { temperature: 0.7 } }
+  const on = { thinking: true }
+  const off = { thinking: false }
+  it.each([
+    ['no thinking', { thinking: { mode: 'none', efforts: [] }, sampling }, on, 0.7],
+    ['a model without thinking info', { sampling }, on, 0.7],
+    ['a toggle model with thinking on', { thinking: { mode: 'toggle', efforts: [] }, sampling }, on, 0.6],
+    ['a toggle model with thinking off', { thinking: { mode: 'toggle', efforts: [] }, sampling }, off, 0.7],
+    ['an always model with thinking off', { thinking: { mode: 'always', efforts: [] }, sampling }, off, 0.6]
+  ] as const)('gives the right set for %s', (_name, model, options, expected) => {
+    expect(answerSampling(model as never, options).temperature).toBe(expected)
+  })
+
+  it.each([
+    ['a model without sampling', { thinking: { mode: 'toggle', efforts: [] } }],
+    ['no model', undefined]
+  ] as const)('gives nothing for %s', (_name, model) => {
+    expect(answerSampling(model as never, { thinking: true })).toEqual({})
   })
 })
