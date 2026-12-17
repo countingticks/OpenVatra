@@ -181,6 +181,7 @@ func (e *Engine) command(spec engine.Spec, path string) engine.Command {
 		Args:     append(args, spec.Args...),
 		PortFlag: "--port",
 		Health:   "/health",
+		Diagnose: Diagnose,
 	}
 }
 

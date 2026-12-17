@@ -3,6 +3,7 @@ package llamaserver
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -166,6 +167,10 @@ func TestCommand(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			got := New(fakeBuild, nil).Command(tc.spec)
+			if got.Diagnose == nil {
+				t.Fatal("Command has no Diagnose")
+			}
+			got.Diagnose = nil // funcs don't compare
 			want := engine.Command{Path: fakeServer, Args: tc.want, PortFlag: "--port", Health: "/health"}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("command = %+v, want %+v", got, want)
@@ -458,6 +463,20 @@ func TestStartFallsBackWhenAnOlderBuildFails(t *testing.T) {
 
 func TestStartFallsBackWhenThePinnedBuildFails(t *testing.T) {
 	checkFallsBack(t, Build{Path: missingExe(t), Kind: "cuda", Tag: "b1", Retry: fakeServer})
+}
+
+func TestStartSaysWhyItFailed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := New(fakeBuild, nil).Start(ctx, engine.Spec{Model: "fake", Path: "model.gguf",
+		Args: []string{"-stderr-log", "testdata/oom.log", "--exit", "1"}})
+	var se *engine.StartError
+	if err == nil || err.Error() != sayVRAM || !errors.As(err, &se) {
+		t.Fatalf("err = %v, want a StartError saying %q", err, sayVRAM)
+	}
+	if n := len(se.Tail); n == 0 || se.Tail[n-1] != "llama_model_load: error loading model: unable to allocate Vulkan0 buffer" {
+		t.Fatalf("Tail = %q, want it to end with the Vulkan0 line", se.Tail)
+	}
 }
 
 func TestStartKeepsTheEngineWhenBothBuildsFail(t *testing.T) {
