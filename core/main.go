@@ -536,6 +536,7 @@ func registerSections(cfg *config.Store, env llamaserver.Env, home string) {
 	config.Register(cfg, llamacpp.ID, llamacpp.DefaultSettings(), llamacpp.Effective(home))
 	config.Register[chats.Settings, struct{}](cfg, chats.ID, chats.DefaultSettings(), nil)
 	config.Register[search.SearchSettings, struct{}](cfg, search.ID, search.DefaultSettings(), nil)
+	config.Register[api.LocalAPISettings, struct{}](cfg, api.LocalAPIID, api.DefaultLocalAPISettings(), nil)
 }
 
 // localSearchBase accepts only a loopback http origin with a port, like --hf-base: e2e's fake Brave.
