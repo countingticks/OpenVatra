@@ -8,8 +8,8 @@ interface WholeNumberInputProps {
   initial: number
   min: number
   max: number
-  /** The unit after the box, e.g. "tokens". */
-  unit: string
+  /** The unit after the box, e.g. "tokens"; none, no text. */
+  unit?: string
   /** Start focused with the number selected. */
   selectOnMount?: boolean
   onCommit: (next: number) => void
@@ -107,7 +107,7 @@ export function WholeNumberInput({
         aria-describedby={invalid ? describedBy : undefined}
         className="h-8 max-w-[120px] min-w-[74px] rounded-md border border-input bg-transparent px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content aria-invalid:border-destructive"
       />
-      <span className="text-[12.5px] text-muted-foreground">{unit}</span>
+      {unit && <span className="text-[12.5px] text-muted-foreground">{unit}</span>}
     </span>
   )
 }
