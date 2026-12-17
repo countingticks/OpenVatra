@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,7 +23,23 @@ const (
 	waitDelay = 2 * time.Second
 	// failStopGrace is how long a failed start lets the process exit before killing it.
 	failStopGrace = 5 * time.Second
+	// TailLines is how many of a starting server's last output lines a StartError keeps.
+	TailLines = 50
 )
+
+// ErrHealthTimeout is what a start that ran out of time wraps.
+var ErrHealthTimeout = errors.New("health check timed out")
+
+// StartError is a start that failed after the process ran.
+type StartError struct {
+	Reason   string   // a sentence for the user; Err's text when nothing better is known
+	Tail     []string // the server's last output lines, oldest first, at most TailLines
+	ExitCode int      // the exit status when the process ended by itself before the start failed; -1 otherwise
+	Err      error    // what the runner saw: a health timeout, an early exit
+}
+
+func (e *StartError) Error() string { return e.Reason }
+func (e *StartError) Unwrap() error { return e.Err }
 
 // Command is one program to run. Args never go through a shell.
 type Command struct {
@@ -33,6 +50,9 @@ type Command struct {
 	// Started is called once, right after the process started and before its first health check; exited closes when
 	// the process has gone. nil = not called.
 	Started func(pid int, exited <-chan struct{})
+	// Diagnose is called once with Reason empty when a start fails after the process ran; its answer, when not "",
+	// becomes the Reason. nil = none.
+	Diagnose func(e *StartError) string
 }
 
 // Runner starts server programs. The zero Runner is ready to use; each Start is its own process.
@@ -53,8 +73,9 @@ func (r *Runner) Start(ctx context.Context, cmd Command, log io.Writer) (Instanc
 	}
 	args := append(append([]string{}, cmd.Args...), cmd.PortFlag, fmt.Sprint(port))
 	c := exec.Command(cmd.Path, args...)
-	c.Stdout = log
-	c.Stderr = log
+	tail := &tailWriter{log: log}
+	c.Stdout = tail
+	c.Stderr = tail
 	c.WaitDelay = waitDelay
 	setProcAttributes(c)
 	begin := time.Now()
@@ -75,7 +96,10 @@ func (r *Runner) Start(ctx context.Context, cmd Command, log io.Writer) (Instanc
 
 	if err := waitHealthy(ctx, inst.BaseURL()+cmd.Health, begin, inst.done); err != nil {
 		inst.Stop(failStopGrace)
-		return nil, err
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		return nil, startError(cmd, c, inst, tail, err, !errors.Is(err, ErrHealthTimeout))
 	}
 
 	inst.mu.Lock()
@@ -83,11 +107,72 @@ func (r *Runner) Start(ctx context.Context, cmd Command, log io.Writer) (Instanc
 	// The process may have died between the last health check and here.
 	select {
 	case <-inst.done:
-		return nil, errors.New("process exited right after becoming healthy")
+		return nil, startError(cmd, c, inst, tail, errors.New("process exited right after becoming healthy"), true)
 	default:
 	}
 	inst.state = StateReady
 	return inst, nil
+}
+
+// startError builds the error of a start that failed after the process ran. The process is gone (or being stopped)
+// by now; done closes after Wait has copied all output, so the tail is complete.
+func startError(cmd Command, c *exec.Cmd, inst *instance, tail *tailWriter, err error, exited bool) error {
+	<-inst.done
+	e := &StartError{Tail: tail.lines(), ExitCode: -1, Err: err}
+	if exited && c.ProcessState != nil {
+		e.ExitCode = c.ProcessState.ExitCode()
+	}
+	if cmd.Diagnose != nil {
+		e.Reason = cmd.Diagnose(e)
+	}
+	if e.Reason == "" {
+		e.Reason = err.Error()
+	}
+	return e
+}
+
+// tailWriter passes everything on to log and keeps the last TailLines complete lines.
+type tailWriter struct {
+	log io.Writer // may be nil
+
+	mu      sync.Mutex
+	ring    []string
+	partial string
+}
+
+func (t *tailWriter) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.partial += string(p)
+	for {
+		i := strings.IndexByte(t.partial, '\n')
+		if i < 0 {
+			break
+		}
+		t.ring = append(t.ring, strings.TrimRight(t.partial[:i], "\r"))
+		if len(t.ring) > TailLines {
+			t.ring = t.ring[1:]
+		}
+		t.partial = t.partial[i+1:]
+	}
+	t.mu.Unlock()
+	if t.log == nil {
+		return len(p), nil
+	}
+	return t.log.Write(p)
+}
+
+// lines returns the kept lines, plus an unfinished last line when it is not empty.
+func (t *tailWriter) lines() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := append([]string{}, t.ring...)
+	if last := strings.TrimRight(t.partial, "\r"); last != "" {
+		out = append(out, last)
+		if len(out) > TailLines {
+			out = out[1:]
+		}
+	}
+	return out
 }
 
 func waitHealthy(ctx context.Context, url string, begin time.Time, done <-chan struct{}) error {
@@ -105,7 +190,7 @@ func waitHealthy(ctx context.Context, url string, begin time.Time, done <-chan s
 				if dl, ok := ctx.Deadline(); ok {
 					d = dl.Sub(begin).Round(time.Second)
 				}
-				return fmt.Errorf("health check timed out after %v", d)
+				return fmt.Errorf("%w after %v", ErrHealthTimeout, d)
 			}
 			return ctx.Err()
 		case <-ticker.C:

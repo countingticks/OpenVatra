@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
+	"github.com/countingticks/openvatra/core/internal/engine"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
@@ -66,12 +67,15 @@ func (e *Engine) writeEnd(st State, fin event.RunFinished, partial *partialAnswe
 
 func failure(err error) *event.RunError {
 	var load *provider.LoadError
+	var start *engine.StartError
 	var refused *provider.RefusedError
 	switch {
 	case errors.As(err, &refused):
 		return &event.RunError{Code: "model_load_failed", Message: refused.Reason}
 	case errors.Is(err, provider.ErrUnknownModel):
 		return &event.RunError{Code: "model_not_found", Message: "This model is no longer in the models folder."}
+	case errors.As(err, &load) && errors.As(err, &start):
+		return &event.RunError{Code: "model_load_failed", Message: start.Reason}
 	case errors.As(err, &load):
 		return &event.RunError{Code: "model_load_failed", Message: "The model failed to load. Check its settings."}
 	case errors.Is(err, budget.ErrContextTooSmall):

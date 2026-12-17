@@ -47,6 +47,7 @@ func main() {
 	// Like a real server loading a model: /health says 503 until it is done.
 	loadTime := flag.Duration("load-time", 0, "answer /health with 503 for this long")
 	loadLog := flag.String("load-log", "", "copy this file to stdout before the listening line")
+	stderrLog := flag.String("stderr-log", "", "copy this file to stderr first thing after the flags, before --exit")
 	exitCode := flag.Int("exit", -1, "exit immediately with this code (>= 0)")
 	// Chat answers; the environment variables let e2e set them through core, which starts us without cmd.Env.
 	reply := flag.String("reply", envOr("FAKE_SERVER_REPLY", "Hello from the fake model."), "the answer to a chat")
@@ -84,6 +85,11 @@ func main() {
 		*reply = string(data)
 	}
 
+	if *stderrLog != "" {
+		if data, err := os.ReadFile(*stderrLog); err == nil {
+			os.Stderr.Write(data)
+		}
+	}
 	if *exitCode >= 0 {
 		os.Exit(*exitCode)
 	}

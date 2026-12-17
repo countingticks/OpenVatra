@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,10 @@ func TestStartDeadlineEndsTheStartAndStopsTheProcess(t *testing.T) {
 	if inst != nil {
 		t.Fatal("an instance came back with the error")
 	}
+	var se *StartError
+	if !errors.Is(err, ErrHealthTimeout) || !errors.As(err, &se) || se.ExitCode != -1 {
+		t.Fatalf("err = %#v, want a StartError wrapping ErrHealthTimeout with ExitCode -1", err)
+	}
 	nothingAnswers(t, port)
 }
 
@@ -135,6 +140,10 @@ func TestStartCanBeCancelled(t *testing.T) {
 		t.Fatal("an instance came back with the error")
 	}
 	nothingAnswers(t, port)
+	var se *StartError
+	if errors.As(err, &se) {
+		t.Fatalf("a cancelled start gave a StartError: %v", err)
+	}
 }
 
 func TestStartFailsWhenProcessExitsEarly(t *testing.T) {
@@ -233,5 +242,80 @@ func TestStopTwiceAndWait(t *testing.T) {
 	case <-inst.Wait():
 	default:
 		t.Fatal("Wait is not closed after Stop")
+	}
+}
+
+func writeLog(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stderr.log")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func asStartError(t *testing.T, err error) *StartError {
+	t.Helper()
+	var se *StartError
+	if !errors.As(err, &se) {
+		t.Fatalf("err = %v, want a *StartError", err)
+	}
+	return se
+}
+
+func TestStartErrorKeepsTheLastLines(t *testing.T) {
+	var many strings.Builder
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&many, "line %d\n", i)
+	}
+	t.Run("an early exit", func(t *testing.T) {
+		path := writeLog(t, "a\nb\nc\n")
+		_, _, err := startFake(t, 10*time.Second, context.Background(), "-stderr-log", path, "-exit", "3")
+		se := asStartError(t, err)
+		if !slices.Equal(se.Tail, []string{"a", "b", "c"}) || se.ExitCode != 3 || se.Reason != "process exited before it was ready" {
+			t.Fatalf("got tail %q, exit %d, reason %q", se.Tail, se.ExitCode, se.Reason)
+		}
+	})
+	t.Run("only the newest 50", func(t *testing.T) {
+		_, _, err := startFake(t, 10*time.Second, context.Background(), "-stderr-log", writeLog(t, many.String()), "-exit", "1")
+		se := asStartError(t, err)
+		if len(se.Tail) != TailLines || se.Tail[0] != "line 11" || se.Tail[TailLines-1] != "line 60" {
+			t.Fatalf("tail = %q", se.Tail)
+		}
+	})
+	t.Run("a last line without a newline", func(t *testing.T) {
+		_, _, err := startFake(t, 10*time.Second, context.Background(), "-stderr-log", writeLog(t, "a\nlast"), "-exit", "1")
+		if se := asStartError(t, err); !slices.Equal(se.Tail, []string{"a", "last"}) {
+			t.Fatalf("tail = %q", se.Tail)
+		}
+	})
+	t.Run("carriage returns are trimmed", func(t *testing.T) {
+		_, _, err := startFake(t, 10*time.Second, context.Background(), "-stderr-log", writeLog(t, "a\r\nb\r\n"), "-exit", "1")
+		if se := asStartError(t, err); !slices.Equal(se.Tail, []string{"a", "b"}) {
+			t.Fatalf("tail = %q", se.Tail)
+		}
+	})
+}
+
+func TestStartDiagnoseGivesTheReason(t *testing.T) {
+	for _, tc := range []struct{ name, answer, want string }{
+		{"an answer", "Because.", "Because."},
+		{"no answer", "", "process exited before it was ready"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var r Runner
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, err := r.Start(ctx, Command{Path: fakeServer, Args: []string{"-exit", "1"}, PortFlag: "-port", Health: "/health",
+				Diagnose: func(e *StartError) string {
+					if e.Reason != "" {
+						t.Errorf("Diagnose got Reason %q, want empty", e.Reason)
+					}
+					return tc.answer
+				}}, nil)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
