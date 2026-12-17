@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { FileLocations } from './FileLocations'
+import { LocalApiSettings } from './LocalApiSettings'
 import { Dropdown } from '@app/ui/Dropdown'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow } from '@app/ui/SettingRow'
@@ -87,6 +88,8 @@ export function GeneralSection(): React.JSX.Element {
           />
         </SettingRow>
       </SettingGroup>
+
+      <LocalApiSettings />
 
       {files && <FileLocations />}
     </div>
