@@ -1,4 +1,4 @@
-import type { ChatOptions, ChatSampling, LastOptions, Thinking } from '@app/core/generated'
+import type { ChatOptions, ChatSampling, LastOptions, Model, Sampling, Thinking } from '@app/core/generated'
 
 /** What a chat uses until its options are changed (core's chats default). */
 export const defaultChatOptions: Readonly<ChatOptions> = {
@@ -167,4 +167,18 @@ export function shownEffort(
   if (!thinking) return null
   if (thinking.mode !== 'always' && !options.thinking) return null
   return effortFor(thinking.efforts, options.effort)
+}
+
+/**
+ * The sampling a chat answers with under the Default style: the model's NoThinking set when the answer doesn't think (no
+ * thinking, or a toggle model with Thinking off), else its Thinking set; {} when the model or its defaults are unknown.
+ */
+export function answerSampling(
+  model: Pick<Model, 'thinking' | 'sampling'> | undefined,
+  options: Pick<ChatOptions, 'thinking'>
+): Sampling {
+  if (!model?.sampling) return {}
+  const mode = model.thinking?.mode ?? 'none'
+  const thinks = mode === 'always' || (mode === 'toggle' && options.thinking)
+  return thinks ? model.sampling.thinking : model.sampling.noThinking
 }

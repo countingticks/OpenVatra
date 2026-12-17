@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { Model } from '@app/core/generated'
 import {
+  answerSampling,
   defaultChatOptions,
   effortFor,
   fromLastOptions,
@@ -146,5 +148,32 @@ describe('shownEffort', () => {
     ]
   ] as const)('gives %s', (_name, thinking, options, expected) => {
     expect(shownEffort(thinking as never, options)).toBe(expected)
+  })
+})
+
+describe('answerSampling', () => {
+  type Known = Pick<Model, 'thinking' | 'sampling'>
+  const sampling: Known['sampling'] = { thinking: { temperature: 0.6 }, noThinking: { temperature: 0.7 } }
+  const withMode = (mode: 'none' | 'always' | 'toggle'): Known => ({
+    thinking: { mode, efforts: [] },
+    sampling
+  })
+  const on = { thinking: true }
+  const off = { thinking: false }
+  it.each<[string, Known, { thinking: boolean }, number]>([
+    ['no thinking', withMode('none'), on, 0.7],
+    ['a model without thinking info', { sampling }, on, 0.7],
+    ['a toggle model with thinking on', withMode('toggle'), on, 0.6],
+    ['a toggle model with thinking off', withMode('toggle'), off, 0.7],
+    ['an always model with thinking off', withMode('always'), off, 0.6]
+  ])('gives the right set for %s', (_name, model, options, expected) => {
+    expect(answerSampling(model, options).temperature).toBe(expected)
+  })
+
+  it.each<[string, Known | undefined]>([
+    ['a model without sampling', { thinking: { mode: 'toggle', efforts: [] } }],
+    ['no model', undefined]
+  ])('gives nothing for %s', (_name, model) => {
+    expect(answerSampling(model, { thinking: true })).toEqual({})
   })
 })
