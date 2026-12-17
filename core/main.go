@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/api"
@@ -520,6 +521,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		Handler:     api.NewHandler(deps),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	closeSpareConns(srv)
 	local.Apply()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -540,6 +542,31 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// closeSpareConns makes srv's Shutdown close at once the connections that never sent a request. Shutdown would
+// otherwise wait 5 s on each before counting it idle, and clients open such spares (Go's transport, Chromium's
+// preconnect), so core's exit ran into shutdownGrace.
+func closeSpareConns(srv *http.Server) {
+	var mu sync.Mutex
+	fresh := map[net.Conn]struct{}{}
+	srv.ConnState = func(c net.Conn, s http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		if s == http.StateNew {
+			fresh[c] = struct{}{}
+		} else {
+			delete(fresh, c)
+		}
+	}
+	// Shutdown runs this after it closes the listeners, so no new connection joins the map afterwards.
+	srv.RegisterOnShutdown(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for c := range fresh {
+			_ = c.Close()
+		}
+	})
 }
 
 // isOrigin reports whether v is an origin as a browser sends it: a scheme and a host, an optional port, nothing else.
