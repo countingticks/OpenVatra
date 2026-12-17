@@ -531,3 +531,93 @@ describe('opening before core answered', () => {
     )
   })
 })
+
+describe('Hugging Face token', () => {
+  const label = 'Hugging Face token'
+  const hfWrites = (http: FakeCoreHttp): { method: string; path: string; body: unknown }[] =>
+    coreWrites(http).filter((write) => write.path === '/api/hf/token')
+
+  /** Types a token and presses Save, as a user with no token saved does. */
+  async function saveToken(http: FakeCoreHttp): Promise<void> {
+    fireEvent.change(await screen.findByLabelText(label), { target: { value: 'hf_x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(hfWrites(http).length).toBeGreaterThan(0))
+  }
+
+  it('saves a typed token, then shows it saved with Replace and Remove and no input', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    const input = await screen.findByLabelText(label)
+    const save = screen.getByRole('button', { name: 'Save' })
+
+    expect(save).toBeDisabled()
+    fireEvent.change(input, { target: { value: 'hf_x' } })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+
+    expect(await screen.findByText('Token saved')).toBeInTheDocument()
+    expect(hfWrites(coreHttp)).toEqual([{ method: 'PUT', path: '/api/hf/token', body: { token: 'hf_x' } }])
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+  })
+
+  it('saves on Enter in the input', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    const input = await screen.findByLabelText(label)
+
+    fireEvent.change(input, { target: { value: 'hf_x' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(await screen.findByText('Token saved')).toBeInTheDocument()
+    expect(hfWrites(coreHttp)).toEqual([{ method: 'PUT', path: '/api/hf/token', body: { token: 'hf_x' } }])
+  })
+
+  it('removes a saved token and brings the input back', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    await saveToken(coreHttp)
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+
+    expect(await screen.findByLabelText(label)).toBeInTheDocument()
+    expect(hfWrites(coreHttp).map((write) => write.method)).toEqual(['PUT', 'DELETE'])
+  })
+
+  it('shows the input with Cancel on Replace, and Cancel sends nothing', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    await saveToken(coreHttp)
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }))
+
+    expect(await screen.findByLabelText(label)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    expect(hfWrites(coreHttp)).toHaveLength(1)
+  })
+
+  it("shows core's message for a refused token and keeps the typed text", async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    coreHttp.respond('PUT', '/api/hf/token', () => ({
+      status: 400,
+      body: { error: 'invalid_key', message: 'The token must be 1 to 200 printable characters.' }
+    }))
+    const input = await screen.findByLabelText(label)
+    fireEvent.change(input, { target: { value: 'hf_x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The token must be 1 to 200 printable characters.'
+    )
+    expect(input).toHaveValue('hf_x')
+  })
+
+  it('says it could not save on any other failure', async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    coreHttp.respond('PUT', '/api/hf/token', () => ({ status: 500, body: { error: 'internal' } }))
+    const input = await screen.findByLabelText(label)
+    fireEvent.change(input, { target: { value: 'hf_x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save the token. Try again.")
+    expect(input).toHaveValue('hf_x')
+  })
+})
