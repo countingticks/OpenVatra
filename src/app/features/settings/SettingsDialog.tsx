@@ -155,12 +155,15 @@ export function SettingsDialog(): React.JSX.Element {
                 </DialogClose>
               </Hint>
             </div>
-            <div
-              // Keyed by the section, so a new one slides in as Get more models does; the header and the nav stay.
-              key={section.id}
-              className="flex animate-in flex-col px-6 pb-6 duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-right-3"
-            >
-              <Content />
+            {/* Clips the slide, so the body never scrolls sideways while a section comes in. */}
+            <div className="overflow-x-clip">
+              <div
+                // Keyed by the section, so a new one slides in as Get more models does; the header and the nav stay.
+                key={section.id}
+                className="flex animate-in flex-col px-6 pb-6 duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-right-3"
+              >
+                <Content />
+              </div>
             </div>
           </OverlayScroll>
         </section>
