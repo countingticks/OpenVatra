@@ -39,6 +39,13 @@ describe('a model’s page', () => {
       expect(screen.getByText('Failed to load')).toHaveAttribute('title', 'out of memory')
     })
 
+    it('says "Not enough memory" in the title for a model that ran out of memory', async () => {
+      const gpu = 'The GPU ran out of memory while loading. Try a smaller context or placement.'
+      await openModelPage({ ...qwen, state: 'error', error: gpu })
+
+      expect(screen.getByText('Not enough memory')).toHaveAttribute('title', gpu)
+    })
+
     it('gives Back the focus, and the row when it comes back', async () => {
       const { group } = await openModelPage(qwen)
       const back = screen.getByRole('button', { name: 'Back to Models' })

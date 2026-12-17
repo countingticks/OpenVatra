@@ -134,6 +134,16 @@ describe('the installed list', () => {
 
       expect(await screen.findByText('Failed to load')).toHaveAttribute('title', 'out of memory')
     })
+
+    it('says "Not enough memory" for a model that ran out of memory', async () => {
+      const gpu = 'The GPU ran out of memory while loading. Try a smaller context or placement.'
+      await openModels(chosen, {
+        coreState: ready,
+        models: [{ ...qwen, state: 'error', error: gpu }]
+      })
+
+      expect(await screen.findByText('Not enough memory')).toHaveAttribute('title', gpu)
+    })
   })
 
   describe('empty states', () => {

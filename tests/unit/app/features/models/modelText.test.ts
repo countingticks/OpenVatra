@@ -120,7 +120,11 @@ describe('shortContext', () => {
 describe('shortReason', () => {
   it.each([
     ['The model stopped unexpectedly.', 'Stopped'],
-    ['health check timed out after 2m0s', 'Timed out'],
+    ['The GPU ran out of memory while loading. Try a smaller context or placement.', 'Not enough memory'],
+    ['The PC ran out of memory while loading. Try a smaller context or placement.', 'Not enough memory'],
+    ['The model took too long to load.', 'Timed out'],
+    ['health check timed out after 2m0s', 'Failed to load'],
+    ['The server stopped while loading.', 'Failed to load'],
     ['process exited before it was ready', 'Failed to load']
   ])('reads %j as %s', (error, text) => {
     expect(shortReason(error)).toBe(text)

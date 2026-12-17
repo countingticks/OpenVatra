@@ -1,4 +1,4 @@
-import { formatSize } from './modelText'
+import { formatSize, shortReason } from './modelText'
 import type { ModelInfo } from '@app/core/types'
 
 /** What follows the name on a model's page: its size, and whether it is loaded: "4.7 GB · Loaded". */
@@ -12,7 +12,7 @@ export function ModelPageTitle({ model }: { model: ModelInfo }): React.JSX.Eleme
         <>
           {' · '}
           <span className="text-destructive" title={model.error ?? undefined}>
-            Failed to load
+            {shortReason(model.error ?? '')}
           </span>
         </>
       )}
