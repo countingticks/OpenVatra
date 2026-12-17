@@ -97,7 +97,7 @@ func newFixture(t *testing.T, gated bool, ids ...string) *fixture {
 	}
 	f.m = New(Config{
 		Downloader:    testDownloader(),
-		Sources:       []Source{CatalogSource(f.entries)},
+		Sources:       []Source{CatalogSource(func() []catalog.Entry { return f.entries })},
 		ModelsDir:     func() string { return f.dir },
 		DiskFree:      func(string) (uint64, error) { return 1 << 40, nil },
 		OnFinish:      func() { f.done.Add(1) },
@@ -176,6 +176,19 @@ func TestStartDownloadsAndFinishes(t *testing.T) {
 	if err := f.m.Start("a"); !errors.Is(err, ErrInstalled) {
 		t.Fatalf("second start = %v, want ErrInstalled", err)
 	}
+}
+
+// A catalog refresh can add a model while core runs: the source is read again on every look.
+func TestAnEntryAddedAfterNewCanBeStarted(t *testing.T) {
+	f := newFixture(t, false, "a")
+	if err := f.m.Start("b"); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("start before it was listed = %v, want ErrUnknown", err)
+	}
+	f.entries = append(f.entries, entry("b", f.srv.URL))
+	if err := f.m.Start("b"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitFor(t, "b", Done)
 }
 
 // Nothing makes the models folder beforehand: the default one does not exist until the first download.

@@ -409,7 +409,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return described, err
 	}
 	// A finished download changes what is on disk: tell every listener to re-read the models.
-	sources := []downloads.Source{downloads.CatalogSource(entries)}
+	sources := []downloads.Source{downloads.CatalogSource(cat.Entries)}
 	if cuda != nil { // a nil *Engine inside the interface would not read as nil
 		sources = append(sources, cuda)
 	}

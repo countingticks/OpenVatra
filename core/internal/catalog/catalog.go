@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/countingticks/openvatra/core/internal/hw"
 )
@@ -202,7 +203,9 @@ var (
 
 // Catalog answers for the live hardware report and models folder.
 type Catalog struct {
+	mu        sync.RWMutex // guards entries and version; never held while the disk is read
 	entries   []Entry
+	version   int
 	hardware  func() hw.Report
 	modelsDir func() string
 	diskFree  func(dir string) (uint64, error) // a seam for tests
@@ -210,7 +213,28 @@ type Catalog struct {
 
 // New returns a Catalog over entries. hardware and modelsDir are read on every call: both can change while core runs.
 func New(entries []Entry, hardware func() hw.Report, modelsDir func() string) *Catalog {
-	return &Catalog{entries: entries, hardware: hardware, modelsDir: modelsDir, diskFree: hw.DiskFree}
+	return &Catalog{entries: entries, version: BuiltinVersion, hardware: hardware, modelsDir: modelsDir, diskFree: hw.DiskFree}
+}
+
+// Entries is a copy of the list in use.
+func (c *Catalog) Entries() []Entry {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Clone(c.entries)
+}
+
+// Version is the list's version: BuiltinVersion until Replace.
+func (c *Catalog) Version() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.version
+}
+
+// Replace swaps in a newer list (a refresh). Callers that held an Entry keep their copy.
+func (c *Catalog) Replace(entries []Entry, version int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries, c.version = slices.Clone(entries), version
 }
 
 // View labels every entry. Disk space is read fresh each time; it changes as files come and go.
@@ -219,11 +243,12 @@ func (c *Catalog) View() View {
 	dir := c.modelsDir()
 	free, freeKnown := c.free(dir)
 
-	v := View{Entries: make([]Item, 0, len(c.entries))}
+	entries := c.Entries()
+	v := View{Entries: make([]Item, 0, len(entries))}
 	if freeKnown {
 		v.DiskFreeBytes = &free
 	}
-	for _, e := range c.entries {
+	for _, e := range entries {
 		it := Item{Entry: e, Fit: FitFor(e.NeedsGB, report)}
 		folder := "" // Join("", id) would be a path relative to core's working folder
 		if dir != "" {
@@ -267,8 +292,9 @@ func (c *Catalog) entryOf(path string) *Entry {
 		return nil
 	}
 	folder, base := filepath.Dir(path), filepath.Base(path)
-	for i := range c.entries {
-		e := &c.entries[i]
+	entries := c.Entries()
+	for i := range entries {
+		e := &entries[i]
 		if !strings.EqualFold(folder, filepath.Join(dir, e.ID)) {
 			continue
 		}
@@ -283,7 +309,7 @@ func (c *Catalog) entryOf(path string) *Entry {
 
 // Folder is where entry id's files go: <modelsDir>/<id>.
 func (c *Catalog) Folder(id string) (string, error) {
-	if !slices.ContainsFunc(c.entries, func(e Entry) bool { return e.ID == id }) {
+	if !slices.ContainsFunc(c.Entries(), func(e Entry) bool { return e.ID == id }) {
 		return "", ErrUnknown
 	}
 	dir := c.modelsDir()

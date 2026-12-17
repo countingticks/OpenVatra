@@ -84,14 +84,16 @@ type Source interface {
 	targets(modelsDir string) []target
 }
 
-type catalogSource []catalog.Entry
+type catalogSource func() []catalog.Entry
 
-// CatalogSource is the catalog's entries as targets (<modelsDir>/<id>).
-func CatalogSource(entries []catalog.Entry) Source { return catalogSource(entries) }
+// CatalogSource is the catalog's entries as targets (<modelsDir>/<id>). entries is read on every look, because a
+// catalog refresh can replace the list while core runs.
+func CatalogSource(entries func() []catalog.Entry) Source { return catalogSource(entries) }
 
 func (c catalogSource) targets(dir string) []target {
-	out := make([]target, 0, len(c))
-	for _, e := range c {
+	entries := c()
+	out := make([]target, 0, len(entries))
+	for _, e := range entries {
 		base := "https://huggingface.co"
 		if e.BaseURL != "" {
 			base = e.BaseURL
