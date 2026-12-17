@@ -148,15 +148,16 @@ type fixture struct {
 	step         time.Duration // when set, each call of the engine's clock moves it forward by this much
 	clockMu      sync.Mutex
 	ticks        time.Duration
-	profiles     *profile.Registry // the engine's profiles: noTitles unless a test wants titles
-	thinking     provider.Thinking // what the model reports about thinking; the zero value is none
-	instructions string            // the user's global instructions; read at each run's first answer
-	files        *fakeFiles        // the engine's Files; nil until a test sets one before newEngine
-	vision       bool              // whether the model reports it sees images, read at each call
-	blind        map[string]bool   // models that never see images, whatever vision says
-	search       *fakeSearch       // the engine's Searcher; nil until a test sets one before newEngine
-	logger       *slog.Logger      // the engine's logger; nil = discard
-	log          event.Log         // the engine's Log; nil = f.store.Log()
+	profiles     *profile.Registry      // the engine's profiles: noTitles unless a test wants titles
+	thinking     provider.Thinking      // what the model reports about thinking; the zero value is none
+	sampling     provider.ModelSampling // the model's default sampling; the zero value is none
+	instructions string                 // the user's global instructions; read at each run's first answer
+	files        *fakeFiles             // the engine's Files; nil until a test sets one before newEngine
+	vision       bool                   // whether the model reports it sees images, read at each call
+	blind        map[string]bool        // models that never see images, whatever vision says
+	search       *fakeSearch            // the engine's Searcher; nil until a test sets one before newEngine
+	logger       *slog.Logger           // the engine's logger; nil = discard
+	log          event.Log              // the engine's Log; nil = f.store.Log()
 
 	// deltaTimer is the engine's DeltaTimer; nil = the real one.
 	deltaTimer func(time.Duration, func()) func() bool
@@ -377,7 +378,7 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 			if err := f.modelErrs[id]; err != nil {
 				return provider.Model{}, err
 			}
-			return provider.Model{ID: id, Kind: provider.ModelChat, Context: f.size, Thinking: f.thinking,
+			return provider.Model{ID: id, Kind: provider.ModelChat, Context: f.size, Thinking: f.thinking, Sampling: f.sampling,
 				Vision: f.vision && !f.blind[id]}, nil
 		},
 		Sched:        f.sched,
@@ -3527,12 +3528,20 @@ func TestAnswerRequestsFollowTheChatsOptions(t *testing.T) {
 	opts := func(thinking bool, effort, preset string) event.ChatOptions {
 		return event.ChatOptions{Thinking: thinking, Effort: effort, Preset: preset}
 	}
-	for _, tc := range []struct {
+	type row struct {
 		name     string
 		thinking provider.Thinking
 		options  event.ChatOptions
 		want     provider.Request // only NoThinking, Effort, MaxOut and Sampling are compared
-	}{
+		defaults provider.ModelSampling
+	}
+	type old struct {
+		name     string
+		thinking provider.Thinking
+		options  event.ChatOptions
+		want     provider.Request
+	}
+	existing := []old{
 		{"toggle, thinking off, precise", toggle, opts(false, "medium", "precise"),
 			provider.Request{NoThinking: true, Sampling: provider.Sampling{Temperature: ptr(0.3)}}},
 		{"toggle with effort, thinking on", toggleEffort, opts(true, "high", "default"), provider.Request{Effort: "high"}},
@@ -3551,10 +3560,30 @@ func TestAnswerRequestsFollowTheChatsOptions(t *testing.T) {
 		{"custom without sampling answers as default", provider.Thinking{}, opts(true, "medium", "custom"), provider.Request{}},
 		{"precise ignores a stored sampling", provider.Thinking{}, withSampling(opts(true, "medium", "precise"),
 			&event.ChatSampling{TopP: ptr(0.5), MaxTokens: ptr(64)}), provider.Request{Sampling: provider.Sampling{Temperature: ptr(0.3)}}},
-	} {
+	}
+	rows := make([]row, 0, 24)
+	for _, o := range existing {
+		rows = append(rows, row{name: o.name, thinking: o.thinking, options: o.options, want: o.want})
+	}
+	four := func(temp float64, topP float64) provider.Sampling {
+		return provider.Sampling{Temperature: ptr(temp), TopK: ptr(20), TopP: ptr(topP), MinP: ptr(0.0)}
+	}
+	qwen3 := provider.ModelSampling{Thinking: four(0.6, 0.95), NoThinking: four(0.7, 0.8)}
+	rows = append(rows,
+		row{"defaults: toggle model thinking on", toggle, opts(true, "medium", "default"), provider.Request{Sampling: four(0.6, 0.95)}, qwen3},
+		row{"defaults: toggle model thinking off", toggle, opts(false, "medium", "default"), provider.Request{NoThinking: true, Sampling: four(0.7, 0.8)}, qwen3},
+		row{"defaults: a model with no thinking", provider.Thinking{}, opts(true, "medium", "default"), provider.Request{Sampling: four(0.7, 0.8)}, qwen3},
+		row{"defaults: always model, the chat's thinking off", always, opts(false, "low", "default"), provider.Request{Effort: "low", Sampling: four(0.6, 0.95)}, qwen3},
+		row{"defaults: precise", toggle, opts(true, "medium", "precise"), provider.Request{Sampling: four(0.3, 0.95)}, qwen3},
+		row{"defaults: creative, thinking off", toggle, opts(false, "medium", "creative"), provider.Request{NoThinking: true, Sampling: four(1.0, 0.95)}, qwen3},
+		row{"defaults: custom temperature and max tokens", toggle, withSampling(opts(true, "medium", "custom"), &event.ChatSampling{Temperature: ptr(0.4), MaxTokens: ptr(512)}),
+			provider.Request{MaxOut: 512, Sampling: four(0.4, 0.95)}, qwen3},
+		row{"defaults: custom without sampling", toggle, opts(true, "medium", "custom"), provider.Request{Sampling: four(0.6, 0.95)}, qwen3},
+	)
+	for _, tc := range rows {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, answer("a"))
-			f.thinking = tc.thinking
+			f.thinking, f.sampling = tc.thinking, tc.defaults
 			o := tc.options
 			ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &o})
 			f.finished(ref.RunID)
