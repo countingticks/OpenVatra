@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ChatOptions } from '@app/core/generated'
+import type { ChatOptions, ModelSampling, Thinking } from '@app/core/generated'
+import type { ModelInfo } from '@app/core/types'
 import { CustomStyleDialog } from '@app/features/chat/CustomStyleDialog'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
@@ -13,16 +14,40 @@ function Harness({ chatId }: { chatId: string | undefined }): React.JSX.Element 
   return (
     <>
       <button onClick={() => setOpen(true)}>Reopen</button>
-      <CustomStyleDialog chatId={chatId} open={open} onOpenChange={setOpen} />
+      <CustomStyleDialog chatId={chatId} model="m" open={open} onOpenChange={setOpen} />
     </>
   )
 }
 
+const model = (thinking?: Thinking, sampling?: ModelSampling): ModelInfo => ({
+  id: 'm',
+  state: 'stopped',
+  busy: false,
+  sizeBytes: 1024 ** 3,
+  kind: 'chat',
+  context: null,
+  maxContext: null,
+  moe: false,
+  name: 'm',
+  quant: null,
+  tags: [],
+  memory: null,
+  thinking,
+  sampling
+})
+
+const toggle: Thinking = { mode: 'toggle', efforts: [] }
+const qwen: ModelSampling = {
+  thinking: { temperature: 0.6, topK: 20, topP: 0.95, minP: 0 },
+  noThinking: { temperature: 0.7 }
+}
+
 function show(
   options: ChatOptions = defaults,
-  chatId: string | null = 'c1'
+  chatId: string | null = 'c1',
+  models: ModelInfo[] = [model()]
 ): ReturnType<typeof renderWithStore> {
-  const rendered = renderWithStore(<Harness chatId={chatId ?? undefined} />)
+  const rendered = renderWithStore(<Harness chatId={chatId ?? undefined} />, {}, { models })
   rendered.coreHttp.answer('/api/chats/c1', {
     seq: 0,
     chat: { id: 'c1', title: 'Hello', titleSource: 'auto', model: 'm', updatedAt: 0, options }
@@ -127,6 +152,42 @@ describe('CustomStyleDialog', () => {
     expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.80, default')
     click('Save')
     await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
+  })
+
+  it("starts every slider from the model's defaults, with nothing to reset", async () => {
+    show(defaults, 'c1', [model(toggle, qwen)])
+    const box = await dialog()
+
+    await waitFor(() => expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.60, default'))
+    for (const text of ['0.60', '20', '0.95', '0.00', '1.00']) {
+      expect(await within(box).findByText(text)).toBeInTheDocument()
+    }
+    for (const reset of within(box).getAllByRole('button', { name: /^Reset (?!all)/ })) {
+      expect(reset).toBeDisabled()
+    }
+  })
+
+  it("is unset again when moved back to the model's temperature, and saves no temperature", async () => {
+    const { coreHttp } = show(defaults, 'c1', [model(toggle, qwen)])
+    await dialog()
+    await waitFor(() => expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.60, default'))
+    const reset = screen.getByRole('button', { name: 'Reset Temperature' })
+
+    fireEvent.change(slider('Temperature'), { target: { value: '0.7' } })
+    expect(reset).toBeEnabled()
+    fireEvent.change(slider('Temperature'), { target: { value: '0.6' } })
+
+    expect(reset).toBeDisabled()
+    click('Save')
+    await waitFor(() => expect(patches(coreHttp)).toEqual([{ options: { ...defaults, preset: 'custom' } }]))
+  })
+
+  it("starts from the model's NoThinking set when the chat has Thinking off", async () => {
+    show({ ...defaults, thinking: false }, 'c1', [model(toggle, qwen)])
+    await dialog()
+
+    await waitFor(() => expect(slider('Temperature')).toHaveAttribute('aria-valuetext', '0.70, default'))
+    expect(await screen.findByText('0.70')).toBeInTheDocument()
   })
 
   it('keeps the focus in the row after its Reset', async () => {

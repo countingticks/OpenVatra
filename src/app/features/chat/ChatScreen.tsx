@@ -471,7 +471,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
             )}
           </div>
         </OverlayScroll>
-        <CustomStyleDialog chatId={chatId} open={customOpen} onOpenChange={setCustomOpen} />
+        <CustomStyleDialog chatId={chatId} model={model} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
         <div ref={dock} className="px-7 pb-4">
           <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
