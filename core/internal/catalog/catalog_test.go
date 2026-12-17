@@ -280,6 +280,29 @@ func TestOwner(t *testing.T) {
 	}
 }
 
+func TestReplace(t *testing.T) {
+	dir := t.TempDir()
+	c := testCatalog(dir, 100*gib, nil)
+	if c.Version() != BuiltinVersion {
+		t.Fatalf("version %d before Replace, want %d", c.Version(), BuiltinVersion)
+	}
+	c.Replace([]Entry{{ID: "three", Name: "Three", Tags: []string{"code"}, NeedsGB: 2, Files: []File{{Name: "c.gguf", SizeBytes: 1}}}}, 2)
+
+	v := c.View()
+	if len(v.Entries) != 1 || v.Entries[0].ID != "three" {
+		t.Fatalf("view lists %+v, want only three", v.Entries)
+	}
+	if c.Version() != 2 {
+		t.Fatalf("version %d, want 2", c.Version())
+	}
+	if _, err := c.Folder("one"); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("Folder of the old id: err = %v", err)
+	}
+	if name, _, ok := c.Owner(filepath.Join(dir, "three", "c.gguf")); !ok || name != "Three" {
+		t.Fatalf("Owner of the new entry's file = %q %v", name, ok)
+	}
+}
+
 func TestEntryOf(t *testing.T) {
 	dir := t.TempDir()
 	c := testCatalog(dir, 0, nil)

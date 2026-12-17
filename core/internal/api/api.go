@@ -53,6 +53,9 @@ type Deps struct {
 	Search      Search          // nil only in tests that do not call the search routes
 	Sched       sched.Scheduler // the /v1 chat route takes a lease from it; nil = no lease
 	Logger      *slog.Logger    // nil = discard
+
+	// CatalogRefresh checks for a newer list of suggested models; nil only in tests that do not call the route.
+	CatalogRefresh CatalogRefresh
 }
 
 // APILevel is the contract's major version; it changes only when a change breaks existing clients.
@@ -97,7 +100,7 @@ func routes(d Deps, t *tokens) []Route {
 		"Core's OpenAPI document", openapiHandler(d)))
 	routes = append(routes, modelRoutes(d)...)
 	routes = append(routes, hardwareRoutes(d.Hardware)...)
-	routes = append(routes, catalogRoutes(d.Catalog, d.Removal)...)
+	routes = append(routes, catalogRoutes(d.Catalog, d.Removal, d.CatalogRefresh)...)
 	routes = append(routes, downloadRoutes(d.Downloads, d.HF)...)
 	routes = append(routes, engineRoutes(d.Engines)...)
 	routes = append(routes, configRoutes(d.Config)...)

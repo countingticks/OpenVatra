@@ -454,6 +454,13 @@ type ChatContext struct {
 
 func (ChatContext) EventType() Type { return Type{Name: "chat.context", V: 1, Class: Retained} }
 
+// CatalogUpdated is a refresh that replaced the list of suggested models: the UI reads GET /api/catalog again.
+type CatalogUpdated struct {
+	Version int `json:"version"`
+}
+
+func (CatalogUpdated) EventType() Type { return Type{Name: "catalog.updated", V: 1, Class: Ephemeral} }
+
 // Types lists every payload type. A new type is added here and to api's eventDocs (a test checks both).
 var Types = []Payload{
 	ConfigChanged{}, ModelState{}, DownloadProgress{},
@@ -463,5 +470,5 @@ var Types = []Payload{
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
 	CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
 	SearchCompleted{}, SearchFailed{}, SearchProgress{},
-	SchedState{},
+	SchedState{}, CatalogUpdated{},
 }
