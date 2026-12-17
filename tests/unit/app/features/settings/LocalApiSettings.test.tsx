@@ -78,7 +78,7 @@ describe('LocalApiSettings', () => {
     expect(await screen.findByRole('textbox', { name: 'API key' })).toHaveValue(key)
     expect(platform.apiKey).toHaveBeenCalledWith('show')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide key' }))
 
     expect(screen.queryByRole('textbox', { name: 'API key' })).not.toBeInTheDocument()
   })
