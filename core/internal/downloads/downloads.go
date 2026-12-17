@@ -14,6 +14,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/catalog"
 	"github.com/countingticks/openvatra/core/internal/download"
+	"github.com/countingticks/openvatra/core/internal/hf"
 	"github.com/countingticks/openvatra/core/internal/hw"
 )
 
@@ -73,6 +74,9 @@ type Config struct {
 	// Picks are the Hugging Face downloads, listed after Sources; nil = no writable database: StartPick answers
 	// ErrNoPicks.
 	Picks *Picks
+	// HFToken is the user's Hugging Face token, read for every file; nil = none. The downloader sends it to Hugging
+	// Face hosts only.
+	HFToken func() string
 }
 
 // Source yields queue targets for the models folder of the moment ("" = none set).
@@ -434,6 +438,9 @@ func (m *Manager) run(id string) {
 		j.state, j.speed, j.err = Paused, 0, "No connection"
 	case errors.Is(err, download.ErrDamaged):
 		j.state, j.speed, j.err = Failed, 0, "The download was damaged, try again"
+	case errors.Is(err, download.ErrDenied) && id != EngineID:
+		// Hugging Face refuses a gated file without an accepted licence and a token it takes.
+		j.state, j.speed, j.err = Failed, 0, hf.ErrGated.Error()
 	default:
 		j.state, j.speed, j.err = Failed, 0, "The download failed"
 	}
@@ -464,6 +471,9 @@ func (m *Manager) fetchAll(ctx context.Context, j *job, t target) error {
 		}
 		last := i == len(t.files)-1
 		req := download.Request{URL: t.url(f), Dest: dest, Size: f.SizeBytes, SHA256: f.SHA256, AllowHost: t.allowHost}
+		if m.cfg.HFToken != nil {
+			req.Token = m.cfg.HFToken()
+		}
 		err := m.cfg.Downloader.Fetch(ctx, req, func(p download.Progress) {
 			m.progress(j, before+p.Done, last && p.Done == p.Total)
 		})

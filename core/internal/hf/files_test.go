@@ -259,27 +259,112 @@ func TestFilesDiskFree(t *testing.T) {
 func TestFilesRepoErrors(t *testing.T) {
 	info := func(old, new string) http.HandlerFunc { return serveBody(strings.Replace(testRepoInfo, old, new, 1)) }
 	cases := []struct {
-		name string
-		info http.HandlerFunc
-		want error
+		name  string
+		token string
+		info  http.HandlerFunc
+		want  error
 	}{
-		{"401", serveStatus(http.StatusUnauthorized), ErrRepoNotFound},
-		{"404", serveStatus(http.StatusNotFound), ErrRepoNotFound},
-		{"private", info(`"private":false`, `"private":true`), ErrRepoNotFound},
-		{"gated auto", info(`"gated":false`, `"gated":"auto"`), ErrGated},
-		{"short sha", info(testSHA, testSHA[:12]), ErrBadAnswer},
-		{"503", serveStatus(http.StatusServiceUnavailable), ErrUnreachable},
-		{"400", serveStatus(http.StatusBadRequest), ErrBadAnswer},
+		{"401", "", serveStatus(http.StatusUnauthorized), ErrRepoNotFound},
+		{"403", "", serveStatus(http.StatusForbidden), ErrBadAnswer},
+		{"404", "", serveStatus(http.StatusNotFound), ErrRepoNotFound},
+		{"private", "", info(`"private":false`, `"private":true`), ErrRepoNotFound},
+		{"gated auto", "", info(`"gated":false`, `"gated":"auto"`), ErrGated},
+		{"short sha", "", info(testSHA, testSHA[:12]), ErrBadAnswer},
+		{"503", "", serveStatus(http.StatusServiceUnavailable), ErrUnreachable},
+		{"400", "", serveStatus(http.StatusBadRequest), ErrBadAnswer},
+		{"401 with a token", "t0k", serveStatus(http.StatusUnauthorized), ErrTokenRefused},
+		{"403 with a token", "t0k", serveStatus(http.StatusForbidden), ErrGated},
+		{"404 with a token", "t0k", serveStatus(http.StatusNotFound), ErrRepoNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			routes := fakeRepo(gguf("m-Q4_0.gguf", 10))
 			routes["/api/models/o/m"] = tc.info
-			_, err := newFakeHF(t, routes).filesClient(t, "").Files(context.Background(), "o", "m")
+			_, err := newFakeHF(t, routes).tokenClient(t, "", tc.token).Files(context.Background(), "o", "m")
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestFilesGatedRepoListsWithAToken(t *testing.T) {
+	routes := fakeRepo(gguf("m-Q4_0.gguf", 10))
+	routes["/api/models/o/m"] = serveBody(strings.Replace(testRepoInfo, `"gated":false`, `"gated":"manual"`, 1))
+	l, err := newFakeHF(t, routes).tokenClient(t, "", "t0k").Files(context.Background(), "o", "m")
+	if err != nil || !l.Gated || !slices.Equal(quants(l), []string{"Q4_0"}) {
+		t.Fatalf("listing = %+v, %v; want gated with Q4_0", l, err)
+	}
+}
+
+func TestFilesSendTheTokenOnlyWhenSaved(t *testing.T) {
+	for _, token := range []string{"t0k", ""} {
+		f := newFakeHF(t, fakeRepo(gguf("m-Q4_0.gguf", 10)))
+		if _, err := f.tokenClient(t, "", token).Files(context.Background(), "o", "m"); err != nil {
+			t.Fatal(err)
+		}
+		reqs := f.requests()
+		if len(reqs) != 2 {
+			t.Fatalf("token %q: %d requests, want the info and the tree", token, len(reqs))
+		}
+		want := ""
+		if token != "" {
+			want = "Bearer " + token
+		}
+		for _, r := range reqs {
+			if got := r.Header.Get("Authorization"); got != want {
+				t.Errorf("token %q: %s carried Authorization %q, want %q", token, r.URL.Path, got, want)
+			}
+		}
+	}
+}
+
+func TestFilesCachedGatedRepoNeedsATokenNow(t *testing.T) {
+	routes := fakeRepo(gguf("m-Q4_0.gguf", 10))
+	routes["/api/models/o/m"] = serveBody(strings.Replace(testRepoInfo, `"gated":false`, `"gated":"auto"`, 1))
+	f := newFakeHF(t, routes)
+	token := "t0k"
+	c := f.client(t, Config{Hardware: testPC, Token: func() string { return token }})
+	if _, err := c.Files(context.Background(), "o", "m"); err != nil {
+		t.Fatal(err)
+	}
+	token = ""
+	if _, err := c.Files(context.Background(), "o", "m"); !errors.Is(err, ErrGated) {
+		t.Fatalf("cached, no token: err = %v, want ErrGated", err)
+	}
+	if n := len(f.requests()); n != 2 {
+		t.Fatalf("%d requests, want the second answer from the cache", n)
+	}
+}
+
+func TestFilesTokenFollowsARedirectOnlyToTheSameServer(t *testing.T) {
+	other := newFakeHF(t, map[string]http.HandlerFunc{"/api/models/o/m": serveBody(testRepoInfo)})
+	routes := fakeRepo(gguf("m-Q4_0.gguf", 10))
+	routes["/api/models/o/m"] = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.srv.URL+"/api/models/o/m", http.StatusFound)
+	}
+	if _, err := newFakeHF(t, routes).tokenClient(t, "", "t0k").Files(context.Background(), "o", "m"); err == nil {
+		t.Fatal("a redirect to another host was followed")
+	}
+	for _, r := range other.requests() {
+		if r.Header.Get("Authorization") != "" {
+			t.Fatal("the token went to another host")
+		}
+	}
+
+	routes = fakeRepo(gguf("m-Q4_0.gguf", 10))
+	routes["/api/models/o/m"] = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/moved", http.StatusFound)
+	}
+	routes["/moved"] = serveBody(testRepoInfo)
+	f := newFakeHF(t, routes)
+	if _, err := f.tokenClient(t, "", "t0k").Files(context.Background(), "o", "m"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range f.requests() {
+		if r.Header.Get("Authorization") != "Bearer t0k" {
+			t.Errorf("%s carried Authorization %q, want the token", r.URL.Path, r.Header.Get("Authorization"))
+		}
 	}
 }
 

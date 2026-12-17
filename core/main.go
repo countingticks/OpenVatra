@@ -385,8 +385,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 		dler.AllowHost = func(h string) bool { return download.HuggingFaceHost(h) || h == "127.0.0.1" || h == "localhost" }
 		logger.Warn("using a local Hugging Face", "base", *hfBase)
 	}
+	tokens := hf.NewTokens(*dataDir, logger)
 	hfClient, err := hf.New(hf.Config{BaseURL: *hfBase, Version: version, Hardware: hardware.Get,
-		ModelsDir: func() string { return resolve().ModelsDir }, Logger: logger})
+		ModelsDir: func() string { return resolve().ModelsDir }, Logger: logger, Token: tokens.Get})
 	if err != nil {
 		return fmt.Errorf("--hf-base: %w", err)
 	}
@@ -432,6 +433,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		OnFinish:      lc.Notify,
 		OnEngineReady: onEngineReady,
 		Picks:         picks,
+		HFToken:       tokens.Get,
 	})
 	defer dl.Close()
 	if cuda != nil {
@@ -494,7 +496,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	srv := &http.Server{
 		Handler: api.NewHandler(api.Deps{
 			Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
-			Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient,
+			Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
 			Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
 			Logger: logger,
 		}),

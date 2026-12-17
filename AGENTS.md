@@ -130,6 +130,8 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   it elsewhere or log its contents.
 - Secrets core stores (search keys) are DPAPI-encrypted for the current user in `data/secrets/`, never logged or
   returned by the API.
+- Hugging Face requests may carry the user's token (DPAPI-encrypted in `data/secrets/hf.token`), to Hugging Face
+  hosts only; never logged or returned by the API.
 - Never commit secrets, tokens, keys, `.env` files or model files.
 
 ## Git workflow

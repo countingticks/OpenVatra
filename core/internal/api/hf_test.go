@@ -42,6 +42,56 @@ func (s *stubHF) Files(_ context.Context, owner, name string) (hf.Listing, error
 	return s.listing, s.err
 }
 
+// stubToken stands in for *hf.Tokens and records what the routes asked.
+type stubToken struct {
+	saved   bool
+	set     string
+	setErr  error
+	deleted bool
+}
+
+func (s *stubToken) Saved() bool { return s.saved }
+
+func (s *stubToken) Set(token string) error {
+	s.set = token
+	return s.setErr
+}
+
+func (s *stubToken) Delete() error {
+	s.deleted = true
+	return nil
+}
+
+func TestHFTokenRoutes(t *testing.T) {
+	tok := &stubToken{}
+	h := testHandler(t, Deps{HFToken: tok})
+	if rec := callHandler(h, http.MethodGet, "/api/hf", ""); rec.Code != http.StatusOK ||
+		strings.TrimSpace(rec.Body.String()) != `{"token":"none"}` {
+		t.Fatalf("GET with none = %d %s", rec.Code, rec.Body)
+	}
+	tok.saved = true
+	if rec := callHandler(h, http.MethodGet, "/api/hf", ""); rec.Code != http.StatusOK ||
+		strings.TrimSpace(rec.Body.String()) != `{"token":"saved"}` {
+		t.Fatalf("GET with one saved = %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := callHandler(h, http.MethodPut, "/api/hf/token", `{"token":"hf_abc"}`); rec.Code != http.StatusNoContent ||
+		tok.set != "hf_abc" {
+		t.Fatalf("PUT = %d %s, Set got %q", rec.Code, rec.Body, tok.set)
+	}
+	tok.setErr = hf.ErrBadToken
+	rec := callHandler(h, http.MethodPut, "/api/hf/token", `{"token":"a b"}`)
+	var body ErrorBody
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusBadRequest || body.Error != "invalid_key" || strings.Contains(rec.Body.String(), "a b") {
+		t.Fatalf("PUT a bad token = %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := callHandler(h, http.MethodDelete, "/api/hf/token", ""); rec.Code != http.StatusNoContent || !tok.deleted {
+		t.Fatalf("DELETE = %d %s, deleted = %v", rec.Code, rec.Body, tok.deleted)
+	}
+}
+
 func getHF(t *testing.T, stub *stubHF, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)

@@ -68,6 +68,8 @@ func reason(err error) string {
 		return "not found"
 	case errors.Is(err, ErrGated):
 		return "gated"
+	case errors.Is(err, ErrTokenRefused):
+		return "token refused"
 	case errors.Is(err, ErrRateLimited):
 		return "rate limited"
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):

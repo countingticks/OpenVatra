@@ -152,6 +152,35 @@ func TestCheckRedirects(t *testing.T) {
 	})
 }
 
+func TestCheckWithAToken(t *testing.T) {
+	f := newFakeHF(t, map[string]http.HandlerFunc{checkPath: servePartial(ggufBytes(49, 1, allBlocks(49)...))})
+	if _, err := f.tokenClient(t, "", "t0k").Check(context.Background(), "o/m", testSHA, checkFileRef); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.requests()[0].Header.Get("Authorization"); got != "Bearer t0k" {
+		t.Fatalf("Authorization = %q, want the token", got)
+	}
+
+	cases := []struct {
+		name   string
+		token  string
+		status int
+		want   error
+	}{
+		{"403 with a token", "t0k", http.StatusForbidden, ErrGated},
+		{"401 with a token", "t0k", http.StatusUnauthorized, ErrTokenRefused},
+		{"401 without a token", "", http.StatusUnauthorized, ErrGated},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeHF(t, map[string]http.HandlerFunc{checkPath: serveStatus(tc.status)})
+			if _, err := f.tokenClient(t, "", tc.token).Check(context.Background(), "o/m", testSHA, checkFileRef); !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCheckIsCachedOnlyWhenItSucceeds(t *testing.T) {
 	t.Run("a second call makes no request", func(t *testing.T) {
 		f := newFakeHF(t, map[string]http.HandlerFunc{checkPath: servePartial(ggufBytes(49, 1, 48))})

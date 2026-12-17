@@ -23,6 +23,7 @@ type Repo struct {
 	UpdatedAt time.Time `json:"updatedAt"` // Hugging Face's lastModified
 	Tags      []string  `json:"tags"`      // ours: Code, MoE, Embeddings; never null
 	Quants    int       `json:"quants"`    // usable quant groups, as Files would list them by name (decision 23); ≥ 1
+	Gated     bool      `json:"gated"`     // Hugging Face says the repo is gated
 }
 
 // SearchPage is one page of a search.
@@ -46,6 +47,7 @@ type hfModel struct {
 	Siblings     []struct {
 		RFilename string `json:"rfilename"`
 	} `json:"siblings"`
+	Gated json.RawMessage `json:"gated"` // false, or "auto" / "manual"
 }
 
 const (
@@ -158,10 +160,10 @@ func (c *Client) extendSearch(ctx context.Context, q, sort string, e searchEntry
 				"sort":      {sortKeys[sort]},
 				"direction": {"-1"},
 				"limit":     {searchLimit},
-				"expand[]":  {"downloads", "likes", "lastModified", "tags", "pipeline_tag", "siblings"},
+				"expand[]":  {"downloads", "likes", "lastModified", "tags", "pipeline_tag", "siblings", "gated"},
 			})
 		}
-		body, header, err := c.fetch(ctx, u)
+		body, header, err := c.fetch(ctx, u, false)
 		if err != nil {
 			return e, read, err
 		}
@@ -209,7 +211,14 @@ func searchHit(m hfModel, seen map[string]bool) (Repo, bool) {
 		UpdatedAt: m.LastModified,
 		Tags:      tagsFor(name, m.Tags, m.PipelineTag, projector),
 		Quants:    quants,
+		Gated:     isString(m.Gated),
 	}, true
+}
+
+// isString reports whether raw is a JSON string: Hugging Face's gated is "auto" or "manual" for a gated repo.
+func isString(raw json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(raw, &s) == nil
 }
 
 // scanNames is what Files would list from these repo paths, judged by name alone: the number of quant groups,

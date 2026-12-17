@@ -29,6 +29,7 @@ type Listing struct {
 	Tags          []string `json:"tags"`          // Repo's tags, plus Vision when a group has a projector; never null
 	Groups        []Group  `json:"groups"`        // never null
 	DiskFreeBytes *uint64  `json:"diskFreeBytes"` // null when no models folder is set or the drive is unreadable
+	Gated         bool     `json:"gated"`         // the repo is gated: its files need an accepted licence and a token
 }
 
 // Group is one quant of a model: its parts and the projector, if the repo has one.
@@ -51,7 +52,8 @@ type GroupFile struct {
 
 var (
 	ErrRepoNotFound = errors.New("there is no such model on Hugging Face")
-	ErrGated        = errors.New("This model needs a Hugging Face account")
+	ErrGated        = errors.New("Accept the licence on Hugging Face, then add your token in Settings.")
+	ErrTokenRefused = errors.New("Hugging Face didn't accept your token. Replace or remove it in Settings.")
 )
 
 const (
@@ -78,6 +80,9 @@ type repoInfo struct {
 	PipelineTag string          `json:"pipeline_tag"`
 }
 
+// gated is anything but an explicit false, so an answer that leaves gated out never skips the token.
+func (i repoInfo) gated() bool { return string(i.Gated) != "false" }
+
 // treeEntry is one entry of GET /api/models/<repo>/tree/<sha>.
 type treeEntry struct {
 	Type string `json:"type"`
@@ -95,7 +100,8 @@ type repoAnswer struct {
 }
 
 // Files lists owner/name's GGUF groups.
-// Hugging Face's answer is cached for ten minutes; fit, installed and disk space are worked out on every call.
+// Hugging Face's answer is cached for ten minutes; fit, installed and disk space are worked out on every call. A
+// gated repo's cached answer, read while a token was saved, is ErrGated once none is.
 func (c *Client) Files(ctx context.Context, owner, name string) (Listing, error) {
 	start := time.Now()
 	repo := owner + "/" + name
@@ -105,7 +111,12 @@ func (c *Client) Files(ctx context.Context, owner, name string) (Listing, error)
 	}
 	key := "files:" + strings.ToLower(repo)
 	if v, ok := c.cache.get(key); ok {
-		return c.listing(owner, name, v.(repoAnswer)), nil
+		answer := v.(repoAnswer)
+		if answer.info.gated() && c.token() == "" {
+			c.log.Warn("hf files failed", "repo", repo, "reason", reason(ErrGated))
+			return Listing{}, ErrGated
+		}
+		return c.listing(owner, name, answer), nil
 	}
 	answer, err := c.askRepo(ctx, owner, name)
 	if err != nil {
@@ -127,11 +138,16 @@ func Folder(modelsDir, repo, quant string) string {
 	return filepath.Join(modelsDir, "hf", owner, name, quant)
 }
 
-// askRepo reads the repo's info, then its file tree at the revision the info names.
+// askRepo reads the repo's info, then its file tree at the revision the info names. Both go with the user's token;
+// a gated repo with no token saved stops before its tree.
 func (c *Client) askRepo(ctx context.Context, owner, name string) (repoAnswer, error) {
 	repoPath := "/api/models/" + owner + "/" + name
-	body, _, err := c.fetch(ctx, c.endpoint(repoPath, nil))
+	withToken := c.token() != ""
+	body, _, err := c.fetch(ctx, c.endpoint(repoPath, nil), true)
 	if err != nil {
+		if withToken {
+			err = tokenStatus(err)
+		}
 		var se *statusError
 		if errors.As(err, &se) && (se.code == http.StatusUnauthorized || se.code == http.StatusNotFound) {
 			return repoAnswer{}, ErrRepoNotFound
@@ -145,7 +161,7 @@ func (c *Client) askRepo(ctx context.Context, owner, name string) (repoAnswer, e
 	switch {
 	case info.Private:
 		return repoAnswer{}, ErrRepoNotFound
-	case string(info.Gated) != "false":
+	case info.gated() && !withToken:
 		return repoAnswer{}, ErrGated
 	case !commitRe.MatchString(info.SHA):
 		return repoAnswer{}, ErrBadAnswer
@@ -157,8 +173,11 @@ func (c *Client) askRepo(ctx context.Context, owner, name string) (repoAnswer, e
 		if page > maxPages {
 			return repoAnswer{}, ErrBadAnswer
 		}
-		body, header, err := c.fetch(ctx, next)
+		body, header, err := c.fetch(ctx, next, true)
 		if err != nil {
+			if withToken {
+				err = tokenStatus(err)
+			}
 			return repoAnswer{}, err
 		}
 		var entries []treeEntry
@@ -171,6 +190,21 @@ func (c *Client) askRepo(ctx context.Context, owner, name string) (repoAnswer, e
 		}
 	}
 	return repoAnswer{info: info, tree: tree}, nil
+}
+
+// tokenStatus reads an answer to a request that carried the token: 401 is Hugging Face refusing the token, 403 a
+// licence not accepted. Any other error is returned as it is.
+func tokenStatus(err error) error {
+	var se *statusError
+	if errors.As(err, &se) {
+		switch se.code {
+		case http.StatusUnauthorized:
+			return ErrTokenRefused
+		case http.StatusForbidden:
+			return ErrGated
+		}
+	}
+	return err
 }
 
 // nextPage is the Link header's rel="next" target, resolved against the page it came with; nil when there is
@@ -320,6 +354,7 @@ func (c *Client) listing(owner, name string, a repoAnswer) Listing {
 		Revision: a.info.SHA,
 		Tags:     tagsFor(name, a.info.Tags, a.info.PipelineTag, hasProjector && len(groups) > 0),
 		Groups:   groups,
+		Gated:    a.info.gated(),
 	}
 	if free, ok := hw.FreeNear(dir, c.diskFree); ok {
 		l.DiskFreeBytes = &free

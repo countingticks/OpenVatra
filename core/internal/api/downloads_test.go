@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -107,6 +108,29 @@ func TestStartHFChecksASingleFileGroup(t *testing.T) {
 		}
 		if len(dl.calls) != 0 {
 			t.Fatalf("calls = %v, want none", dl.calls)
+		}
+	})
+	t.Run("a check refused for the licence or the token is the answer and nothing starts", func(t *testing.T) {
+		cases := []struct {
+			err    error
+			status int
+			code   string
+		}{
+			{hf.ErrGated, http.StatusForbidden, "hf_gated"},
+			{hf.ErrTokenRefused, http.StatusUnauthorized, "hf_token_refused"},
+		}
+		for _, tc := range cases {
+			dl, h := &stubDownloads{}, listedRepo()
+			h.checkErr = tc.err
+			rec := callDownloadsHF(t, dl, h, "POST", "/api/downloads", `{"hf":{"repo":"o/r","quant":"Q4_K_M"}}`)
+			var body ErrorBody
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if rec.Code != tc.status || body.Error != tc.code || body.Message != tc.err.Error() {
+				t.Fatalf("start = %d %s; want %d %s", rec.Code, rec.Body, tc.status, tc.code)
+			}
+			if len(dl.calls) != 0 {
+				t.Fatalf("%s: calls = %v, want none", tc.code, dl.calls)
+			}
 		}
 	})
 	t.Run("the model file is checked once, not the projector", func(t *testing.T) {

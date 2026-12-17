@@ -203,6 +203,10 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/hardware/refresh`, method: 'POST' }),
         invalidatesTags: ['hardware']
       }),
+      getHf: build.query<GetHfApiResponse, GetHfApiArg>({
+        query: () => ({ url: `/api/hf` }),
+        providesTags: ['hf']
+      }),
       listHfFiles: build.query<ListHfFilesApiResponse, ListHfFilesApiArg>({
         query: (queryArg) => ({
           url: `/api/hf/repos/${encodeURIComponent(String(queryArg.owner))}/${encodeURIComponent(String(queryArg.name))}/files`
@@ -219,6 +223,14 @@ const injectedRtkApi = api
           }
         }),
         providesTags: ['hf']
+      }),
+      deleteHfToken: build.mutation<DeleteHfTokenApiResponse, DeleteHfTokenApiArg>({
+        query: () => ({ url: `/api/hf/token`, method: 'DELETE' }),
+        invalidatesTags: ['hf']
+      }),
+      setHfToken: build.mutation<SetHfTokenApiResponse, SetHfTokenApiArg>({
+        query: (queryArg) => ({ url: `/api/hf/token`, method: 'PUT', body: queryArg.hfTokenBody }),
+        invalidatesTags: ['hf']
       }),
       listModels: build.query<ListModelsApiResponse, ListModelsApiArg>({
         query: () => ({ url: `/api/models` }),
@@ -481,6 +493,8 @@ export type GetHardwareApiResponse = /** status 200 OK */ Report
 export type GetHardwareApiArg = void
 export type RefreshHardwareApiResponse = /** status 200 OK */ Report
 export type RefreshHardwareApiArg = void
+export type GetHfApiResponse = /** status 200 OK */ HfStatus
+export type GetHfApiArg = void
 export type ListHfFilesApiResponse = /** status 200 OK */ Listing
 export type ListHfFilesApiArg = {
   owner: string
@@ -491,6 +505,12 @@ export type SearchHfApiArg = {
   q?: string
   sort?: 'trending' | 'downloads' | 'newest'
   page?: number
+}
+export type DeleteHfTokenApiResponse = unknown
+export type DeleteHfTokenApiArg = void
+export type SetHfTokenApiResponse = unknown
+export type SetHfTokenApiArg = {
+  hfTokenBody: HfTokenBody
 }
 export type ListModelsApiResponse = /** status 200 OK */ StateBody
 export type ListModelsApiArg = void
@@ -1402,6 +1422,9 @@ export type Report = {
   gpu: Gpu | null
   ramBytes: number
 }
+export type HfStatus = {
+  token: 'none' | 'saved'
+}
 export type GroupFile = {
   name: string
   sha256: string
@@ -1416,6 +1439,7 @@ export type Group = {
 }
 export type Listing = {
   diskFreeBytes: number | null
+  gated: boolean
   groups: Group[]
   repo: string
   revision: string
@@ -1423,6 +1447,7 @@ export type Listing = {
 }
 export type Repo = {
   downloads: number
+  gated: boolean
   id: string
   likes: number
   name: string
@@ -1435,6 +1460,10 @@ export type HfSearchBody = {
   hasMore: boolean
   page: number
   repos: Repo[]
+}
+export type HfTokenBody = {
+  /** a Hugging Face access token; 1 to 200 printable characters once trimmed */
+  token: string
 }
 export type StartRun = {
   /** attachment ids from POST /api/attachments, at most 10 */
@@ -1504,8 +1533,11 @@ export const {
   useStreamEventsQuery,
   useGetHardwareQuery,
   useRefreshHardwareMutation,
+  useGetHfQuery,
   useListHfFilesQuery,
   useSearchHfQuery,
+  useDeleteHfTokenMutation,
+  useSetHfTokenMutation,
   useListModelsQuery,
   useRefreshModelsMutation,
   useGetModelFitQuery,
