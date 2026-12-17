@@ -103,6 +103,7 @@ describe('repoFacts', () => {
     likes: 2100,
     updatedAt: '2026-11-10T12:00:00Z',
     quants: 26,
+    gated: false,
     ...patch
   })
   const now = Date.parse('2026-11-24T12:00:00Z')

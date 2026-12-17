@@ -2398,6 +2398,9 @@
           "downloads": {
             "type": "integer"
           },
+          "gated": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2432,7 +2435,8 @@
           "likes",
           "updatedAt",
           "tags",
-          "quants"
+          "quants",
+          "gated"
         ],
         "type": "object"
       },

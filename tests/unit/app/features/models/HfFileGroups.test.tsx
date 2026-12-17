@@ -19,7 +19,8 @@ const repo: Repo = {
   downloads: 1000,
   likes: 10,
   updatedAt: '2026-11-10T12:00:00Z',
-  quants: 1
+  quants: 1,
+  gated: false
 }
 
 const group = (patch: Partial<Group> = {}): Group => ({

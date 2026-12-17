@@ -10,7 +10,8 @@ const repo = (n: number): Repo => ({
   downloads: 0,
   likes: 0,
   updatedAt: '2026-11-10T12:00:00Z',
-  quants: 1
+  quants: 1,
+  gated: false
 })
 const batch = (from: number, count: number, hasMore: boolean, page: number): HfSearchBody => ({
   repos: Array.from({ length: count }, (_, i) => repo(from + i)),

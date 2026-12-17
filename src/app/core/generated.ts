@@ -1447,6 +1447,7 @@ export type Listing = {
 }
 export type Repo = {
   downloads: number
+  gated: boolean
   id: string
   likes: number
   name: string
