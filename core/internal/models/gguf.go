@@ -138,6 +138,7 @@ type header struct {
 	pooling      map[string]int64 // "<arch>.pooling_type" -> value; the architecture key may come after it
 	ints         map[string]int64 // shape keys by full key; head_count_kv holds the largest of an array
 	thinking     Thinking         // derived from tokenizer.chat_template; the text itself is not kept
+	sampling     fileSampling     // general.sampling.* keys
 
 	// The tensor table. A table that fails to read leaves tableOK false and the keys intact.
 	tableOK   bool
@@ -455,6 +456,10 @@ func parseHeader(r io.Reader, requireArch bool) (header, error) {
 				return h, err
 			}
 			h.thinking = thinkingOf(tpl)
+		case samplingKey(key):
+			if err := g.readSampling(key, t, &h.sampling); err != nil {
+				return h, err
+			}
 		case strings.HasSuffix(key, ".pooling_type"):
 			v, ok, err := g.readInt(t)
 			if err != nil {
@@ -754,6 +759,7 @@ type fileInfo struct {
 	blockCount int
 	nextn      int
 	thinking   Thinking
+	sampling   ModelSampling
 }
 
 // classify reads one file's header and returns its kind and shape, or KindUnreadable with the reason.
@@ -772,7 +778,7 @@ func classify(path string, size int64, requireArch bool) fileInfo {
 	return fileInfo{
 		kind: h.kind(), shape: h.shape(size), rawExperts: raw, rawInputs: inputs, tableOK: ok, moe: h.ints[h.architecture+".expert_count"] > 0,
 		name: h.name, blocks: h.blocks(), blockCount: blockCount, nextn: nextn,
-		thinking: h.thinking,
+		thinking: h.thinking, sampling: h.samplingOf(),
 	}
 }
 

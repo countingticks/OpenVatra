@@ -1044,6 +1044,17 @@ export type Memory = {
   ramBytes: number
   vramBytes: number
 }
+export type Sampling = {
+  minP?: number | null
+  repeatPenalty?: number | null
+  temperature?: number | null
+  topK?: number | null
+  topP?: number | null
+}
+export type ModelSampling = {
+  noThinking: Sampling
+  thinking: Sampling
+}
 export type Thinking = {
   /** the reasoning efforts the template takes, lowest first, from low, medium, high, xhigh and max; empty when it takes none */
   efforts: string[]
@@ -1064,6 +1075,8 @@ export type Model = {
   projector?: string
   /** null when the file name has no quantisation label */
   quant: string | null
+  /** chat models only: the sampling the model answers with by default, its arguments included; an absent value is llama.cpp's own */
+  sampling?: ModelSampling | null
   sizeBytes: number
   state: 'stopped' | 'loading' | 'ready' | 'error'
   /** Code, Vision, MoE, Embeddings, in that order */

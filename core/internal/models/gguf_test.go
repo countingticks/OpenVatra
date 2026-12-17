@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -676,3 +677,5 @@ func TestThinkingFromChatTemplate(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func f32KV(k string, v float32) kv { return kv{k, typeFloat32, le32(math.Float32bits(v))} }

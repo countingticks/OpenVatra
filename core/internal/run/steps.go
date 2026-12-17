@@ -210,7 +210,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			return st, stepOutcome{end: true, err: errContextExceeded}
 		}
 
-		applyOptions(&plan.Request, w.options, model.Thinking)
+		applyOptions(&plan.Request, w.options, model.Thinking, model.Sampling)
 		started = time.Now()
 		res, err = e.complete(w, lease.Context(), plan.Request, st.ChatID)
 		if !errors.Is(err, provider.ErrContextExceeded) || w.live.hasText() || w.ctx.Err() != nil {
@@ -314,32 +314,47 @@ func fixedPrompt(system, global, chat string) string {
 	return system + "\n\n# Instructions from the user\n" + strings.Join(given, "\n\n")
 }
 
-// presetSampling is the sampling a preset stands for; the default (and any unknown value) leaves it to the model.
-func presetSampling(preset string) provider.Sampling {
+// presetSampling is the sampling a preset stands for over the model's base: the default (and any unknown value)
+// sends the base, precise and creative change only their own values.
+func presetSampling(preset string, base provider.Sampling) provider.Sampling {
 	temp := func(v float64) *float64 { return &v }
 	switch preset {
 	case "precise":
-		return provider.Sampling{Temperature: temp(0.3)}
+		base.Temperature = temp(0.3)
 	case "creative":
-		return provider.Sampling{Temperature: temp(1.0), TopP: temp(0.95)}
+		base.Temperature, base.TopP = temp(1.0), temp(0.95)
 	}
-	return provider.Sampling{}
+	return base
 }
 
 // applyOptions sets what the chat's options decide on an answer request: whether the model thinks (only a model that
 // can switch it off is asked to), how hard (only a model that takes an effort, only while it thinks, and at a level
-// the model takes) and how it samples.
-func applyOptions(req *provider.Request, o event.ChatOptions, t provider.Thinking) {
+// the model takes) and how it samples: the model's own defaults for thinking or not, the preset's values over them.
+func applyOptions(req *provider.Request, o event.ChatOptions, t provider.Thinking, defaults provider.ModelSampling) {
 	req.NoThinking = !o.Thinking && t.Mode == provider.ThinkingToggle
 	req.Effort = ""
 	if !req.NoThinking {
 		req.Effort = t.EffortFor(o.Effort)
 	}
-	req.Sampling, req.MaxOut = presetSampling(o.Preset), 0
+	base := defaults.Thinking
+	if t.Mode == provider.ThinkingNone || t.Mode == "" || req.NoThinking {
+		base = defaults.NoThinking
+	}
+	req.Sampling, req.MaxOut = presetSampling(o.Preset, base), 0
 	if o.Preset == "custom" && o.Sampling != nil {
 		s := o.Sampling
-		req.Sampling = provider.Sampling{Temperature: s.Temperature, TopP: s.TopP, MinP: s.MinP,
-			RepeatPenalty: s.RepeatPenalty, TopK: s.TopK, Seed: s.Seed}
+		for _, f := range []struct{ dst, src **float64 }{
+			{&req.Sampling.Temperature, &s.Temperature}, {&req.Sampling.TopP, &s.TopP},
+			{&req.Sampling.MinP, &s.MinP}, {&req.Sampling.RepeatPenalty, &s.RepeatPenalty},
+		} {
+			if *f.src != nil {
+				*f.dst = *f.src
+			}
+		}
+		if s.TopK != nil {
+			req.Sampling.TopK = s.TopK
+		}
+		req.Sampling.Seed = s.Seed
 		if s.MaxTokens != nil {
 			req.MaxOut = *s.MaxTokens
 		}

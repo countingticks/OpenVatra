@@ -406,6 +406,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		described := models.Describe(found, owner)
 		for i := range described {
 			described[i].Vision = visionOf(c, described[i])
+			described[i].Sampling = samplingFor(c, described[i])
 		}
 		return described, err
 	}
