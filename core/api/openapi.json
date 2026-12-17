@@ -1444,6 +1444,33 @@
         ],
         "type": "object"
       },
+      "HFStatus": {
+        "properties": {
+          "token": {
+            "enum": [
+              "none",
+              "saved"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "HFTokenBody": {
+        "properties": {
+          "token": {
+            "description": "a Hugging Face access token; 1 to 200 printable characters once trimmed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
       "Hello": {
         "properties": {
           "head": {
@@ -5234,6 +5261,38 @@
         "x-scope": "ui"
       }
     },
+    "/api/hf": {
+      "get": {
+        "operationId": "getHf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HFStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error."
+          }
+        },
+        "summary": "Whether a Hugging Face token is saved",
+        "tags": [
+          "hf"
+        ],
+        "x-scope": "ui"
+      }
+    },
     "/api/hf/repos/{owner}/{name}/files": {
       "get": {
         "operationId": "listHfFiles",
@@ -5344,6 +5403,64 @@
           }
         },
         "summary": "Search Hugging Face for GGUF models",
+        "tags": [
+          "hf"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/hf/token": {
+      "delete": {
+        "operationId": "deleteHfToken",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: internal."
+          }
+        },
+        "summary": "Remove the saved Hugging Face token",
+        "tags": [
+          "hf"
+        ],
+        "x-scope": "ui"
+      },
+      "put": {
+        "operationId": "setHfToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HFTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_key, internal."
+          }
+        },
+        "summary": "Save the Hugging Face token, encrypted",
         "tags": [
           "hf"
         ],

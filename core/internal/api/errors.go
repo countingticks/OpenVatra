@@ -106,6 +106,7 @@ var errorTable = []mapped{
 	{hf.ErrRepoNotFound, http.StatusNotFound, "hf_repo_not_found", ""},
 	{hf.ErrGated, http.StatusForbidden, "hf_gated", "This model needs a Hugging Face account"},
 	{hf.ErrRateLimited, http.StatusTooManyRequests, "hf_rate_limited", ""},
+	{hf.ErrBadToken, http.StatusBadRequest, "invalid_key", "The token must be 1 to 200 printable characters."},
 	{search.ErrBadKey, http.StatusBadRequest, "invalid_key", "The key must be 1 to 200 printable characters."},
 	{search.ErrKeyProvider, http.StatusBadRequest, "invalid_request", "This search provider takes no key."},
 }
