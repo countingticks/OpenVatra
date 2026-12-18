@@ -29,6 +29,8 @@ func TestDiagnose(t *testing.T) {
 		{"a warning alone is not a cause", engine.StartError{Tail: []string{pinned}, ExitCode: 1}, sayStopped},
 		{"a warning then the real line", engine.StartError{Tail: []string{pinned, vulkan}}, sayVRAM},
 		{"file", engine.StartError{Tail: []string{"llama_model_load: error loading model: tensor 'blk.0.attn_q.weight' data is not within the file bounds"}}, sayFile},
+		{"tensor not found", engine.StartError{Tail: []string{"llama_model_load: error loading model: check_tensor_dims: tensor 'per_layer_token_embd.weight' not found"}}, sayMissing},
+		{"missing tensor", engine.StartError{Tail: []string{"llama_model_load: error loading model: missing tensor 'blk.0.attn_q.weight'"}}, sayMissing},
 		{"DLL not found", engine.StartError{ExitCode: 3221225781}, sayDLL},
 		{"DLL entry point", engine.StartError{ExitCode: 3221225785}, sayDLL},
 		{"exited", engine.StartError{ExitCode: 1}, sayStopped},
