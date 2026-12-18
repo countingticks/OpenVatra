@@ -5,9 +5,15 @@ import { DropdownMenuSwitchItem } from '@app/ui/dropdown-menu'
 import { useChatOptions } from './useChatOptions'
 
 /** In the composer's + menu: turns web search on or off for the chat, and says where to set it up when it can't run. */
-export function WebSearchItem({ chatId }: { chatId: string | undefined }): React.JSX.Element {
+export function WebSearchItem({
+  chatId,
+  model
+}: {
+  chatId: string | undefined
+  model: string | null
+}): React.JSX.Element {
   const { data: search } = useGetSearchQuery()
-  const { options, set } = useChatOptions(chatId)
+  const { options, set } = useChatOptions(chatId, model)
   const noteId = useId()
   const available = search?.ready === true
   const on = options.search === true && available

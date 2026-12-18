@@ -109,9 +109,13 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
-  const { model, loading, pick } = useChatModel(chatId)
-  const { options: chatOptions } = useChatOptions(chatId)
+  const { model, loading, pick: pickModel } = useChatModel(chatId)
+  const { options: chatOptions, modelPicked } = useChatOptions(chatId, model)
   const modelEffort = shownEffort(useModels().find((entry) => entry.id === model)?.thinking, chatOptions)
+  async function pick(id: string): Promise<void> {
+    if (id !== model) modelPicked(id)
+    await pickModel(id)
+  }
   const [customOpen, setCustomOpen] = useState(false)
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
@@ -510,7 +514,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 imageWarning={imageWarning}
                 onSend={send}
                 onStop={stop}
-                menuItems={<WebSearchItem chatId={chatId} />}
+                menuItems={<WebSearchItem chatId={chatId} model={model} />}
                 commands={
                   chatId !== undefined && view !== null
                     ? [

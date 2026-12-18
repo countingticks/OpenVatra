@@ -245,7 +245,7 @@ describe('AnswerOptions', () => {
 })
 
 function PresetReader(): React.JSX.Element {
-  return <p>Preset: {useChatOptions(undefined).options.preset}</p>
+  return <p>Preset: {useChatOptions(undefined, 'm').options.preset}</p>
 }
 
 describe('useChatOptions on a new chat', () => {

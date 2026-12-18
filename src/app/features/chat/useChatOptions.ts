@@ -4,7 +4,8 @@ import type { ChatOptions } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import {
   defaultChatOptions,
-  fromLastOptions,
+  forModel,
+  newChatOptions,
   newChatOptionsKey,
   parseChatOptions,
   sameOptions
@@ -15,11 +16,17 @@ const newChatListeners = new Set<() => void>()
 
 /**
  * A chat's answer options and the way to change them. A saved chat's are core's (`chat.options`); a new chat's wait
- * in storage until the first send, and start from what the last chat used.
+ * in storage until the first send, and start from what the last chat used and the effort and style last
+ * chosen for `model`.
  */
-export function useChatOptions(chatId: string | undefined): {
+export function useChatOptions(
+  chatId: string | undefined,
+  model: string | null
+): {
   options: ChatOptions
   set(next: ChatOptions): Promise<void>
+  /** Call when the chat's model changes: a new chat's stored choices take that model's effort and style (core does a saved chat's). */
+  modelPicked(id: string): void
 } {
   const saved = chatId !== undefined && chatId !== ''
   const { storage } = usePlatform()
@@ -35,7 +42,7 @@ export function useChatOptions(chatId: string | undefined): {
     }
   }, [])
 
-  const fromConfig = fromLastOptions(config?.value.lastOptions)
+  const fromConfig = newChatOptions(config?.value, model)
   const options = saved
     ? (chat?.chat.options ?? defaultChatOptions)
     : (parseChatOptions(storage.get(newChatOptionsKey)) ?? fromConfig)
@@ -50,5 +57,12 @@ export function useChatOptions(chatId: string | undefined): {
     newChatListeners.forEach((listener) => listener())
   }
 
-  return { options, set }
+  function modelPicked(id: string): void {
+    const draft = saved ? null : parseChatOptions(storage.get(newChatOptionsKey))
+    if (draft === null) return
+    storage.set(newChatOptionsKey, JSON.stringify(forModel(draft, config?.value, id)))
+    newChatListeners.forEach((listener) => listener())
+  }
+
+  return { options, set, modelPicked }
 }

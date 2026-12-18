@@ -20,7 +20,7 @@ function show(setup: Setup = {}): ReturnType<typeof renderWithStore> {
   const rendered = renderWithStore(
     <DropdownMenu open>
       <DropdownMenuContent>
-        <WebSearchItem chatId={chatId} />
+        <WebSearchItem chatId={chatId} model={null} />
       </DropdownMenuContent>
     </DropdownMenu>
   )

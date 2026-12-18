@@ -7,6 +7,7 @@ import type {
   Event,
   MessageStats,
   RunSnapshot,
+  Thinking,
   Transcript,
   TranscriptItem
 } from '@app/core/generated'
@@ -2037,6 +2038,34 @@ describe('ChatScreen image warning', () => {
 
     expect(screen.queryByText("This model can't see images")).toBeNull()
   })
+  it("gives a new chat each model's own effort and style, also once its options were changed", async () => {
+    const thinking: Thinking = { mode: 'toggle', efforts: ['low', 'medium', 'high'] }
+    const { coreHttp } = show({ models: [model('tiny', { thinking }), model('big', { thinking })] })
+    coreHttp.answer('/api/config/chat', {
+      rev: 1,
+      value: {
+        lastModel: 'tiny',
+        instructions: '',
+        lastOptions: null,
+        efforts: { tiny: 'high', big: 'low' },
+        styles: { big: { preset: 'creative' } }
+      }
+    })
+    const modelButton = (): HTMLElement => screen.getByRole('button', { name: /^Model:/ })
+    await waitFor(() => expect(modelButton()).toHaveAccessibleName(/^Model: tiny, .*High effort/))
+
+    fireEvent.click(modelButton())
+    const menu = await screen.findByRole('dialog', { name: 'Models service' })
+    fireEvent.click(await within(menu).findByRole('button', { name: 'Effort: High' }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Medium' }))
+    await waitFor(() => expect(modelButton()).toHaveAccessibleName(/^Model: tiny, .*Medium effort/))
+
+    fireEvent.click(within(menu).getByRole('option', { name: 'big' }))
+    await waitFor(() => expect(modelButton()).toHaveAccessibleName(/^Model: big, .*Low effort/))
+    if (!screen.queryByRole('dialog', { name: 'Models service' })) fireEvent.click(modelButton())
+    expect(await screen.findByRole('button', { name: 'Style: Creative' })).toBeInTheDocument()
+  })
+
   it("shows the effort on the model button, following the menu's choices", async () => {
     show({
       models: [model('tiny', { thinking: { mode: 'toggle', efforts: ['low', 'medium', 'high'] } })]

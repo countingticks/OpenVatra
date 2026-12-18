@@ -3428,6 +3428,13 @@
       },
       "Settings": {
         "properties": {
+          "efforts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "the effort last chosen for each model, by model id; a model not listed starts at medium",
+            "type": "object"
+          },
           "instructions": {
             "description": "added to every chat's system prompt, at most 4,000 characters",
             "type": "string"
@@ -3439,7 +3446,7 @@
             ]
           },
           "lastOptions": {
-            "description": "what a new chat's options start from; null = the defaults",
+            "description": "what a new chat's options start from, except the effort and the style, which are the model's; null = the defaults",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LastOptions"
@@ -3448,6 +3455,13 @@
                 "type": "null"
               }
             ]
+          },
+          "styles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Style"
+            },
+            "description": "the style last chosen for each model, by model id; a model not listed starts at default",
+            "type": "object"
           }
         },
         "required": [
@@ -3577,6 +3591,34 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "Style": {
+        "properties": {
+          "preset": {
+            "enum": [
+              "default",
+              "precise",
+              "creative",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "sampling": {
+            "description": "used while preset is custom; an absent field is the model's own",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatSampling"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "preset"
         ],
         "type": "object"
       },

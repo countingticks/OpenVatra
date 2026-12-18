@@ -925,12 +925,25 @@ export type LastOptions = {
   search?: boolean
   thinking: boolean
 }
+export type Style = {
+  preset: 'default' | 'precise' | 'creative' | 'custom'
+  /** used while preset is custom; an absent field is the model's own */
+  sampling?: ChatSampling | null
+}
 export type Settings = {
+  /** the effort last chosen for each model, by model id; a model not listed starts at medium */
+  efforts?: {
+    [key: string]: string
+  }
   /** added to every chat's system prompt, at most 4,000 characters */
   instructions: string
   lastModel: string | null
-  /** what a new chat's options start from; null = the defaults */
+  /** what a new chat's options start from, except the effort and the style, which are the model's; null = the defaults */
   lastOptions: LastOptions | null
+  /** the style last chosen for each model, by model id; a model not listed starts at default */
+  styles?: {
+    [key: string]: Style
+  }
 }
 export type LlamaServerEffective = {
   path: string

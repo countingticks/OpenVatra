@@ -148,7 +148,7 @@ function Form({
   model: string | null
   onClose(): void
 }): React.JSX.Element {
-  const { options, set } = useChatOptions(chatId)
+  const { options, set } = useChatOptions(chatId, model)
   const entry = useModels().find((candidate) => candidate.id === model)
   const stored = options.sampling
   // Derived on render, so a model list that arrives after the dialog opened moves the grey numbers.
@@ -307,7 +307,7 @@ function Keyed(props: {
   model: string | null
   onClose(): void
 }): React.JSX.Element {
-  const { options } = useChatOptions(props.chatId)
+  const { options } = useChatOptions(props.chatId, props.model)
   return <Form key={`${props.chatId ?? ''}:${JSON.stringify(options.sampling ?? null)}`} {...props} />
 }
 
