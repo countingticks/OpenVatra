@@ -681,6 +681,8 @@ describe('ChatScreen', () => {
     await within(conversation()).findByText('earlier answer')
     Object.defineProperty(conversation(), 'scrollHeight', { value: 2000, configurable: true })
     Object.defineProperty(conversation(), 'clientHeight', { value: 400, configurable: true })
+    conversation().scrollTop = 1600
+    fireEvent.scroll(conversation())
     conversation().scrollTop = 0
     fireEvent.scroll(conversation())
 

@@ -138,7 +138,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const dragDepth = useRef(0)
   const [dropping, setDropping] = useState(false)
   const { storage } = usePlatform()
-  const { showLatest, jumpToLatest } = useFollowEnd(scroller, chatId)
+  const { showLatest, jumpToLatest, followLatest } = useFollowEnd(scroller, chatId)
   const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
 
   // Find belongs to the chat it was opened in: another chat closes it (focus stays where the switch put it).
@@ -199,6 +199,8 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     const options = chatId ? null : parseChatOptions(storage.get(newChatOptionsKey))
     // Before the request: the message's event can arrive before core's answer.
     setSent(chatId === undefined ? { chatId, after: 0 } : view === null ? null : { chatId, after: view.seq })
+    // Sending goes to the end even from further up: the message and its answer appear there.
+    followLatest()
     const ref = await startRun({
       // A new chat names the model it shows, so what is shown is what answers.
       startRun: {
@@ -236,6 +238,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   function regenerate(): void {
     if (chatId === undefined) return
     setSent(null)
+    followLatest()
     startRun({ startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last' } })
       .unwrap()
       .catch((error: unknown) => console.error('Could not regenerate the answer', error))
