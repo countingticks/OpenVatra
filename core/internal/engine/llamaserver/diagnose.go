@@ -15,6 +15,7 @@ const (
 	sayRAM          = "The PC ran out of memory while loading. Try a smaller context or placement."
 	sayVRAM         = "The GPU ran out of memory while loading. Try a smaller context or placement."
 	sayFile         = "The model file couldn't be read. It may be damaged or incomplete."
+	sayMissing      = "This model file was published without a part it needs. Try another version of the model."
 	sayDLL          = "The engine couldn't start: a file it needs (a DLL) is missing."
 	sayStopped      = "The server stopped while loading."
 	sayTimeout      = "The model took too long to load."
@@ -61,6 +62,9 @@ func diagnoseLine(line string) string {
 			return sayRAM
 		}
 		return sayVRAM
+	case strings.Contains(line, "error loading model") && (strings.Contains(line, "missing tensor") ||
+		strings.Contains(line, "tensor '") && strings.Contains(line, "' not found")):
+		return sayMissing
 	case strings.Contains(line, "error loading model"):
 		return sayFile
 	}

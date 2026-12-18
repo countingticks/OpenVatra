@@ -3,6 +3,7 @@ package models
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/countingticks/openvatra/core/internal/fit"
 )
@@ -41,7 +42,7 @@ func Describe(list []Model, owner func(path string) (Owner, bool)) []Model {
 		switch {
 		case owned && o.Name != "":
 			m.Name = o.Name
-		case m.GeneralName != "":
+		case namesFile(m.GeneralName, m.ID):
 			m.Name = m.GeneralName
 		default:
 			m.Name = strings.NewReplacer("-", " ", "_", " ").Replace(m.ID)
@@ -65,6 +66,30 @@ func Describe(list []Model, owner func(path string) (Owner, bool)) []Model {
 		out[i] = m
 	}
 	return out
+}
+
+// namesFile reports whether a header's general.name shares a word with the file stem. Some exports leave their working
+// folder there ("Merged_Bf16"), which says nothing about the model. Quantisation labels and words under three letters
+// ("8B") don't count: unrelated names share them.
+func namesFile(name, stem string) bool {
+	stem = strings.Join(words(stem), "")
+	for _, w := range words(quantRe.ReplaceAllString(name, " ")) {
+		letters := 0
+		for _, r := range w {
+			if unicode.IsLetter(r) {
+				letters++
+			}
+		}
+		if letters >= 3 && strings.Contains(stem, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// words splits s into lower-case runs of letters and digits.
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 func hasTag(tags []string, tag string) bool {

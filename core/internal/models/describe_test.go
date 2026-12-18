@@ -48,7 +48,11 @@ func TestDescribeName(t *testing.T) {
 		want  string
 	}{
 		{"owner wins over general.name", Model{ID: "x", GeneralName: "Header"}, owned, "Catalog Name"},
-		{"general.name wins over the stem", Model{ID: "x", GeneralName: "Header"}, func(string) (Owner, bool) { return Owner{}, false }, "Header"},
+		{"general.name wins over the stem", Model{ID: "gemma-3-12b-it-Q4_K_M", GeneralName: "Gemma 3 12B"}, func(string) (Owner, bool) { return Owner{}, false }, "Gemma 3 12B"},
+		{"separators don't matter", Model{ID: "llama-3-8b", GeneralName: "Llama3"}, nil, "Llama3"},
+		{"a general.name unrelated to the file", Model{ID: "Qwen4-35B-Coding", GeneralName: "Merged_Bf16"}, nil, "Qwen4 35B Coding"},
+		{"a shared quant is not a shared name", Model{ID: "phi-4-BF16", GeneralName: "Merged_Bf16"}, nil, "phi 4 BF16"},
+		{"a shared size is not a shared name", Model{ID: "Qwen3-8B", GeneralName: "Output 8B"}, nil, "Qwen3 8B"},
 		{"the stem with separators as spaces", Model{ID: "Qwen3-8B_Q4"}, nil, "Qwen3 8B Q4"},
 	}
 	for _, c := range cases {
