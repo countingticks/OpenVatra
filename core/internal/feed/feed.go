@@ -40,7 +40,7 @@ type Model struct {
 	MaxContext *int        `json:"maxContext" doc:"the most context the model supports, as its file says; not what fits this PC (context) nor the stored option; null when unknown and for a model that is not a chat model"`
 	// MoE is true for a chat model with expert tensors: only those can place experts on the CPU.
 	MoE bool `json:"moe"`
-	// Name is the catalog's name, the header's general.name (when it fits the file name) or the file name, in that order.
+	// Name is the catalog's name, the header's general.name or the file name, in that order.
 	Name  string   `json:"name"`
 	Quant *string  `json:"quant" doc:"null when the file name has no quantisation label"`
 	Tags  []string `json:"tags" doc:"Code, Vision, MoE, Embeddings, in that order"`
