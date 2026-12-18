@@ -31,7 +31,30 @@ const ID = "chat"
 type Settings struct {
 	LastModel    *string      `json:"lastModel"` // the model the last chat made with an explicit model used; nil = none yet
 	Instructions string       `json:"instructions" doc:"added to every chat's system prompt, at most 4,000 characters"`
-	LastOptions  *LastOptions `json:"lastOptions" doc:"what a new chat's options start from; null = the defaults"`
+	LastOptions  *LastOptions `json:"lastOptions" doc:"what a new chat's options start from, except the effort and the style, which are the model's; null = the defaults"`
+	// Effort and style belong to the model: what suits one can be slow or read badly on another.
+	Efforts map[string]string `json:"efforts,omitempty" doc:"the effort last chosen for each model, by model id; a model not listed starts at medium"`
+	Styles  map[string]Style  `json:"styles,omitempty" doc:"the style last chosen for each model, by model id; a model not listed starts at default"`
+}
+
+// Style is how a model's answers are sampled.
+type Style struct {
+	Preset   string              `json:"preset" enum:"default,precise,creative,custom"`
+	Sampling *event.ChatSampling `json:"sampling,omitempty" doc:"used while preset is custom; an absent field is the model's own"`
+}
+
+// forModel is o with the effort and style last chosen for model, else the defaults: what a chat made on model or
+// moved to it uses.
+func (s Settings) forModel(o event.ChatOptions, model string) event.ChatOptions {
+	d := event.DefaultChatOptions()
+	o.Effort, o.Preset, o.Sampling = d.Effort, d.Preset, d.Sampling
+	if effort, ok := s.Efforts[model]; ok {
+		o.Effort = effort
+	}
+	if style, ok := s.Styles[model]; ok {
+		o.Preset, o.Sampling = style.Preset, style.Sampling
+	}
+	return o
 }
 
 // LastOptions is the part of a chat's options a new chat starts from; instructions stay with their chat.
@@ -56,6 +79,19 @@ func (s Settings) Validate() error {
 		}
 		if _, err := checkSampling(l.Sampling); err != nil {
 			return errors.New("lastOptions: " + err.Error())
+		}
+	}
+	for _, effort := range s.Efforts {
+		if msg := effortPresetProblem(effort, "default"); msg != "" {
+			return errors.New("efforts: " + msg)
+		}
+	}
+	for _, style := range s.Styles {
+		if msg := effortPresetProblem("medium", style.Preset); msg != "" {
+			return errors.New("styles: " + msg)
+		}
+		if _, err := checkSampling(style.Sampling); err != nil {
+			return errors.New("styles: " + err.Error())
 		}
 	}
 	return nil
@@ -228,13 +264,17 @@ func (s *Service) Send(ctx context.Context, in SendInput) (run.Ref, error) {
 	if err != nil {
 		return run.Ref{}, err
 	}
+	if in.Options == nil {
+		o := config.Get[Settings](s.c.Config, ID).forModel(*options, model)
+		options = &o
+	}
 	spec.Model, spec.Options = model, options
 	ref, err := s.c.Engine.Start(ctx, spec)
 	if err == nil && in.Model != "" {
 		s.rememberModel(in.Model)
 	}
 	if err == nil && in.Options != nil {
-		s.rememberOptions(*options)
+		s.rememberOptions(*options, nil, model)
 	}
 	return ref, err
 }
@@ -318,15 +358,35 @@ func (s *Service) rememberModel(model string) {
 	})
 }
 
-// rememberOptions stores o, without its instructions, as lastOptions.
-func (s *Service) rememberOptions(o event.ChatOptions) {
+// rememberOptions stores o, without its instructions, as lastOptions, and its effort and style as model's. With was,
+// the chat's options before, only the one that changed is a choice for the model: another option changed in an old
+// chat must not bring its effort or style back.
+func (s *Service) rememberOptions(o event.ChatOptions, was *event.ChatOptions, model string) {
+	style := Style{Preset: o.Preset, Sampling: o.Sampling}
+	newEffort := was == nil || o.Effort != was.Effort
+	newStyle := was == nil || o.Preset != was.Preset || !o.Sampling.Equal(was.Sampling)
 	last := LastOptions{Thinking: o.Thinking, Effort: o.Effort, Preset: o.Preset, Search: o.Search, Sampling: o.Sampling}
 	s.updateSettings("the chat options", func(v *Settings) bool {
-		if v.LastOptions != nil && reflect.DeepEqual(*v.LastOptions, last) {
-			return false
+		changed := false
+		if newEffort && v.Efforts[model] != o.Effort {
+			if v.Efforts == nil {
+				v.Efforts = map[string]string{}
+			}
+			v.Efforts[model] = o.Effort
+			changed = true
 		}
-		v.LastOptions = &last
-		return true
+		if newStyle && !reflect.DeepEqual(v.Styles[model], style) {
+			if v.Styles == nil {
+				v.Styles = map[string]Style{}
+			}
+			v.Styles[model] = style
+			changed = true
+		}
+		if v.LastOptions == nil || !reflect.DeepEqual(*v.LastOptions, last) {
+			v.LastOptions = &last
+			changed = true
+		}
+		return changed
 	})
 }
 
@@ -504,6 +564,12 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 			options = &o
 			payloads = append(payloads, o)
 		}
+	} else if model != nil && *model != chat.Model {
+		// The chat takes the new model's own effort and style. Not remembered: the user chose a model, not options.
+		o := config.Get[Settings](s.c.Config, ID).forModel(chat.Options, *model)
+		if !o.Equal(chat.Options) {
+			payloads = append(payloads, o)
+		}
 	}
 	if len(payloads) == 0 {
 		return chat, seq, nil
@@ -512,7 +578,11 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 		return store.ChatRow{}, 0, err
 	}
 	if options != nil {
-		s.rememberOptions(*options)
+		on := chat.Model
+		if model != nil {
+			on = *model
+		}
+		s.rememberOptions(*options, &chat.Options, on)
 	}
 	// A title alone leaves the next prompt as it was.
 	if model != nil || options != nil {

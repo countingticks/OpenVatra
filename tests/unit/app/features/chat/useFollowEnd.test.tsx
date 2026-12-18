@@ -53,6 +53,7 @@ describe('useFollowEnd', () => {
   it('scrolls to the end when the content grows while at the end', () => {
     render(<Conversation chatId="c1" />)
     layout(1000)
+    grew()
     scrollTo(800)
 
     layout(1500)
@@ -62,9 +63,36 @@ describe('useFollowEnd', () => {
     expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
   })
 
+  it('keeps following when a fast answer outgrows the end before the scroll event arrives', () => {
+    render(<Conversation chatId="c1" />)
+    layout(1000)
+    grew()
+
+    layout(1400)
+    fireEvent.scroll(log())
+    grew()
+
+    expect(log().scrollTop).toBe(1400)
+    expect(screen.getByRole('status')).toHaveTextContent('following')
+  })
+
+  it('stops at the first small scroll up, and follows again back at the end', () => {
+    render(<Conversation chatId="c1" />)
+    layout(1000)
+    grew()
+    scrollTo(800)
+
+    scrollTo(790)
+    expect(screen.getByRole('status')).toHaveTextContent('reading')
+
+    scrollTo(800)
+    expect(screen.getByRole('status')).toHaveTextContent('following')
+  })
+
   it('keeps the place after scrolling up, until jumping to the latest', () => {
     render(<Conversation chatId="c1" />)
     layout(1000)
+    grew()
     scrollTo(500)
 
     layout(1500)
@@ -79,6 +107,7 @@ describe('useFollowEnd', () => {
   it('offers the button only once scrolled up past 0.6 of the view', () => {
     render(<Conversation chatId="c1" />)
     layout(1000)
+    grew()
 
     // 0.5 of the 200 px view: no longer following, but not far enough for the button.
     scrollTo(700)
@@ -92,6 +121,7 @@ describe('useFollowEnd', () => {
   it('shows the button when content grows under a reader who is scrolled up', () => {
     render(<Conversation chatId="c1" />)
     layout(1000)
+    grew()
     scrollTo(700)
     expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
 
@@ -104,6 +134,7 @@ describe('useFollowEnd', () => {
   it('jumps to the end of another chat', () => {
     const { rerender } = render(<Conversation chatId="c1" />)
     layout(1000)
+    grew()
     scrollTo(100)
     expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
 

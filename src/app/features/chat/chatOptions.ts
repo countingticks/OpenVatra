@@ -1,4 +1,11 @@
-import type { ChatOptions, ChatSampling, LastOptions, Model, Sampling, Thinking } from '@app/core/generated'
+import type {
+  ChatOptions,
+  ChatSampling,
+  Model,
+  Sampling,
+  Settings as ChatSettings,
+  Thinking
+} from '@app/core/generated'
 
 /** What a chat uses until its options are changed (core's chats default). */
 export const defaultChatOptions: Readonly<ChatOptions> = {
@@ -135,17 +142,45 @@ function sameSampling(a: ChatSampling | null | undefined, b: ChatSampling | null
   })
 }
 
-/** A new chat starts from what the last chat used, without its instructions; the very first one searches the web. */
-export function fromLastOptions(last: LastOptions | null | undefined): ChatOptions {
-  if (!last) return { ...defaultChatOptions, search: true }
-  return {
-    thinking: last.thinking,
-    effort: last.effort,
-    preset: last.preset,
-    instructions: '',
-    ...(last.search === true ? { search: true } : {}),
-    ...(last.sampling ? { sampling: last.sampling } : {})
+/**
+ * Options with the effort and style last chosen for a model, else the defaults: what a chat made on it or moved to it
+ * uses (core's Settings.forModel does the same).
+ */
+export function forModel(
+  options: ChatOptions,
+  config: Pick<ChatSettings, 'efforts' | 'styles'> | undefined,
+  model: string | null
+): ChatOptions {
+  const own = model === null ? undefined : config?.efforts?.[model]
+  const style = model === null ? undefined : config?.styles?.[model]
+  const next: ChatOptions = {
+    ...options,
+    effort: effortLevels.find((level) => level === own) ?? defaultChatOptions.effort,
+    preset: style?.preset ?? defaultChatOptions.preset
   }
+  delete next.sampling
+  if (style?.sampling) next.sampling = style.sampling
+  return next
+}
+
+/**
+ * A new chat starts from what the last chat used, without its instructions, and its model's own effort and style; the
+ * very first one searches the web.
+ */
+export function newChatOptions(
+  config: Pick<ChatSettings, 'efforts' | 'styles' | 'lastOptions'> | undefined,
+  model: string | null
+): ChatOptions {
+  const last = config?.lastOptions
+  return forModel(
+    {
+      ...defaultChatOptions,
+      thinking: last?.thinking ?? defaultChatOptions.thinking,
+      ...(!last || last.search === true ? { search: true } : {})
+    },
+    config,
+    model
+  )
 }
 
 export const effortLabels: Readonly<Record<ChatOptions['effort'], string>> = {

@@ -952,11 +952,106 @@ func TestNewChatSentWithOptionsStartsWithThemAndRemembersThem(t *testing.T) {
 	}
 }
 
+func TestStyleIsRememberedPerModel(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	custom := event.ChatOptions{Thinking: true, Effort: "medium", Preset: "custom", Sampling: &event.ChatSampling{Temperature: ptr(0.4)}}
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", Options: &custom})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+
+	update := func(c ChatChange, want event.ChatOptions) {
+		t.Helper()
+		chat, _, err := f.svc.Update(bg, ref.ChatID, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !chat.Options.Equal(want) {
+			t.Errorf("options = %+v, want %+v", chat.Options, want)
+		}
+	}
+	m1, m2 := "m1", "m2"
+	plain := event.ChatOptions{Thinking: true, Effort: "medium", Preset: "default"}
+	update(ChatChange{Model: &m2}, plain) // never chosen for m2: neither the preset nor the sampling comes along
+	precise := plain
+	precise.Preset = "precise"
+	update(ChatChange{Options: &precise}, precise)
+	update(ChatChange{Model: &m1}, custom)
+	update(ChatChange{Model: &m2}, precise)
+
+	// A new chat takes its model's, whatever the last chat used.
+	made := f.send(SendInput{RequestID: "r2", Model: "m1", Text: "hello"})
+	if got := f.chatOptions(made.ChatID); !got.Equal(custom) {
+		t.Errorf("a new chat on m1 has %+v, want %+v", got, custom)
+	}
+	f.waitFor("run.finished", "run:"+made.RunID)
+
+	// A changed effort leaves the style last chosen for the model.
+	update(ChatChange{Model: &m1}, custom)
+	creative := plain
+	creative.Preset = "creative"
+	update(ChatChange{Options: &creative}, creative)
+	high := custom
+	high.Effort = "high"
+	if _, _, err := f.svc.Update(bg, made.ChatID, ChatChange{Options: &high}); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.Get[Settings](f.cfg, ID); got.Styles["m1"].Preset != "creative" || got.Efforts["m1"] != "high" {
+		t.Errorf("styles = %v, efforts = %v", got.Styles, got.Efforts)
+	}
+}
+
+func TestEffortIsRememberedPerModel(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	high := event.ChatOptions{Thinking: true, Effort: "high", Preset: "default"}
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", Options: &high})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+
+	update := func(c ChatChange, want string) {
+		t.Helper()
+		chat, _, err := f.svc.Update(bg, ref.ChatID, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if chat.Options.Effort != want {
+			t.Errorf("effort = %q, want %q", chat.Options.Effort, want)
+		}
+	}
+	m1, m2 := "m1", "m2"
+	update(ChatChange{Model: &m2}, "medium") // never chosen for m2
+	low := high
+	low.Effort = "low"
+	update(ChatChange{Options: &low}, "low")
+	update(ChatChange{Model: &m1}, "high")
+	update(ChatChange{Model: &m2}, "low")
+
+	// A new chat takes its model's, whatever the last chat used.
+	made := f.send(SendInput{RequestID: "r2", Model: "m1", Text: "hello"})
+	if got := f.chatOptions(made.ChatID).Effort; got != "high" {
+		t.Errorf("a new chat on m1 has effort %q, want high", got)
+	}
+	f.waitFor("run.finished", "run:"+made.RunID)
+
+	// Another option changed in a chat leaves the model's effort as it was last chosen.
+	xhigh := high
+	xhigh.Effort = "xhigh"
+	if _, _, err := f.svc.Update(bg, made.ChatID, ChatChange{Options: &xhigh}); err != nil {
+		t.Fatal(err)
+	}
+	update(ChatChange{Model: &m1}, "xhigh")
+	update(ChatChange{Options: &high}, "high")
+	xhigh.Preset = "precise"
+	if _, _, err := f.svc.Update(bg, made.ChatID, ChatChange{Options: &xhigh}); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.Get[Settings](f.cfg, ID).Efforts; got["m1"] != "high" || got["m2"] != "low" {
+		t.Errorf("efforts = %v", got)
+	}
+}
+
 func TestNewChatWithoutOptionsStartsFromLastOptionsOrSearchesTheWeb(t *testing.T) {
 	f := newFixture(t, installed, answer)
 	f.setLastOptions(LastOptions{Thinking: false, Effort: "low", Preset: "creative"})
 	ref := f.send(SendInput{RequestID: "r1", Text: "hello"})
-	want := event.ChatOptions{Thinking: false, Effort: "low", Preset: "creative"}
+	want := event.ChatOptions{Thinking: false, Effort: "medium", Preset: "default"} // effort and style are the model's
 	if got := f.chatOptions(ref.ChatID); got != want {
 		t.Errorf("options = %+v, want %+v", got, want)
 	}
@@ -1539,6 +1634,9 @@ func TestRegenerateOnABranchRetractsOnlyItsLastRun(t *testing.T) {
 func TestSettingsValidateRefusesLongInstructionsAndBadLastOptions(t *testing.T) {
 	for name, s := range map[string]Settings{
 		"instructions": {Instructions: strings.Repeat("é", 4001)},
+		"model effort": {Efforts: map[string]string{"m1": "extreme"}},
+		"model style":  {Styles: map[string]Style{"m1": {Preset: "wild"}}},
+		"style range":  {Styles: map[string]Style{"m1": {Preset: "custom", Sampling: &event.ChatSampling{TopP: ptr(1.5)}}}},
 		"preset":       {LastOptions: &LastOptions{Effort: "low", Preset: "wild"}},
 		"sampling":     {LastOptions: &LastOptions{Effort: "low", Preset: "custom", Sampling: &event.ChatSampling{TopP: ptr(1.5)}}},
 	} {

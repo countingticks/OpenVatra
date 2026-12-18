@@ -168,6 +168,37 @@ test('an answer keeps streaming through a hidden window and a reloaded page', as
   await expect(reloaded.getByRole('button', { name: 'Copy answer' })).toHaveCount(1)
 })
 
+test('the view stays at the end of a fast answer until the reader scrolls up', async () => {
+  // Grows the conversation in bursts between frames, as a fast answer does; the fake server's sixty words don't scroll.
+  const grow = (scrollUp: boolean): Promise<{ toEnd: number; moved: number }> =>
+    mainWindow.evaluate(async (up) => {
+      const log = document.querySelector('[role="log"]')!
+      const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+      const filler = document.createElement('div')
+      log.querySelector('[data-entry]')!.parentElement!.append(filler)
+      filler.style.height = '3000px'
+      await pause(200)
+      if (up) log.scrollTop -= 30
+      await pause(200)
+      const top = log.scrollTop
+      for (let i = 1; i <= 60; i++) {
+        filler.style.height = `${3000 + i * 120}px`
+        await pause(7)
+      }
+      await pause(200)
+      const result = {
+        toEnd: log.scrollHeight - log.scrollTop - log.clientHeight,
+        moved: log.scrollTop - top
+      }
+      filler.remove()
+      await pause(200)
+      return result
+    }, scrollUp)
+
+  expect((await grow(false)).toEnd).toBeLessThanOrEqual(1)
+  expect((await grow(true)).moved).toBe(0)
+})
+
 test('a chat keeps its model-made title across a restart and opens from the sidebar', async () => {
   // The fake server answers the title call with its reply's first words.
   const row = (page: Page): Locator =>

@@ -4,7 +4,7 @@ import {
   answerSampling,
   defaultChatOptions,
   effortFor,
-  fromLastOptions,
+  newChatOptions,
   parseChatOptions,
   sameOptions,
   shownEffort
@@ -36,30 +36,42 @@ describe('parseChatOptions', () => {
   })
 })
 
-describe('fromLastOptions', () => {
+describe('newChatOptions', () => {
   it('is the defaults with web search on when nothing was used last', () => {
-    expect(fromLastOptions(null)).toEqual({ ...defaultChatOptions, search: true })
+    expect(newChatOptions({ lastOptions: null }, 'm')).toEqual({ ...defaultChatOptions, search: true })
   })
 
   it('keeps the last choices without instructions', () => {
-    expect(fromLastOptions({ thinking: false, effort: 'low', preset: 'creative' })).toEqual({
+    expect(
+      newChatOptions({ lastOptions: { thinking: false, effort: 'low', preset: 'creative' } }, 'm')
+    ).toEqual({
       thinking: false,
-      effort: 'low',
-      preset: 'creative',
+      effort: 'medium',
+      preset: 'default',
       instructions: ''
     })
   })
+
+  it.each([
+    ['a', 'high'],
+    ['b', 'medium'],
+    ['odd', 'medium'],
+    [null, 'medium']
+  ])('starts %s at its own effort, not the last chat’s: %s', (model, effort) => {
+    const lastOptions = { thinking: true, effort: 'low', preset: 'default' } as const
+    expect(newChatOptions({ lastOptions, efforts: { a: 'high', odd: 'extreme' } }, model).effort).toBe(effort)
+  })
 })
 
-describe('fromLastOptions search', () => {
+describe('newChatOptions search', () => {
   const last = { thinking: true, effort: 'low', preset: 'default' } as const
 
   it('carries search: true', () => {
-    expect(fromLastOptions({ ...last, search: true }).search).toBe(true)
+    expect(newChatOptions({ lastOptions: { ...last, search: true } }, 'm').search).toBe(true)
   })
 
   it.each([{ search: false }, {}])('leaves search out for %j', (extra) => {
-    expect(fromLastOptions({ ...last, ...extra })).not.toHaveProperty('search')
+    expect(newChatOptions({ lastOptions: { ...last, ...extra } }, 'm')).not.toHaveProperty('search')
   })
 })
 
@@ -96,10 +108,13 @@ describe('custom sampling', () => {
     expect(sameOptions(base, { ...custom, sampling: { ...full, topK: 41 } } as never)).toBe(false)
   })
 
-  it('is carried from the last options', () => {
-    expect(
-      fromLastOptions({ thinking: true, effort: 'low', preset: 'custom', sampling: { topK: 5 } })
-    ).toEqual({ thinking: true, effort: 'low', preset: 'custom', instructions: '', sampling: { topK: 5 } })
+  it('comes from the model’s own style, not the last options', () => {
+    const styles = { a: { preset: 'custom', sampling: { topK: 9 } }, b: { preset: 'precise' } } as const
+    const lastOptions = { thinking: true, effort: 'low', preset: 'custom', sampling: { topK: 5 } } as const
+    const on = (model: string): unknown => newChatOptions({ lastOptions, styles }, model)
+    expect(on('a')).toEqual({ ...defaultChatOptions, preset: 'custom', sampling: { topK: 9 } })
+    expect(on('b')).toEqual({ ...defaultChatOptions, preset: 'precise' })
+    expect(on('m')).toEqual(defaultChatOptions)
   })
 })
 

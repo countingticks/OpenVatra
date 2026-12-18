@@ -3,33 +3,41 @@
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 
-/** How far from the bottom still counts as "at the end" (sub-pixel rounding and a stray line of padding). */
+/** How close to the bottom scrolling down must come to follow again. */
 const nearEnd = 48
 
-const atEnd = (el: HTMLElement): boolean => el.scrollHeight - el.scrollTop - el.clientHeight <= nearEnd
+const toEnd = (el: HTMLElement): number => el.scrollHeight - el.scrollTop - el.clientHeight
 
 /** How far up the reader is, as a share of the view, before the scroll-to-latest button shows. */
 const farFromEnd = 0.6
 
-const farAway = (el: HTMLElement): boolean =>
-  el.scrollHeight - el.scrollTop - el.clientHeight > farFromEnd * el.clientHeight
+const farAway = (el: HTMLElement): boolean => toEnd(el) > farFromEnd * el.clientHeight
 
 function scrollToEnd(el: HTMLElement, behavior?: 'smooth'): void {
   if (behavior) el.scrollTo({ top: el.scrollHeight, behavior })
   else el.scrollTop = el.scrollHeight
 }
 
-/** Follows the end of `scroller` as its first child grows; a new chat starts at its end. */
+/**
+ * Follows the end of `scroller` as its first child grows; a new chat starts at its end. Only scrolling up stops it:
+ * being away from the end doesn't, as a scroll event arrives a frame late, when a fast answer has already grown past it.
+ */
 export function useFollowEnd(
   scroller: React.RefObject<HTMLElement | null>,
   chatId: string | undefined
-): { following: boolean; showLatest: boolean; jumpToLatest(): void } {
+): {
+  following: boolean
+  showLatest: boolean
+  jumpToLatest(): void
+  /** Goes to the end at once and follows it. */
+  followLatest(): void
+} {
   const [following, setFollowing] = useState(true)
   const [showLatest, setShowLatest] = useState(false)
   // Refs as well as state: the observers read the latest values without being set up again on every scroll.
   const followingRef = useRef(true)
-  // A smooth jump passes through positions above the end; those scroll events are not the reader leaving it.
-  const jumping = useRef(false)
+  // Where the view last was, to tell scrolling up from the content growing under it.
+  const lastTop = useRef(0)
   const reducedMotion = useReducedMotion()
 
   const follow = (value: boolean): void => {
@@ -48,7 +56,7 @@ export function useFollowEnd(
     const el = scroller.current
     if (!el) return
     scrollToEnd(el)
-    jumping.current = false
+    lastTop.current = el.scrollTop
     followingRef.current = true
   }, [scroller, chatId])
 
@@ -56,43 +64,49 @@ export function useFollowEnd(
     const el = scroller.current
     if (!el) return
     const onScroll = (): void => {
-      const end = atEnd(el)
-      if (jumping.current) {
-        if (!end) return
-        jumping.current = false
-      }
-      followingRef.current = end
-      setFollowing(end)
-      setShowLatest(farAway(el))
+      const moved = el.scrollTop - lastTop.current
+      lastTop.current = el.scrollTop
+      // At the very end first: content that got shorter moves the view up without the reader.
+      if (toEnd(el) <= 1) followingRef.current = true
+      else if (moved < 0) followingRef.current = false
+      else if (moved > 0 && toEnd(el) <= nearEnd) followingRef.current = true
+      setFollowing(followingRef.current)
+      setShowLatest(!followingRef.current && farAway(el))
     }
     el.addEventListener('scroll', onScroll)
     const content = el.firstElementChild
     const observer =
       content && typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
-            if (followingRef.current) scrollToEnd(el)
-            if (!jumping.current) setShowLatest(farAway(el))
+            if (followingRef.current) {
+              scrollToEnd(el)
+              lastTop.current = el.scrollTop
+            }
+            setShowLatest(!followingRef.current && farAway(el))
           })
         : null
     if (content) observer?.observe(content)
+    // The view gets shorter when the message box grows.
+    observer?.observe(el)
     return () => {
       el.removeEventListener('scroll', onScroll)
       observer?.disconnect()
     }
   }, [scroller])
 
-  function jumpToLatest(): void {
+  function goToEnd(behavior?: 'smooth'): void {
     const el = scroller.current
     if (!el) return
-    if (reducedMotion || typeof el.scrollTo !== 'function') {
-      scrollToEnd(el)
-    } else {
-      jumping.current = true
-      scrollToEnd(el, 'smooth')
-    }
+    scrollToEnd(el, behavior)
+    lastTop.current = el.scrollTop
     follow(true)
     setShowLatest(false)
   }
 
-  return { following, showLatest, jumpToLatest }
+  function jumpToLatest(): void {
+    const smooth = !reducedMotion && typeof scroller.current?.scrollTo === 'function'
+    goToEnd(smooth ? 'smooth' : undefined)
+  }
+
+  return { following, showLatest, jumpToLatest, followLatest: () => goToEnd() }
 }

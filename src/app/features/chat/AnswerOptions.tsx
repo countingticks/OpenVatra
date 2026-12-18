@@ -97,7 +97,7 @@ export function AnswerOptions({
   onCustom(): void
 }): React.JSX.Element {
   const thinkingId = useId()
-  const { options, set } = useChatOptions(chatId)
+  const { options, set } = useChatOptions(chatId, model)
   const [failed, setFailed] = useState(false)
   const thinking = useModels().find((entry) => entry.id === model)?.thinking ?? {
     mode: 'none',
