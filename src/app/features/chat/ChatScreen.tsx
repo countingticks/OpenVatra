@@ -541,7 +541,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                     : undefined
                 }
                 footer={
-                  <div className="flex items-center justify-end gap-1 px-1.5">
+                  <div className="flex items-center justify-end px-1.5">
                     <ModelButton
                       model={model}
                       onPick={pick}

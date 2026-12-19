@@ -426,7 +426,7 @@ describe('ChatScreen', () => {
         })
       }
     })
-    await screen.findByText('3.1k / 32k')
+    await screen.findByRole('button', { name: /^Context: / })
 
     await push(
       event('run.started', 4, { chatId: 'c1' }),
@@ -1012,9 +1012,8 @@ describe('ChatScreen', () => {
       }
     })
 
-    expect(await screen.findByText('3.1k / 32k')).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Context: 3,174 of 32,768 tokens used. Show details' })
+      await screen.findByRole('button', { name: 'Context: 3,174 of 32,768 tokens used. Show details' })
     ).toBeInTheDocument()
 
     act(() => {
@@ -1330,7 +1329,7 @@ describe('ChatScreen', () => {
         })
       }
     })
-    await screen.findByText('20 / 32k')
+    await screen.findByRole('button', { name: /^Context: 20 of / })
 
     await push(
       event('message.completed', 3, {
@@ -1353,7 +1352,7 @@ describe('ChatScreen', () => {
       } as Event
     )
 
-    expect(await screen.findByText('1000 / 32k')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Context: 1,000 of / })).toBeInTheDocument()
   })
 
   it('continues an interrupted run', async () => {

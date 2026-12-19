@@ -1,13 +1,12 @@
 import { Hint } from '@app/ui/Hint'
 import { Popover, PopoverContent, PopoverTrigger } from '@app/ui/popover'
-import { formatTokens } from '@app/lib/formatTokens'
 import { contextRows, type ContextRow } from './contextRows'
 import { cn } from '@app/lib/utils'
 import type { ContextUse } from '@app/core/generated'
 
-/** The mascot's colours, the same in both themes; Free is drawn with the theme's own tokens. */
+/** The mascot's colours, the same in both themes, and a blue that tells the system prompt from the messages; Free is drawn with the theme's own tokens. */
 const swatch: Record<Exclude<ContextRow['key'], 'free'>, string> = {
-  system: '#7A2418',
+  system: '#4F83C4',
   messages: '#B8402A',
   search: '#EE8A1E',
   files: '#F0B64A'
@@ -21,13 +20,19 @@ function Swatch({ row, className }: { row: ContextRow; className: string }): Rea
   )
 }
 
-/** A 14 px ring: the share of the context in use, in brand on an accent track. */
+/** From this share on, the ring is red: little room is left. */
+const tightShare = 0.8
+
+/**
+ * A 14 px ring: the share of the context in use, on a track that still shows on the button's hover. Grey in the light
+ * theme, whose brand colour is too close to the red of a tight context.
+ */
 function Gauge({ share }: { share: number }): React.JSX.Element {
   const radius = 5.5
   const circumference = 2 * Math.PI * radius
   return (
     <svg aria-hidden viewBox="0 0 14 14" className="size-3.5 -rotate-90">
-      <circle cx="7" cy="7" r={radius} fill="none" strokeWidth="2" className="stroke-accent" />
+      <circle cx="7" cy="7" r={radius} fill="none" strokeWidth="2" className="stroke-border-strong" />
       <circle
         cx="7"
         cy="7"
@@ -36,13 +41,19 @@ function Gauge({ share }: { share: number }): React.JSX.Element {
         strokeWidth="2"
         strokeLinecap="round"
         strokeDasharray={`${share * circumference} ${circumference}`}
-        className="stroke-brand"
+        className={share >= tightShare ? 'stroke-destructive' : 'stroke-muted-foreground dark:stroke-brand'}
       />
     </svg>
   )
 }
 
-/** The context button and its popover; nothing while the size is 0 (a new chat, a removed model). */
+/** 9 for 9%: whole percents, at least 1 once anything is used, and 100 only when the context is full. */
+function percentUsed(used: number, size: number): number {
+  if (used <= 0) return 0
+  return Math.min(100, Math.max(1, Math.floor((used / size) * 100)))
+}
+
+/** The context button, a ring that fills, and its popover; nothing while the size is 0 (a new chat, a removed model). */
 export function ContextPopover({ context }: { context: ContextUse | null }): React.JSX.Element | null {
   if (context === null || context.size === 0) return null
   const { used, size } = context
@@ -50,18 +61,24 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
 
   return (
     <Popover>
-      <Hint label="Context usage">
+      <Hint
+        label={`Context usage: ${percentUsed(used, size)}%${used / size >= tightShare ? ', nearly full' : ''}`}
+      >
         <PopoverTrigger
           aria-label={`Context: ${used.toLocaleString('en-US')} of ${size.toLocaleString('en-US')} tokens used. Show details`}
           aria-haspopup="dialog"
-          className="flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
+          className="grid size-7 place-items-center rounded-sm hover:bg-accent focus-visible:bg-focus-fill focus-visible:outline-hidden data-popup-open:bg-accent focus-visible:data-popup-open:bg-focus-fill"
         >
           <Gauge share={Math.min(used / size, 1)} />
-          {formatTokens(used)} / {formatTokens(size)}
         </PopoverTrigger>
       </Hint>
       <PopoverContent side="top" align="end" aria-label="Context usage" className="w-[300px]">
-        <h2 className="text-[13px] font-medium">Context</h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[13px] font-medium">Context</h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {used.toLocaleString('en-US')} of {size.toLocaleString('en-US')} tokens
+          </span>
+        </div>
         <div aria-hidden className="flex h-1 gap-0.5">
           {rows
             .filter((row) => row.tokens > 0)
