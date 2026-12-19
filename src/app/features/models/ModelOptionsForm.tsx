@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { ArgsField } from './ArgsField'
 import { ContextField } from './ContextField'
 import { FasterAnswers } from './FasterAnswers'
+import { FileNameRow } from './FileNameRow'
 import { KVCacheField } from './KVCacheField'
 import { ModelMemory } from './ModelMemory'
+import { NameField } from './NameField'
 import { PlacementSelect } from './PlacementSelect'
 import { ThinkingBudgetField } from './ThinkingBudgetField'
 import { useModelFit } from './useModelFit'
@@ -15,7 +17,7 @@ interface ModelOptionsFormProps {
   options: ModelOptions | undefined
   /** Saves the model's new options, or undefined when nothing is set; rejects when core refuses. */
   onChange: (next: ModelOptions | undefined) => Promise<void>
-  /** Tells why a save of any field but the extra arguments was refused; the arguments show their own refusal. */
+  /** Tells why a save was refused, for every field but the name and the extra arguments: those show their own. */
   onRefused: (error: unknown) => void
 }
 
@@ -30,7 +32,7 @@ function withFields(
   return Object.keys(next).length > 0 ? next : undefined
 }
 
-/** A model's own settings as quiet rows: the memory line, context size, cache and placement (chat models), and its arguments. */
+/** A model's own settings as quiet rows: the memory line, its file and name, context size, cache and placement (chat models), and its arguments. */
 export function ModelOptionsForm({
   model,
   options,
@@ -56,9 +58,15 @@ export function ModelOptionsForm({
       aria-label={`Options for ${model.name}`}
       className="mt-0.5 flex flex-col *:last:border-b-0"
     >
+      {model.kind === 'chat' && <ModelMemory choice={fit.choice} problem={fit.problem} />}
+      <FileNameRow file={model.id} />
+      <NameField
+        name={model.name}
+        custom={options?.name}
+        onCommit={(name) => onChange(withFields(options, { name }))}
+      />
       {model.kind === 'chat' && (
         <>
-          <ModelMemory choice={fit.choice} problem={fit.problem} />
           <ContextField
             value={options?.context}
             maxContext={model.maxContext}

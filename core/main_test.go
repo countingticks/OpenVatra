@@ -497,6 +497,14 @@ func resolved(qwenArgs string) llamacpp.Resolved {
 	return m.Resolve("")
 }
 
+func TestRename(t *testing.T) {
+	c := llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"a": {Name: "Mine"}, "b": {Args: "--jinja"}}}.Resolve("")
+	got := rename(c, []models.Model{{ID: "a", Name: "Merged_Bf16"}, {ID: "b", Name: "B"}, {ID: "c", Name: "C"}})
+	if got[0].Name != "Mine" || got[1].Name != "B" || got[2].Name != "C" {
+		t.Fatalf("names = %q, %q, %q", got[0].Name, got[1].Name, got[2].Name)
+	}
+}
+
 func TestSpecFor(t *testing.T) {
 	m := models.Model{ID: "qwen", Kind: models.KindChat, Path: `D:\m\qwen.gguf`, MMProj: `D:\m\mmproj-qwen.gguf`,
 		Shape: engine.Shape{FileBytes: 100, ProjectorBytes: 10, Layers: 4}}

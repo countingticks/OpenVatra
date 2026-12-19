@@ -329,6 +329,73 @@ describe('a model’s page', () => {
     })
   })
 
+  describe('File name and Model name', () => {
+    const nameBox = (group: HTMLElement): HTMLElement =>
+      within(group).getByRole('textbox', { name: 'Model name' })
+
+    it('shows the file name in full on hover, and the name in a box', async () => {
+      const { group } = await openModelPage(qwen)
+
+      expect(nameBox(group)).toHaveValue(qwen.name)
+      expect(within(group).getByText(qwen.id)).toHaveAttribute('title', qwen.id)
+    })
+
+    it('saves a new name once on Enter, trimmed, and keeps the other options', async () => {
+      const { coreHttp, group } = await openModelPage(qwen, { [qwen.id]: { args: '--jinja' } })
+      nameBox(group).focus()
+      fireEvent.change(nameBox(group), { target: { value: ' My coder ' } })
+      expect(putValues(coreHttp)).toEqual([])
+      fireEvent.keyDown(nameBox(group), { key: 'Enter' })
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { args: '--jinja', name: 'My coder' } })
+    })
+
+    it('saves nothing when left untouched, or emptied with no name of the user’s', async () => {
+      const { coreHttp, group } = await openModelPage(qwen)
+      fireEvent.blur(nameBox(group))
+      fireEvent.change(nameBox(group), { target: { value: ' ' } })
+      fireEvent.blur(nameBox(group))
+
+      expect(nameBox(group)).toHaveValue(qwen.name)
+      expect(putValues(coreHttp)).toEqual([])
+    })
+
+    it('goes back to the model’s own name when emptied', async () => {
+      const renamed: ModelInfo = { ...qwen, name: 'My coder' }
+      const { coreHttp, core } = await openModelPage(renamed, { [qwen.id]: { name: 'My coder' } })
+      const box = screen.getByRole('textbox', { name: 'Model name' })
+      fireEvent.change(box, { target: { value: '' } })
+      fireEvent.blur(box)
+
+      await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+      expect(putValues(coreHttp)[0]?.options).toEqual({})
+      core.emitModels([qwen])
+      await waitFor(() => expect(box).toHaveValue(qwen.name))
+    })
+
+    it('puts the name back on Escape', async () => {
+      const { group } = await openModelPage(qwen)
+      fireEvent.change(nameBox(group), { target: { value: 'x' } })
+      fireEvent.keyDown(nameBox(group), { key: 'Escape' })
+
+      expect(nameBox(group)).toHaveValue(qwen.name)
+    })
+
+    it('shows core’s message when it refuses the name', async () => {
+      const { coreHttp, group } = await openModelPage(qwen)
+      coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+        status: 400,
+        body: { error: 'invalid_config', message: 'that name is refused' }
+      }))
+      fireEvent.change(nameBox(group), { target: { value: 'x' } })
+      fireEvent.blur(nameBox(group))
+
+      expect(await within(group).findByRole('alert')).toHaveTextContent('that name is refused')
+      expect(nameBox(group)).toHaveValue('x')
+    })
+  })
+
   describe('Extra arguments', () => {
     it('saves when the box loses focus, keeping other models’ options', async () => {
       const { coreHttp, group } = await openModelPage(qwen, { 'nomic-embed': { args: '--jinja' } })

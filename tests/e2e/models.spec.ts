@@ -98,6 +98,25 @@ test('after a core restart the models list fills again without reloading the pag
   await mainWindow.keyboard.press('Escape')
 })
 
+test('the settings scrollbar goes when the next page fits', async () => {
+  await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
+  const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Models' }).click()
+  const bar = dialog.locator('[data-scroller] ~ [data-orientation=vertical]')
+  await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
+  const args = dialog.getByRole('textbox', { name: 'Extra arguments' })
+  // The box stops growing before the page overflows; without its limit the page is sure to.
+  await args.evaluate((box) => (box.style.maxHeight = 'none'))
+  await args.fill('a\n'.repeat(60))
+  await expect(bar).toBeAttached()
+
+  await args.fill('')
+
+  await expect(bar).not.toBeAttached()
+  await mainWindow.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
+
 test('a custom context size is passed to llama-server', async () => {
   await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })

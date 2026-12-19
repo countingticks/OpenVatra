@@ -959,6 +959,7 @@ export type ModelOptions = {
   args?: string
   context?: number | null
   kvCache?: 'auto' | 'f16' | 'q8_0' | 'q4_0'
+  name?: string
   placement?: 'auto' | 'gpu' | 'experts' | 'layers' | 'cpu'
   speculative?: 'auto' | 'off'
   thinkingBudget?: number | null

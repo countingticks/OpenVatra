@@ -196,6 +196,11 @@ func TestSettingsValidateContextAndPlacement(t *testing.T) {
 		{"kvCache q8_0", ModelOptions{KVCache: "q8_0"}, ""},
 		{"kvCache q4_0", ModelOptions{KVCache: "q4_0"}, ""},
 		{"kvCache empty", ModelOptions{KVCache: ""}, ""},
+		{"name", ModelOptions{Name: "My coder"}, ""},
+		{"name at the limit", ModelOptions{Name: strings.Repeat("ă", MaxNameRunes)}, ""},
+		{"name too long", ModelOptions{Name: strings.Repeat("x", MaxNameRunes+1)}, `options for "m": name must be at most 100 characters`},
+		{"name with spaces around it", ModelOptions{Name: " x"}, `options for "m": name must be one line with no spaces around it`},
+		{"name on two lines", ModelOptions{Name: "a\nb"}, `options for "m": name must be one line with no spaces around it`},
 		{"thinkingBudget -1", ModelOptions{ThinkingBudget: settingsPtr(-1)}, `options for "m": thinkingBudget must be between 0 and 32768`},
 		{"thinkingBudget 32769", ModelOptions{ThinkingBudget: settingsPtr(32769)}, `options for "m": thinkingBudget must be between 0 and 32768`},
 		{"thinkingBudget 0", ModelOptions{ThinkingBudget: settingsPtr(0)}, ""},
@@ -213,6 +218,19 @@ func TestSettingsValidateContextAndPlacement(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestSettingsName(t *testing.T) {
+	s := DefaultSettings()
+	plain := s.Resolve("").Key("m", false)
+	s.Options["m"] = ModelOptions{Name: "My coder"}
+	r := s.Resolve("")
+	if r.Name("m") != "My coder" || r.Name("other") != "" {
+		t.Fatalf("names = %q, %q", r.Name("m"), r.Name("other"))
+	}
+	if r.Key("m", false) != plain {
+		t.Fatal("a rename would reload the model")
 	}
 }
 
