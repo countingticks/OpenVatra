@@ -34,15 +34,21 @@ function coreExePath(): string {
     : join(app.getAppPath(), 'resources', 'core', 'core.exe')
 }
 
-// Where llama.cpp engines downloaded later live (not in userData: they are large, and Windows can rebuild them).
+/** A folder for large files Windows can rebuild, so not in userData. */
+function localDir(name: string): string {
+  // e2e cores must never update or clean the developer's real folders: each run gets its profile's own.
+  if (!app.isPackaged && process.env['OPENVATRA_E2E'] === '1') return join(app.getPath('userData'), name)
+  return join(process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'), 'OpenVatra', name)
+}
+
+/** Where llama.cpp engines downloaded later live. */
 function enginesDir(): string {
-  // e2e cores must never update or clean the developer's real engines folder: each run gets its profile's own.
-  if (!app.isPackaged && process.env['OPENVATRA_E2E'] === '1') return join(app.getPath('userData'), 'engines')
-  return join(
-    process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'),
-    'OpenVatra',
-    'engines'
-  )
+  return localDir('engines')
+}
+
+/** Where core keeps the chats' prompt caches. */
+function promptCacheDir(): string {
+  return localDir('kv')
 }
 
 /** The folder holding llama-server.exe: `<resources>/llama` installed, `resources/llama/bin` in development. */
@@ -67,6 +73,8 @@ function coreArgs(): string[] {
     llamaManifestPath(),
     '--engines-dir',
     enginesDir(),
+    '--cache-dir',
+    promptCacheDir(),
     // Core resolves the default llama-server from it when no path is chosen.
     '--llama-dir',
     bundledLlamaDir(),
