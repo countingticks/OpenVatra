@@ -103,18 +103,28 @@ func TestRecordWritesTheRecording(t *testing.T) {
 		Kwargs    struct {
 			EnableThinking bool `json:"enable_thinking"`
 		} `json:"chat_template_kwargs"`
-		Messages []struct{ Role, Content string }
+		Messages       []struct{ Role, Content string }
+		ResponseFormat struct {
+			Type       string `json:"type"`
+			JSONSchema struct {
+				Schema json.RawMessage `json:"schema"`
+			} `json:"json_schema"`
+		} `json:"response_format"`
 	}
 	if err := json.Unmarshal(llm.last, &req); err != nil {
 		t.Fatal(err)
 	}
 	// the tool dates the prompt with the day it runs, so compare what follows the date
-	_, wantRest, _ := strings.Cut(runpkg.QueriesRequest("m", time.Now(), nil, "question a").Messages[0].Parts[0].Text, ". ")
+	queries := runpkg.QueriesRequest("m", time.Now(), nil, "question a")
+	_, wantRest, _ := strings.Cut(queries.Messages[0].Parts[0].Text, ". ")
 	_, gotRest, _ := strings.Cut(req.Messages[0].Content, ". ")
 	if req.MaxTokens != 100 || req.Kwargs.EnableThinking || req.Stream || len(req.Messages) != 2 ||
 		req.Messages[0].Role != "system" || gotRest != wantRest ||
 		!strings.HasPrefix(req.Messages[0].Content, "Today is ") {
 		t.Errorf("request: %s", llm.last)
+	}
+	if req.ResponseFormat.Type != "json_schema" || string(req.ResponseFormat.JSONSchema.Schema) != string(queries.Schema) {
+		t.Errorf("response_format = %s, want the queries schema %s", llm.last, queries.Schema)
 	}
 
 	// the recording

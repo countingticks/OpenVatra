@@ -32,6 +32,11 @@ const (
 	noTextReason      = "There was no text to search for."
 )
 
+// queriesSchema is the only shape the queries call may answer with, so a model that can constrain its answer returns
+// a list parseQueries reads; built from the same limits parseQueries applies.
+var queriesSchema = json.RawMessage(fmt.Sprintf(
+	`{"type":"array","items":{"type":"string","maxLength":%d},"maxItems":%d}`, queryRunes, maxQueries))
+
 // queriesTimeout bounds the queries call; a var so tests can shorten it.
 var queriesTimeout = 15 * time.Second
 
@@ -218,6 +223,7 @@ func QueriesRequest(model string, now time.Time, history []QueryTurn, text strin
 		},
 		MaxOut:     queriesMaxOut,
 		NoThinking: true,
+		Schema:     queriesSchema,
 	}
 }
 

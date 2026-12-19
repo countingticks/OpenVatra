@@ -56,13 +56,17 @@ func (c *llmClient) complete(ctx context.Context, req provider.Request) (string,
 		}
 		msgs[i] = chatMessage{Role: m.Role, Content: text.String()}
 	}
-	body, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"model":                req.Model,
 		"messages":             msgs,
 		"max_tokens":           req.MaxOut,
 		"stream":               false,
 		"chat_template_kwargs": map[string]any{"enable_thinking": !req.NoThinking},
-	})
+	}
+	if len(req.Schema) > 0 { // the same request body the provider sends for a schema
+		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"schema": req.Schema}}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
