@@ -146,6 +146,10 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		body["dry_multiplier"], body["dry_base"], body["dry_allowed_length"] = 0.8, 1.75, 2
 		body["dry_penalty_last_n"] = dryWindow
 	}
+	if len(req.Schema) > 0 {
+		// llama-server constrains the answer's text to the schema; a server that refuses it fails the call.
+		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"schema": req.Schema}}
+	}
 	if len(req.Tools) > 0 {
 		tools := make([]map[string]any, len(req.Tools))
 		for i, t := range req.Tools {

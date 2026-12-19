@@ -2536,6 +2536,9 @@ func TestTitle(t *testing.T) {
 			r.Messages[1].Role != "user" || r.Messages[1].Parts[0].Text != "How does the borrow checker work?" {
 			t.Fatalf("title request %+v", r)
 		}
+		if len(r.Schema) != 0 {
+			t.Fatalf("title request has a schema: %s", r.Schema)
+		}
 		if title, source := f.chatTitle(ref.ChatID); title != "Rust Borrow Checker Basics" || source != "auto" {
 			t.Fatalf("title %q (%s)", title, source)
 		}

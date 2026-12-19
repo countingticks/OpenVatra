@@ -119,10 +119,11 @@ type Request struct {
 	Messages   []Message
 	Tools      []ToolSchema // empty: no tools offered
 	Sampling   Sampling
-	MaxOut     int    // 0 = the provider's default
-	CacheKey   string // the chat whose prompt this is, so the provider may reuse its cached prefix; "" = a one-off call (queries, titles) that must not be cached
-	NoThinking bool   // true: ask the model not to think first (compaction, titles)
-	Effort     string // "low" | "medium" | "high"; "" = not sent
+	MaxOut     int             // 0 = the provider's default
+	CacheKey   string          // the chat whose prompt this is, so the provider may reuse its cached prefix; "" = a one-off call (queries, titles) that must not be cached
+	NoThinking bool            // true: ask the model not to think first (compaction, titles)
+	Effort     string          // "low" | "medium" | "high"; "" = not sent
+	Schema     json.RawMessage // JSON Schema the answer's text must match; empty = free text
 }
 
 type Message struct {

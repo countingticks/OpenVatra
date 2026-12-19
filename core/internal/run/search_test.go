@@ -140,6 +140,13 @@ func TestSearchStep(t *testing.T) {
 			req.Messages[1].Parts[0].Text != "Last message:"+nl+"hello" {
 			t.Errorf("queries request = %+v", req)
 		}
+		if string(req.Schema) != `{"type":"array","items":{"type":"string","maxLength":200},"maxItems":3}` {
+			t.Errorf("queries schema = %s", req.Schema)
+		}
+		reqs := f.model.Requests()
+		if answerReq := reqs[len(reqs)-1]; len(answerReq.Schema) != 0 {
+			t.Errorf("the answer request has a schema: %s", answerReq.Schema)
+		}
 		var deltas []string
 		for _, e := range f.seenOf("message.delta", ref.RunID) {
 			deltas = append(deltas, decodeAs[event.MessageDelta](t, e).Text)
