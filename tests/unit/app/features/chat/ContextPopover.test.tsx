@@ -21,24 +21,41 @@ describe('ContextPopover', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('hints its button as Context usage', async () => {
-    renderWithStore(<ContextPopover context={context} />)
+  it.each([
+    [0, '0%'],
+    [1, '1%'],
+    [3140, '9%'],
+    [26214, '79%'],
+    [26215, '80%, nearly full'],
+    [32767, '99%, nearly full'],
+    [40000, '100%, nearly full']
+  ])('hints its button with the share in use: %i of 32,768 tokens', async (used, share) => {
+    renderWithStore(<ContextPopover context={{ ...context, used }} />)
 
-    expect(await showHint(screen.getByRole('button', { name: /^Context: / }))).toHaveTextContent(
-      'Context usage'
-    )
+    const button = screen.getByRole('button', { name: /^Context: / })
+    expect((await showHint(button)).textContent).toBe(`Context usage: ${share}`)
+    // The colour is the point here, and only the class tells it in jsdom.
+    expect(button.querySelector('.stroke-destructive') !== null).toBe(share.endsWith('nearly full'))
   })
 
-  it('shows the use on its button, opens a dialog with the parts, and closes with Esc', async () => {
+  it('names the use on its button, opens a dialog with the parts, and closes with Esc', async () => {
     renderWithStore(<ContextPopover context={context} />)
     const button = screen.getByRole('button', { name: 'Context: 3,140 of 32,768 tokens used. Show details' })
-    expect(button).toHaveTextContent('3.1k / 32k')
+    expect(button.textContent).toBe('')
 
     fireEvent.click(button)
     const dialog = await screen.findByRole('dialog', { name: 'Context usage' })
 
     expect(within(dialog).getByRole('heading', { level: 2, name: 'Context' })).toBeInTheDocument()
-    for (const text of ['System prompt', '900', 'Messages (6)', '2,240', 'Free', '29,628'])
+    for (const text of [
+      '3,140 of 32,768 tokens',
+      'System prompt',
+      '900',
+      'Messages (6)',
+      '2,240',
+      'Free',
+      '29,628'
+    ])
       expect(within(dialog).getByText(text)).toBeInTheDocument()
 
     fireEvent.keyDown(dialog, { key: 'Escape' })
@@ -56,7 +73,8 @@ describe('ContextPopover', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Context: / }))
     const dialog = await screen.findByRole('dialog', { name: 'Context usage' })
 
-    const bar = within(dialog).getByRole('heading', { level: 2, name: 'Context' }).nextElementSibling
+    const bar = within(dialog).getByRole('heading', { level: 2, name: 'Context' }).parentElement
+      ?.nextElementSibling
     expect(bar?.children).toHaveLength(parts)
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(3)
   })

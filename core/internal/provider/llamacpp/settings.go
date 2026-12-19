@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/config"
 )
@@ -30,6 +32,8 @@ type LlamaCppSettings struct {
 
 // ModelOptions are one model's own settings.
 type ModelOptions struct {
+	// Name is what the user calls the model; "" = its own name (see models.Describe).
+	Name string `json:"name,omitempty"`
 	// Args is the argument text as the user typed it. Core splits it into a list (config.SplitArgs) and hands that
 	// straight to the process, never to a shell. "--no-mmproj" in it stops core from adding the detected projector.
 	// Flags core decides itself (config.ReservedFlags) are refused, so the user can't override them through
@@ -60,6 +64,9 @@ const (
 	MinContext = 2048
 	MaxContext = 1048576
 )
+
+// MaxNameRunes is the longest name a user may give a model.
+const MaxNameRunes = 100
 
 // MaxThinkingBudget is the most thinking tokens a user may allow.
 const MaxThinkingBudget = 32768
@@ -122,6 +129,12 @@ func (s LlamaCppSettings) Validate() error {
 	}
 	for _, id := range ids {
 		o := s.Options[id]
+		if o.Name != strings.TrimSpace(o.Name) || strings.ContainsFunc(o.Name, unicode.IsControl) {
+			return fmt.Errorf("options for %q: name must be one line with no spaces around it", id)
+		}
+		if utf8.RuneCountInString(o.Name) > MaxNameRunes {
+			return fmt.Errorf("options for %q: name must be at most %d characters", id, MaxNameRunes)
+		}
 		if o.Context != nil && (*o.Context < MinContext || *o.Context > MaxContext) {
 			return fmt.Errorf("options for %q: context must be between %d and %d", id, MinContext, MaxContext)
 		}
@@ -146,6 +159,7 @@ type Resolved struct {
 	ModelsDir, EmbeddingModel string
 	IdleUnloadMinutes         int // 0 = never
 	VRAMHeadroomMiB           int
+	names                     map[string]string
 	args                      map[string][]string
 	sizes                     map[string]size
 	speculativeOff            map[string]bool
@@ -160,7 +174,7 @@ type size struct {
 
 // Resolve fills in the defaults; home is os.UserHomeDir(), "" = no default models folder.
 func (s LlamaCppSettings) Resolve(home string) Resolved {
-	r := Resolved{args: make(map[string][]string, len(s.Options)), sizes: make(map[string]size, len(s.Options)),
+	r := Resolved{names: map[string]string{}, args: make(map[string][]string, len(s.Options)), sizes: make(map[string]size, len(s.Options)),
 		speculativeOff: map[string]bool{}, kvCache: map[string]string{}, thinking: map[string]int{}}
 	switch {
 	case s.ModelsDir != nil:
@@ -179,6 +193,9 @@ func (s LlamaCppSettings) Resolve(home string) Resolved {
 		r.VRAMHeadroomMiB = *s.VRAMHeadroomMiB
 	}
 	for id, o := range s.Options {
+		if o.Name != "" {
+			r.names[id] = o.Name
+		}
 		// Text that does not split only gets here by skipping Validate; such a model runs with no arguments.
 		if args, err := config.SplitArgs(o.Args); err == nil && len(args) > 0 {
 			r.args[id] = args
@@ -219,6 +236,9 @@ func Effective(home string) func(LlamaCppSettings) LlamaCppEffective {
 func (r Resolved) IdleTimeout() time.Duration {
 	return time.Duration(r.IdleUnloadMinutes) * time.Minute
 }
+
+// Name is what the user calls model id; "" when they gave it no name.
+func (r Resolved) Name(id string) string { return r.names[id] }
 
 // Args are the user's arguments for model id. A copy, so appending to it never writes into the config; nil when the
 // model has none.

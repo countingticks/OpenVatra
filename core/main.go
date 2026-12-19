@@ -403,7 +403,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if err == nil {
 			emb.Update(c, found)
 		}
-		described := models.Describe(found, owner)
+		described := rename(c, models.Describe(found, owner))
 		for i := range described {
 			described[i].Vision = visionOf(c, described[i])
 			described[i].Sampling = samplingFor(c, described[i])
@@ -628,4 +628,14 @@ func newShellToken() (string, error) {
 		return "", fmt.Errorf("make token: %w", err)
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// rename gives every model in list the name the user chose for it, where they chose one.
+func rename(c llamacpp.Resolved, list []models.Model) []models.Model {
+	for i, m := range list {
+		if name := c.Name(m.ID); name != "" {
+			list[i].Name = name
+		}
+	}
+	return list
 }

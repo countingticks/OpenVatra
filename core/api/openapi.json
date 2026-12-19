@@ -2341,6 +2341,9 @@
             ],
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "placement": {
             "enum": [
               "auto",
