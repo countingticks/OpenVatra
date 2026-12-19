@@ -2159,6 +2159,10 @@
           "answerTokens": {
             "type": "integer"
           },
+          "cachedPromptTokens": {
+            "description": "prompt tokens the model server reused instead of reading them again",
+            "type": "integer"
+          },
           "contextSize": {
             "type": "integer"
           },

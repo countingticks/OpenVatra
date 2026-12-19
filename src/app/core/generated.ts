@@ -832,6 +832,8 @@ export type Quote = {
 }
 export type MessageStats = {
   answerTokens: number
+  /** prompt tokens the model server reused instead of reading them again */
+  cachedPromptTokens?: number
   contextSize: number
   durationMs: number
   exact: boolean
