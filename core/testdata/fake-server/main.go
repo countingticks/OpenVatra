@@ -37,6 +37,8 @@ func main() {
 	flag.Int("t", 0, "threads (ignored)")
 	flag.Int("tb", 0, "batch threads (ignored)")
 	flag.Int("cache-ram", 0, "prompt cache in MiB (ignored)")
+	flag.Int("ctx-checkpoints", 0, "context checkpoints kept (ignored)")
+	slotSavePath := flag.String("slot-save-path", "", "folder a slot's prompt cache is saved in, ending in a separator")
 	flag.Bool("cpu-moe", false, "experts in RAM (ignored)")
 	flag.String("mmproj", "", "projector file (ignored)")
 	flag.Bool("embeddings", false, "embedding server (ignored)")
@@ -109,6 +111,43 @@ func main() {
 	})
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"object":"list","data":[]}`)
+	})
+	// Saving or restoring the one slot: the file has no prompt in it, only a fixed content.
+	mux.HandleFunc("POST /slots/0", func(w http.ResponseWriter, r *http.Request) {
+		fail := func(status int, message string) {
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":%q}}`, status, message)
+		}
+		if *slotSavePath == "" {
+			fail(http.StatusNotImplemented, "This server does not support slots action. Start it with `--slot-save-path`")
+			return
+		}
+		var body struct {
+			Filename string `json:"filename"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Filename == "" {
+			fail(http.StatusBadRequest, "Invalid filename")
+			return
+		}
+		const saved = "kv cache\n"
+		file := *slotSavePath + body.Filename
+		name, _ := json.Marshal(body.Filename)
+		switch r.URL.Query().Get("action") {
+		case "save":
+			if err := os.WriteFile(file, []byte(saved), 0o600); err != nil {
+				fail(http.StatusInternalServerError, err.Error())
+				return
+			}
+			fmt.Fprintf(w, `{"id_slot":0,"filename":%s,"n_saved":1,"n_written":%d}`, name, len(saved))
+		case "restore":
+			if _, err := os.Stat(file); err != nil {
+				fail(http.StatusBadRequest, "Unable to restore slot")
+				return
+			}
+			fmt.Fprintf(w, `{"id_slot":0,"filename":%s,"n_restored":1,"n_read":%d}`, name, len(saved))
+		default:
+			fail(http.StatusBadRequest, "Invalid action")
+		}
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)

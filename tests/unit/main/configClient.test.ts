@@ -336,6 +336,7 @@ describe('every core settings field survives main round trip', () => {
     if (schema.enum) return schema.enum[schema.enum.length - 1]
     if (types.includes('string')) return 's'
     if (types.includes('integer')) return 4096
+    if (types.includes('boolean')) return true
     if (
       types.includes('object') &&
       schema.additionalProperties?.$ref === '#/components/schemas/ModelOptions'

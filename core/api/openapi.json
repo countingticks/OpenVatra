@@ -1800,6 +1800,15 @@
               "null"
             ]
           },
+          "kvDisk": {
+            "type": "boolean"
+          },
+          "kvDiskGiB": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "modelsDir": {
             "type": [
               "string",

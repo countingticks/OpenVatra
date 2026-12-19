@@ -967,6 +967,8 @@ export type ModelOptions = {
 export type LlamaCppSettings = {
   embeddingModel: string | null
   idleUnloadMinutes: number | null
+  kvDisk?: boolean
+  kvDiskGiB?: number | null
   modelsDir: string | null
   options: {
     [key: string]: ModelOptions

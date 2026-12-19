@@ -26,8 +26,12 @@ type LlamaCppSettings struct {
 	IdleUnloadMinutes *int    `json:"idleUnloadMinutes"` // nil = never
 	// VRAMHeadroomMiB is the video memory core keeps free for other programs; nil = DefaultVRAMHeadroomMiB. A pointer so a
 	// section stored before this field is not read as 0 (decision 82).
-	VRAMHeadroomMiB *int                    `json:"vramHeadroomMiB,omitempty"`
-	Options         map[string]ModelOptions `json:"options"`
+	VRAMHeadroomMiB *int `json:"vramHeadroomMiB,omitempty"`
+	// KVDisk keeps chats' prompt caches on disk; false = off, the default. Experimental (decision 135).
+	KVDisk bool `json:"kvDisk,omitempty"`
+	// KVDiskGiB is the most disk space for them; nil = DefaultKVDiskGiB, a pointer like VRAMHeadroomMiB.
+	KVDiskGiB *int                    `json:"kvDiskGiB,omitempty"`
+	Options   map[string]ModelOptions `json:"options"`
 }
 
 // ModelOptions are one model's own settings.
@@ -57,6 +61,12 @@ type ModelOptions struct {
 const (
 	DefaultVRAMHeadroomMiB = 384
 	MaxVRAMHeadroomMiB     = 8192
+)
+
+// The disk space for saved prompt caches, in GiB: the default and the most a user may set.
+const (
+	DefaultKVDiskGiB = 8
+	MaxKVDiskGiB     = 64
 )
 
 // The context sizes a user may set.
@@ -104,6 +114,9 @@ func (s LlamaCppSettings) Validate() error {
 	}
 	if n := s.VRAMHeadroomMiB; n != nil && (*n < 0 || *n > MaxVRAMHeadroomMiB) {
 		return fmt.Errorf("vramHeadroomMiB must be between 0 and %d", MaxVRAMHeadroomMiB)
+	}
+	if n := s.KVDiskGiB; n != nil && (*n < 1 || *n > MaxKVDiskGiB) {
+		return fmt.Errorf("kvDiskGiB must be between 1 and %d", MaxKVDiskGiB)
 	}
 	if s.Options == nil {
 		return errors.New("options must be an object")
@@ -159,6 +172,8 @@ type Resolved struct {
 	ModelsDir, EmbeddingModel string
 	IdleUnloadMinutes         int // 0 = never
 	VRAMHeadroomMiB           int
+	KVDisk                    bool
+	KVDiskGiB                 int
 	names                     map[string]string
 	args                      map[string][]string
 	sizes                     map[string]size
@@ -191,6 +206,10 @@ func (s LlamaCppSettings) Resolve(home string) Resolved {
 	r.VRAMHeadroomMiB = DefaultVRAMHeadroomMiB
 	if s.VRAMHeadroomMiB != nil {
 		r.VRAMHeadroomMiB = *s.VRAMHeadroomMiB
+	}
+	r.KVDisk, r.KVDiskGiB = s.KVDisk, DefaultKVDiskGiB
+	if s.KVDiskGiB != nil {
+		r.KVDiskGiB = *s.KVDiskGiB
 	}
 	for id, o := range s.Options {
 		if o.Name != "" {
