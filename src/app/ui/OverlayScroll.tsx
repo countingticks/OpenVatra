@@ -68,7 +68,9 @@ export function OverlayScroll({
           if (!hovered.current) hideSoon()
         }}
       >
-        {children}
+        {/* Watches the content's height: without it the scrollbar keeps the size it had for the last content, and stays
+            when the new one fits. minWidth: Base UI's fit-content would let a long line widen the area. */}
+        <ScrollArea.Content style={{ minWidth: 0 }}>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollArea.Scrollbar
         orientation="vertical"
