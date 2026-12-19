@@ -124,6 +124,11 @@ type Request struct {
 	NoThinking bool            // true: ask the model not to think first (compaction, titles)
 	Effort     string          // "low" | "medium" | "high"; "" = not sent
 	Schema     json.RawMessage // JSON Schema the answer's text must match; empty = free text
+	// Summary: this is a summary of CacheKey's chat. The chat's next prompt starts differently, so its kept prompt is
+	// dropped.
+	Summary bool
+	// ChatFollows: a one-off call the chat's own answer follows at once (the search queries).
+	ChatFollows bool
 }
 
 type Message struct {

@@ -42,8 +42,10 @@ type wireUsage struct {
 
 type wireTimings struct {
 	PredictedPerSecond float64 `json:"predicted_per_second"`
-	DraftN             int     `json:"draft_n"` // tokens drafted for this answer; absent = 0
-	CacheN             int     `json:"cache_n"` // prompt tokens read from the server's cache
+	DraftN             int     `json:"draft_n"`   // tokens drafted for this answer; absent = 0
+	CacheN             int     `json:"cache_n"`   // prompt tokens read from the server's cache
+	PromptN            int     `json:"prompt_n"`  // prompt tokens read, without the cached ones
+	PromptMs           float64 `json:"prompt_ms"` // how long reading them took
 }
 
 type wireToolCall struct {
@@ -96,6 +98,11 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		return provider.Result{}, err
 	}
 	defer release()
+	if err := p.beginCall(ctx, l, req.CacheKey, req.ChatFollows); err != nil {
+		return provider.Result{}, err
+	}
+	s, ok := &stream{emit: emit}, false
+	defer func() { p.endCall(l, req, s, ok) }()
 	base := l.inst.BaseURL()
 
 	body := map[string]any{
@@ -166,9 +173,10 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	s := &stream{sent: time.Now(), emit: emit}
+	s.sent = time.Now()
 	err = s.read(p.cfg.Client, httpReq)
 	res := s.result()
+	ok = err == nil || ctx.Err() != nil
 	if ctx.Err() != nil {
 		// Stop: what arrived so far is the answer. The request context closed the connection, so the server sees it.
 		res.Stop = provider.StopCancelled
@@ -240,6 +248,10 @@ type stream struct {
 	// timings' cache_n.
 	cachedProgress, cachedTimings int
 	progress                      bool
+	processed                     int     // the last prompt_progress' processed
+	timed                         bool    // timings came; promptN and promptMs are the last ones'
+	promptN                       int     // prompt tokens read, without the cached ones
+	promptMs                      float64 // how long reading them took
 	finish                        string
 	calls                         map[int]*provider.ToolCall
 	args                          map[int]*strings.Builder
@@ -294,9 +306,10 @@ func (s *stream) read(client *http.Client, req *http.Request) error {
 		}
 		if c.Timings != nil {
 			s.tps, s.drafts, s.cachedTimings = c.Timings.PredictedPerSecond, c.Timings.DraftN, c.Timings.CacheN
+			s.timed, s.promptN, s.promptMs = true, c.Timings.PromptN, c.Timings.PromptMs
 		}
 		if pp := c.PromptProgress; pp != nil {
-			s.cachedProgress, s.progress = pp.Cache, true
+			s.cachedProgress, s.processed, s.progress = pp.Cache, pp.Processed, true
 			// Not s.send: a report is neither the first token nor a part of the answer.
 			s.emit(provider.Delta{Progress: &provider.Progress{Processed: pp.Processed, Total: pp.Total, Cached: pp.Cache}})
 		}
@@ -356,12 +369,16 @@ func (s *stream) flushCalls() {
 	s.calls = nil
 }
 
-func (s *stream) result() provider.Result {
-	res := provider.Result{Parts: s.parts, Usage: provider.Usage{TokensPerSecond: s.tps}}
-	res.Usage.CachedPromptTokens = s.cachedTimings
+// cachedTokens is how many prompt tokens the server reused from its cache; 0 = none or not reported.
+func (s *stream) cachedTokens() int {
 	if s.progress {
-		res.Usage.CachedPromptTokens = s.cachedProgress
+		return s.cachedProgress
 	}
+	return s.cachedTimings
+}
+
+func (s *stream) result() provider.Result {
+	res := provider.Result{Parts: s.parts, Usage: provider.Usage{TokensPerSecond: s.tps, CachedPromptTokens: s.cachedTokens()}}
 	if s.usage != nil {
 		res.Usage.PromptTokens, res.Usage.AnswerTokens, res.Usage.Exact = s.usage.PromptTokens, s.usage.CompletionTokens, true
 	}

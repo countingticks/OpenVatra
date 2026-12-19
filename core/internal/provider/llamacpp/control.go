@@ -73,7 +73,8 @@ func (r *Provider) Load(ctx context.Context, id string) error {
 	if id == r.cfg.EmbeddingModel() {
 		kind = provider.KindEmbedding
 	}
-	_, release, err := r.Acquire(ctx, kind, id)
+	// Not Acquire: loading sends no prompt, so the chat the slot holds stays.
+	_, release, err := r.acquire(ctx, kind, id)
 	if err != nil {
 		return err
 	}
