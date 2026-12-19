@@ -131,7 +131,7 @@ test('a custom context size is passed to llama-server', async () => {
   await size.fill('4096')
   await size.press('Enter')
   await size.blur()
-  await args.fill('')
+  await dialog.getByRole('button', { name: 'Back to Models' }).click()
   await expect(dialog.getByRole('button', { name: /^tiny, / })).toBeFocused()
   await mainWindow.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
