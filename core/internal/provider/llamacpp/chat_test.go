@@ -252,6 +252,19 @@ func TestCompleteSendsReasoningEffort(t *testing.T) {
 	}
 }
 
+func TestCompleteSendsTheSchema(t *testing.T) {
+	up := &upstream{handler: func(_ int, w http.ResponseWriter, _ *http.Request) { sse(w, `[DONE]`) }}
+	req := hello()
+	req.Schema = json.RawMessage(`{"type":"array"}`)
+	if _, _, err := completeWith(t, up, req); err != nil {
+		t.Fatal(err)
+	}
+	got := string(requestKeys(t, up.bodies()[0])["response_format"])
+	if want := `{"json_schema":{"schema":{"type":"array"}},"type":"json_schema"}`; got != want {
+		t.Fatalf("response_format = %s, want %s", got, want)
+	}
+}
+
 func TestCompleteSendsMaxOutAndTemperature(t *testing.T) {
 	up := &upstream{handler: func(_ int, w http.ResponseWriter, _ *http.Request) { sse(w, `[DONE]`) }}
 	temp := 0.25
