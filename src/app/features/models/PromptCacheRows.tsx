@@ -43,6 +43,8 @@ export function PromptCacheRows(): React.JSX.Element {
           checked={on}
           onCheckedChange={(kvDisk) => {
             setSwitchProblem(undefined)
+            // The size row goes with the switch's off state, so its refusal must not outlive it.
+            setSizeProblem(undefined)
             update({ kvDisk }).catch((error: Error) => setSwitchProblem(error.message))
           }}
         />

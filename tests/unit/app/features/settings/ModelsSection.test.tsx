@@ -568,7 +568,11 @@ describe('Chat cache on disk', () => {
     fireEvent.change(input, { target: { value: '30' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('kvDiskGiB must be between 1 and 64')
+    const message = 'kvDiskGiB must be between 1 and 64'
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    // The message takes the size row's hint place; the switch row keeps its own hint.
+    expect(screen.getByRole('switch', { name: switchName })).toHaveAccessibleDescription(/Experimental/)
+    expect(screen.queryByText('The oldest go first')).not.toBeInTheDocument()
   })
 
   it("shows core's message in the switch row when it refuses the switch", async () => {
@@ -582,7 +586,24 @@ describe('Chat cache on disk', () => {
     fireEvent.click(toggle)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('kvDisk cannot be turned on here')
+    expect(toggle).toHaveAccessibleDescription('kvDisk cannot be turned on here')
     expect(toggle).not.toBeChecked()
+  })
+
+  it('drops a size refusal when the switch is turned off and on again', async () => {
+    await openAdvanced({ ...chosen, kvDisk: true }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: sizeName })
+
+    fireEvent.change(input, { target: { value: '0' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('At least 1')
+
+    fireEvent.click(screen.getByRole('switch', { name: switchName }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: sizeName })).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('switch', { name: switchName }))
+
+    expect(await screen.findByRole('textbox', { name: sizeName })).toHaveValue('8')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
