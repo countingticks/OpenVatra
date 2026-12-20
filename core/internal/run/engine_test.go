@@ -760,6 +760,9 @@ func TestStart(t *testing.T) {
 		if logged := buf.String(); !strings.Contains(logged, "run answered") || !strings.Contains(logged, "cachedPromptTokens=37") {
 			t.Fatalf("log:\n%s", logged)
 		}
+		if got := completedOf(t, f, ref.RunID).Stats.CachedPromptTokens; got != 37 {
+			t.Fatalf("stats have %d cached prompt tokens, want 37", got)
+		}
 	})
 	t.Run("send → started, deltas numbered from 1, completed with stats, finished done", func(t *testing.T) {
 		usage := provider.Usage{PromptTokens: 40, AnswerTokens: 3, Exact: true, TokensPerSecond: 12.5, FirstTokenMs: 30}

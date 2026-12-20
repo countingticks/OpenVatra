@@ -1767,6 +1767,28 @@ func TestDeletingAnUnknownChatIsErrNotFoundAndDeletesNoFiles(t *testing.T) {
 	}
 }
 
+func TestDeleteForgetsTheChatsPromptCache(t *testing.T) {
+	f := newFixture(t, installed)
+	var forgotten []string
+	f.svc = New(Config{Store: f.store, Engine: f.eng, Config: f.cfg, Files: f.files,
+		Models:      func(context.Context) ([]provider.Model, error) { return installed, nil },
+		ForgetCache: func(id string) { forgotten = append(forgotten, id) }})
+	src := f.seedChat("Trip")
+
+	if err := f.svc.Delete(bg, "missing"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Delete of an unknown chat = %v, want ErrNotFound", err)
+	}
+	if len(forgotten) != 0 {
+		t.Fatalf("forgotten = %q after an unknown chat, want none", forgotten)
+	}
+	if err := f.svc.Delete(bg, src); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(forgotten, []string{src}) {
+		t.Fatalf("forgotten = %q, want %q once", forgotten, src)
+	}
+}
+
 func TestBranchCopiesTheAttachmentsUnderNewIDs(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat("Trip")

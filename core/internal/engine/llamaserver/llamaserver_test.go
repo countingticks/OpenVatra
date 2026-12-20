@@ -115,6 +115,7 @@ func TestCommand(t *testing.T) {
 	ngram := []string{"--spec-type", "ngram-mod"}
 	mtpFlags := []string{"--spec-type", "draft-mtp,ngram-mod", "--spec-draft-n-max", "3", "-ctkd", "q8_0", "-ctvd", "q8_0"}
 	mtp := engine.Shape{MTPLayers: 1}
+	slots := []string{"--slot-save-path", "K" + string(filepath.Separator), "--ctx-checkpoints", "8"}
 	cases := map[string]struct {
 		spec engine.Spec
 		want []string
@@ -148,7 +149,12 @@ func TestCommand(t *testing.T) {
 		"a user's -t comes after core's": {engine.Spec{Path: "P", Placement: engine.Placement{Kind: engine.PlaceCPU}, Threads: 6, ThreadsBatch: 14, Args: []string{"-t", "4"}},
 			chat([]string{"-ngl", "0", "--fit", "off"}, "-t", "6", "-tb", "14", "-t", "4")},
 		"embedding without threads": {engine.Spec{Path: "P", Embedding: true, Threads: 6, ThreadsBatch: 14}, with("--embeddings")},
-		"a bigger micro-batch":      {engine.Spec{Path: "P", UBatch: 2048}, with("-ngl", "all", "--fit", "off", "-lv", "4", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "-np", "1", "-ub", "2048", "--cache-ram", "0")},
+		"a slot folder after the cache size": {engine.Spec{Path: "P", SlotDir: "K"},
+			chat(gpu, slots...)},
+		"a slot folder before the threads": {engine.Spec{Path: "P", SlotDir: "K", Placement: engine.Placement{Kind: engine.PlaceCPU}, Threads: 6, ThreadsBatch: 14},
+			chat([]string{"-ngl", "0", "--fit", "off"}, append(slices.Clone(slots), "-t", "6", "-tb", "14")...)},
+		"embedding with a slot folder": {engine.Spec{Path: "P", Embedding: true, SlotDir: "K"}, with("--embeddings")},
+		"a bigger micro-batch":         {engine.Spec{Path: "P", UBatch: 2048}, with("-ngl", "all", "--fit", "off", "-lv", "4", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "-np", "1", "-ub", "2048", "--cache-ram", "0")},
 		"auto on a plain model": {engine.Spec{Path: "P", Speculative: "auto"},
 			chat(gpu, ngram...)},
 		"auto with MTP at gpu": {engine.Spec{Path: "P", Speculative: "auto", Shape: mtp},

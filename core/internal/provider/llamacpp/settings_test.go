@@ -45,6 +45,8 @@ func TestSettingsValidateNamesTheField(t *testing.T) {
 		}, `options for "m": thinkingBudget must be between 0 and 32768`},
 		{"headroom -1", func(s *LlamaCppSettings) { s.VRAMHeadroomMiB = settingsPtr(-1) }, "vramHeadroomMiB must be between 0 and 8192"},
 		{"headroom 8193", func(s *LlamaCppSettings) { s.VRAMHeadroomMiB = settingsPtr(8193) }, "vramHeadroomMiB must be between 0 and 8192"},
+		{"kv disk 0", func(s *LlamaCppSettings) { s.KVDiskGiB = settingsPtr(0) }, "kvDiskGiB must be between 1 and 64"},
+		{"kv disk 65", func(s *LlamaCppSettings) { s.KVDiskGiB = settingsPtr(65) }, "kvDiskGiB must be between 1 and 64"},
 		{"nil options", func(s *LlamaCppSettings) { s.Options = nil }, "options must be an object"},
 		{"empty model id", func(s *LlamaCppSettings) { s.Options = map[string]ModelOptions{"": {}} }, "options has an empty model id"},
 		{"NUL in args", func(s *LlamaCppSettings) { s.Options = map[string]ModelOptions{"m": {Args: "a\x00b"}} }, `options for "m": args must not contain a NUL character`},
@@ -287,6 +289,7 @@ func TestSettingsKey(t *testing.T) {
 		"kv cache auto":           {func(s *LlamaCppSettings) { s.Options["m"] = ModelOptions{KVCache: "auto"} }, false, false},
 		"headroom":                {func(s *LlamaCppSettings) { s.VRAMHeadroomMiB = settingsPtr(1024) }, true, false},
 		"headroom at its default": {func(s *LlamaCppSettings) { s.VRAMHeadroomMiB = settingsPtr(384) }, false, false},
+		"prompt cache on disk":    {func(s *LlamaCppSettings) { s.KVDisk, s.KVDiskGiB = true, settingsPtr(20) }, false, false},
 		"models folder":           {func(s *LlamaCppSettings) { s.ModelsDir = settingsPtr(`E:\models`) }, true, true},
 		"another model's options": {func(s *LlamaCppSettings) {
 			s.Options["other"] = ModelOptions{Args: "--x 1", Context: settingsPtr(8192), Placement: "cpu", Speculative: "off"}
@@ -355,6 +358,28 @@ func TestSettingsVRAMHeadroomDefaultsWhenMissing(t *testing.T) {
 			}
 			if got := s.Resolve("").VRAMHeadroomMiB; got != tc.want {
 				t.Fatalf("VRAMHeadroomMiB = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSettingsKVDiskDefaultsWhenMissing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		json string
+		on   bool
+		gib  int
+	}{
+		"without the keys": {`{"options":{}}`, false, DefaultKVDiskGiB},
+		"switched on":      {`{"options":{},"kvDisk":true}`, true, DefaultKVDiskGiB},
+		"with 20":          {`{"options":{},"kvDiskGiB":20}`, false, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var s LlamaCppSettings
+			if err := json.Unmarshal([]byte(tc.json), &s); err != nil {
+				t.Fatal(err)
+			}
+			if r := s.Resolve(""); r.KVDisk != tc.on || r.KVDiskGiB != tc.gib {
+				t.Fatalf("KVDisk = %v, KVDiskGiB = %d, want %v, %d", r.KVDisk, r.KVDiskGiB, tc.on, tc.gib)
 			}
 		})
 	}

@@ -30,6 +30,8 @@ export interface LlamacppSection {
   embeddingModel: string | null
   idleUnloadMinutes: number | null
   vramHeadroomMiB?: number | null
+  kvDisk?: boolean
+  kvDiskGiB?: number | null
   options: Record<string, ModelOptions>
 }
 

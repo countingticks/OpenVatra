@@ -128,6 +128,9 @@ func TestSearchStep(t *testing.T) {
 		if reqs[0].CacheKey != "" || reqs[len(reqs)-1].CacheKey != ref.ChatID {
 			t.Fatalf("cache keys = %q first, %q last; want \"\" and %q", reqs[0].CacheKey, reqs[len(reqs)-1].CacheKey, ref.ChatID)
 		}
+		if !reqs[0].ChatFollows || reqs[len(reqs)-1].ChatFollows {
+			t.Fatalf("ChatFollows = %v first, %v last; want true and false", reqs[0].ChatFollows, reqs[len(reqs)-1].ChatFollows)
+		}
 	})
 
 	t.Run("the queries request has no thinking, its own prompt, and publishes no deltas", func(t *testing.T) {

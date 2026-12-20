@@ -638,7 +638,7 @@ func statsOf(u provider.Usage, promptEstimate int, parts []event.MessagePart, el
 	s := event.MessageStats{
 		PromptTokens: u.PromptTokens, AnswerTokens: u.AnswerTokens, Exact: u.Exact,
 		TokensPerSecond: u.TokensPerSecond, FirstTokenMs: u.FirstTokenMs, ReasoningMs: reasoningMs,
-		DurationMs: elapsed.Milliseconds(), ContextSize: contextSize,
+		DurationMs: elapsed.Milliseconds(), ContextSize: contextSize, CachedPromptTokens: u.CachedPromptTokens,
 	}
 	if !u.Exact {
 		s.PromptTokens = promptEstimate

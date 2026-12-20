@@ -7,9 +7,11 @@ package llamacpp
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/engine"
@@ -64,6 +66,17 @@ type Config struct {
 	// resolved engine path). A change reloads the model on its next request. Read before the slot lock, so it may do
 	// cheap I/O. nil means a loaded model never reloads for its settings.
 	Key func(id string, embedding bool) string
+	// CacheDir is the folder for saved prompt caches; "" = none are kept.
+	CacheDir string
+	// CacheLimit is their size limit in bytes, 0 = off; nil = 0. Read on every save and restore, so a change counts at
+	// once, except that a load started while it was 0 keeps none.
+	CacheLimit func() int64
+	// DiskFree is the free space of dir's disk; nil = not checked.
+	DiskFree func(dir string) (uint64, error)
+	// EngineName is the build a load starts with; nil = "". Another build doesn't read this one's saved prompts.
+	EngineName func() string
+	// Logger gets the prompt cache's lines, never prompt text; nil = discard.
+	Logger *slog.Logger
 }
 
 // Measurement is what one chat load or answer measured, for the spec the plan gave.
@@ -96,6 +109,7 @@ type loaded struct {
 	// has seen ready closed reads it without a lock.
 	measured *engine.Resources
 	users    sync.WaitGroup
+	cache    *slotCache // nil = no prompt cache on disk for this load
 
 	speedMu sync.Mutex // its own, not the slot's: answers finish while the slot is busy
 	speeds  []float64  // the last answers' speeds on this load, oldest first
@@ -126,6 +140,11 @@ type Provider struct {
 	cfg   Config
 	slots [2]slot // indexed by provider.Kind
 
+	disk     *diskCache         // nil without Config.CacheDir
+	slotCtx  context.Context    // bounds every save and restore; ends closeSaveTime after Close was called
+	endSlots context.CancelFunc // ends slotCtx
+	closing  atomic.Bool        // Close was called
+
 	mu      sync.Mutex // guards lastErr and subs
 	lastErr map[string]string
 	subs    map[chan struct{}]struct{}
@@ -141,7 +160,15 @@ func New(cfg Config) *Provider {
 	if cfg.AfterFunc == nil {
 		cfg.AfterFunc = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
 	}
-	return &Provider{cfg: cfg, lastErr: map[string]string{}, subs: map[chan struct{}]struct{}{}}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	r := &Provider{cfg: cfg, lastErr: map[string]string{}, subs: map[chan struct{}]struct{}{}}
+	r.slotCtx, r.endSlots = context.WithCancel(context.Background())
+	if cfg.CacheDir != "" {
+		r.disk = newDiskCache(cfg.CacheDir, r.cacheLimit, cfg.DiskFree, time.Now, cfg.Logger)
+	}
+	return r
 }
 
 // Describe says what this provider is.
@@ -174,13 +201,24 @@ func (r *Provider) Model(ctx context.Context, id string) (provider.Model, error)
 
 // Acquire returns the base URL of a ready server for the request and a release
 // function the caller must call when the response is fully sent. For provider.KindEmbedding
-// the model argument is ignored: the chosen embedding model always serves.
+// the model argument is ignored: the chosen embedding model always serves. While prompt caches are kept on disk, a chat
+// caller has the server to itself until release, because its prompt replaces the chat the slot holds.
 func (r *Provider) Acquire(ctx context.Context, kind provider.Kind, model string) (baseURL string, release func(), err error) {
-	l, release, err := r.acquire(ctx, kind, model)
+	l, done, err := r.acquire(ctx, kind, model)
 	if err != nil {
 		return "", nil, err
 	}
-	return l.inst.BaseURL(), release, nil
+	if err := r.beginCall(ctx, l, "", false); err != nil {
+		done()
+		return "", nil, err
+	}
+	var once sync.Once
+	return l.inst.BaseURL(), func() {
+		once.Do(func() {
+			l.endProxyCall()
+			done()
+		})
+	}, nil
 }
 
 // acquire is Acquire returning the loaded model itself.
@@ -208,10 +246,11 @@ func (r *Provider) acquire(ctx context.Context, kind provider.Kind, model string
 		if err != nil {
 			return nil, nil, err
 		}
+		r.setSlotDir(&spec)
 		s.mu.Lock()
 		// Another request may have loaded this model meanwhile: use it and drop the spec.
 		if !current() {
-			next := &loaded{id: model, key: key, spec: spec, ready: make(chan struct{})}
+			next := &loaded{id: model, key: key, spec: spec, ready: make(chan struct{}), cache: newSlotCache(spec)}
 			old := s.cur
 			if old != nil {
 				cancelIdle(old)
@@ -363,9 +402,7 @@ func (r *Provider) retire(s *slot) {
 		}
 		<-l.ready // a half-started server must finish (or fail) before we stop it
 		l.users.Wait()
-		if l.err == nil {
-			l.inst.Stop(stopGrace)
-		}
+		r.stop(l)
 	}()
 }
 
@@ -378,9 +415,7 @@ func (r *Provider) load(s *slot, old, next *loaded, after <-chan struct{}) {
 	if old != nil {
 		<-old.ready
 		old.users.Wait()
-		if old.err == nil {
-			old.inst.Stop(stopGrace)
-		}
+		r.stop(old)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), r.cfg.LoadTimeout)
@@ -490,8 +525,10 @@ func median(list []float64) float64 {
 	return m
 }
 
-// Close stops every loaded server; call it when core shuts down.
+// Close stops every loaded server; call it when core shuts down. A prompt that can still be saved in closeSaveTime is.
 func (r *Provider) Close() {
+	r.closing.Store(true)
+	time.AfterFunc(closeSaveTime, r.endSlots)
 	for i := range r.slots {
 		s := &r.slots[i]
 		s.mu.Lock()

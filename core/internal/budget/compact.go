@@ -111,5 +111,6 @@ func CompactRequest(model, cacheKey, system, prev, focus string, piece []Message
 		MaxOut:     SummaryMax(w),
 		NoThinking: true,
 		CacheKey:   cacheKey,
+		Summary:    true,
 	}
 }

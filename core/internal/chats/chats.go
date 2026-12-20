@@ -178,6 +178,8 @@ type Config struct {
 	Models func(ctx context.Context) ([]provider.Model, error) // in the model list's order
 	Logger *slog.Logger                                        // nil = discard
 	Files  ChatFiles                                           // nil = no attachments
+	// ForgetCache removes what the provider keeps of a deleted chat's prompt; nil = nothing to remove.
+	ForgetCache func(chatID string)
 }
 
 // ChatFiles is what a chat's attachments need beyond a send: they go with a deleted chat and are copied by a branch.
@@ -853,6 +855,9 @@ func isDigits(s string) bool {
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.c.Engine.DeleteChat(ctx, id); err != nil {
 		return err
+	}
+	if s.c.ForgetCache != nil {
+		s.c.ForgetCache(id)
 	}
 	if s.c.Files != nil {
 		if err := s.c.Files.DeleteChat(ctx, id); err != nil {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,10 @@ func (e *Engine) Describe() seam.Descriptor {
 // FitMarginMiB is the free VRAM llama.cpp's fit leaves on each GPU (decision 43 Q1).
 const FitMarginMiB = 384
 
+// savedCheckpoints is how many context checkpoints a server with a SlotDir keeps, instead of llama-server's 32: each
+// one is written into the saved file (decision 134).
+const savedCheckpoints = 8
+
 // FitMargin is the margin, in MiB, for a build that reports engineFree bytes free where available really are: its fit
 // doesn't see other programs, so what it wrongly counts as free is added to headroomMiB (decision 78). headroomMiB
 // when it reports no more than that, or nothing (0). Never below 1: Spec.FitMarginMiB 0 means FitMarginMiB.
@@ -165,6 +170,11 @@ func (e *Engine) command(spec engine.Spec, path string) engine.Command {
 			"-ub", strconv.Itoa(ubatch),
 			// Always passed: llama-server's own default is 8192 MiB and 0 turns the cache off.
 			"--cache-ram", strconv.Itoa(spec.CacheRAMMiB))
+		if spec.SlotDir != "" {
+			// llama-server joins the folder and the file name as they are, so the folder ends in a separator.
+			args = append(args, "--slot-save-path", longPath(spec.SlotDir)+string(filepath.Separator),
+				"--ctx-checkpoints", strconv.Itoa(savedCheckpoints))
+		}
 		if spec.Threads > 0 {
 			args = append(args, "-t", strconv.Itoa(spec.Threads))
 		}

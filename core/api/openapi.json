@@ -1800,6 +1800,15 @@
               "null"
             ]
           },
+          "kvDisk": {
+            "type": "boolean"
+          },
+          "kvDiskGiB": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "modelsDir": {
             "type": [
               "string",
@@ -2148,6 +2157,10 @@
       "MessageStats": {
         "properties": {
           "answerTokens": {
+            "type": "integer"
+          },
+          "cachedPromptTokens": {
+            "description": "prompt tokens the model server reused instead of reading them again",
             "type": "integer"
           },
           "contextSize": {

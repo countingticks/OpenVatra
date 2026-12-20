@@ -242,6 +242,41 @@ func TestFakeServerStreamsAnswers(t *testing.T) {
 	})
 }
 
+func TestFakeServerSavesSlots(t *testing.T) {
+	slot := func(t *testing.T, base, action, file string) int {
+		t.Helper()
+		resp, err := http.Post(base+"/slots/0?action="+action, "application/json", strings.NewReader(`{"filename":"`+file+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	t.Run("a saved slot can be restored", func(t *testing.T) {
+		dir := t.TempDir()
+		base := startFake(t, "--slot-save-path", dir+string(filepath.Separator), "--ctx-checkpoints", "8")
+		if got := slot(t, base, "save", "a.bin"); got != http.StatusOK {
+			t.Fatalf("save answered %d", got)
+		}
+		if info, err := os.Stat(filepath.Join(dir, "a.bin")); err != nil || info.Size() != 9 {
+			t.Fatalf("saved file = %v, %v, want 9 bytes", info, err)
+		}
+		if got := slot(t, base, "restore", "a.bin"); got != http.StatusOK {
+			t.Errorf("restore answered %d", got)
+		}
+		if got := slot(t, base, "restore", "none.bin"); got != http.StatusBadRequest {
+			t.Errorf("restore of a missing file answered %d, want 400", got)
+		}
+	})
+
+	t.Run("without a folder there is nothing to save in", func(t *testing.T) {
+		if got := slot(t, startFake(t), "save", "a.bin"); got != http.StatusNotImplemented {
+			t.Fatalf("save answered %d, want 501", got)
+		}
+	})
+}
+
 // burnWorkers asks the fake how many burn workers are spinning right now.
 func burnWorkers(t *testing.T, base string) int {
 	t.Helper()

@@ -221,9 +221,10 @@ func QueriesRequest(model string, now time.Time, history []QueryTurn, text strin
 			provider.TextMessage("system", fmt.Sprintf(queriesPromptFormat, now.Format("Monday, 2 January 2006"))),
 			provider.TextMessage("user", user.String()),
 		},
-		MaxOut:     queriesMaxOut,
-		NoThinking: true,
-		Schema:     queriesSchema,
+		MaxOut:      queriesMaxOut,
+		NoThinking:  true,
+		Schema:      queriesSchema,
+		ChatFollows: true,
 	}
 }
 

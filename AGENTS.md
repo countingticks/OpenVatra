@@ -138,6 +138,8 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - With the `api` section on, core opens a second listener on `127.0.0.1:<port>` for `/v1/models`,
   `/v1/chat/completions` and `/v1/embeddings` only, with its own key (DPAPI-encrypted in `data/secrets/api.key`,
   given only to the shell token); it refuses requests that carry an Origin.
+- llama-server writes only where core tells it: each chat's prompt cache (its text as tokens) in
+  `%LOCALAPPDATA%\OpenVatra\kv`, deleted with the chat.
 - Never commit secrets, tokens, keys, `.env` files or model files.
 
 ## Git workflow

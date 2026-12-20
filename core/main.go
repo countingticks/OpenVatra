@@ -87,6 +87,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// Both come from Electron main. Without them core still works; it just can't offer the CUDA engine.
 	llamaManifest := fs.String("llama-manifest", "", "llama.json with the pinned llama.cpp builds")
 	enginesDir := fs.String("engines-dir", "", "folder the downloaded llama.cpp engines go into")
+	cacheDir := fs.String("cache-dir", "", "folder for saved prompt caches; empty = none are kept")
 	dataDir := fs.String("data-dir", "", "folder for chats, attachments and documents; created if missing")
 	// Without it core knows no default engine and runs no model until a path is chosen.
 	llamaDir := fs.String("llama-dir", "", "folder holding the bundled llama-server.exe")
@@ -357,6 +358,23 @@ func run(args []string, stdout, stderr io.Writer) error {
 			emb.Update(c, found)
 			return toProviderModels(c, found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec), nil
 		},
+		CacheDir: *cacheDir,
+		CacheLimit: func() int64 {
+			c := resolve()
+			if !c.KVDisk {
+				return 0
+			}
+			return int64(c.KVDiskGiB) << 30
+		},
+		DiskFree:   hw.DiskFree,
+		EngineName: func() string { return engineName(enginePath(), pinned) },
+		Logger:     logger,
+	})
+	// A smaller limit, or the option switched off, removes files at once.
+	cfg.Subscribe(func(section string, _ int) {
+		if section == llamacpp.ID {
+			lc.TrimCache()
+		}
 	})
 	providerSeam.Register(lc)
 	// A new models folder changes the list, and a new build changes what the next load starts, although no model
@@ -499,7 +517,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Profiles: profile.Builtin(), Counter: lc, Logger: logger, Files: files, Search: searcher,
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
-			Logger: logger})
+			ForgetCache: lc.ForgetChat, Logger: logger})
 		scheduler = fifo
 		// Before serving, so no client sees a run that is open but has no worker. Not fatal: those runs stay open
 		// and the next start tries again.

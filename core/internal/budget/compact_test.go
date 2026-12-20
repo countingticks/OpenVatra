@@ -140,7 +140,7 @@ func TestCompactRequest(t *testing.T) {
 
 	r := CompactRequest("m", "k", "SYS", "", "", piece, w)
 	want := "Previous summary:\nnone\n\nConversation to summarise:\nUser: hi\n\nAssistant: hello\n\nTool: result\n\nWrite the new summary."
-	if r.Model != "m" || !r.NoThinking || r.MaxOut != SummaryMax(w) || r.CacheKey != "k" || len(r.Messages) != 2 ||
+	if r.Model != "m" || !r.NoThinking || !r.Summary || r.MaxOut != SummaryMax(w) || r.CacheKey != "k" || len(r.Messages) != 2 ||
 		r.Messages[0].Role != "system" || r.Messages[0].Parts[0].Text != "SYS" || r.Messages[1].Role != "user" ||
 		r.Messages[1].Parts[0].Text != want {
 		t.Fatalf("request = %+v", r)

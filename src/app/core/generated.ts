@@ -832,6 +832,8 @@ export type Quote = {
 }
 export type MessageStats = {
   answerTokens: number
+  /** prompt tokens the model server reused instead of reading them again */
+  cachedPromptTokens?: number
   contextSize: number
   durationMs: number
   exact: boolean
@@ -967,6 +969,8 @@ export type ModelOptions = {
 export type LlamaCppSettings = {
   embeddingModel: string | null
   idleUnloadMinutes: number | null
+  kvDisk?: boolean
+  kvDiskGiB?: number | null
   modelsDir: string | null
   options: {
     [key: string]: ModelOptions
