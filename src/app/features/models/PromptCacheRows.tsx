@@ -32,7 +32,7 @@ export function PromptCacheRows(): React.JSX.Element {
     <>
       <SettingRow
         label="Chat cache on disk"
-        hint="Experimental. Long chats open faster after a restart. Starts with the next model load"
+        hint="Experimental. Long chats open faster after a restart"
         hintId={ids.switchHint}
         controlId={ids.switch}
         message={switchProblem ? alertOf(switchProblem) : undefined}
