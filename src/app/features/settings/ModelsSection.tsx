@@ -12,6 +12,7 @@ import {
   useModelGone,
   useModels,
   VramHeadroom,
+  PromptCacheRows,
   HfTokenRow,
   SuggestionsRows
 } from '@app/features/models'
@@ -260,6 +261,7 @@ export function ModelsSection(): React.JSX.Element {
                 </div>
               </SettingRow>
               <VramHeadroom />
+              <PromptCacheRows />
               <HfTokenRow />
               <SuggestionsRows />
               <EmbeddingSelect />

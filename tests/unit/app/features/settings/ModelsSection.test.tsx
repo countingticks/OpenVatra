@@ -498,6 +498,115 @@ describe('VRAM to keep free', () => {
   })
 })
 
+describe('Chat cache on disk', () => {
+  const switchName = 'Chat cache on disk'
+  const sizeName = 'Chat cache size in GB'
+
+  it('is off with nothing stored, its hint says Experimental, and there is no size box', async () => {
+    await openAdvanced(chosen, { coreState: ready })
+
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Experimental/)
+    expect(screen.queryByRole('textbox', { name: sizeName })).not.toBeInTheDocument()
+  })
+
+  it('switching it on saves kvDisk and shows the size box with 8, switching it off saves false and hides the box', async () => {
+    const { coreHttp } = await openAdvanced({ ...chosen, idleUnloadMinutes: 60 }, { coreState: ready })
+
+    fireEvent.click(await screen.findByRole('switch', { name: switchName }))
+
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+    expect(putValues(coreHttp)[0]).toMatchObject({ kvDisk: true, idleUnloadMinutes: 60 })
+    expect(await screen.findByRole('textbox', { name: sizeName })).toHaveValue('8')
+
+    fireEvent.click(screen.getByRole('switch', { name: switchName }))
+
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+    expect(putValues(coreHttp)[1]).toMatchObject({ kvDisk: false })
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: sizeName })).not.toBeInTheDocument())
+  })
+
+  it('with a stored 20 shows 20, saves 16 as 16 and 8 as null', async () => {
+    const { coreHttp } = await openAdvanced({ ...chosen, kvDisk: true, kvDiskGiB: 20 }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: sizeName })
+    expect(input).toHaveValue('20')
+
+    fireEvent.change(input, { target: { value: '16' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+    expect(putValues(coreHttp)[0]).toMatchObject({ kvDiskGiB: 16 })
+    await waitFor(() => expect(screen.getByRole('textbox', { name: sizeName })).toHaveValue('16'))
+
+    const again = screen.getByRole('textbox', { name: sizeName })
+    fireEvent.change(again, { target: { value: '8' } })
+    fireEvent.keyDown(again, { key: 'Enter' })
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(2))
+    expect(putValues(coreHttp)[1]?.kvDiskGiB).toBeNull()
+  })
+
+  it('100 becomes 64 and is saved', async () => {
+    const { coreHttp } = await openAdvanced({ ...chosen, kvDisk: true }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: sizeName })
+
+    fireEvent.change(input, { target: { value: '100' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(input).toHaveValue('64')
+    await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+    expect(putValues(coreHttp)[0]).toMatchObject({ kvDiskGiB: 64 })
+  })
+
+  it("shows core's message in the size row when it refuses the size", async () => {
+    const { coreHttp } = await openAdvanced({ ...chosen, kvDisk: true, kvDiskGiB: 20 }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: sizeName })
+    coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+      status: 400,
+      body: { error: 'invalid_config', message: 'kvDiskGiB must be between 1 and 64' }
+    }))
+
+    fireEvent.change(input, { target: { value: '30' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    const message = 'kvDiskGiB must be between 1 and 64'
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    // The message takes the size row's hint place; the switch row keeps its own hint.
+    expect(screen.getByRole('switch', { name: switchName })).toHaveAccessibleDescription(/Experimental/)
+    expect(screen.queryByText('The oldest go first')).not.toBeInTheDocument()
+  })
+
+  it("shows core's message in the switch row when it refuses the switch", async () => {
+    const { coreHttp } = await openAdvanced(chosen, { coreState: ready })
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+      status: 400,
+      body: { error: 'invalid_config', message: 'kvDisk cannot be turned on here' }
+    }))
+
+    fireEvent.click(toggle)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('kvDisk cannot be turned on here')
+    expect(toggle).toHaveAccessibleDescription('kvDisk cannot be turned on here')
+    expect(toggle).not.toBeChecked()
+  })
+
+  it('drops a size refusal when the switch is turned off and on again', async () => {
+    await openAdvanced({ ...chosen, kvDisk: true }, { coreState: ready })
+    const input = await screen.findByRole('textbox', { name: sizeName })
+
+    fireEvent.change(input, { target: { value: '0' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('At least 1')
+
+    fireEvent.click(screen.getByRole('switch', { name: switchName }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: sizeName })).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('switch', { name: switchName }))
+
+    expect(await screen.findByRole('textbox', { name: sizeName })).toHaveValue('8')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
 describe('opening before core answered', () => {
   it('shows no values until core answered, then the saved ones at once', async () => {
     let release = (): void => {}
