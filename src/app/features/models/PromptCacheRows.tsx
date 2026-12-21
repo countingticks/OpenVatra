@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Fold } from '@app/ui/Fold'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { Switch } from '@app/ui/switch'
 import { WholeNumberInput } from './WholeNumberInput'
@@ -50,7 +51,7 @@ export function PromptCacheRows(): React.JSX.Element {
         />
       </SettingRow>
 
-      {on && (
+      <Fold open={on}>
         <SettingRow
           label="Chat cache size"
           hint="The oldest go first"
@@ -71,7 +72,7 @@ export function PromptCacheRows(): React.JSX.Element {
             describedBy={ids.sizeHint}
           />
         </SettingRow>
-      )}
+      </Fold>
     </>
   )
 }
