@@ -6,10 +6,10 @@
   "description": "Your AI's home hearth. Local models, chat, code and automations in one open-source desktop app.",
   "license": "MIT",
   "author": "countingticks",
-  "homepage": "https://github.com/countingticks/openvatra",
+  "homepage": "https://github.com/countingticks/OpenVatra",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/countingticks/openvatra.git"
+    "url": "git+https://github.com/countingticks/OpenVatra.git"
   },
   "main": "./out/main/index.js",
   "engines": {

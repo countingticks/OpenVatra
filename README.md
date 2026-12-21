@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/countingticks/openvatra/actions/workflows/ci.yml"><img src="https://github.com/countingticks/openvatra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="https://github.com/countingticks/OpenVatra/actions/workflows/ci.yml"><img src="https://github.com/countingticks/OpenVatra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4" alt="Windows 10 and 11" />
   <img src="https://img.shields.io/badge/status-early%20development-orange" alt="Early development" />
@@ -123,8 +123,8 @@ flowchart TB
 **Run**
 
 ```powershell
-git clone https://github.com/countingticks/openvatra.git
-cd openvatra
+git clone https://github.com/countingticks/OpenVatra.git
+cd OpenVatra
 npm ci
 npm run dev
 ```
