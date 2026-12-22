@@ -57,8 +57,18 @@ func TestRank(t *testing.T) {
 	t.Run("a passage says where it comes from", func(t *testing.T) {
 		got := rag.Rank([]rag.Doc{a, section}, "boiler second")[0]
 		want := rag.Passage{Doc: 1, DocID: "s", Name: "s.txt", Heading: "# Boiler", Ord: 1, Text: para("second"), Match: true}
+		want.From = strings.Index(section.Text, "second")
+		want.To = len(section.Text)
 		if got != want {
 			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	})
+	t.Run("a passage has its place in the file", func(t *testing.T) {
+		d := doc("d", "", para("  first ș"), "", para("second"), "")
+		for _, p := range rag.Rank([]rag.Doc{d}, "second") {
+			if d.Text[p.From:p.To] != p.Text {
+				t.Errorf("passage %d: [%d:%d] is not its text", p.Ord, p.From, p.To)
+			}
 		}
 	})
 }

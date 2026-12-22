@@ -30,15 +30,16 @@ const modPrefix = "github.com/countingticks/openvatra/core/internal/"
 
 // layers is every package under internal/, keyed by its path below it.
 var layers = map[string]pkg{
-	"config":   {layer: foundation},
-	"download": {layer: foundation},
-	"event":    {layer: foundation},
-	"host":     {layer: foundation},
-	"logs":     {layer: foundation},
-	"passages": {layer: foundation},
-	"seam":     {layer: foundation},
-	"store":    {layer: foundation},
-	"trash":    {layer: foundation},
+	"config":    {layer: foundation},
+	"download":  {layer: foundation},
+	"event":     {layer: foundation},
+	"host":      {layer: foundation},
+	"logs":      {layer: foundation},
+	"passages":  {layer: foundation},
+	"seam":      {layer: foundation},
+	"sentences": {layer: foundation},
+	"store":     {layer: foundation},
+	"trash":     {layer: foundation},
 	// a test-only fixture of the openapi tests
 	"api/openapi/internal/clash": {layer: foundation},
 

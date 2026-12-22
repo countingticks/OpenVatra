@@ -268,6 +268,24 @@ func refJoin(ps []passages.Passage) []passages.Passage {
 	return ps
 }
 
+// noSpace is s without white space.
+func noSpace(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// checkPlaces checks that every passage covers its own text and that the places are in order.
+func checkPlaces(t *testing.T, text string, ps []passages.Passage) {
+	t.Helper()
+	end := 0
+	for i, p := range ps {
+		if p.From < end || p.To <= p.From || p.To > len(text) {
+			t.Fatalf("passage %d is [%d:%d] after one that ends at %d, in %d bytes", i, p.From, p.To, end, len(text))
+		}
+		if noSpace(text[p.From:p.To]) != noSpace(p.Text) {
+			t.Fatalf("passage %d: [%d:%d] holds another text", i, p.From, p.To)
+		}
+		end = p.To
+	}
+}
+
 // randomText is up to 40 lines of random length, some with a heading, sentences, runs of spaces or no spaces.
 func randomText(r *rand.Rand) string {
 	pieces := []string{"lorem ", "ipsum. ", "ș ", "what?  ", "x", "   ", "\u00a0", "no! ", "7", "."}
@@ -312,9 +330,64 @@ func TestSplitCutsAndJoinsAsBefore(t *testing.T) {
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, want := passages.Split(text), refSplit(text)
+			checkPlaces(t, text, got)
+			for i := range got {
+				got[i].From, got[i].To = 0, 0 // the reference has no places
+			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("got %d passages, want %d, or their text differs", len(got), len(want))
 			}
 		})
 	}
+}
+
+func TestSplitPlaces(t *testing.T) {
+	long := strings.Repeat("ab cd ef. ", 300) // 3,000 characters
+	for name, c := range map[string]struct {
+		text string
+		want []string // what the places hold
+	}{
+		"spaces, blank lines and CRLF": {
+			"\r\n  \t first \r\n\r\n   \r\n\tlast \r\n \r\n",
+			[]string{"first \r\n\r\n   \r\n\tlast"},
+		},
+		"spaces around headings": {
+			"  # A  \n\n one \n  # B \n two  \n",
+			[]string{"# A  \n\n one", "# B \n two"},
+		},
+		"a long line is cut in pieces": {
+			" " + long + "\n",
+			[]string{long[:1399], long[1400:2799] + " " + long[2800:2999]},
+		},
+		"two short passages joined": {
+			words(100) + " \n\n " + words(1200) + " ",
+			[]string{words(100) + " \n\n " + words(1200)},
+		},
+		"letters of 2, 3 and 4 bytes": {
+			" șț€😀 \n " + strings.Repeat("😀€ș", 500) + " ",
+			[]string{"șț€😀 \n " + strings.Repeat("😀€ș", 500)},
+		},
+		"invalid UTF-8": {
+			" \xffa\xfe \n # b\xff ",
+			[]string{"\xffa\xfe", "# b\xff"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			for _, p := range passages.Split(c.text) {
+				got = append(got, c.text[p.From:p.To])
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+
+	t.Run("invalid UTF-8 in a line that is cut", func(t *testing.T) {
+		text := strings.Repeat("\xff", 1400) + strings.Repeat("ș", 1400)
+		got := passages.Split(text)
+		if len(got) != 2 || got[0].From != 0 || got[0].To != 1400 || got[1].From != 1400 || got[1].To != len(text) {
+			t.Fatalf("got %d passages, or other places", len(got))
+		}
+	})
 }
