@@ -171,21 +171,9 @@ func historyOf(in budget.Input) []QueryTurn {
 		if m.Retracted || m.Failed || m.Role == "tool" {
 			continue
 		}
-		var text string
+		text := textOf(m.Parts)
 		if m.Role == "user" {
-			var words []string
-			for _, q := range event.QuotesOf(m.Parts) {
-				words = append(words, q.Text)
-				if strings.TrimSpace(q.Reply) != "" {
-					words = append(words, q.Reply)
-				}
-			}
-			if t := textOf(m.Parts); t != "" {
-				words = append(words, t)
-			}
-			text = strings.Join(words, " ")
-		} else {
-			text = textOf(m.Parts)
+			text = ownWords(m.Parts)
 		}
 		if strings.TrimSpace(text) != "" {
 			turns = append(turns, QueryTurn{Role: m.Role, Text: text})

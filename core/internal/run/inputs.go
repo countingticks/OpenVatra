@@ -123,17 +123,17 @@ func (e *Engine) files(ctx context.Context, parts []event.MessagePart) ([]budget
 		if a.Kind != "text" {
 			continue
 		}
-		text := missingFile
+		file := budget.File{ID: a.ID, Name: a.Name, Text: missingFile, Gone: true}
 		if e.c.Files != nil {
-			t, err := e.c.Files.Text(ctx, a.ID)
+			text, err := e.c.Files.Text(ctx, a.ID)
 			switch {
 			case err == nil:
-				text = t
+				file.Text, file.Gone = text, false
 			case !errors.Is(err, attachments.ErrNotFound):
 				return nil, nil, err
 			}
 		}
-		out = append(out, budget.File{Name: a.Name, Text: text})
+		out = append(out, file)
 	}
 	return out, images, nil
 }
@@ -153,14 +153,15 @@ func (e *Engine) summary(row store.MessageRow) (budget.Summary, error) {
 	return budget.Summary{Text: textOf(parts), FirstKeptSeq: stats.FirstKeptSeq, Seq: row.Seq}, nil
 }
 
-// known is the exact prompt size an answer reports, if it does, less its web results and recalled blocks, which the
-// next prompt doesn't send.
+// known is the exact prompt size an answer reports, if it does, less its web results, recalled and file passages
+// blocks, which the next prompt doesn't send.
 func known(m store.MessageRow) (budget.Known, bool) {
 	var s event.MessageStats
 	if len(m.Stats) == 0 || json.Unmarshal(m.Stats, &s) != nil || !s.Exact {
 		return budget.Known{}, false
 	}
-	return budget.Known{PromptTokens: max(s.PromptTokens-s.SearchTokens-s.RecallTokens, 0), Seq: m.Seq}, true
+	return budget.Known{PromptTokens: max(s.PromptTokens-s.SearchTokens-s.RecallTokens-s.FileTokens, 0), Seq: m.Seq,
+		Searched: s.SearchedFiles}, true
 }
 
 // Conversation puts msgs (by seq) in the order the model reads them, ending with the input runID answers now (every

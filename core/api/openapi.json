@@ -2220,6 +2220,10 @@
           "exact": {
             "type": "boolean"
           },
+          "fileTokens": {
+            "description": "estimated tokens of the attached files' passages in this answer's prompt",
+            "type": "integer"
+          },
           "firstTokenMs": {
             "type": "integer"
           },
@@ -2240,6 +2244,13 @@
           "searchTokens": {
             "description": "estimated tokens of the web results in this answer's prompt",
             "type": "integer"
+          },
+          "searchedFiles": {
+            "description": "ids of the attached files searched for this answer, not sent whole",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "tokensPerSecond": {
             "type": "number"
