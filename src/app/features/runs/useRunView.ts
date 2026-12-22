@@ -1,5 +1,8 @@
 import { useMemo } from 'react'
+import { useSelector } from 'react-redux'
 import { useGetTranscriptQuery, type ContextUse } from '@app/core/generated'
+import type { RootState } from '@app/store/store'
+import { selectCompacting } from './liveSlice'
 import { runView, type RunView } from './runView'
 
 export interface RunViewState {
@@ -12,7 +15,8 @@ export interface RunViewState {
 export function useRunView(chatId: string | undefined): RunViewState {
   const skip = chatId === undefined || chatId === ''
   const { currentData: data, error, isFetching } = useGetTranscriptQuery({ id: chatId ?? '' }, { skip })
-  const view = useMemo(() => (data === undefined ? null : runView(data)), [data])
+  const compacting = useSelector((state: RootState) => selectCompacting(state, data?.activeRun?.id))
+  const view = useMemo(() => (data === undefined ? null : runView(data, compacting)), [data, compacting])
   const context = data?.context ?? null
 
   // currentData, not data: while another chat's first fetch is on its way, the previous chat's answer must not show.
