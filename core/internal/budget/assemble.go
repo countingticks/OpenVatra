@@ -96,6 +96,7 @@ type Plan struct {
 	Request provider.Request // Send: Model, CacheKey and Messages (system first); other verdicts: zero
 	Tokens  int              // expected prompt size; set for every verdict
 	Parts   Parts            // where Tokens go; set for every verdict
+	Files   []string         // Send: the ids of the text files the prompt holds, whole or as passages, each once
 	CutAt   int64            // Prune: stub tool messages up to this seq; Compact: first kept message's seq
 	Err     error            // Refuse: ErrContextTooSmall or ErrMessageTooLong
 }
@@ -340,7 +341,12 @@ func Assemble(in Input, w Window) Plan {
 			return
 		}
 		last := in.Messages[n-1]
-		fromFiles := filePassages(in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
+		fromFiles, ids := filePassages(in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
+		for _, id := range ids {
+			if !slices.Contains(plan.Files, id) {
+				plan.Files = append(plan.Files, id)
+			}
+		}
 		plan.Parts.Passages = EstimateTokens(fromFiles)
 		plan.Parts.Files += plan.Parts.Passages
 		plan.Tokens += plan.Parts.Passages
@@ -361,6 +367,7 @@ func Assemble(in Input, w Window) Plan {
 	}
 
 	send := func() Plan {
+		plan.Files = wholeFiles(in.Messages)
 		addPassages()
 		msgs := make([]provider.Message, 0, len(sent)+1)
 		msgs = append(msgs, provider.TextMessage("system", system))

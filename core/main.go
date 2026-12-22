@@ -521,6 +521,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Model:    runModelFunc(lc.Model, func() ([]models.Model, error) { return models.Discover(resolve().ModelsDir) }),
 			Profiles: profile.Builtin(), Counter: lc, Logger: logger, Files: files, Search: searcher,
 			Index:        index,
+			Links:        index,
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})

@@ -47,10 +47,11 @@ func (e *Engine) writeEnd(st State, fin event.RunFinished, partial *partialAnswe
 	ctx := context.Background() // the step context is cancelled by now; these writes must still land
 	wrote := false
 	if partial != nil {
-		if _, err := e.appendCompleted(ctx, st, partial.parts, true, partial.stats); err != nil {
+		if stored, err := e.appendCompleted(ctx, st, partial.parts, true, partial.stats); err != nil {
 			e.log.Error("run partial answer not stored", "run", st.ID, "err", err)
 		} else {
 			wrote = true
+			e.queueLinks(st, stored[0].Seq, textOf(partial.parts), partial.files)
 		}
 	}
 	if _, err := e.c.Log.Append(ctx, "run:"+st.ID, fin); err != nil {
