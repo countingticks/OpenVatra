@@ -15,6 +15,21 @@ type Profile struct {
 	Steps      int      // model calls per input
 	MinContext int
 	Title      bool // a chat's first run asks the model for the chat's title after its first answer
+	// CompactionHeadings are the headings of a summary of this kind of run, in order; empty = the default list.
+	CompactionHeadings []string
+}
+
+// defaultHeadings suit a run that does work: a task, what is done and what blocks it.
+var defaultHeadings = []string{"Objective", "Decisions", "Done", "In progress", "Blockers", "Files"}
+
+// CompactionPrompt is the compaction profile's SystemPrompt with {{headings}} filled in from run's
+// CompactionHeadings.
+func (p Profile) CompactionPrompt(now time.Time, run Profile) string {
+	headings := run.CompactionHeadings
+	if len(headings) == 0 {
+		headings = defaultHeadings
+	}
+	return strings.ReplaceAll(p.SystemPrompt(now), "{{headings}}", strings.Join(headings, ", "))
 }
 
 // SystemPrompt is System with {{date}} filled in. The date lets a model answer "what day is it" and judge web results.
@@ -35,12 +50,14 @@ func Builtin() *Registry {
 			System: "You are a helpful assistant running on the user's own computer. Today is {{date}}.",
 			Steps:  1,
 			Title:  true,
+			CompactionHeadings: []string{"Goal", "Facts and numbers", "Decisions", "Open questions",
+				"User preferences"},
 		},
 		"compaction": {
 			Name: "compaction",
 			System: "You summarise a conversation so it can continue without its earlier messages. Write the summary in the " +
-				"conversation's language, under exactly these headings, in this order: Objective, Decisions, Done, In " +
-				"progress, Blockers, Files. Under each, short bullet points with the facts, names, numbers and file paths that " +
+				"conversation's language, under exactly these headings, in this order: {{headings}}. " +
+				"Under each, short bullet points with the facts, names, numbers and file paths that " +
 				"matter. Write \"none\" under a heading with nothing to say. Fold the previous summary in; drop nothing from it " +
 				"that still matters. Output only the summary.",
 			Steps: 1,

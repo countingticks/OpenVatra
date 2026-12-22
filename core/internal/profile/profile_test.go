@@ -27,11 +27,22 @@ func TestBuiltin(t *testing.T) {
 		if !ok {
 			t.Fatal("no compaction profile")
 		}
-		if !strings.Contains(p.System, "Objective, Decisions, Done, In progress, Blockers, Files.") {
-			t.Fatalf("system prompt = %q", p.System)
+		got := p.CompactionPrompt(time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC), Profile{})
+		if !strings.Contains(got, "Objective, Decisions, Done, In progress, Blockers, Files.") {
+			t.Fatalf("system prompt = %q", got)
 		}
 		if p.Steps != 1 || p.Title || len(p.Tools) != 0 {
 			t.Fatalf("compaction profile = %+v", p)
+		}
+	})
+
+	t.Run("a chat's summary has the chat's headings", func(t *testing.T) {
+		p, _ := Builtin().Get("compaction")
+		chat, _ := Builtin().Get("chat")
+		got := p.CompactionPrompt(time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC), chat)
+		if !strings.Contains(got, "Goal, Facts and numbers, Decisions, Open questions, User preferences.") ||
+			strings.Contains(got, "{{") {
+			t.Fatalf("system prompt = %q", got)
 		}
 	})
 

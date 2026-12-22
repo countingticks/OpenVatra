@@ -1993,6 +1993,21 @@ func TestCompactNow(t *testing.T) {
 		}
 	}
 
+	t.Run("the summary is asked for under the chat's headings", func(t *testing.T) {
+		f, chatID := fourTurns(t, answer("SUMMARY"))
+		f.finished(compactNow(f, chatID).RunID)
+		var system string
+		for _, r := range f.model.Requests() {
+			if r.Summary {
+				system = r.Messages[0].Parts[0].Text
+			}
+		}
+		if !strings.Contains(system, "Goal, Facts and numbers, Decisions, Open questions, User preferences.") ||
+			strings.Contains(system, "{{") {
+			t.Fatalf("system %q", system)
+		}
+	})
+
 	t.Run("Compact summarises the first two turns and finishes done with no answer", func(t *testing.T) {
 		f, chatID := fourTurns(t, answer("SUMMARY"))
 		ref := compactNow(f, chatID)
