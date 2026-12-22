@@ -3,6 +3,7 @@ package budget
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/countingticks/openvatra/core/internal/event"
@@ -53,6 +54,7 @@ type Input struct {
 	FixedTokens     int       // exact count of Fixed; 0 = estimate it
 	Summary         *Summary  // latest compaction, if any
 	Messages        []Message // from the summary's first kept message on; a last "user" message is the input being answered
+	Earlier         []Message // the messages before the summary's first kept one, oldest first; nil without a summary
 	Known           Known
 	PruneTo         int64  // tool messages with Seq <= PruneTo are sent as stubs
 	Force           bool   // plan as if over Trigger: the retry after the provider said the prompt is too long
@@ -77,6 +79,7 @@ type Parts struct {
 	Messages      int // Tokens - System - Search - Files, never below 0; the summary counts here
 	MessageCount  int // messages sent; the summary is not a message
 	Search, Files int // Search: the web results block; Files: the attachments' blocks in the messages sent
+	Recall        int // the recalled passages' block; part of Messages, not a part of its own
 }
 
 // Plan is the outcome of Assemble.
@@ -95,6 +98,9 @@ var (
 )
 
 const summaryHeading = "\n\nSummary of the earlier conversation:\n"
+
+// recallCap is the most tokens the recalled passages' block may cost.
+const recallCap = 1500
 
 // sentText is the text of m as the model reads it, and false when m is never sent: retracted and failed messages
 // and assistant messages without text. Reasoning is never sent. imageParts: m's images go as parts, so they get no
@@ -229,6 +235,11 @@ func imageWindow(msgs []Message, vision bool) map[int]bool {
 	return window
 }
 
+// joinBlocks joins the blocks that are not empty with a blank line.
+func joinBlocks(blocks ...string) string {
+	return strings.Join(slices.DeleteFunc(blocks, func(b string) bool { return b == "" }), "\n\n")
+}
+
 // Assemble plans one prompt: send it, prune old tool results, compact the start, or refuse.
 func Assemble(in Input, w Window) Plan {
 	system := in.Fixed
@@ -310,7 +321,28 @@ func Assemble(in Input, w Window) Plan {
 		return plan
 	}
 
+	// Recall only uses the room left over, so it never causes a compaction or a refusal (decision 147).
+	recall := func() {
+		n := len(in.Messages)
+		if _, ok := costOf[n-1]; !ok || in.Summary == nil || in.Messages[n-1].Role != "user" {
+			return
+		}
+		last := in.Messages[n-1]
+		query, _ := ownText(last)
+		block := recallBlock(Recall(query, in.Earlier, min(recallCap, w.Room/8, w.Room-plan.Tokens)))
+		if block == "" {
+			return
+		}
+		// Written again from its parts: the block goes between the input and the web results.
+		text, _ := sentText(last, window[n-1])
+		sent[len(sent)-1].text = joinBlocks(text, block, in.Search)
+		plan.Parts.Recall = EstimateTokens(block)
+		plan.Parts.Messages += plan.Parts.Recall
+		plan.Tokens += plan.Parts.Recall
+	}
+
 	send := func() Plan {
+		recall()
 		msgs := make([]provider.Message, 0, len(sent)+1)
 		msgs = append(msgs, provider.TextMessage("system", system))
 		for _, s := range sent {
