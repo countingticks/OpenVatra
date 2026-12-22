@@ -122,7 +122,7 @@ func (e *Engine) summarise(w *worker, st State, p profile.Profile) (State, stepO
 	cut, ok := budget.NowCut(in.Messages)
 	if ok {
 		before := budget.Assemble(in, prep.win)
-		_, err := e.compact(w, prep.lease, st, in, budget.Plan{CutAt: cut, Tokens: before.Tokens}, prep.win, &h)
+		_, err := e.compact(w, prep.lease, st, in, budget.Plan{CutAt: cut, Tokens: before.Tokens - before.Parts.Recall}, prep.win, &h)
 		if err != nil {
 			if w.ctx.Err() != nil {
 				return st, stepOutcome{end: true}
@@ -241,7 +241,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		var partial *partialAnswer
 		if parts := w.live.parts(); textOf(parts) != "" {
 			stats := statsOf(res.Usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
-			stats.SearchTokens, stats.Looped = plan.Parts.Search, looped
+			stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
 			partial = &partialAnswer{parts: withSearch(parts), stats: stats}
 		}
 		if w.ctx.Err() != nil {
@@ -256,7 +256,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		parts, usage = w.live.parts(), provider.Usage{FirstTokenMs: usage.FirstTokenMs}
 	}
 	stats := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
-	stats.SearchTokens, stats.Looped = plan.Parts.Search, looped
+	stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
 	// Running into the context (no MaxOut) is not the chat's own limit, so it stays unmarked.
 	if res.Stop == provider.StopLength && plan.Request.MaxOut > 0 {
 		stats.Truncated, cutShort = true, true
@@ -555,7 +555,8 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	out := in
 	out.Force = false
 	out.Messages = in.Messages[cut:]
-	out.Known = budget.Known{} // in.Known is the last exact answer: it stays only if it was kept
+	out.Earlier = slices.Concat(in.Earlier, in.Messages[:cut]) // the answer after this can recall what was summarised
+	out.Known = budget.Known{}                                 // in.Known is the last exact answer: it stays only if it was kept
 	for _, m := range out.Messages {
 		if m.Seq == in.Known.Seq {
 			out.Known = in.Known
@@ -563,7 +564,8 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	}
 	// Until the event is appended its seq is unknown; any seq after the messages' plans the same.
 	out.Summary = &budget.Summary{Text: summary, FirstKeptSeq: plan.CutAt, Seq: math.MaxInt64}
-	after := budget.Assemble(out, win).Tokens
+	next := budget.Assemble(out, win)
+	after := next.Tokens - next.Parts.Recall // like TokensBefore: the summary line shows what summarising saved
 	events, err := e.c.Log.Append(w.ctx, "run:"+st.ID, event.CompactionCompleted{
 		ChatID: st.ChatID, Summary: summary, FirstKeptSeq: plan.CutAt, TokensBefore: plan.Tokens, TokensAfter: after,
 		RequestSeq: requestSeq, Focus: focus,

@@ -34,8 +34,8 @@ func (e *Engine) catchUp(ctx context.Context, st State, runID string) (State, er
 }
 
 // input is what the budget plans the chat's next prompt from: the latest summary and the conversation from its
-// first kept message on, up to and including the oldest input of st still unanswered (every input when st.ID is "").
-// FixedTokens is left 0 for the caller.
+// first kept message on (the messages before it are Earlier), up to and including the oldest input of st still
+// unanswered (every input when st.ID is ""). FixedTokens is left 0 for the caller.
 func (e *Engine) input(ctx context.Context, st State, system string) (budget.Input, error) {
 	in := budget.Input{Model: st.Model, CacheKey: st.ChatID, Fixed: system}
 	msgs, _, _, err := e.c.Views.Transcript(ctx, st.ChatID)
@@ -66,19 +66,28 @@ func (e *Engine) input(ctx context.Context, st State, system string) (budget.Inp
 	if in.Summary != nil {
 		for i, m := range rows {
 			if m.Seq == in.Summary.FirstKeptSeq {
+				for _, r := range rows[:i] {
+					if r.Role != "user" && r.Role != "assistant" {
+						continue
+					}
+					msg, err := message(r) // recall reads their text only, so their files stay unread
+					if err != nil {
+						return in, err
+					}
+					in.Earlier = append(in.Earlier, msg)
+				}
 				rows = rows[i:]
 				break
 			}
 		}
 	}
 	for _, m := range rows {
-		var parts []event.MessagePart
-		if err := json.Unmarshal(m.Parts, &parts); err != nil {
-			return in, fmt.Errorf("message %d: %w", m.Seq, err)
+		msg, err := message(m)
+		if err != nil {
+			return in, err
 		}
-		msg := budget.Message{Seq: m.Seq, Role: m.Role, Parts: parts, Failed: m.Failed, Retracted: m.Retracted}
 		if m.Role == "user" && !m.Retracted {
-			if msg.Files, msg.Images, err = e.files(ctx, parts); err != nil {
+			if msg.Files, msg.Images, err = e.files(ctx, msg.Parts); err != nil {
 				return in, err
 			}
 		}
@@ -90,6 +99,15 @@ func (e *Engine) input(ctx context.Context, st State, system string) (budget.Inp
 		}
 	}
 	return in, nil
+}
+
+// message is a row as the budget reads it, without its files.
+func message(m store.MessageRow) (budget.Message, error) {
+	var parts []event.MessagePart
+	if err := json.Unmarshal(m.Parts, &parts); err != nil {
+		return budget.Message{}, fmt.Errorf("message %d: %w", m.Seq, err)
+	}
+	return budget.Message{Seq: m.Seq, Role: m.Role, Parts: parts, Failed: m.Failed, Retracted: m.Retracted}, nil
 }
 
 // files reads the text attachments of a user message, a file that is gone sent as missingFile, and lists its
@@ -135,14 +153,14 @@ func (e *Engine) summary(row store.MessageRow) (budget.Summary, error) {
 	return budget.Summary{Text: textOf(parts), FirstKeptSeq: stats.FirstKeptSeq, Seq: row.Seq}, nil
 }
 
-// known is the exact prompt size an answer reports, if it does, less its web results block, which the next prompt
-// doesn't send.
+// known is the exact prompt size an answer reports, if it does, less its web results and recalled blocks, which the
+// next prompt doesn't send.
 func known(m store.MessageRow) (budget.Known, bool) {
 	var s event.MessageStats
 	if len(m.Stats) == 0 || json.Unmarshal(m.Stats, &s) != nil || !s.Exact {
 		return budget.Known{}, false
 	}
-	return budget.Known{PromptTokens: max(s.PromptTokens-s.SearchTokens, 0), Seq: m.Seq}, true
+	return budget.Known{PromptTokens: max(s.PromptTokens-s.SearchTokens-s.RecallTokens, 0), Seq: m.Seq}, true
 }
 
 // Conversation puts msgs (by seq) in the order the model reads them, ending with the input runID answers now (every

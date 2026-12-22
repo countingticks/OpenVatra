@@ -2,6 +2,7 @@ package budget
 
 import (
 	"errors"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -552,6 +553,83 @@ func TestAssembleSearch(t *testing.T) {
 	t.Run("the search cap is a fifth of the context", func(t *testing.T) {
 		if got := NewWindow(16384).SearchCap; got != 3276 {
 			t.Errorf("SearchCap = %d, want 3276", got)
+		}
+	})
+}
+
+func TestAssembleRecall(t *testing.T) {
+	w := NewWindow(8192) // Trigger 4,916, Room 6,144
+	const query = "boiler serial number"
+	fact := "boiler serial number " + strings.Repeat("w", 579) // 600 characters
+	block := recallBlock([]string{"User: " + fact})
+	input := func(messages ...Message) Input {
+		return Input{Fixed: "S", Summary: &Summary{Text: "x"}, Messages: messages,
+			Earlier: []Message{msg(1, "user", fact)}}
+	}
+	without := func(in Input) Plan {
+		in.Earlier = nil
+		return Assemble(in, w)
+	}
+	sum := func(p Plan) int { return p.Parts.System + p.Parts.Messages + p.Parts.Search + p.Parts.Files }
+
+	t.Run("the block goes after the input and before the web results", func(t *testing.T) {
+		in := input(withFiles(msg(2, "user", query), File{Name: "a.txt", Text: "alpha"}))
+		in.Search = "Web results"
+		want := "user:" + FileBlock("a.txt", "alpha") + "\n\n" + query + "\n\n" + block + "\n\nWeb results"
+		if got := sentTexts(Assemble(in, w)); got[len(got)-1] != want {
+			t.Fatalf("got %q, want %q", got[len(got)-1], want)
+		}
+	})
+
+	t.Run("the block is counted under Messages", func(t *testing.T) {
+		in := input(msg(2, "user", query))
+		p, base := Assemble(in, w), without(in)
+		if p.Parts.Recall != EstimateTokens(block) || p.Parts.Recall == 0 {
+			t.Fatalf("recall %d, want %d", p.Parts.Recall, EstimateTokens(block))
+		}
+		if p.Tokens != base.Tokens+p.Parts.Recall || p.Parts.Messages != base.Parts.Messages+p.Parts.Recall || sum(p) != p.Tokens {
+			t.Fatalf("plan %d %+v, without %d %+v", p.Tokens, p.Parts, base.Tokens, base.Parts)
+		}
+	})
+
+	noSummary := input(msg(2, "user", query))
+	noSummary.Summary = nil
+	for name, in := range map[string]Input{
+		"no summary":                noSummary,
+		"a last assistant message":  input(msg(2, "user", query), msg(3, "assistant", query)),
+		"nothing matches the input": input(msg(2, "user", "thanks a lot")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := Assemble(in, w), without(in); !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+
+	t.Run("recall over the trigger does not compact", func(t *testing.T) {
+		in := input(msg(2, "user", words(2000)), msg(3, "assistant", words(2700)), msg(4, "user", query))
+		p, base := Assemble(in, w), without(in)
+		if base.Tokens != 4751 || p.Tokens <= w.Trigger || p.Verdict != Send || p.Parts.Recall == 0 {
+			t.Fatalf("without %d; with %d, verdict %d, recall %d", base.Tokens, p.Tokens, p.Verdict, p.Parts.Recall)
+		}
+	})
+
+	t.Run("a prompt over the trigger compacts without recall", func(t *testing.T) {
+		in := input(msg(2, "user", words(1000)), msg(3, "assistant", words(1000)), msg(4, "user", words(1000)),
+			msg(5, "assistant", words(2000)), msg(6, "user", query))
+		p, base := Assemble(in, w), without(in)
+		if base.Tokens <= w.Trigger || p.Verdict != Compact || p.Parts.Recall != 0 || p.Tokens != base.Tokens {
+			t.Fatalf("verdict %d, recall %d, tokens %d, without %d", p.Verdict, p.Parts.Recall, p.Tokens, base.Tokens)
+		}
+	})
+
+	t.Run("no room left means no recall and no error", func(t *testing.T) {
+		p := Assemble(input(msg(2, "user", query+" "+words(6040))), w)
+		if left := w.Room - p.Tokens; left <= 0 || left >= 100 {
+			t.Fatalf("%d tokens left", left)
+		}
+		if p.Verdict != Send || p.Parts.Recall != 0 || p.Err != nil {
+			t.Fatalf("verdict %d, recall %d, err %v", p.Verdict, p.Parts.Recall, p.Err)
 		}
 	})
 }

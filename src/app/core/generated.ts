@@ -842,6 +842,8 @@ export type MessageStats = {
   looped?: boolean
   promptTokens: number
   reasoningMs: number
+  /** estimated tokens of the earlier messages recalled into this answer's prompt */
+  recallTokens?: number
   /** estimated tokens of the web results in this answer's prompt */
   searchTokens?: number
   tokensPerSecond: number
