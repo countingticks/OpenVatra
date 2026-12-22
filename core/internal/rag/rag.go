@@ -30,13 +30,18 @@ var pageLine = regexp.MustCompile(`^--- Page (\d+) ---$`)
 
 // Rank is every passage of docs, best first. Without a usable query they are in file order and none matches.
 func Rank(docs []Doc, query string) []Passage {
+	all, scores := byKeywords(docs, passages.Terms(query))
+	return bestFirst(all, scores)
+}
+
+// byKeywords is every passage of docs in file order, those that hold enough of terms marked, and their BM25 scores.
+func byKeywords(docs []Doc, terms []string) ([]Passage, []float64) {
 	var all []Passage
 	for i, d := range docs {
 		all = append(all, split(i, d)...)
 	}
-	terms := passages.Terms(query)
 	if len(terms) == 0 {
-		return all
+		return all, make([]float64, len(all))
 	}
 	wanted := map[string]bool{}
 	for _, t := range terms {
@@ -54,12 +59,15 @@ func Rank(docs []Doc, query string) []Passage {
 		}
 		all[i].Match = len(held) >= min(2, len(wanted))
 	}
-	scores := passages.NewBM25(scored).Score(terms)
+	return all, passages.NewBM25(scored).Score(terms)
+}
+
+// bestFirst is all ordered by scores, highest first; equal scores keep their order.
+func bestFirst(all []Passage, scores []float64) []Passage {
 	order := make([]int, len(all))
 	for i := range order {
 		order[i] = i
 	}
-	// all is in file order, so a stable sort leaves equal scores in it.
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
 	ranked := make([]Passage, len(all))
 	for i, at := range order {

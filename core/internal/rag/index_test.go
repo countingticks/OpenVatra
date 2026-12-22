@@ -119,11 +119,20 @@ func (f *indexFixture) doc(t *testing.T, id string, n int) Doc {
 	t.Helper()
 	lines := make([]string, n)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("%s passage %d.", id, i) + strings.Repeat(" lorem ipsum", 75)
+		lines[i] = fmt.Sprintf("%s passage %d.", id, i)
+	}
+	return f.docOf(t, id, lines...)
+}
+
+// docOf is a file with one passage per line, each starting with its line, with its attachment row.
+func (f *indexFixture) docOf(t *testing.T, id string, lines ...string) Doc {
+	t.Helper()
+	for i := range lines {
+		lines[i] += strings.Repeat(" lorem ipsum", 75)
 	}
 	d := Doc{ID: id, Name: id + ".txt", Text: strings.Join(lines, "\n")}
-	if got := len(split(0, d)); got != n {
-		t.Fatalf("%s has %d passages, want %d", id, got, n)
+	if got := len(split(0, d)); got != len(lines) {
+		t.Fatalf("%s has %d passages, want %d", id, got, len(lines))
 	}
 	if err := f.store.InsertAttachment(ctx, store.AttachmentRow{ID: id, Kind: "text", Name: d.Name, Mime: "text/plain",
 		CreatedAt: 1}); err != nil {

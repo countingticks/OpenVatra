@@ -1,16 +1,19 @@
 package rag
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/passages"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
@@ -22,6 +25,13 @@ const (
 	batchSize = 16
 	// defaultMaxBytes is IndexConfig.MaxBytes when it is 0.
 	defaultMaxBytes = 64 << 20
+
+	// rrfK flattens the reciprocal rank 1/(rrfK+place), so being in both rankings counts more than leading one.
+	rrfK = 60
+	// minCosine is how close to the query a passage has to be to match without its words.
+	minCosine = 0.45
+	// queryTimeout bounds the query's Embed call, loading the model included.
+	queryTimeout = 15 * time.Second
 )
 
 // errModelChanged ends a file whose embedding model stopped serving: the provider embeds with whichever model serves,
@@ -138,6 +148,109 @@ func (x *Index) Remove(ids []string) {
 // Copy gives each new id the stored vectors of its old id. Memory is filled when the new id is next needed.
 func (x *Index) Copy(ctx context.Context, ids map[string]string) error {
 	return x.c.Store.CopyRagVectors(ctx, ids)
+}
+
+// Rank is rag.Rank with the vectors that are ready joined in. Without any, or when the query can't be embedded, it
+// is rag.Rank.
+func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
+	model := x.c.Model()
+	ready := x.ready(docs, model)
+	terms := passages.Terms(query)
+	if len(terms) == 0 || ready == nil {
+		return Rank(docs, query)
+	}
+	asked, err := x.embedQuery(ctx, model, query)
+	if err != nil {
+		if ctx.Err() == nil {
+			x.c.Logger.Warn("query not embedded, files are searched by keywords only", "err", err)
+		}
+		return Rank(docs, query)
+	}
+
+	all, keywords := byKeywords(docs, terms)
+	cosines := make([]float64, len(all))
+	var withWords, withVector []int
+	for i, p := range all {
+		if keywords[i] > 0 {
+			withWords = append(withWords, i)
+		}
+		vector := ready[p.Doc][p.Ord]
+		if len(vector) == 0 || len(vector) != len(asked) {
+			continue
+		}
+		withVector = append(withVector, i)
+		cosine := dot(asked, vector)
+		cosines[i] = float64(cosine)
+		if cosine >= minCosine {
+			all[i].Match = true
+		}
+	}
+	joined := make([]float64, len(all))
+	addPlaces(joined, withWords, keywords)
+	addPlaces(joined, withVector, cosines)
+	return bestFirst(all, joined)
+}
+
+// ready is, for each of docs, model's vectors in memory by Ord; nil when there is none at all.
+func (x *Index) ready(docs []Doc, model string) []map[int][]float32 {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	out, found := make([]map[int][]float32, len(docs)), false
+	for i, d := range docs {
+		f := x.files[d.ID]
+		if f == nil || f.model != model {
+			continue
+		}
+		x.use(f)
+		out[i] = map[int][]float32{}
+		for ord, v := range f.byOrd {
+			if len(v) > 0 {
+				out[i][ord], found = v, true
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	return out
+}
+
+// embedQuery is the vector of query, of length 1.
+func (x *Index) embedQuery(ctx context.Context, model, query string) ([]float32, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	text := query
+	if strings.Contains(strings.ToLower(model), "qwen3-embedding") {
+		text = "Instruct: Given a question, retrieve the passages of a document that answer it\nQuery: " + query
+	}
+	out, err := x.c.Embed.Embed(ctx, model, []string{text})
+	if err != nil {
+		return nil, err
+	}
+	if x.c.Model() != model {
+		return nil, errModelChanged
+	}
+	if len(out) != 1 {
+		return nil, fmt.Errorf("%d vectors for the query", len(out))
+	}
+	return unit(out[0]), nil
+}
+
+// addPlaces ranks the passages in by scores, highest first, and adds each one's reciprocal rank to joined.
+func addPlaces(joined []float64, in []int, scores []float64) {
+	slices.SortStableFunc(in, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
+	for i, at := range in {
+		joined[at] += 1 / float64(rrfK+i+1)
+	}
+}
+
+// dot is the cosine of two vectors of length 1, in the precision they are kept in.
+func dot(a, b []float32) float32 {
+	var sum float64
+	for i := range a {
+		sum += float64(a[i]) * float64(b[i])
+	}
+	return float32(sum)
 }
 
 // Close stops the indexing and waits for the worker. What is stored stays, and a later Index goes on from it.
