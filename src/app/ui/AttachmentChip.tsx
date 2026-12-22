@@ -14,6 +14,8 @@ interface AttachmentChipProps {
   error?: string
   /** Shown under the name, unless there is an error. */
   warning?: ChipWarning
+  /** Shown quietly after the name, on its line, unless there is an error or a warning. */
+  note?: string
   /** A data: URL shown in place of the file icon. */
   thumbnail?: string
   /** Shows the image icon instead of the file icon (an image whose thumbnail isn't there yet). */
@@ -29,6 +31,7 @@ export function AttachmentChip({
   status,
   error,
   warning,
+  note,
   thumbnail,
   image,
   onRemove,
@@ -93,6 +96,9 @@ export function AttachmentChip({
           </span>
         )}
       </div>
+      {!failed && !warning && note && (
+        <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">{note}</span>
+      )}
       {onRemove && (
         <Hint label="Remove">
           <button

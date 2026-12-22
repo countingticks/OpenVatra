@@ -1,5 +1,6 @@
 // Live text of every answering run, from core's ephemeral deltas; never patched into the durable transcript.
 import { createSlice, type WithSlice } from '@reduxjs/toolkit'
+import { connectionChanged } from '@app/core/connectionSlice'
 import { coreEvent, liveDeltas } from '@app/core/events'
 import type { SchedState } from '@app/core/generated'
 import type { RootState } from '@app/store/store'
@@ -10,9 +11,11 @@ export interface LiveState {
   /** Runs summarising the chat's earlier messages after their last answer (compaction.started). */
   compacting: Record<string, true>
   sched: SchedState | null
+  /** Attached files being indexed, by id: the share done, 0–1 (attachment.indexing). */
+  indexing: Record<string, number>
 }
 
-const initialState: LiveState = { runs: {}, compacting: {}, sched: null }
+const initialState: LiveState = { runs: {}, compacting: {}, sched: null, indexing: {} }
 
 export const liveSlice = createSlice({
   name: 'live',
@@ -110,7 +113,17 @@ export const liveSlice = createSlice({
         case 'sched.state':
           state.sched = event.data
           return
+        case 'attachment.indexing': {
+          const { id, done, total, failed } = event.data
+          if (failed || total === 0 || done >= total) delete state.indexing[id]
+          else state.indexing[id] = done / total
+          return
+        }
       }
+    })
+    // A core that stopped sends no end for the file it was indexing.
+    builder.addCase(connectionChanged, (state, action) => {
+      if (action.payload === null) state.indexing = {}
     })
   }
 })
@@ -126,3 +139,6 @@ export const selectCompacting = (state: RootState, runId: string | undefined): b
   runId !== undefined && state.live?.compacting[runId] === true
 
 export const selectSched = (state: RootState): SchedState | null => state.live?.sched ?? null
+
+export const selectIndexing = (state: RootState, id: string | undefined): number | undefined =>
+  id === undefined ? undefined : state.live?.indexing[id]

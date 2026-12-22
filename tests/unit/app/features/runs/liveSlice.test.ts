@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { connectionChanged } from '@app/core/connectionSlice'
 import { coreEvent, isDeltaEvent, liveDeltas, type DeltaEvent } from '@app/core/events'
 import type { Event } from '@app/core/generated'
 import { liveSlice, type LiveState } from '@app/features/runs/liveSlice'
@@ -201,5 +202,36 @@ describe('liveSlice', () => {
 
   it('a delta dropped as already held leaves the flag', () => {
     expect(fold([delta('Hi', 1), started, delta('Hi', 1)]).compacting).toEqual({ r1: true })
+  })
+})
+
+describe('liveSlice indexing', () => {
+  const indexing = (id: string, done: number, total: number, failed?: boolean): Event =>
+    event('attachment.indexing', { id, done, total, ...(failed ? { failed } : {}) }, 'system')
+
+  it('keeps the share done', () => {
+    expect(fold([indexing('a1', 16, 40)]).indexing).toEqual({ a1: 0.4 })
+  })
+
+  it.each([
+    ['all done', indexing('a1', 40, 40)],
+    ['failed', indexing('a1', 16, 40, true)],
+    ['nothing to do', indexing('a1', 0, 0)]
+  ])('removes the entry when %s', (_name, last) => {
+    expect(fold([indexing('a1', 16, 40), last]).indexing).toEqual({})
+  })
+
+  it('keeps two files apart', () => {
+    const state = fold([indexing('a1', 16, 40), indexing('a2', 10, 40), indexing('a1', 40, 40)])
+
+    expect(state.indexing).toEqual({ a2: 0.25 })
+  })
+
+  it('connectionChanged clears it only when core is not ready', () => {
+    const state = fold([indexing('a1', 16, 40)])
+    const connected = connectionChanged({ baseUrl: 'http://127.0.0.1:1', token: 't' })
+
+    expect(liveSlice.reducer(state, connected).indexing).toEqual({ a1: 0.4 })
+    expect(liveSlice.reducer(state, connectionChanged(null)).indexing).toEqual({})
   })
 })
