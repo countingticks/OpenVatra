@@ -14,6 +14,7 @@ import {
 } from '@app/ui/dropdown-menu'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { FileChip } from '@app/features/runs'
+import { searchedFiles } from './searchedFiles'
 import { useComposerFiles } from './useComposerFiles'
 import { composerReducer, sendErrorMessage, type ComposerEvent, type ComposerState } from './composerMachine'
 
@@ -69,6 +70,8 @@ interface ComposerProps {
   menuItems?: React.ReactNode
   /** Set when the chat's model can't see images: image chips show it and Send waits while one is attached. */
   imageWarning?: ChipWarning | null
+  /** The chosen model's context size; null while unknown: no file gets the searched note. */
+  contextSize?: number | null
   ref?: React.Ref<ComposerHandle>
   chatId: string | undefined
   /** The chat's active run is queued or running: the button stops it, and Enter queues the message. */
@@ -89,6 +92,7 @@ export function Composer({
   chatId,
   answering,
   imageWarning,
+  contextSize,
   onSend,
   onStop,
   menuItems,
@@ -109,6 +113,10 @@ export function Composer({
   const picker = useRef<HTMLInputElement>(null)
   const composerFiles = useComposerFiles(chatId)
   const { files } = composerFiles
+  const searched = searchedFiles(
+    files.flatMap((file) => (file.attachment ? [file.attachment] : [])),
+    contextSize
+  )
 
   // The slash menu: open while the draft is just `/letters` and a command matches. Esc closes it for
   // this text, any edit reopens it; the active row restarts at the first one whenever the query changes.
@@ -310,6 +318,7 @@ export function Composer({
                   status={file.status}
                   image={file.image}
                   attachment={file.attachment}
+                  searched={searched.has(file.attachment?.id ?? '')}
                   error={file.error}
                   warning={imageWarning && file.image ? imageWarning : undefined}
                   onRemove={() => removeFile(file.key)}

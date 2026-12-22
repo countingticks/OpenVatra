@@ -30,7 +30,8 @@ type OnSend = React.ComponentProps<typeof Composer>['onSend']
 function show(
   storage: Record<string, string> = {},
   onSend: OnSend = vi.fn().mockResolvedValue(undefined),
-  imageWarning?: ChipWarning
+  imageWarning?: ChipWarning,
+  contextSize?: number | null
 ): ReturnType<typeof renderWithStore> & {
   handle: React.RefObject<ComposerHandle | null>
 } {
@@ -40,6 +41,7 @@ function show(
       chatId="c1"
       answering={false}
       imageWarning={imageWarning}
+      contextSize={contextSize}
       onSend={onSend}
       onStop={vi.fn()}
       footer={null}
@@ -890,5 +892,23 @@ describe('Composer attachments', () => {
 
     expect(screen.getByText('notes.txt')).toBeInTheDocument()
     expect(screen.queryByRole('status', { name: /Uploading/ })).toBeNull()
+  })
+
+  it.each([
+    ['says so with a small context', 8192, true],
+    ['says nothing with a large context', 32_768, false],
+    ['says nothing while the context is unknown', null, false]
+  ])('a long file: %s, and Send is enabled', (_name, contextSize, noted) => {
+    show(
+      { 'chat.attachments:c1': JSON.stringify([attachment({ tokens: 5000 })]) },
+      undefined,
+      undefined,
+      contextSize
+    )
+
+    expect(screen.queryByText('Searched, not sent whole') !== null).toBe(noted)
+    const sendButton = screen.getByRole('button', { name: 'Send (Enter)' })
+    expect(sendButton).toBeEnabled()
+    expect(sendButton).not.toHaveAttribute('aria-disabled')
   })
 })
