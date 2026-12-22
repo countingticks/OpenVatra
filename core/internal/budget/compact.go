@@ -1,13 +1,15 @@
 package budget
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
 
-const cutMark = "[…]"
+// cutFormat is what replaces the middle of a cut message; %d is the number of characters left out.
+const cutFormat = "\n[… %d characters cut …]\n"
 
 // SummaryMax is the most tokens a summary may take: min(w.AnswerRoom, w.Target/2).
 func SummaryMax(w Window) int {
@@ -31,6 +33,23 @@ func line(m Message) (string, bool) {
 	return label + ": " + text, true
 }
 
+// cutMiddle is m with its text cut so that its line, l, costs at most limit: the label stays, then the start and the
+// end of the text around the mark. The end is kept because the typed text comes after the attached files.
+func cutMiddle(m Message, l string, limit int) Message {
+	text, _ := sentText(m, false)
+	runes := []rune(text)
+	// The mark's number is at most the text's length, so this is the most the label and mark can cost.
+	around := strings.TrimSuffix(l, text) + fmt.Sprintf(cutFormat, len(runes))
+	room := max(limit-EstimateTokens(around), 0)
+	head := headRunes(runes, room*60/100)
+	tail := tailRunes(runes, room-room*60/100)
+	cut := string(runes[:head]) + fmt.Sprintf(cutFormat, len(runes)-head-tail) + string(runes[len(runes)-tail:])
+	m.Parts = []event.MessagePart{{Kind: "text", Text: cut}}
+	// The cut text already holds the file blocks and image placeholders; kept, line would render them again.
+	m.Files, m.Images = nil, nil
+	return m
+}
+
 // Pieces splits msgs (everything before CutAt, in Messages order) into pieces that each fit one compaction call,
 // oldest first. systemTokens is the compaction profile's prompt, estimated by the caller.
 func Pieces(msgs []Message, w Window, systemTokens int) [][]Message {
@@ -51,14 +70,7 @@ func Pieces(msgs []Message, w Window, systemTokens int) [][]Message {
 		}
 		cost := EstimateTokens(l)
 		if cost > limit {
-			// Cut at a rune boundary; the label stays, the text ends with the mark.
-			keep := max(int(float64(limit)*charsPerToken)-len([]rune(cutMark)), 0)
-			text, _ := sentText(m, false)
-			prefix := len([]rune(l)) - len([]rune(text))
-			runes := []rune(text)
-			m.Parts = []event.MessagePart{{Kind: "text", Text: string(runes[:max(min(keep-prefix, len(runes)), 0)]) + cutMark}}
-			// The cut text already holds the file blocks; kept, line would render them again.
-			m.Files = nil
+			m = cutMiddle(m, l, limit)
 			cost = limit
 		}
 		if used+cost > limit {

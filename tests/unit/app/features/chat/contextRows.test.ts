@@ -49,7 +49,7 @@ describe('withLive', () => {
   })
 
   it('adds the estimate of text and reasoning to used and to messages', () => {
-    const live = { text: '1234567', reasoning: '1234567', n: 1, reasoningAt: null }
+    const live = { text: 'abcdefg', reasoning: 'abcdefg', n: 1, reasoningAt: null }
     expect(withLive(use(100, 1000, { messages: 60 }), live)).toEqual(use(104, 1000, { messages: 64 }))
   })
 })

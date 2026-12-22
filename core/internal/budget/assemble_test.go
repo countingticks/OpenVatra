@@ -257,6 +257,15 @@ func TestAssembleToolResults(t *testing.T) {
 		}
 	})
 
+	t.Run("a tool result of digits keeps 409 at each end", func(t *testing.T) {
+		long := strings.Repeat("7", 9000)
+		p := Assemble(Input{Fixed: "S", Messages: []Message{msg(1, "user", "go"), msg(2, "tool", long)}}, w)
+		half := strings.Repeat("7", 409)
+		if got, want := sentTexts(p)[2], "tool:"+half+"\n[… 8182 tokens left out …]\n"+half; got != want {
+			t.Fatalf("sent = %.80q … len %d", got, len(got))
+		}
+	})
+
 	t.Run("old tool results are pruned before compacting", func(t *testing.T) {
 		msgs := []Message{
 			msg(1, "user", words(1700)), msg(2, "assistant", words(1700)),

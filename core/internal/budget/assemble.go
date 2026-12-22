@@ -178,6 +178,7 @@ func Blockquote(quote string) string {
 }
 
 // capTool keeps the first and last toolCap/2 tokens' worth of a long tool result.
+// Only a text over toolCap is cut, so the two parts never overlap.
 func capTool(text string, toolCap int) string {
 	est := EstimateTokens(text)
 	if est <= toolCap {
@@ -185,8 +186,8 @@ func capTool(text string, toolCap int) string {
 	}
 	half := toolCap / 2
 	runes := []rune(text)
-	n := min(int(float64(half)*charsPerToken), len(runes)/2)
-	return string(runes[:n]) + fmt.Sprintf("\n[… %d tokens left out …]\n", max(est-2*half, 0)) + string(runes[len(runes)-n:])
+	head, tail := runes[:headRunes(runes, half)], runes[len(runes)-tailRunes(runes, half):]
+	return string(head) + fmt.Sprintf("\n[… %d tokens left out …]\n", max(est-2*half, 0)) + string(tail)
 }
 
 type sentMsg struct {

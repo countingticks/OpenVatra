@@ -519,7 +519,9 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	if !ok {
 		return in, fmt.Errorf("no %q profile", compactionProfile)
 	}
-	system := p.SystemPrompt(e.now())
+	// An unknown profile is the zero one, which gets the default headings.
+	own, _ := e.c.Profiles.Get(st.Profile)
+	system := p.CompactionPrompt(e.now(), own)
 	cut := len(in.Messages)
 	for i, m := range in.Messages {
 		if m.Seq == plan.CutAt {

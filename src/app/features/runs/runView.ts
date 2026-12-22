@@ -416,9 +416,19 @@ export function chatIdOf(event: Event): string | null {
   }
 }
 
+// CJK punctuation, Hiragana, Katakana, ideographs, Hangul syllables, compatibility ideographs and full-width forms.
+const CJK = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef]/
+
 /** Tokens a text costs, roughly, the way core's budget.EstimateTokens counts them. */
 export function estimateTokens(text: string): number {
-  return Math.ceil(Array.from(text).length / 3.5)
+  // 21sts of a token, so costs add up exactly: a digit is 1 token, a CJK character 1/1.5, any other 1/3.5.
+  let units = 0
+  for (const char of Array.from(text)) {
+    if (/[0-9]/.test(char)) units += 21
+    else if (CJK.test(char)) units += 14
+    else units += 6
+  }
+  return Math.ceil(units / 21)
 }
 
 /** What Ember shows for the open chat: text streaming, thinking, loading (the model, a turn, a long prompt) or idle. */
