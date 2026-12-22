@@ -58,6 +58,7 @@ var eventDocs = []eventDoc{
 	{event.MessagePartial{}.EventType(), reflect.TypeFor[event.MessagePartial]()},
 	{event.MessageCompleted{}.EventType(), reflect.TypeFor[event.MessageCompleted]()},
 	{event.CompactionCompleted{}.EventType(), reflect.TypeFor[event.CompactionCompleted]()},
+	{event.CompactionStarted{}.EventType(), reflect.TypeFor[event.CompactionStarted]()},
 	{event.CompactRequested{}.EventType(), reflect.TypeFor[event.CompactRequested]()},
 	{event.CompactionFailed{}.EventType(), reflect.TypeFor[event.CompactionFailed]()},
 	{event.CompactionSkipped{}.EventType(), reflect.TypeFor[event.CompactionSkipped]()},

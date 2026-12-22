@@ -361,6 +361,16 @@ func (CompactionCompleted) EventType() Type {
 	return Type{Name: "compaction.completed", V: 1, Class: Durable}
 }
 
+// CompactionStarted says that the run, its inputs answered, is summarising the chat's earlier messages. It ends with
+// compaction.completed or, when nothing was summarised, with the run's next event.
+type CompactionStarted struct {
+	ChatID string `json:"chatId"`
+}
+
+func (CompactionStarted) EventType() Type {
+	return Type{Name: "compaction.started", V: 1, Class: Ephemeral}
+}
+
 // CompactRequested asks the run to summarise the chat's earlier messages once the inputs before it are answered.
 type CompactRequested struct {
 	ChatID string `json:"chatId"`
@@ -471,7 +481,7 @@ var Types = []Payload{
 	ChatContext{},
 	RunQueued{}, InputReceived{}, RunStarted{}, RunPaused{}, RunResumed{}, RunFinished{},
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
-	CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
+	CompactionStarted{}, CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
 	SearchCompleted{}, SearchFailed{}, SearchProgress{},
 	SchedState{}, CatalogUpdated{},
 }
