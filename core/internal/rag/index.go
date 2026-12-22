@@ -31,6 +31,11 @@ const (
 	rrfK = 60
 	// minCosine is how close to the query a passage has to be to match without its words.
 	minCosine = 0.45
+	// minFallbackCosine is how close the best passage has to be for the best ones to match when none does by itself: a
+	// question in another language scores lower, but still above a message that is not about the files.
+	minFallbackCosine = 0.32
+	// fallbackPassages is how many match then.
+	fallbackPassages = 12
 	// queryTimeout bounds the query's Embed call, loading the model included.
 	queryTimeout = 15 * time.Second
 )
@@ -316,6 +321,7 @@ func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
 	all, keywords := byKeywords(docs, terms)
 	cosines := make([]float64, len(all))
 	var withWords, withVector []int
+	closest := float32(0)
 	for i, p := range all {
 		if keywords[i] > 0 {
 			withWords = append(withWords, i)
@@ -330,11 +336,19 @@ func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
 		if cosine >= minCosine {
 			all[i].Match = true
 		}
+		closest = max(closest, cosine)
 	}
+	matched := slices.ContainsFunc(all, func(p Passage) bool { return p.Match })
 	joined := make([]float64, len(all))
 	addPlaces(joined, withWords, keywords)
 	addPlaces(joined, withVector, cosines)
-	return bestFirst(all, joined)
+	ranked := bestFirst(all, joined)
+	if !matched && closest >= minFallbackCosine {
+		for i := range min(fallbackPassages, len(withVector)) {
+			ranked[i].Match = true
+		}
+	}
+	return ranked
 }
 
 // ready is, for each of docs, model's vectors in memory by Ord; nil when there is none at all. It ends the docs' hold

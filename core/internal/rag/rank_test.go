@@ -114,6 +114,44 @@ func TestIndexRank(t *testing.T) {
 	})
 }
 
+func TestIndexRankWithoutMatch(t *testing.T) {
+	// Passages 0 to 13 get closer and closer to the query, up to best; none has a word of it.
+	rankedUpTo := func(t *testing.T, best float64, extra ...string) string {
+		t.Helper()
+		f := newIndexFixture(t)
+		vectors := map[string][]float32{"boiler serial?": {1, 0}, "the boiler serial": at(0)}
+		var lines []string
+		for i := range 14 {
+			line := fmt.Sprintf("garden %02d", i)
+			lines = append(lines, line)
+			vectors[line] = at(best - float64(13-i)/100)
+		}
+		f.meanings(vectors)
+		x := f.start(t, 0)
+		a := f.docOf(t, "a", append(lines, extra...)...)
+		f.indexed(t, x, a)
+		return ranked(x.Rank(ctx, []Doc{a}, "boiler serial?"))
+	}
+	for _, c := range []struct {
+		name  string
+		best  float64
+		extra []string
+		want  string
+	}{
+		{"the best 12 match when the closest is close enough", 0.32, nil,
+			"a13* a12* a11* a10* a9* a8* a7* a6* a5* a4* a3* a2* a1 a0"},
+		{"none matches when the closest is too far", 0.31, nil, "a13 a12 a11 a10 a9 a8 a7 a6 a5 a4 a3 a2 a1 a0"},
+		{"one that matches by itself is the only one", 0.44, []string{"the boiler serial"},
+			"a14* a13 a12 a11 a10 a9 a8 a7 a6 a5 a4 a3 a2 a1 a0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := rankedUpTo(t, c.best, c.extra...); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestIndexRankQueryText(t *testing.T) {
 	for model, want := range map[string]string{
 		"Qwen3-Embedding-0.6B-Q8_0": "Instruct: Given a question, retrieve the passages of a document that answer it\nQuery: boiler?",
