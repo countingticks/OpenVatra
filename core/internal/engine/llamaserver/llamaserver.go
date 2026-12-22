@@ -142,9 +142,10 @@ func (e *Engine) Command(spec engine.Spec) engine.Command {
 func (e *Engine) command(spec engine.Spec, path string) engine.Command {
 	args := []string{"-m", longPath(spec.Path), "--host", "127.0.0.1"}
 	if spec.Embedding {
-		// Embedding servers keep llama-server's own size and placement, and never take images (a projector would
-		// only cost memory there).
-		args = append(args, "--embeddings")
+		// Embedding servers keep llama-server's own placement, and never take images (a projector would only cost
+		// memory there). The size is set because the model's own context and four slots take about 4.3 GB of graphics
+		// memory, against 1.1 GB with these (decision 154).
+		args = append(args, "--embeddings", "-c", "4096", "-np", "1")
 	} else {
 		if spec.Context > 0 {
 			args = append(args, "-c", strconv.Itoa(spec.Context))
