@@ -62,4 +62,17 @@ describe('AttachmentChip', () => {
     expect(screen.getByText('No.')).toBeInTheDocument()
     expect(screen.queryByText('A warning')).toBeNull()
   })
+
+  it('shows the note under the name', () => {
+    render(<AttachmentChip name="notes.md" status="done" note="Searched, not sent whole" />)
+    expect(screen.getByText('Searched, not sent whole')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['an error', { status: 'error' as const, error: 'No.' }],
+    ['a warning', { status: 'done' as const, warning: { text: 'A warning' } }]
+  ])('hides the note when there is %s', (_name, props) => {
+    render(<AttachmentChip name="notes.md" note="Searched, not sent whole" {...props} />)
+    expect(screen.queryByText('Searched, not sent whole')).toBeNull()
+  })
 })
