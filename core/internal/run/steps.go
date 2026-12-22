@@ -27,6 +27,7 @@ type stepOutcome struct {
 type partialAnswer struct {
 	parts []event.MessagePart
 	stats event.MessageStats
+	files []string // budget.Plan.Files of its prompt
 }
 
 // prepared is what a model step starts from: its lease (held until the step releases it), the model and the planned
@@ -257,7 +258,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			stats := statsOf(res.Usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 			stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
 			stats.FileTokens, stats.SearchedFiles = plan.Parts.Passages, searchedFiles
-			partial = &partialAnswer{parts: withSearch(parts), stats: stats}
+			partial = &partialAnswer{parts: withSearch(parts), stats: stats, files: plan.Files}
 		}
 		if w.ctx.Err() != nil {
 			err = nil
@@ -281,9 +282,11 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			stats.ContextFull = true
 		}
 	}
-	if _, err := e.appendCompleted(w.ctx, st, withSearch(parts), cutShort, stats); err != nil {
+	stored, err := e.appendCompleted(w.ctx, st, withSearch(parts), cutShort, stats)
+	if err != nil {
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
 	}
+	e.queueLinks(st, stored[0].Seq, textOf(parts), plan.Files)
 	e.PublishContext(w.ctx, st.ChatID)
 	e.log.Info("run answered", "run", st.ID, "chat", st.ChatID, "promptTokens", stats.PromptTokens,
 		"answerTokens", stats.AnswerTokens, "exact", stats.Exact, "durationMs", stats.DurationMs, "cachedPromptTokens", res.Usage.CachedPromptTokens)

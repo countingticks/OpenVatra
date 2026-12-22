@@ -158,6 +158,7 @@ type fixture struct {
 	search       *fakeSearch            // the engine's Searcher; nil until a test sets one before newEngine
 	index        *fakeIndex             // the engine's Index; nil until a test sets one before newEngine
 	indexWait    time.Duration          // the engine's IndexWait
+	links        *fakeLinker            // the engine's Links; nil until a test sets one before newEngine
 	logger       *slog.Logger           // the engine's logger; nil = discard
 	log          event.Log              // the engine's Log; nil = f.store.Log()
 
@@ -419,6 +420,7 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 		Search:       f.searchOrNil(),
 		Index:        f.indexOrNil(),
 		IndexWait:    f.indexWait,
+		Links:        f.linksOrNil(),
 		Logger:       f.logger,
 		DeltaTimer:   f.deltaTimer,
 		Now: func() time.Time {

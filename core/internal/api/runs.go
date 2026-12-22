@@ -127,6 +127,7 @@ type TranscriptItem struct {
 	Parts       []event.MessagePart `json:"parts,omitempty" doc:"answer"`
 	Stats       *event.MessageStats `json:"stats,omitempty" doc:"answer"`
 	Search      *event.WebSearch    `json:"search,omitempty" doc:"answer: the web search it was given"`
+	Links       []event.AnswerLink  `json:"links,omitempty" doc:"answer: its stretches that are close to a passage of its files"`
 	Partial     bool                `json:"partial,omitempty" doc:"the answer was cut off by a stop or a failure"`
 	Failed      bool                `json:"failed,omitempty"`
 
@@ -456,6 +457,11 @@ func transcript(msgs []store.MessageRow, runs []store.RunRow, seq int64) (Transc
 			}
 			item.Kind, item.Stats, item.Partial, item.Failed = "answer", &stats, m.Partial, m.Failed
 			item.Search, item.Parts = splitSearch(parts)
+			if m.Links != nil {
+				if err := json.Unmarshal(m.Links, &item.Links); err != nil {
+					return Transcript{}, fmt.Errorf("message %d links: %w", m.Seq, err)
+				}
+			}
 		default:
 			continue
 		}

@@ -48,6 +48,7 @@ type Config struct {
 	Search       Searcher         // nil = searching is off: a chat with the option answers as if it were off
 	Index        FileIndex        // nil = files are searched by keywords only
 	IndexWait    time.Duration    // the most an answer waits for the index; 0 = 30 s
+	Links        Linker           // nil = answers aren't matched with their files
 	// DeltaTimer arms the delayed flush of a run's waiting answer text; tests pass a manual one.
 	// nil = time.AfterFunc(d, f).Stop.
 	DeltaTimer func(d time.Duration, f func()) (stop func() bool)
@@ -137,6 +138,8 @@ type Engine struct {
 	// ctxMu is held while one chat's context is computed and published, so the last value published read the last
 	// append; taken with no other engine lock held.
 	ctxMu sync.Mutex
+
+	links linkQueue
 }
 
 type worker struct {
@@ -162,6 +165,7 @@ type worker struct {
 func New(c Config) *Engine {
 	e := &Engine{c: c, log: c.Logger, now: c.Now, workers: map[string]*worker{}, deleting: map[string]bool{},
 		lives: map[string]*live{}}
+	e.links.ctx, e.links.cancel = context.WithCancel(context.Background())
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)
 	}
@@ -401,7 +405,7 @@ func (e *Engine) PublishContext(ctx context.Context, chatID string) {
 }
 
 // Close cancels every worker's step without writing events and waits for the workers to exit; their runs stay
-// open for the next core's Recover.
+// open for the next core's Recover. Answers not matched with their files yet stay without links.
 func (e *Engine) Close() {
 	e.mu.Lock()
 	e.closed = true
@@ -409,6 +413,9 @@ func (e *Engine) Close() {
 	for _, w := range e.workers {
 		w.cancel()
 		done = append(done, w.done)
+	}
+	if linking := e.links.close(); linking != nil {
+		done = append(done, linking)
 	}
 	e.mu.Unlock()
 	for _, d := range done {

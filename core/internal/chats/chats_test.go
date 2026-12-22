@@ -1830,6 +1830,129 @@ func TestBranchLeavesOutAnAttachmentWhoseRowIsGone(t *testing.T) {
 	}
 }
 
+// seedLinks links the answer at seq with a passage of each of files, in order.
+func (f *fixture) seedLinks(chatID, runID string, seq int64, files ...string) {
+	f.t.Helper()
+	links := []event.AnswerLink{}
+	for i, id := range files {
+		links = append(links, event.AnswerLink{From: i, To: i + 1, AttachmentID: id, Page: 2, At: 3, Len: 4, Text: "passage " + strconv.Itoa(i)})
+	}
+	f.write("run:"+runID, event.AnswerLinked{ChatID: chatID, Seq: seq, Links: links})
+}
+
+// answerLinks is the links of each answer of chatID; nil = the answer has none stored.
+func (f *fixture) answerLinks(chatID string) [][]event.AnswerLink {
+	f.t.Helper()
+	msgs, _ := f.transcript(chatID)
+	var out [][]event.AnswerLink
+	for _, m := range msgs {
+		if m.Role != "assistant" {
+			continue
+		}
+		var links []event.AnswerLink
+		if m.Links != nil {
+			if err := json.Unmarshal(m.Links, &links); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		out = append(out, links)
+	}
+	return out
+}
+
+func TestBranchCopiesAnAnswersLinksWithTheCopiedFilesID(t *testing.T) {
+	f := newFixture(t, installed)
+	src := f.seedChat("Trip")
+	a, b := f.seedFile(src, "notes.md", "# Notes"), f.seedFile(src, "other.md", "other")
+	run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "one", a, b), seedAnswer(src, "a1", false))
+	f.seedLinks(src, run, seqs[1], b.ID, a.ID)
+
+	id := f.branch(src, seqs[1])
+
+	files := f.inputFiles(id)
+	want := []event.AnswerLink{
+		{From: 0, To: 1, AttachmentID: files[1].ID, Page: 2, At: 3, Len: 4, Text: "passage 0"},
+		{From: 1, To: 2, AttachmentID: files[0].ID, Page: 2, At: 3, Len: 4, Text: "passage 1"},
+	}
+	if got := f.answerLinks(id); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Fatalf("branch links = %+v, want %+v", got, want)
+	}
+
+	again := f.branch(id, 0)
+	files = f.inputFiles(again)
+	want[0].AttachmentID, want[1].AttachmentID = files[1].ID, files[0].ID
+	if got := f.answerLinks(again); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Errorf("links of the branch's branch = %+v, want %+v", got, want)
+	}
+}
+
+func TestBranchWithLinksKeepsTheSummarysKeptMessage(t *testing.T) {
+	f := newFixture(t, installed)
+	src := f.seedChat("Trip")
+	a := f.seedFile(src, "notes.md", "# Notes")
+	run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "one", a), seedAnswer(src, "a1", false))
+	f.seedLinks(src, run, seqs[1], a.ID)
+	_, kept := f.seedRun(src, "m1", runDone, seedInput(src, "two"), seedAnswer(src, "a2", false))
+	last, seqs := f.seedRun(src, "m1", runDone, seedInput(src, "three"),
+		event.CompactionCompleted{ChatID: src, Summary: "they said one", FirstKeptSeq: kept[0], TokensBefore: 300, TokensAfter: 40},
+		seedAnswer(src, "a3", false))
+	f.seedLinks(src, last, seqs[2], a.ID)
+
+	id := f.branch(src, seqs[2])
+
+	msgs, _ := f.transcript(id)
+	var texts []string
+	for _, m := range msgs {
+		var parts []event.MessagePart
+		if err := json.Unmarshal(m.Parts, &parts); err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, textOf(parts))
+	}
+	if want := []string{"one", "a1", "two", "a2", "three", "they said one", "a3"}; !slices.Equal(texts, want) {
+		t.Fatalf("messages = %q, want %q", texts, want)
+	}
+	var stats struct{ FirstKeptSeq int64 }
+	if err := json.Unmarshal(msgs[5].Stats, &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats.FirstKeptSeq != msgs[2].Seq {
+		t.Errorf("the summary keeps from %d, want %d (%q)", stats.FirstKeptSeq, msgs[2].Seq, texts[2])
+	}
+	if got := f.answerLinks(id); len(got[0]) != 1 || got[1] != nil || len(got[2]) != 1 {
+		t.Errorf("links = %+v, want one on the first and the last answer", got)
+	}
+}
+
+func TestBranchLeavesOutLinksItHasNoFileFor(t *testing.T) {
+	f := newFixture(t, installed)
+	src := f.seedChat("Trip")
+	a, gone := f.seedFile(src, "notes.md", "# Notes"), f.seedFile(src, "gone.md", "gone")
+	var last int64
+	for i, files := range [][]string{{gone.ID, a.ID}, {gone.ID}, {}, nil} {
+		run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "q", a, gone), seedAnswer(src, "a"+strconv.Itoa(i), false))
+		if files != nil { // nil = never matched
+			f.seedLinks(src, run, seqs[1], files...)
+		}
+		last = seqs[1]
+	}
+	if err := f.store.DeleteAttachments(bg, []string{gone.ID}); err != nil {
+		t.Fatal(err)
+	}
+	before := f.countType("answer.linked")
+
+	id := f.branch(src, last)
+
+	got := f.answerLinks(id)
+	want := event.AnswerLink{From: 1, To: 2, AttachmentID: f.inputFiles(id)[0].ID, Page: 2, At: 3, Len: 4, Text: "passage 1"}
+	if len(got) != 4 || !slices.Equal(got[0], []event.AnswerLink{want}) {
+		t.Fatalf("links = %+v, want only %+v on the first answer", got, want)
+	}
+	if n := f.countType("answer.linked") - before; n != 1 {
+		t.Errorf("the branch wrote %d answer.linked, want 1", n)
+	}
+}
+
 func TestExportListsAttachmentsBeforeTheText(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat("Trip")

@@ -401,6 +401,7 @@ func TestEventsForUnknownChatChangeNothing(t *testing.T) {
 		event.InputReceived{ChatID: "ghost", Text: "hi", RequestID: "q"},
 		event.RunStarted{ChatID: "ghost"},
 		answer("ghost", "a", false),
+		event.AnswerLinked{ChatID: "ghost", Seq: 7, Links: []event.AnswerLink{link}},
 		event.CompactionCompleted{ChatID: "ghost", Summary: "s"},
 		event.RunFinished{ChatID: "ghost", State: "failed"})
 
@@ -431,8 +432,12 @@ func payloadOf(t *testing.T, e event.Event) event.Payload {
 func TestViewsRebuiltByReplayEqualTheLiveOnes(t *testing.T) {
 	s, _ := newEventStore(t)
 	chatID, first := newChat(t, s, "one")
-	appendTo(t, s, "run:"+first, event.RunStarted{ChatID: chatID}, answer(chatID, "a", false),
+	answered := appendTo(t, s, "run:"+first, event.RunStarted{ChatID: chatID}, answer(chatID, "a", false),
 		event.RunFinished{ChatID: chatID, State: "done"})
+	appendTo(t, s, "run:"+first, event.AnswerLinked{ChatID: chatID, Seq: answered[1].Seq, Links: []event.AnswerLink{link}})
+	if got := row(t, s, "SELECT count(links) FROM messages"); got != "[1]" {
+		t.Fatalf("%s messages have links, want 1", got)
+	}
 	appendTo(t, s, "chat:"+chatID, event.ChatTitled{Title: "T", Source: "user"}, event.ChatModel{Model: "m2"})
 	second := NewID()
 	queueQuotedRun(t, s, chatID, second, "two", "quoted words")
@@ -709,7 +714,7 @@ func TestVersion6DatabaseWithChatsMigratesTo7AndFindsThemByTitleAndText(t *testi
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 19 {
+	if v, _ := s.Version(); v != 20 {
 		t.Fatalf("version = %d", v)
 	}
 	for q, want := range map[string]int{"cluj": 1, "eat": 1, "the bistro": 1, "zebras": 0, "walrus": 0, "penguin": 0} {
@@ -738,7 +743,7 @@ func TestVersion5DatabaseWithOldChatsMigratesAndHasNoChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 19 {
+	if v, _ := s.Version(); v != 20 {
 		t.Fatalf("version = %d", v)
 	}
 	for _, table := range viewTables {
@@ -1099,6 +1104,95 @@ func TestMigration0013BackfillsCompactRowsAndKeepsEarlierRows(t *testing.T) {
 	}
 	if hits, _, err := s.SearchChats(ctx, "zebra"); err != nil || len(hits) != 1 {
 		t.Errorf("search = %v, %v", hits, err)
+	}
+}
+
+var link = event.AnswerLink{From: 0, To: 1, AttachmentID: "a1", Page: 2, At: 40, Len: 90, Text: "the passage"}
+
+// linksOf is the links column of the chat's messages, oldest first, as Transcript reads it.
+func linksOf(t *testing.T, s *Store, chatID string) []json.RawMessage {
+	t.Helper()
+	msgs, _, _, err := s.Transcript(ctx, chatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]json.RawMessage, len(msgs))
+	for i, m := range msgs {
+		out[i] = m.Links
+	}
+	return out
+}
+
+func TestAnswerLinkedIsStoredOnItsAnswer(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID, runID := newChat(t, s, "one")
+	seq := appendTo(t, s, "run:"+runID, answer(chatID, "a", false), event.RunFinished{ChatID: chatID, State: "done"})[0].Seq
+	if got := linksOf(t, s, chatID); got[0] != nil || got[1] != nil {
+		t.Fatalf("links before the event = %s, want nil", got)
+	}
+
+	linked := appendTo(t, s, "run:"+runID, event.AnswerLinked{ChatID: chatID, Seq: seq, Links: []event.AnswerLink{link}})[0]
+	var got []event.AnswerLink
+	raw := linksOf(t, s, chatID)
+	if err := json.Unmarshal(raw[1], &got); err != nil || !slices.Equal(got, []event.AnswerLink{link}) {
+		t.Fatalf("links = %s, %v; want %+v", raw[1], err, link)
+	}
+	if raw[0] != nil {
+		t.Errorf("the question has links %s", raw[0])
+	}
+	if c := readChat(t, s, chatID); c.LastSeq != linked.Seq || c.ActiveRun != "" {
+		t.Errorf("chat = %+v, want last seq %d and no active run", c, linked.Seq)
+	}
+
+	appendTo(t, s, "run:"+runID, event.AnswerLinked{ChatID: chatID, Seq: seq, Links: []event.AnswerLink{}})
+	if got := linksOf(t, s, chatID); string(got[1]) != "[]" {
+		t.Errorf("links after an empty event = %s, want []", got[1])
+	}
+}
+
+func TestAnswerLinkedOfNoSuchAnswerChangesNothing(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID, runID := newChat(t, s, "one")
+	appendTo(t, s, "run:"+runID, answer(chatID, "a", false))
+	other, otherRun := newChat(t, s, "two")
+	theirs := appendTo(t, s, "run:"+otherRun, answer(other, "b", false))[0].Seq
+	msgs, _, _, err := s.Transcript(ctx, chatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tables := func() (rows []string) {
+		for _, table := range viewTables {
+			rows = append(rows, tableRows(t, s, "SELECT * FROM "+table+" ORDER BY 1")...)
+		}
+		return rows
+	}
+	before := tables()
+	for name, seq := range map[string]int64{"an unknown seq": 9999, "another chat's": theirs, "a user message's": msgs[0].Seq} {
+		appendTo(t, s, "run:"+runID, event.AnswerLinked{ChatID: chatID, Seq: seq, Links: []event.AnswerLink{link}})
+		if after := tables(); !slices.Equal(after, before) {
+			t.Errorf("%s changed the views:\nbefore %v\nafter  %v", name, before, after)
+		}
+	}
+}
+
+func TestMigration0020LeavesEarlierAnswersUnmatched(t *testing.T) {
+	dir := t.TempDir()
+	old, err := open(dir, event.NewBus(16), embeddedUpTo(t, 19), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatID, runID := newChat(t, old, "one")
+	appendTo(t, old, "run:"+runID, answer(chatID, "a", false))
+	old.Close()
+
+	s := openPicksStore(t, dir)
+	defer s.Close()
+	if v, _ := s.Version(); v != 20 {
+		t.Fatalf("version = %d", v)
+	}
+	if got := linksOf(t, s, chatID); len(got) != 2 || got[0] != nil || got[1] != nil {
+		t.Errorf("links = %s, want two messages without", got)
 	}
 }
 

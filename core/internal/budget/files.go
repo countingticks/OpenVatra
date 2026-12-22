@@ -95,10 +95,27 @@ func carriedIDs(m Message) []string {
 	return ids
 }
 
+// wholeFiles is the ids of the files whose text is whole in a message that is sent, each once, in conversation order.
+func wholeFiles(msgs []Message) []string {
+	var ids []string
+	for _, m := range msgs {
+		if !sentUser(m) {
+			continue
+		}
+		for _, f := range m.Files {
+			if !f.Gone && !f.Searched && !slices.Contains(ids, f.ID) {
+				ids = append(ids, f.ID)
+			}
+		}
+	}
+	return ids
+}
+
 // filePassages is the block of the passages to send, "" for none. carried are the ids of the searched files of the
 // message being answered: their first passages come before anything else, and their others are given matching or
-// not. The block's estimate is at most limit.
-func filePassages(ranked []rag.Passage, carried []string, limit int) string {
+// not. The block's estimate is at most limit. It also returns the ids of the files that gave a passage, in the block's
+// order.
+func filePassages(ranked []rag.Passage, carried []string, limit int) (string, []string) {
 	total := map[string]int{}
 	for _, p := range ranked {
 		total[p.DocID]++
@@ -138,18 +155,20 @@ func filePassages(ranked []rag.Passage, carried []string, limit int) string {
 		kept = append(kept, p)
 	}
 	if len(kept) == 0 {
-		return ""
+		return "", nil
 	}
 
 	slices.SortFunc(kept, func(a, b rag.Passage) int { return cmp.Or(cmp.Compare(a.Doc, b.Doc), cmp.Compare(a.Ord, b.Ord)) })
 	blocks := []string{passagesHeading}
+	var ids []string
 	for i, p := range kept {
 		blocks = append(blocks, labelled(p))
 		if i == len(kept)-1 || kept[i+1].Doc != p.Doc {
 			blocks = append(blocks, countLine(count[p.DocID], total[p.DocID], p.Name))
+			ids = append(ids, p.DocID)
 		}
 	}
-	return strings.Join(blocks, "\n\n")
+	return strings.Join(blocks, "\n\n"), ids
 }
 
 // labelled is p under a line that says where it is from: "[report.pdf · page 12 · # A › ## B]", the parts it has.

@@ -21,6 +21,99 @@
         ],
         "type": "object"
       },
+      "AnswerLink": {
+        "properties": {
+          "at": {
+            "description": "the passage in the file's text; absent = 0",
+            "type": "integer"
+          },
+          "attachmentId": {
+            "type": "string"
+          },
+          "from": {
+            "description": "in the answer's text, in UTF-16 units like every place here",
+            "type": "integer"
+          },
+          "len": {
+            "type": "integer"
+          },
+          "page": {
+            "description": "absent = the file has no pages",
+            "type": "integer"
+          },
+          "text": {
+            "description": "the passage, from the line closest to the stretch on",
+            "type": "string"
+          },
+          "to": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AnswerLinked": {
+        "properties": {
+          "chatId": {
+            "type": "string"
+          },
+          "links": {
+            "description": "empty = matched without a hit",
+            "items": {
+              "$ref": "#/components/schemas/AnswerLink"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "description": "the answer's message",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chatId",
+          "seq",
+          "links"
+        ],
+        "type": "object"
+      },
+      "AnswerLinkedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnswerLinked"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "answer.linked"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "Attachment": {
         "properties": {
           "id": {
@@ -1442,6 +1535,9 @@
           },
           {
             "$ref": "#/components/schemas/MessageCompletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AnswerLinkedEvent"
           },
           {
             "$ref": "#/components/schemas/CompactionCompletedEvent"
@@ -3901,6 +3997,13 @@
               "compact"
             ],
             "type": "string"
+          },
+          "links": {
+            "description": "answer: its stretches that are close to a passage of its files",
+            "items": {
+              "$ref": "#/components/schemas/AnswerLink"
+            },
+            "type": "array"
           },
           "partial": {
             "description": "the answer was cut off by a stop or a failure",

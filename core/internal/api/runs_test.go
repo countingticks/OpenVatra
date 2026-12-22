@@ -266,6 +266,49 @@ func TestTranscriptMovesAnAnswersSearchPartToSearch(t *testing.T) {
 	}
 }
 
+func TestTranscriptListsAnAnswersLinks(t *testing.T) {
+	f := newRunsFixture(t, chatModels, hiTurn)
+	ref := f.start(`{"requestId":"r1","text":"hello"}`)
+	answered := f.waitFor("message.completed", ref.RunID)
+	f.waitFor("run.finished", ref.RunID)
+	link := event.AnswerLink{From: 0, To: 2, AttachmentID: "a1", Page: 3, At: 5, Len: 7, Text: "a passage"}
+
+	for _, c := range []struct {
+		name  string
+		event []event.AnswerLink // nil = none is written
+		want  []event.AnswerLink // nil = the field is not there
+	}{
+		{"before the event", nil, nil},
+		{"with a match", []event.AnswerLink{link}, []event.AnswerLink{link}},
+		{"without a match", []event.AnswerLink{}, nil},
+	} {
+		if c.event != nil {
+			if _, err := f.store.Log().Append(context.Background(), "run:"+ref.RunID,
+				event.AnswerLinked{ChatID: ref.ChatID, Seq: answered.Seq, Links: c.event}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var tr struct{ Items []map[string]json.RawMessage }
+		f.get("/api/chats/"+ref.ChatID+"/messages", &tr)
+		if len(tr.Items) != 2 {
+			t.Fatalf("%s: %d items, want 2", c.name, len(tr.Items))
+		}
+		if _, ok := tr.Items[0]["links"]; ok {
+			t.Errorf("%s: the question has links", c.name)
+		}
+		raw, ok := tr.Items[1]["links"]
+		if ok != (c.want != nil) {
+			t.Fatalf("%s: the answer's links = %s, want %+v", c.name, raw, c.want)
+		}
+		if ok {
+			var got []event.AnswerLink
+			if err := json.Unmarshal(raw, &got); err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("%s: links = %s, %v; want %+v", c.name, raw, err, c.want)
+			}
+		}
+	}
+}
+
 func TestStartRunWithABlankTextAndAReplyListsTheQuoteWithItsReply(t *testing.T) {
 	f := newRunsFixture(t, chatModels, hiTurn)
 	rec := f.call(http.MethodPost, "/api/runs", `{"requestId":"r1","text":"","quotes":[{"text":"one","reply":"why?"}]}`)

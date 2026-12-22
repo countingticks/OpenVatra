@@ -115,22 +115,29 @@ func TestFilePassages(t *testing.T) {
 		carried []string
 		limit   int
 		want    string
+		ids     string // of the files that gave a passage
 	}{
 		{"a carried file gives all its passages, in reading order", []rag.Doc{a}, []string{"a"}, 5000,
-			block(garden, kitchen, boiler, "(3 of 3 passages of a.txt)")},
+			block(garden, kitchen, boiler, "(3 of 3 passages of a.txt)"), "a"},
 		{"with room for two: the first and the matching one", []rag.Doc{a}, []string{"a"}, forTwo,
-			block(garden, boiler, "(2 of 3 passages of a.txt)")},
-		{"a file not carried gives only what matches", []rag.Doc{a}, nil, 5000, block(boiler, "(1 of 3 passages of a.txt)")},
-		{"a file not carried without a match gives nothing", []rag.Doc{doc("x", para("garden"), para("kitchen"))}, nil, 5000, ""},
+			block(garden, boiler, "(2 of 3 passages of a.txt)"), "a"},
+		{"a file not carried gives only what matches", []rag.Doc{a}, nil, 5000, block(boiler, "(1 of 3 passages of a.txt)"), "a"},
+		{"a file not carried without a match gives nothing", []rag.Doc{doc("x", para("garden"), para("kitchen"))}, nil, 5000, "", ""},
 		{"a best passage too large is skipped for a smaller one", []rag.Doc{mixed}, nil, 320,
-			block(labelled("m.txt", para("the boiler serial number")), "(1 of 2 passages of m.txt)")},
+			block(labelled("m.txt", para("the boiler serial number")), "(1 of 2 passages of m.txt)"), "m"},
 		{"two files, each with its passages and count, labelled with page and headings", []rag.Doc{paged, a}, nil, 5000,
 			block(labelled("p.txt · page 2 · # Heat › ## Boiler", section), "(1 of 3 passages of p.txt)",
-				boiler, "(1 of 3 passages of a.txt)")},
+				boiler, "(1 of 3 passages of a.txt)"), "p a"},
+		{"with room for one of two files, only the best one's", []rag.Doc{paged, a}, nil, 320,
+			block(labelled("p.txt · page 2 · # Heat › ## Boiler", section), "(1 of 3 passages of p.txt)"), "p"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := filePassages(rag.Rank(c.docs, query), c.carried, c.limit); got != c.want {
+			got, ids := filePassages(rag.Rank(c.docs, query), c.carried, c.limit)
+			if got != c.want {
 				t.Fatalf("got\n%.3000s\nwant\n%.3000s", got, c.want)
+			}
+			if got := strings.Join(ids, " "); got != c.ids {
+				t.Fatalf("files %q, want %q", got, c.ids)
 			}
 		})
 	}
@@ -138,7 +145,8 @@ func TestFilePassages(t *testing.T) {
 	t.Run("the block is never over the limit", func(t *testing.T) {
 		ranked := rag.Rank([]rag.Doc{paged, a, mixed, doc("d", para("boiler serial 0123456789"), para("7"))}, query)
 		for limit := 0; limit <= 2000; limit += 50 {
-			if got := EstimateTokens(filePassages(ranked, []string{"d", "a"}, limit)); got > limit {
+			block, _ := filePassages(ranked, []string{"d", "a"}, limit)
+			if got := EstimateTokens(block); got > limit {
 				t.Errorf("limit %d: block of %d", limit, got)
 			}
 		}
@@ -169,7 +177,7 @@ func TestAssembleFilePassages(t *testing.T) {
 
 	t.Run("the block goes after the text, before the recalled messages and the web results", func(t *testing.T) {
 		p := Assemble(full, w)
-		block := filePassages(passages, []string{"manual"}, w.Room/4)
+		block, _ := filePassages(passages, []string{"manual"}, w.Room/4)
 		want := "user:" + strings.Join([]string{searchedLine("manual.txt"), query, block, recalled, "Web results"}, "\n\n")
 		if got := sentTexts(p); got[len(got)-1] != want || !strings.Contains(block, "KX4471") {
 			t.Fatalf("got %q, want %q", got[len(got)-1], want)
@@ -185,6 +193,27 @@ func TestAssembleFilePassages(t *testing.T) {
 			p.Parts.Files != base.Parts.Files+p.Parts.Passages ||
 			p.Parts.Messages-p.Parts.Recall != base.Parts.Messages-base.Parts.Recall {
 			t.Fatalf("with %d %+v, without %d %+v", p.Tokens, p.Parts, base.Tokens, base.Parts)
+		}
+	})
+
+	t.Run("the plan names the files the prompt holds", func(t *testing.T) {
+		unmatched := doc("unmatched", para("garden "+words(3500)), para("kitchen"))
+		first := withFiles(msg(1, "user", "q"), File{ID: "unmatched", Name: "unmatched.txt", Text: unmatched.Text},
+			File{ID: "gone", Name: "gone.txt", Text: "(gone)", Gone: true})
+		last := withFiles(msg(3, "user", query), carried, file("whole", 100))
+		last.Images = []Image{{ID: "image", Name: "image.png"}}
+		p := Assemble(Input{Fixed: "S", Messages: []Message{first, msg(2, "assistant", "a"), last},
+			Passages: rag.Rank([]rag.Doc{unmatched, manual}, query)}, w)
+		if want := []string{"whole", "manual"}; p.Verdict != Send || !reflect.DeepEqual(p.Files, want) {
+			t.Fatalf("verdict %d, files %q, want %q", p.Verdict, p.Files, want)
+		}
+	})
+
+	t.Run("a prompt to compact names no files", func(t *testing.T) {
+		p := Assemble(Input{Fixed: "S", Messages: append(chat(4, 700), withFiles(msg(9, "user", query), carried, file("whole", 100))),
+			Passages: passages}, w)
+		if p.Verdict != Compact || len(p.Files) != 0 {
+			t.Fatalf("verdict %d, files %q", p.Verdict, p.Files)
 		}
 	})
 
