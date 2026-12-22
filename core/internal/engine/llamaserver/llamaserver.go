@@ -68,8 +68,9 @@ func (e *Engine) Fallback() error {
 }
 
 // ChatPIDs are the chat servers whose process is alive, starting and stopping ones included, in ascending order; nil
-// when there is none. The embedding server is left out on purpose: it stays loaded beside the chat model, so its
-// memory counts as used (decision 75). It takes only e.mu, as the hardware checker calls it under its own lock.
+// when there is none. The embedding server is left out on purpose: it runs beside the chat model, so while it is
+// loaded its memory counts as used (decision 75). It takes only e.mu, as the hardware checker calls it under its own
+// lock.
 func (e *Engine) ChatPIDs() []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()

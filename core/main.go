@@ -348,7 +348,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		Start:          startFunc(llama, logger),
 		EmbeddingModel: emb.Get,
 		Key:            modelKeyFunc(resolve, wantedBuild),
-		IdleTimeout:    idleTimeoutFunc(resolve, emb),
+		IdleTimeout:    func(string) time.Duration { return resolve().IdleTimeout() },
 		List: func() ([]provider.Model, error) {
 			c := resolve() // one snapshot, so a config change mid-call can't mix old and new values
 			found, err := models.Discover(c.ModelsDir)
