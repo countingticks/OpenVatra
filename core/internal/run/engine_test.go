@@ -156,6 +156,8 @@ type fixture struct {
 	vision       bool                   // whether the model reports it sees images, read at each call
 	blind        map[string]bool        // models that never see images, whatever vision says
 	search       *fakeSearch            // the engine's Searcher; nil until a test sets one before newEngine
+	index        *fakeIndex             // the engine's Index; nil until a test sets one before newEngine
+	indexWait    time.Duration          // the engine's IndexWait
 	logger       *slog.Logger           // the engine's logger; nil = discard
 	log          event.Log              // the engine's Log; nil = f.store.Log()
 
@@ -415,6 +417,8 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 		Instructions: func() string { return f.instructions },
 		Files:        f.filesOrNil(),
 		Search:       f.searchOrNil(),
+		Index:        f.indexOrNil(),
+		IndexWait:    f.indexWait,
 		Logger:       f.logger,
 		DeltaTimer:   f.deltaTimer,
 		Now: func() time.Time {
