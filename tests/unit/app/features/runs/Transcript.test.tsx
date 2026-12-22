@@ -362,6 +362,23 @@ describe('Transcript', () => {
       expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
     })
 
+    it('an answer that filled the context lists no sources, but still says that a search failed', () => {
+      const full = (search: object): Wire =>
+        transcript([
+          input(1, 'Hi'),
+          answer(2, { search: search as TranscriptItem['search'], stats: stats({ contextFull: true }) })
+        ])
+      const { unmount } = show(
+        full({ queries: ['q'], sources: [source(1, 'Alpha', 'https://alpha.example')] })
+      )
+      expect(screen.queryByText('Sources:')).toBeNull()
+      expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
+      unmount()
+
+      show(full({ queries: [], sources: [], failed: 'Brave Search refused the key.' }))
+      expect(screen.getByText(/^Search failed: Brave Search refused the key\./)).toBeInTheDocument()
+    })
+
     it('no sources shows no list', () => {
       show(searched({ queries: ['q'], sources: [] }))
 

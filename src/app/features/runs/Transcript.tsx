@@ -191,7 +191,9 @@ export function Transcript({
             quotable
             links={entry.search ? sourceUrls(entry.search) : undefined}
           >
-            {entry.search && <SourceList search={entry.search} />}
+            {entry.search && (entry.search.failed || entry.stats?.contextFull !== true) && (
+              <SourceList search={entry.search} />
+            )}
             {entry.stats?.truncated === true ? (
               <p className="mt-2 text-sm text-muted-foreground">
                 Stopped: it reached the longest answer set for this chat
