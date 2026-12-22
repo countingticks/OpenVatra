@@ -58,6 +58,63 @@
         ],
         "type": "object"
       },
+      "AttachmentIndexing": {
+        "properties": {
+          "done": {
+            "description": "passages indexed",
+            "type": "integer"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "done",
+          "total"
+        ],
+        "type": "object"
+      },
+      "AttachmentIndexingEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AttachmentIndexing"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "attachment.indexing"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "Branched": {
         "properties": {
           "chatId": {
@@ -1415,6 +1472,9 @@
           },
           {
             "$ref": "#/components/schemas/CatalogUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AttachmentIndexingEvent"
           }
         ]
       },

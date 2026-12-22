@@ -67,6 +67,7 @@ var eventDocs = []eventDoc{
 	{event.SearchProgress{}.EventType(), reflect.TypeFor[event.SearchProgress]()},
 	{event.SchedState{}.EventType(), reflect.TypeFor[event.SchedState]()},
 	{event.CatalogUpdated{}.EventType(), reflect.TypeFor[event.CatalogUpdated]()},
+	{event.AttachmentIndexing{}.EventType(), reflect.TypeFor[event.AttachmentIndexing]()},
 }
 
 // eventStreamSchema is the schema of one stream frame's data: the hello, or an event of any type.

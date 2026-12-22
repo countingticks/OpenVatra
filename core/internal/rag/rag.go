@@ -45,7 +45,7 @@ func Rank(docs []Doc, query string) []Passage {
 
 	scored := make([][]string, len(all))
 	for i, p := range all {
-		scored[i] = passages.Terms(p.Heading + "\n" + p.Text)
+		scored[i] = passages.Terms(p.scored())
 		held := map[string]bool{}
 		for _, t := range scored[i] {
 			if wanted[t] {
@@ -67,6 +67,9 @@ func Rank(docs []Doc, query string) []Passage {
 	}
 	return ranked
 }
+
+// scored is the text a passage is found by: its heading trail, then its own text.
+func (p Passage) scored() string { return p.Heading + "\n" + p.Text }
 
 // split is the passages of d, the doc at position doc, in reading order.
 func split(doc int, d Doc) []Passage {
