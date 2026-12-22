@@ -1,0 +1,97 @@
+// Package rag finds the passages of attached files that match a question.
+package rag
+
+import (
+	"cmp"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/countingticks/openvatra/core/internal/passages"
+)
+
+// Doc is a file's extracted text.
+type Doc struct{ ID, Name, Text string }
+
+// Passage is a stretch of a Doc.
+type Passage struct {
+	Doc         int // the Doc's position in the list ranked
+	DocID, Name string
+	Heading     string // passages.Passage.Heading
+	Page        int    // from the "--- Page N ---" lines; 0 = none
+	Ord         int    // position in the Doc, from 0
+	Text        string
+	Match       bool // it answers the query well enough for a message that doesn't carry the file
+}
+
+// pageLine is the line the PDF text extraction writes before each page.
+var pageLine = regexp.MustCompile(`^--- Page (\d+) ---$`)
+
+// Rank is every passage of docs, best first. Without a usable query they are in file order and none matches.
+func Rank(docs []Doc, query string) []Passage {
+	var all []Passage
+	for i, d := range docs {
+		all = append(all, split(i, d)...)
+	}
+	terms := passages.Terms(query)
+	if len(terms) == 0 {
+		return all
+	}
+	wanted := map[string]bool{}
+	for _, t := range terms {
+		wanted[t] = true
+	}
+
+	scored := make([][]string, len(all))
+	for i, p := range all {
+		scored[i] = passages.Terms(p.Heading + "\n" + p.Text)
+		held := map[string]bool{}
+		for _, t := range scored[i] {
+			if wanted[t] {
+				held[t] = true
+			}
+		}
+		all[i].Match = len(held) >= min(2, len(wanted))
+	}
+	scores := passages.NewBM25(scored).Score(terms)
+	order := make([]int, len(all))
+	for i := range order {
+		order[i] = i
+	}
+	// all is in file order, so a stable sort leaves equal scores in it.
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
+	ranked := make([]Passage, len(all))
+	for i, at := range order {
+		ranked[i] = all[at]
+	}
+	return ranked
+}
+
+// split is the passages of d, the doc at position doc, in reading order.
+func split(doc int, d Doc) []Passage {
+	var out []Passage
+	page := 0 // of the last marker line read
+	for _, p := range passages.Split(d.Text) {
+		lines := strings.Split(p.Text, "\n")
+		if n, ok := pageOf(lines[0]); ok {
+			page = n
+		}
+		out = append(out, Passage{Doc: doc, DocID: d.ID, Name: d.Name, Heading: p.Heading, Page: page, Ord: p.Index, Text: p.Text})
+		for _, l := range lines[1:] {
+			if n, ok := pageOf(l); ok {
+				page = n
+			}
+		}
+	}
+	return out
+}
+
+func pageOf(line string) (int, bool) {
+	m := pageLine.FindStringSubmatch(line)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
+}
