@@ -1,8 +1,12 @@
 package passages_test
 
 import (
+	"fmt"
+	"math/rand"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/passages"
@@ -149,5 +153,168 @@ func TestSplitKeepsListItemsAndTabRows(t *testing.T) {
 	got := passages.Split("- a\nx\ty")
 	if len(got) != 1 || got[0].Text != "- a\nx\ty" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// refSplit is Split as it was before cut and join became linear, with refCut and refJoin as they were.
+func refSplit(text string) []passages.Passage {
+	type entry struct {
+		level int
+		line  string
+	}
+	var out []passages.Passage
+	var trail []entry
+	var lines []string
+	size, heading := 0, ""
+	flush := func() {
+		if len(lines) > 0 {
+			out = append(out, passages.Passage{Heading: heading, Text: strings.Join(lines, "\n")})
+		}
+		lines, size = nil, 0
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		level := len(line) - len(strings.TrimLeft(line, "#"))
+		if level > 6 || level == len(line) || line[level] != ' ' {
+			level = 0
+		}
+		for i, piece := range refCut(line) {
+			n := runes(piece)
+			if level > 0 && i == 0 {
+				flush()
+				for len(trail) > 0 && trail[len(trail)-1].level >= level {
+					trail = trail[:len(trail)-1]
+				}
+				trail = append(trail, entry{level, piece})
+				names := make([]string, len(trail))
+				for j, e := range trail {
+					names[j] = e.line
+				}
+				heading = strings.Join(names, " › ")
+			} else if len(lines) > 0 && size+1+n > 1000 {
+				flush()
+			}
+			if len(lines) > 0 {
+				size++
+			}
+			lines = append(lines, piece)
+			size += n
+		}
+	}
+	flush()
+	out = refJoin(out)
+	for i := range out {
+		out[i].Index = i
+	}
+	return out
+}
+
+func refCut(line string) []string {
+	const maxLen = 1400
+	cutAt := func(r []rune) int {
+		for j := maxLen - 1; j > 0; j-- {
+			if (r[j] == '.' || r[j] == '!' || r[j] == '?') && unicode.IsSpace(r[j+1]) {
+				return j + 1
+			}
+		}
+		for k := maxLen; k > 0; k-- {
+			if unicode.IsSpace(r[k]) {
+				return k
+			}
+		}
+		return maxLen
+	}
+	r := []rune(line)
+	if len(r) <= maxLen {
+		return []string{line}
+	}
+	var out []string
+	for len(r) > maxLen {
+		at := cutAt(r)
+		if piece := strings.TrimSpace(string(r[:at])); piece != "" {
+			out = append(out, piece)
+		}
+		r = []rune(strings.TrimSpace(string(r[at:])))
+	}
+	if len(r) > 0 {
+		out = append(out, string(r))
+	}
+	return out
+}
+
+func refJoin(ps []passages.Passage) []passages.Passage {
+	for changed := true; changed; {
+		changed = false
+		for i := range ps {
+			if runes(ps[i].Text) >= 350 {
+				continue
+			}
+			switch {
+			case i+1 < len(ps) && ps[i+1].Heading == ps[i].Heading:
+				ps[i].Text += "\n" + ps[i+1].Text
+				ps = append(ps[:i+1], ps[i+2:]...)
+			case i > 0 && ps[i-1].Heading == ps[i].Heading:
+				ps[i-1].Text += "\n" + ps[i].Text
+				ps = append(ps[:i], ps[i+1:]...)
+			default:
+				continue
+			}
+			changed = true
+			break
+		}
+	}
+	return ps
+}
+
+// randomText is up to 40 lines of random length, some with a heading, sentences, runs of spaces or no spaces.
+func randomText(r *rand.Rand) string {
+	pieces := []string{"lorem ", "ipsum. ", "ș ", "what?  ", "x", "   ", "\u00a0", "no! ", "7", "."}
+	var b strings.Builder
+	for range 1 + r.Intn(40) {
+		if r.Intn(4) == 0 {
+			b.WriteString(strings.Repeat("#", 1+r.Intn(3)) + " H" + string(rune('a'+r.Intn(2))) + "\n")
+		}
+		if r.Intn(3) == 0 {
+			b.WriteString(strings.Repeat("z", r.Intn(3000)))
+		}
+		for range r.Intn([]int{5, 60, 900}[r.Intn(3)]) {
+			b.WriteString(pieces[r.Intn(len(pieces))])
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func TestSplitCutsAndJoinsAsBefore(t *testing.T) {
+	line := func(piece string) string { return string([]rune(strings.Repeat(piece, 20000/runes(piece)+1))[:20000]) }
+	var short, alternating []string
+	for i := range 200 {
+		short = append(short, fmt.Sprintf("# H%d", i), words(40))
+	}
+	for i := range 60 {
+		// Pairs under one heading, then under different ones; the long text sends the short one after it on its own.
+		alternating = append(alternating, "## Same", words(100), "## Same", words(950), words(90),
+			fmt.Sprintf("## Other %d", i), words(100))
+	}
+	cases := map[string]string{
+		"one line with sentences":              line(words(70) + ". "),
+		"one line without spaces":              line("x"),
+		"one line with several spaces at cuts": line(words(200) + "     "),
+		"200 headings with a short text":       strings.Join(short, "\n"),
+		"equal and different headings in turn": strings.Join(alternating, "\n"),
+	}
+	r := rand.New(rand.NewSource(232))
+	for i := range 300 {
+		cases[fmt.Sprintf("random %d", i)] = randomText(r)
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, want := passages.Split(text), refSplit(text)
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %d passages, want %d, or their text differs", len(got), len(want))
+			}
+		})
 	}
 }

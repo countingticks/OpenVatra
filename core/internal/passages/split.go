@@ -123,7 +123,10 @@ func cut(line string) []string {
 		if piece := strings.TrimSpace(string(r[:at])); piece != "" {
 			out = append(out, piece)
 		}
-		r = []rune(strings.TrimSpace(string(r[at:])))
+		// The line comes trimmed, so only the start of the rest can hold spaces.
+		for r = r[at:]; len(r) > 0 && unicode.IsSpace(r[0]); {
+			r = r[1:]
+		}
 	}
 	if len(r) > 0 {
 		out = append(out, string(r))
@@ -145,27 +148,21 @@ func cutAt(r []rune) int {
 	return maxLen
 }
 
-// join merges each passage under minLen into the next one with the same Heading, else the previous one.
+// join merges each passage under minLen into the next one with the same Heading, else the previous one. It reuses ps.
 func join(ps []Passage) []Passage {
-	for changed := true; changed; {
-		changed = false
-		for i := range ps {
-			if utf8.RuneCountInString(ps[i].Text) >= minLen {
-				continue
-			}
-			switch {
-			case i+1 < len(ps) && ps[i+1].Heading == ps[i].Heading:
-				ps[i].Text += "\n" + ps[i+1].Text
-				ps = append(ps[:i+1], ps[i+2:]...)
-			case i > 0 && ps[i-1].Heading == ps[i].Heading:
-				ps[i-1].Text += "\n" + ps[i].Text
-				ps = append(ps[:i], ps[i+1:]...)
-			default:
-				continue
-			}
-			changed = true
-			break
+	short := func(p Passage) bool { return utf8.RuneCountInString(p.Text) < minLen }
+	out := ps[:0] // never longer than what was read of ps
+	for i := 0; i < len(ps); i++ {
+		p := ps[i]
+		for short(p) && i+1 < len(ps) && ps[i+1].Heading == p.Heading {
+			i++
+			p.Text += "\n" + ps[i].Text
 		}
+		if last := len(out) - 1; short(p) && last >= 0 && out[last].Heading == p.Heading {
+			out[last].Text += "\n" + p.Text
+			continue
+		}
+		out = append(out, p)
 	}
-	return ps
+	return out
 }
