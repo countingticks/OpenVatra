@@ -21,7 +21,11 @@ type Message struct {
 }
 
 // File is a text attachment as the model reads it.
-type File struct{ Name, Text string }
+type File struct {
+	ID, Name, Text string
+	Gone           bool // Text only says that the file is gone; never searched
+	Searched       bool // set by MarkSearched: the prompt names the file and leaves its text out
+}
 
 // Image is an image attachment as the prompt refers to it.
 type Image struct{ ID, Name string }
@@ -45,6 +49,7 @@ type Summary struct {
 type Known struct {
 	PromptTokens int
 	Seq          int64
+	Searched     []string // ids of the files that were searched, not whole, for that answer
 }
 
 // Input is everything Assemble plans from.
@@ -144,11 +149,16 @@ func sentText(m Message, imageParts bool) (string, bool) {
 	return strings.Join(pieces, "\n\n"), true
 }
 
-// fileBlocks is m's attachments as FileBlocks joined by a blank line; "" when it has none.
+// fileBlocks is m's attachments joined by a blank line: a FileBlock each, or searchedLine for a searched one; ""
+// when it has none.
 func fileBlocks(m Message) string {
 	blocks := make([]string, len(m.Files))
 	for i, f := range m.Files {
-		blocks[i] = FileBlock(f.Name, f.Text)
+		if f.Searched {
+			blocks[i] = searchedLine(f.Name)
+		} else {
+			blocks[i] = FileBlock(f.Name, f.Text)
+		}
 	}
 	return strings.Join(blocks, "\n\n")
 }
@@ -242,6 +252,7 @@ func joinBlocks(blocks ...string) string {
 
 // Assemble plans one prompt: send it, prune old tool results, compact the start, or refuse.
 func Assemble(in Input, w Window) Plan {
+	in.Messages = MarkSearched(in, w)
 	system := in.Fixed
 	summaryCost := 0
 	if in.Summary != nil {
@@ -249,11 +260,7 @@ func Assemble(in Input, w Window) Plan {
 		system += add
 		summaryCost = EstimateTokens(add)
 	}
-	fixedCost := in.FixedTokens
-	if fixedCost == 0 {
-		fixedCost = EstimateTokens(in.Fixed)
-	}
-	fixedCost += perMessageTokens
+	fixedCost := systemCost(in)
 
 	window := imageWindow(in.Messages, in.Vision)
 	sent := make([]sentMsg, 0, len(in.Messages))
@@ -302,7 +309,8 @@ func Assemble(in Input, w Window) Plan {
 		tokens += s.cost
 	}
 	if in.Known.Seq != 0 && (in.Summary == nil || in.Known.Seq > in.Summary.Seq) {
-		if at, ok := index[in.Known.Seq]; ok {
+		answer := slices.IndexFunc(in.Messages, func(m Message) bool { return m.Seq == in.Known.Seq })
+		if at, ok := index[in.Known.Seq]; ok && sameFiles(in.Messages[:answer], in.Known) {
 			tokens = in.Known.PromptTokens
 			for _, s := range sent[at:] {
 				tokens += s.cost
