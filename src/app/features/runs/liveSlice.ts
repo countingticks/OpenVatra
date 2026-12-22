@@ -7,10 +7,12 @@ import { runIdOf, type LiveAnswer } from './runView'
 
 export interface LiveState {
   runs: Record<string, LiveAnswer>
+  /** Runs summarising the chat's earlier messages after their last answer (compaction.started). */
+  compacting: Record<string, true>
   sched: SchedState | null
 }
 
-const initialState: LiveState = { runs: {}, sched: null }
+const initialState: LiveState = { runs: {}, compacting: {}, sched: null }
 
 export const liveSlice = createSlice({
   name: 'live',
@@ -31,12 +33,26 @@ export const liveSlice = createSlice({
         }
         entry.n = event.data.n
         state.runs[runId] = entry
+        delete state.compacting[runId]
       }
     })
     builder.addCase(coreEvent, (state, action) => {
       const event = action.payload
       const runId = runIdOf(event)
+      // The next answer beginning also ends the line: a compaction that failed with a message waiting says nothing.
       switch (event.type) {
+        case 'compaction.completed':
+        case 'run.finished':
+        case 'prompt.progress':
+        case 'search.progress':
+        case 'message.partial':
+        case 'message.completed':
+          if (runId !== null) delete state.compacting[runId]
+      }
+      switch (event.type) {
+        case 'compaction.started':
+          if (runId !== null) state.compacting[runId] = true
+          return
         case 'prompt.progress': {
           if (runId === null) return
           const entry = state.runs[runId] ?? { text: '', reasoning: '', n: 0, reasoningAt: null }
@@ -105,5 +121,8 @@ declare module '@app/store/store' {
 
 export const selectLiveAnswer = (state: RootState, runId: string): LiveAnswer | undefined =>
   state.live?.runs[runId]
+
+export const selectCompacting = (state: RootState, runId: string | undefined): boolean =>
+  runId !== undefined && state.live?.compacting[runId] === true
 
 export const selectSched = (state: RootState): SchedState | null => state.live?.sched ?? null

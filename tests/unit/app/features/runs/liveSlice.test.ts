@@ -172,4 +172,34 @@ describe('liveSlice', () => {
       fold([event('sched.state', first, 'system'), event('sched.state', second, 'system')]).sched
     ).toEqual(second)
   })
+
+  const started = event('compaction.started', { chatId: 'c1' })
+  const ending: [string, object][] = [
+    ['compaction.completed', { chatId: 'c1' }],
+    ['run.finished', { chatId: 'c1', state: 'done' }],
+    ['prompt.progress', { chatId: 'c1', processed: 1, total: 2000 }],
+    ['search.progress', { chatId: 'c1', stage: 'queries' }],
+    ['message.partial', { text: 'Hi', reasoning: '', n: 1 }],
+    ['message.completed', { chatId: 'c1', parts: [], partial: false, model: 'm', stats: {} }],
+    ['message.delta', { text: 'Hi', n: 1 }]
+  ]
+
+  it('compaction.started flags the run as compacting and creates no live answer', () => {
+    const state = fold([started])
+
+    expect(state.compacting).toEqual({ r1: true })
+    expect(state.runs).toEqual({})
+  })
+
+  it.each(ending)('%s ends the compacting flag', (type, data) => {
+    expect(fold([started, event(type, data)]).compacting).toEqual({})
+  })
+
+  it.each(ending)('%s of another run leaves the flag', (type, data) => {
+    expect(fold([started, event(type, data, 'run:r2')]).compacting).toEqual({ r1: true })
+  })
+
+  it('a delta dropped as already held leaves the flag', () => {
+    expect(fold([delta('Hi', 1), started, delta('Hi', 1)]).compacting).toEqual({ r1: true })
+  })
 })
