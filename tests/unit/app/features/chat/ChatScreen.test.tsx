@@ -1080,6 +1080,53 @@ describe('ChatScreen', () => {
       expect(row).toHaveTextContent('Summarising…')
     })
 
+    const answering = run({ state: 'running' })
+    const compacting = async (): Promise<ReturnType<typeof show> & { field: HTMLElement }> => {
+      const rendered = show({
+        open: { transcript: { ...turns(4), runs: [answering], activeRun: answering } }
+      })
+      const field = await box()
+      await rendered.push(event('compaction.started', undefined, { chatId: 'c1' }))
+      await screen.findByText('Summarising earlier messages…')
+      return { ...rendered, field }
+    }
+
+    it('shows the summarising line with Stop after an answer, then "Earlier messages summarised"', async () => {
+      const { push, field } = await compacting()
+
+      expect(screen.getByRole('button', { name: 'Stop (Esc)' })).toBeInTheDocument()
+      fireEvent.change(field, { target: { value: '/' } })
+      const row = await screen.findByRole('option', { name: /compact/ })
+      expect(row).toHaveAttribute('aria-disabled', 'true')
+      expect(row).toHaveTextContent('Summarising…')
+
+      await push(
+        event('compaction.completed', 9, {
+          chatId: 'c1',
+          summary: 'The questions so far.',
+          tokensBefore: 3000,
+          tokensAfter: 500,
+          firstKeptSeq: 7
+        }),
+        event('run.finished', 10, { chatId: 'c1', state: 'done' })
+      )
+
+      expect(await screen.findByText(/Earlier messages summarised/)).toBeInTheDocument()
+      expect(screen.queryByText('Summarising earlier messages…')).not.toBeInTheDocument()
+    })
+
+    it('removes the line without a notice when the run is stopped', async () => {
+      const { push } = await compacting()
+
+      await push(event('run.finished', 9, { chatId: 'c1', state: 'stopped' }))
+
+      await waitFor(() => expect(screen.queryByText('Summarising earlier messages…')).not.toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Stop (Esc)' })).not.toBeInTheDocument()
+      expect(screen.queryByText(/Earlier messages summarised/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
     it('is enabled while an answer runs, and Enter queues the request with an empty body', async () => {
       const running = run({ state: 'running' })
       const { coreHttp } = show({

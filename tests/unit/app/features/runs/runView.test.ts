@@ -60,6 +60,65 @@ const run = (overrides: Partial<RunSnapshot> = {}): RunSnapshot => ({
   ...overrides
 })
 
+describe('runView while summarising after an answer', () => {
+  const asked: TranscriptItem = { kind: 'input', seq: 1, runId: 'r1', time: 0, text: 'A' }
+  const answered: TranscriptItem = {
+    kind: 'answer',
+    seq: 2,
+    runId: 'r1',
+    time: 0,
+    parts: [{ kind: 'text', text: 'a' }],
+    partial: false
+  }
+  const view = (items: TranscriptItem[], active: RunSnapshot | null, compacting?: boolean): string[] =>
+    runView(
+      { ...emptyTranscript, items, runs: active ? [active] : [run({ state: 'done' })], activeRun: active },
+      compacting
+    ).entries.map((entry) => entry.kind)
+
+  it('puts the line after the answer of the running run, only while compacting', () => {
+    expect(view([asked, answered], run(), true)).toEqual(['input', 'answer', 'summarising'])
+    expect(view([asked, answered], run())).toEqual(['input', 'answer'])
+  })
+
+  it('puts the line before an input sent meanwhile and its live entry', () => {
+    const next: TranscriptItem = { kind: 'input', seq: 3, runId: 'r1', time: 0, text: 'B' }
+
+    expect(view([asked, answered, next], run(), true)).toEqual([
+      'input',
+      'answer',
+      'summarising',
+      'input',
+      'live'
+    ])
+  })
+
+  it('shows one line when a compact request is already pending', () => {
+    const request: TranscriptItem = {
+      kind: 'compact',
+      seq: 3,
+      runId: 'r1',
+      time: 0,
+      compactState: 'pending'
+    }
+    const kinds = view([asked, answered, request], run(), true)
+
+    expect(kinds.filter((kind) => kind === 'summarising')).toHaveLength(1)
+  })
+
+  it.each([
+    ['an interrupted run', run({ state: 'interrupted' })],
+    ['a queued run', run({ state: 'queued' })],
+    ['no active run', null]
+  ])('shows no line with %s', (_, active) => {
+    expect(view([asked, answered], active, true)).not.toContain('summarising')
+  })
+
+  it('shows no line for a run without an answer', () => {
+    expect(view([asked], run(), true)).toEqual(['input', 'live'])
+  })
+})
+
 describe('runView over core replay fixtures', () => {
   it('send_done: the input, then the answer with its reasoning; nothing live', () => {
     const view = runView(fold(fixture('send_done')))

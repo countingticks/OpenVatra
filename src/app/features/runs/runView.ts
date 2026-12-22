@@ -128,7 +128,8 @@ function runEntries(
   runId: string,
   items: TranscriptItem[],
   active: RunSnapshot | null,
-  run: RunSnapshot | undefined
+  run: RunSnapshot | undefined,
+  compacting: boolean
 ): TranscriptEntry[] {
   const inputs = items.filter((item) => item.kind === 'input')
   const answers = items.filter((item) => item.kind === 'answer')
@@ -176,6 +177,13 @@ function runEntries(
   const after = (at: number): TranscriptEntry[] =>
     (markers.get(at) ?? []).sort((a, b) => a.seq - b.seq).map((marker) => marker.entry)
 
+  // The line for a compaction after the answer (decision 145); a pending request already shows one.
+  const summarising = compacting && active?.id === runId && active.state === 'running' && !requesting
+  const tail = (at: number): TranscriptEntry[] =>
+    summarising && at === answers.length - 1
+      ? [{ kind: 'summarising', key: `compacting:${runId}`, runId }]
+      : []
+
   const out: TranscriptEntry[] = after(-1)
   let waiting = false
   inputs.forEach((input, i) => {
@@ -187,10 +195,10 @@ function runEntries(
       waiting = true
       if (answering) out.push({ kind: 'live', key: `live:${runId}`, runId })
     }
-    out.push(...after(i))
+    out.push(...after(i), ...tail(i))
   })
   answers.slice(inputs.length).forEach((answer, i) => {
-    out.push(answerEntry(answer), ...after(inputs.length + i))
+    out.push(answerEntry(answer), ...after(inputs.length + i), ...tail(inputs.length + i))
   })
   // Before its input arrives the run shows a live answer; once every input is answered the run is only
   // finishing (a title step), so nothing live follows the last answer.
@@ -208,8 +216,11 @@ function runEntries(
   return out
 }
 
-/** Orders a transcript as the engine reads it (its `conversation`), with the live answer and notices in place. */
-export function runView(transcript: Transcript): RunView {
+/**
+ * Orders a transcript as the engine reads it (its `conversation`), with the live answer and notices in place.
+ * `compacting`: the active run is summarising after its last answer (liveSlice).
+ */
+export function runView(transcript: Transcript, compacting = false): RunView {
   const activeRun = transcript.activeRun ?? null
   const byRun = new Map<string, TranscriptItem[]>()
   for (const item of transcript.items) {
@@ -218,7 +229,9 @@ export function runView(transcript: Transcript): RunView {
     else byRun.set(item.runId, [item])
   }
   const runs = new Map(transcript.runs.map((run) => [run.id, run]))
-  const entries = [...byRun].flatMap(([runId, items]) => runEntries(runId, items, activeRun, runs.get(runId)))
+  const entries = [...byRun].flatMap(([runId, items]) =>
+    runEntries(runId, items, activeRun, runs.get(runId), compacting)
+  )
   return { seq: transcript.seq, entries, activeRun }
 }
 
