@@ -20,13 +20,15 @@ const (
 type Passage struct {
 	Index         int
 	Heading, Text string
+	From, To      int // the bytes of the text given to Split that it covers: from its first line's start to its last line's end
 }
 
 // item is one line (or piece of a long line) on its way into a passage.
 type item struct {
-	text    string
-	level   int // 1-6 for a heading line, else 0
-	heading bool
+	text     string
+	from, to int // its bytes in the text given to Split
+	level    int // 1-6 for a heading line, else 0
+	heading  bool
 }
 
 // Split cuts the text of web.Extract (lines joined by "\n") into passages of about target runes.
@@ -36,9 +38,10 @@ func Split(text string) []Passage {
 	var lines []string
 	size := 0
 	heading := ""
+	from, to := 0, 0 // of lines
 	flush := func() {
 		if len(lines) > 0 {
-			out = append(out, Passage{Heading: heading, Text: strings.Join(lines, "\n")})
+			out = append(out, Passage{Heading: heading, Text: strings.Join(lines, "\n"), From: from, To: to})
 		}
 		lines, size = nil, 0
 	}
@@ -56,7 +59,10 @@ func Split(text string) []Passage {
 		n := utf8.RuneCountInString(it.text)
 		if len(lines) > 0 {
 			size++
+		} else {
+			from = it.from
 		}
+		to = it.to
 		lines = append(lines, it.text)
 		size += n
 	}
@@ -87,14 +93,21 @@ func joinTrail(t []trailEntry) string {
 // items trims the lines, drops empty ones and cuts the long ones.
 func items(text string) []item {
 	var out []item
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+	next := 0 // where the line after this one starts
+	for _, raw := range strings.Split(text, "\n") {
+		start := next
+		next += len(raw) + 1
+		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
 		}
+		start += len(raw) - len(strings.TrimLeftFunc(raw, unicode.IsSpace))
 		level := headingLevel(line)
-		for i, piece := range cut(line) {
-			out = append(out, item{text: piece, level: level, heading: level > 0 && i == 0})
+		for i, it := range cut(line) {
+			it.from += start
+			it.to += start
+			it.level, it.heading = level, level > 0 && i == 0
+			out = append(out, it)
 		}
 	}
 	return out
@@ -111,25 +124,36 @@ func headingLevel(line string) int {
 	return 0
 }
 
-// cut splits a line over maxLen at the last sentence end, else the last whitespace, else at maxLen.
-func cut(line string) []string {
+// cut splits a trimmed line over maxLen at the last sentence end, else the last whitespace, else at maxLen. The
+// pieces' places are in the line.
+func cut(line string) []item {
 	r := []rune(line)
 	if len(r) <= maxLen {
-		return []string{line}
+		return []item{{text: line, to: len(line)}}
 	}
-	var out []string
-	for len(r) > maxLen {
-		at := cutAt(r)
-		if piece := strings.TrimSpace(string(r[:at])); piece != "" {
-			out = append(out, piece)
+	// Where each rune starts. Counting the runes' own lengths would be wrong: an invalid byte becomes a longer rune.
+	at := make([]int, 0, len(r)+1)
+	for i := range line {
+		at = append(at, i)
+	}
+	at = append(at, len(line))
+
+	var out []item
+	add := func(from, to int) { out = append(out, item{text: string(r[from:to]), from: at[from], to: at[to]}) }
+	from := 0 // never at a space: the line comes trimmed and the spaces after a cut are skipped
+	for len(r)-from > maxLen {
+		next := from + cutAt(r[from:])
+		end := next
+		for unicode.IsSpace(r[end-1]) {
+			end--
 		}
-		// The line comes trimmed, so only the start of the rest can hold spaces.
-		for r = r[at:]; len(r) > 0 && unicode.IsSpace(r[0]); {
-			r = r[1:]
+		add(from, end)
+		for from = next; from < len(r) && unicode.IsSpace(r[from]); {
+			from++
 		}
 	}
-	if len(r) > 0 {
-		out = append(out, string(r))
+	if from < len(r) {
+		add(from, len(r))
 	}
 	return out
 }
@@ -157,9 +181,11 @@ func join(ps []Passage) []Passage {
 		for short(p) && i+1 < len(ps) && ps[i+1].Heading == p.Heading {
 			i++
 			p.Text += "\n" + ps[i].Text
+			p.To = ps[i].To
 		}
 		if last := len(out) - 1; short(p) && last >= 0 && out[last].Heading == p.Heading {
 			out[last].Text += "\n" + p.Text
+			out[last].To = p.To
 			continue
 		}
 		out = append(out, p)

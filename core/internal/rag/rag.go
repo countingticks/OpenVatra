@@ -22,6 +22,7 @@ type Passage struct {
 	Page        int    // from the "--- Page N ---" lines; 0 = none
 	Ord         int    // position in the Doc, from 0
 	Text        string
+	From, To    int  // passages.Passage.From and To
 	Match       bool // it answers the query well enough for a message that doesn't carry the file
 }
 
@@ -88,7 +89,8 @@ func split(doc int, d Doc) []Passage {
 		if n, ok := pageOf(lines[0]); ok {
 			page = n
 		}
-		out = append(out, Passage{Doc: doc, DocID: d.ID, Name: d.Name, Heading: p.Heading, Page: page, Ord: p.Index, Text: p.Text})
+		out = append(out, Passage{Doc: doc, DocID: d.ID, Name: d.Name, Heading: p.Heading, Page: page, Ord: p.Index,
+			Text: p.Text, From: p.From, To: p.To})
 		for _, l := range lines[1:] {
 			if n, ok := pageOf(l); ok {
 				page = n
