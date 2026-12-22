@@ -249,9 +249,8 @@ func Effective(home string) func(LlamaCppSettings) LlamaCppEffective {
 	}
 }
 
-// IdleTimeout is how long a model may sit unused before core unloads it. Zero means never. (The serving embedding
-// model never unloads: it is small, and every RAG question needs it first. core decides which one that is, because
-// it takes the model's kind from the file, so main.go handles that case before asking here.)
+// IdleTimeout is how long a model may sit unused before core unloads it, the embedding model included. Zero means
+// never.
 func (r Resolved) IdleTimeout() time.Duration {
 	return time.Duration(r.IdleUnloadMinutes) * time.Minute
 }

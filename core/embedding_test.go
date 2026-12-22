@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/countingticks/openvatra/core/internal/chats"
 	"github.com/countingticks/openvatra/core/internal/config"
@@ -86,13 +85,6 @@ func TestServingEmbeddingAnswersWithoutTheDisk(t *testing.T) {
 	}
 	if got := emb.Get(); got != "e2" {
 		t.Errorf("Get after the folder is gone = %q, want e2", got)
-	}
-	idle := idleTimeoutFunc(func() llamacpp.Resolved { return c }, emb)
-	if got := idle("e2"); got != 0 {
-		t.Errorf("idle time of the embedding model = %v, want 0", got)
-	}
-	if got := idle("c"); got != 5*time.Minute {
-		t.Errorf("idle time of another model = %v, want 5m", got)
 	}
 }
 

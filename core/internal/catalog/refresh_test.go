@@ -116,7 +116,8 @@ func (f *refreshFixture) stored(t *testing.T) (list, sig []byte, ok bool) {
 
 func TestRefreshUsesANewerList(t *testing.T) {
 	pub, priv := testKey(t)
-	list, sig := signedList(t, priv, 2, validEntry("x", "a"), validEntry("y", "b"))
+	const newer = BuiltinVersion + 1
+	list, sig := signedList(t, priv, newer, validEntry("x", "a"), validEntry("y", "b"))
 	p := publish(t, list, sig)
 	f := newRefresher(t, p, pub)
 
@@ -124,19 +125,19 @@ func TestRefreshUsesANewerList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != (RefreshResult{Updated: true, Version: 2}) {
+	if got != (RefreshResult{Updated: true, Version: newer}) {
 		t.Fatalf("result %+v", got)
 	}
 	v := f.cat.View()
-	if len(v.Entries) != 2 || v.Entries[0].ID != "x" || v.Entries[1].ID != "y" || f.cat.Version() != 2 {
+	if len(v.Entries) != 2 || v.Entries[0].ID != "x" || v.Entries[1].ID != "y" || f.cat.Version() != newer {
 		t.Fatalf("view %v, version %d", v.Entries, f.cat.Version())
 	}
 	storedList, storedSig, ok := f.stored(t)
 	if !ok || !bytes.Equal(storedList, list) || !bytes.Equal(storedSig, sig) {
 		t.Fatalf("stored files differ from the served ones (both there: %v)", ok)
 	}
-	if len(f.updates) != 1 || f.updates[0] != 2 {
-		t.Fatalf("OnUpdate calls %v, want [2]", f.updates)
+	if len(f.updates) != 1 || f.updates[0] != newer {
+		t.Fatalf("OnUpdate calls %v, want [%d]", f.updates, newer)
 	}
 	if agent, _ := p.agent.Load().(string); agent != "OpenVatra/1.2.3" {
 		t.Fatalf("User-Agent %q", agent)
@@ -235,7 +236,7 @@ func TestLoadStored(t *testing.T) {
 	})
 	t.Run("not newer", func(t *testing.T) {
 		f := newRefresher(t, nil, pub)
-		list, sig := signedList(t, priv, 1, validEntry("x", "a"))
+		list, sig := signedList(t, priv, BuiltinVersion, validEntry("x", "a"))
 		store(t, f, list, sig)
 		f.r.LoadStored()
 		unchanged(t, f.cat)

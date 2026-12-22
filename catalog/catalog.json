@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "entries": [
     {
       "id": "qwen3.5-4b",
@@ -196,6 +196,26 @@
       ],
       "needsGB": 23,
       "rank": 70
+    },
+    {
+      "id": "qwen3-embedding-0.6b",
+      "name": "Qwen3 Embedding 0.6B",
+      "summary": "Finds the right parts of long attached files by meaning, in many languages. Not a chat model.",
+      "tags": [
+        "embedding"
+      ],
+      "licence": "Apache-2.0",
+      "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "revision": "370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+      "files": [
+        {
+          "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+          "sizeBytes": 639150592,
+          "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"
+        }
+      ],
+      "needsGB": 2,
+      "rank": 1
     }
   ]
 }

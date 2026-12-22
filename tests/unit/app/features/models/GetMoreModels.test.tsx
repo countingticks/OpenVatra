@@ -97,6 +97,25 @@ describe('Get more models', () => {
     expect(within(dialog).queryByText(/^(Smartest|Balanced|Fastest)$/)).not.toBeInTheDocument()
   })
 
+  it('tags an embedding model and gives it no word', async () => {
+    const embedder = entry({
+      id: 'embed-small',
+      name: 'Embed Small',
+      tags: ['embedding'],
+      needsGB: 2,
+      sizeBytes: 0.6 * GB
+    })
+    const { dialog } = await openDialog(catalog(qwen, mid6, small4, embedder))
+
+    const name = await within(dialog).findByText('Embed Small')
+    const row = within(dialog)
+      .getAllByRole('listitem')
+      .find((item) => item.contains(name))!
+    expect(within(row).getByText('Embedding')).toBeInTheDocument()
+    expect(within(row).queryByText(/Smartest|Balanced|Fastest/)).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Fastest')).toBeInTheDocument()
+  })
+
   it("shows core's reason when it refuses a download", async () => {
     const { coreHttp, dialog } = await openDialog(catalog(qwen))
     coreHttp.respond('POST', '/api/downloads', () => ({

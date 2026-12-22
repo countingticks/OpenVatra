@@ -2,7 +2,6 @@ package main
 
 import (
 	"sync"
-	"time"
 
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/models"
@@ -10,8 +9,8 @@ import (
 )
 
 // servingEmbedding is the id of the embedding model that serves, kept in memory: the provider asks for it under its
-// slot lock (EmbeddingModel, IdleTimeout), where a folder walk would hold every request up. Every model list and
-// every change of the provider's settings update it.
+// slot lock (EmbeddingModel), where a folder walk would hold every request up. Every model list and every change of
+// the provider's settings update it.
 type servingEmbedding struct {
 	mu sync.Mutex
 	id string
@@ -40,17 +39,6 @@ func (e *servingEmbedding) Refresh(c llamacpp.Resolved) {
 		found = nil
 	}
 	e.Update(c, found)
-}
-
-// idleTimeoutFunc is the provider's IdleTimeout: the serving embedding model never unloads, whichever way it was
-// chosen; any other model unloads after the configured idle time. It reads only config and the stored id.
-func idleTimeoutFunc(resolve func() llamacpp.Resolved, emb *servingEmbedding) func(id string) time.Duration {
-	return func(id string) time.Duration {
-		if id == emb.Get() {
-			return 0
-		}
-		return resolve().IdleTimeout()
-	}
 }
 
 // refreshEmbeddingOnChange refreshes emb after every change of the provider's section: a new choice or models folder
