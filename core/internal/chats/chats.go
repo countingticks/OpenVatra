@@ -603,9 +603,10 @@ const branchSuffix = " (branch)"
 type branchMessage struct {
 	row   store.MessageRow
 	parts []event.MessagePart
-	sum   summaryStats // summary rows only
-	keep  int64        // summary rows only: the source seq of the copied message its firstKeptSeq becomes
-	index int64        // the payload's place over all of the branch's batches
+	links []event.AnswerLink // answers only: the source's, then what copyLinks leaves of them
+	sum   summaryStats       // summary rows only
+	keep  int64              // summary rows only: the source seq of the copied message its firstKeptSeq becomes
+	index int64              // the payload's place over all of the branch's batches
 }
 
 // branchRun is one source run a branch copies, with the messages it copies.
@@ -672,6 +673,9 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 			m.index = index
 			bySeq[m.row.Seq] = m
 			index++
+			if m.links = copyLinks(m.links, copies); len(m.links) > 0 {
+				index++ // answer.linked
+			}
 		}
 		index++ // run.finished
 	}
@@ -694,6 +698,18 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 	}
 	s.c.Engine.PublishContext(ctx, newChatID)
 	return newChatID, events[len(events)-1].Seq, nil
+}
+
+// copyLinks is links with each file replaced by its copy; a link whose file has none is left out.
+func copyLinks(links []event.AnswerLink, copies map[string]string) []event.AnswerLink {
+	var out []event.AnswerLink
+	for _, l := range links {
+		if id, ok := copies[l.AttachmentID]; ok {
+			l.AttachmentID = id
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // branchAttachmentIDs is the id of every attachment in the copied user messages, each once, in order.
@@ -728,6 +744,11 @@ func planBranch(msgs []store.MessageRow, runs []store.RunRow, seq int64) ([]bran
 			return nil, fmt.Errorf("message %d: %w", m.Seq, err)
 		}
 		bm := &branchMessage{row: m, parts: parts}
+		if m.Links != nil {
+			if err := json.Unmarshal(m.Links, &bm.links); err != nil {
+				return nil, fmt.Errorf("message %d links: %w", m.Seq, err)
+			}
+		}
 		if m.Role == "summary" {
 			if err := json.Unmarshal(m.Stats, &bm.sum); err != nil {
 				return nil, fmt.Errorf("summary %d: %w", m.Seq, err)
@@ -789,6 +810,9 @@ func branchRunPayloads(newChatID string, r branchRun, seq int64, copies map[stri
 			}
 			ps = append(ps, event.MessageCompleted{ChatID: newChatID, Parts: m.parts,
 				Partial: m.row.Partial || m.row.Failed, Model: r.row.Model, Stats: stats})
+			if len(m.links) > 0 {
+				ps = append(ps, event.AnswerLinked{ChatID: newChatID, Seq: newSeq(m.row.Seq), Links: m.links})
+			}
 		case "summary":
 			ps = append(ps, event.CompactionCompleted{ChatID: newChatID, Summary: textOf(m.parts),
 				FirstKeptSeq: newSeq(m.keep), TokensBefore: m.sum.TokensBefore, TokensAfter: m.sum.TokensAfter})
