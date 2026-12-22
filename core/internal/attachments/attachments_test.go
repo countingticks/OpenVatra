@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
 
@@ -37,6 +40,29 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{store: st, dir: t.TempDir(), now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
 	f.svc = New(Config{Dir: f.dir, Store: st, Now: func() time.Time { return f.now }})
 	return f
+}
+
+// fakeIndex records what it is told; copyErr is what Copy returns.
+type fakeIndex struct {
+	ensured []rag.Doc
+	removed []string
+	copied  []map[string]string
+	copyErr error
+}
+
+func (x *fakeIndex) Ensure(doc rag.Doc)  { x.ensured = append(x.ensured, doc) }
+func (x *fakeIndex) Remove(ids []string) { x.removed = append(x.removed, ids...) }
+func (x *fakeIndex) Copy(_ context.Context, ids map[string]string) error {
+	x.copied = append(x.copied, maps.Clone(ids))
+	return x.copyErr
+}
+
+// newIndexedFixture is newFixture with an Index.
+func newIndexedFixture(t *testing.T) (*fixture, *fakeIndex) {
+	t.Helper()
+	f, x := newFixture(t), &fakeIndex{}
+	f.svc = New(Config{Dir: f.dir, Store: f.store, Now: func() time.Time { return f.now }, Index: x})
+	return f, x
 }
 
 func (f *fixture) newChat(t *testing.T) string {
@@ -453,6 +479,98 @@ func TestDelete(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestPutIndexesALongText(t *testing.T) {
+	f, x := newIndexedFixture(t)
+	text := strings.Repeat("some words ", 3000)
+	long := f.put(t, Upload{Name: "long.txt", Data: []byte(text)})
+	if long.Tokens <= 6000 {
+		t.Fatalf("the long text has %d tokens", long.Tokens)
+	}
+	f.put(t, Upload{Name: "short.txt", Data: []byte("hi")})
+	f.put(t, Upload{Name: "shot.png", Data: encodeImage(t, "image/png", 4, 4, color.NRGBA{1, 2, 3, 255})})
+	if want := []rag.Doc{{ID: long.ID, Name: "long.txt", Text: text}}; !slices.Equal(x.ensured, want) {
+		t.Fatalf("ensured %d files, want only %s with its name and text", len(x.ensured), long.ID)
+	}
+}
+
+func TestDeletesLeaveTheIndex(t *testing.T) {
+	wantRemoved := func(t *testing.T, x *fakeIndex, ids ...string) {
+		t.Helper()
+		slices.Sort(x.removed)
+		slices.Sort(ids)
+		if !slices.Equal(x.removed, ids) {
+			t.Fatalf("removed %v, want %v", x.removed, ids)
+		}
+	}
+
+	t.Run("Delete", func(t *testing.T) {
+		f, x := newIndexedFixture(t)
+		a := f.put(t, Upload{Name: "a.txt", Data: []byte("a")})
+		f.put(t, Upload{Name: "b.txt", Data: []byte("b")})
+		if err := f.svc.Delete(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		wantRemoved(t, x, a.ID)
+	})
+
+	t.Run("Delete of a sent file", func(t *testing.T) {
+		f, x := newIndexedFixture(t)
+		a := f.put(t, Upload{Name: "a.txt", Data: []byte("a")})
+		f.send(t, f.newChat(t), a)
+		if err := f.svc.Delete(ctx, a.ID); !errors.Is(err, ErrInUse) {
+			t.Fatalf("err = %v", err)
+		}
+		wantRemoved(t, x)
+	})
+
+	t.Run("DeleteChat", func(t *testing.T) {
+		f, x := newIndexedFixture(t)
+		chat, other := f.newChat(t), f.newChat(t)
+		a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ChatID: chat})
+		b := f.put(t, Upload{Name: "b.txt", Data: []byte("b"), ChatID: chat})
+		f.put(t, Upload{Name: "c.txt", Data: []byte("c"), ChatID: other})
+		if err := f.svc.DeleteChat(ctx, chat); err != nil {
+			t.Fatal(err)
+		}
+		wantRemoved(t, x, a.ID, b.ID)
+	})
+
+	t.Run("CleanPending", func(t *testing.T) {
+		f, x := newIndexedFixture(t)
+		stale := f.put(t, Upload{Name: "stale.txt", Data: []byte("a")})
+		sent := f.put(t, Upload{Name: "sent.txt", Data: []byte("b")})
+		f.send(t, f.newChat(t), sent)
+		f.now = f.now.Add(25 * time.Hour)
+		f.put(t, Upload{Name: "fresh.txt", Data: []byte("c")})
+		if err := f.svc.CleanPending(ctx); err != nil {
+			t.Fatal(err)
+		}
+		wantRemoved(t, x, stale.ID)
+	})
+}
+
+func TestCopyToChatCopiesTheIndex(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+	}{{"copied", nil}, {"a failed copy keeps the branch", errors.New("disk full")}} {
+		t.Run(c.name, func(t *testing.T) {
+			f, x := newIndexedFixture(t)
+			x.copyErr = c.err
+			from, to := f.newChat(t), f.newChat(t)
+			a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ChatID: from})
+			b := f.put(t, Upload{Name: "b.txt", Data: []byte("b"), ChatID: from})
+			got, err := f.svc.CopyToChat(ctx, []string{a.ID, b.ID}, to)
+			if err != nil || len(got) != 2 {
+				t.Fatalf("copies = %v, %v", got, err)
+			}
+			if len(x.copied) != 1 || !maps.Equal(x.copied[0], got) {
+				t.Fatalf("index copied %v, want once %v", x.copied, got)
+			}
+		})
+	}
 }
 
 func TestImageAndThumbnail(t *testing.T) {
