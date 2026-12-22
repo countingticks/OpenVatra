@@ -2,8 +2,14 @@ package budget
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
+	"strings"
+
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
+
+const passagesHeading = "From the attached files (only the parts that match, not the whole text):"
 
 // searchedLine is what stands for a searched file in its message.
 func searchedLine(name string) string {
@@ -76,6 +82,91 @@ func ownCost(in Input) int {
 		cost += ImageTokens * len(last.Images)
 	}
 	return cost
+}
+
+// carriedIDs is the ids of m's searched files, in order.
+func carriedIDs(m Message) []string {
+	var ids []string
+	for _, f := range m.Files {
+		if f.Searched {
+			ids = append(ids, f.ID)
+		}
+	}
+	return ids
+}
+
+// filePassages is the block of the passages to send, "" for none. carried are the ids of the searched files of the
+// message being answered: their first passages come before anything else, and their others are given matching or
+// not. The block's estimate is at most limit.
+func filePassages(ranked []rag.Passage, carried []string, limit int) string {
+	total := map[string]int{}
+	for _, p := range ranked {
+		total[p.DocID]++
+	}
+	var try []rag.Passage
+	for _, id := range carried {
+		if i := slices.IndexFunc(ranked, func(p rag.Passage) bool { return p.DocID == id && p.Ord == 0 }); i >= 0 {
+			try = append(try, ranked[i])
+		}
+	}
+	for _, p := range ranked {
+		if p.Match || slices.Contains(carried, p.DocID) {
+			try = append(try, p)
+		}
+	}
+
+	type place struct{ doc, ord int }
+	taken := map[place]bool{}
+	count := map[string]int{} // passages taken per file
+	var kept []rag.Passage
+	// Each piece is rounded up on its own, so the sum is never under the whole block's estimate.
+	used := EstimateTokens(passagesHeading)
+	for _, p := range try {
+		if taken[place{p.Doc, p.Ord}] {
+			continue
+		}
+		cost := EstimateTokens("\n\n" + labelled(p))
+		if count[p.DocID] == 0 {
+			cost += EstimateTokens("\n\n" + countLine(total[p.DocID], total[p.DocID], p.Name))
+		}
+		if used+cost > limit {
+			continue
+		}
+		used += cost
+		taken[place{p.Doc, p.Ord}] = true
+		count[p.DocID]++
+		kept = append(kept, p)
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+
+	slices.SortFunc(kept, func(a, b rag.Passage) int { return cmp.Or(cmp.Compare(a.Doc, b.Doc), cmp.Compare(a.Ord, b.Ord)) })
+	blocks := []string{passagesHeading}
+	for i, p := range kept {
+		blocks = append(blocks, labelled(p))
+		if i == len(kept)-1 || kept[i+1].Doc != p.Doc {
+			blocks = append(blocks, countLine(count[p.DocID], total[p.DocID], p.Name))
+		}
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// labelled is p under a line that says where it is from: "[report.pdf · page 12 · # A › ## B]", the parts it has.
+func labelled(p rag.Passage) string {
+	label := p.Name
+	if p.Page != 0 {
+		label += fmt.Sprintf(" · page %d", p.Page)
+	}
+	if p.Heading != "" {
+		label += " · " + p.Heading
+	}
+	return "[" + label + "]\n" + p.Text
+}
+
+// countLine tells the model that it didn't read the whole file.
+func countLine(taken, all int, name string) string {
+	return fmt.Sprintf("(%d of %d passages of %s)", taken, all, name)
 }
 
 // sameFiles reports whether the files of msgs are whole or searched as they were for the known answer.

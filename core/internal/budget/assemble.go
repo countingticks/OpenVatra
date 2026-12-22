@@ -8,6 +8,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
 // Message is one row of the conversation in the order the model reads it.
@@ -55,11 +56,12 @@ type Known struct {
 // Input is everything Assemble plans from.
 type Input struct {
 	Model, CacheKey string
-	Fixed           string    // the profile's system prompt, date filled in
-	FixedTokens     int       // exact count of Fixed; 0 = estimate it
-	Summary         *Summary  // latest compaction, if any
-	Messages        []Message // from the summary's first kept message on; a last "user" message is the input being answered
-	Earlier         []Message // the messages before the summary's first kept one, oldest first; nil without a summary
+	Fixed           string        // the profile's system prompt, date filled in
+	FixedTokens     int           // exact count of Fixed; 0 = estimate it
+	Summary         *Summary      // latest compaction, if any
+	Messages        []Message     // from the summary's first kept message on; a last "user" message is the input being answered
+	Earlier         []Message     // the messages before the summary's first kept one, oldest first; nil without a summary
+	Passages        []rag.Passage // every passage of the files searched for the last message, best first; nil = none
 	Known           Known
 	PruneTo         int64  // tool messages with Seq <= PruneTo are sent as stubs
 	Force           bool   // plan as if over Trigger: the retry after the provider said the prompt is too long
@@ -85,6 +87,7 @@ type Parts struct {
 	MessageCount  int // messages sent; the summary is not a message
 	Search, Files int // Search: the web results block; Files: the attachments' blocks in the messages sent
 	Recall        int // the recalled passages' block; part of Messages, not a part of its own
+	Passages      int // the file passages' block; part of Files, not a part of its own
 }
 
 // Plan is the outcome of Assemble.
@@ -329,28 +332,36 @@ func Assemble(in Input, w Window) Plan {
 		return plan
 	}
 
-	// Recall only uses the room left over, so it never causes a compaction or a refusal (decision 147).
-	recall := func() {
+	// The files' passages and then recall only use the room left over, so they never cause a compaction or a refusal
+	// (decision 147).
+	addPassages := func() {
 		n := len(in.Messages)
-		if _, ok := costOf[n-1]; !ok || in.Summary == nil || in.Messages[n-1].Role != "user" {
+		if _, ok := costOf[n-1]; !ok || in.Messages[n-1].Role != "user" {
 			return
 		}
 		last := in.Messages[n-1]
-		query, _ := ownText(last)
-		block := recallBlock(Recall(query, in.Earlier, min(recallCap, w.Room/8, w.Room-plan.Tokens)))
-		if block == "" {
+		fromFiles := filePassages(in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
+		plan.Parts.Passages = EstimateTokens(fromFiles)
+		plan.Parts.Files += plan.Parts.Passages
+		plan.Tokens += plan.Parts.Passages
+		recalled := ""
+		if in.Summary != nil {
+			query, _ := ownText(last)
+			recalled = recallBlock(Recall(query, in.Earlier, min(recallCap, w.Room/8, w.Room-plan.Tokens)))
+			plan.Parts.Recall = EstimateTokens(recalled)
+			plan.Parts.Messages += plan.Parts.Recall
+			plan.Tokens += plan.Parts.Recall
+		}
+		if fromFiles == "" && recalled == "" {
 			return
 		}
-		// Written again from its parts: the block goes between the input and the web results.
+		// Written again from its parts: the blocks go between the input and the web results.
 		text, _ := sentText(last, window[n-1])
-		sent[len(sent)-1].text = joinBlocks(text, block, in.Search)
-		plan.Parts.Recall = EstimateTokens(block)
-		plan.Parts.Messages += plan.Parts.Recall
-		plan.Tokens += plan.Parts.Recall
+		sent[len(sent)-1].text = joinBlocks(text, fromFiles, recalled, in.Search)
 	}
 
 	send := func() Plan {
-		recall()
+		addPassages()
 		msgs := make([]provider.Message, 0, len(sent)+1)
 		msgs = append(msgs, provider.TextMessage("system", system))
 		for _, s := range sent {

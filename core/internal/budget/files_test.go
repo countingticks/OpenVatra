@@ -1,9 +1,12 @@
 package budget
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
 // file is a file of n tokens by the estimate, a little more with its name and fence.
@@ -77,4 +80,136 @@ func TestMarkSearched(t *testing.T) {
 			t.Fatal("in.Messages changed")
 		}
 	})
+}
+
+// para is a line of about 900 characters that starts with text: a passage of its own next to another one.
+func para(text string) string { return text + strings.Repeat(" lorem ipsum", 75) }
+
+func doc(id string, lines ...string) rag.Doc {
+	return rag.Doc{ID: id, Name: id + ".txt", Text: strings.Join(lines, "\n")}
+}
+
+func TestFilePassages(t *testing.T) {
+	const query = "boiler serial"
+	a := doc("a", para("garden"), para("kitchen"), para("the boiler serial number"))
+	block := func(pieces ...string) string { return passagesHeading + "\n\n" + strings.Join(pieces, "\n\n") }
+	labelled := func(label, text string) string { return "[" + label + "]\n" + text }
+	garden, kitchen := labelled("a.txt", para("garden")), labelled("a.txt", para("kitchen"))
+	boiler := labelled("a.txt", para("the boiler serial number"))
+	forTwo := EstimateTokens(block(garden, boiler, "(2 of 3 passages of a.txt)")) + 10
+
+	// A whole passage of about 1,300 characters matches best; the short one after it matches too.
+	long := "boiler serial boiler serial" + strings.Repeat(" lorem ipsum", 105)
+	mixed := doc("m", long, para("the boiler serial number"))
+	if best := rag.Rank([]rag.Doc{mixed}, query)[0]; best.Text != long {
+		t.Fatalf("the best passage is %.40q", best.Text)
+	}
+
+	// Two sections with pages, and a file without either.
+	paged := doc("p", "--- Page 1 ---", "# Heat", para("garden"), "--- Page 2 ---", "## Boiler", para("the boiler serial number"))
+	section := "## Boiler\n" + para("the boiler serial number")
+
+	for _, c := range []struct {
+		name    string
+		docs    []rag.Doc
+		carried []string
+		limit   int
+		want    string
+	}{
+		{"a carried file gives all its passages, in reading order", []rag.Doc{a}, []string{"a"}, 5000,
+			block(garden, kitchen, boiler, "(3 of 3 passages of a.txt)")},
+		{"with room for two: the first and the matching one", []rag.Doc{a}, []string{"a"}, forTwo,
+			block(garden, boiler, "(2 of 3 passages of a.txt)")},
+		{"a file not carried gives only what matches", []rag.Doc{a}, nil, 5000, block(boiler, "(1 of 3 passages of a.txt)")},
+		{"a file not carried without a match gives nothing", []rag.Doc{doc("x", para("garden"), para("kitchen"))}, nil, 5000, ""},
+		{"a best passage too large is skipped for a smaller one", []rag.Doc{mixed}, nil, 320,
+			block(labelled("m.txt", para("the boiler serial number")), "(1 of 2 passages of m.txt)")},
+		{"two files, each with its passages and count, labelled with page and headings", []rag.Doc{paged, a}, nil, 5000,
+			block(labelled("p.txt · page 2 · # Heat › ## Boiler", section), "(1 of 3 passages of p.txt)",
+				boiler, "(1 of 3 passages of a.txt)")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := filePassages(rag.Rank(c.docs, query), c.carried, c.limit); got != c.want {
+				t.Fatalf("got\n%.3000s\nwant\n%.3000s", got, c.want)
+			}
+		})
+	}
+
+	t.Run("the block is never over the limit", func(t *testing.T) {
+		ranked := rag.Rank([]rag.Doc{paged, a, mixed, doc("d", para("boiler serial 0123456789"), para("7"))}, query)
+		for limit := 0; limit <= 2000; limit += 50 {
+			if got := EstimateTokens(filePassages(ranked, []string{"d", "a"}, limit)); got > limit {
+				t.Errorf("limit %d: block of %d", limit, got)
+			}
+		}
+	})
+}
+
+func TestAssembleFilePassages(t *testing.T) {
+	w := NewWindow(8192) // Trigger 4,916, Room 6,144
+	const query = "boiler serial number"
+	var lines []string
+	for i := range 20 {
+		lines = append(lines, para(fmt.Sprintf("paragraph %d", i+1)))
+	}
+	lines[16] = para("the boiler serial number is KX4471")
+	manual := doc("manual", lines...)
+	carried := File{ID: "manual", Name: "manual.txt", Text: manual.Text}
+	passages := rag.Rank([]rag.Doc{manual}, query)
+	fact := "boiler serial number " + strings.Repeat("w", 579)
+	recalled := recallBlock([]string{"User: " + fact})
+	without := func(in Input) Plan {
+		in.Passages = nil
+		return Assemble(in, w)
+	}
+	sum := func(p Plan) int { return p.Parts.System + p.Parts.Messages + p.Parts.Search + p.Parts.Files }
+
+	full := Input{Fixed: "S", Summary: &Summary{Text: "x"}, Earlier: []Message{msg(1, "user", fact)}, Search: "Web results",
+		Messages: []Message{withFiles(msg(2, "user", query), carried)}, Passages: passages}
+
+	t.Run("the block goes after the text, before the recalled messages and the web results", func(t *testing.T) {
+		p := Assemble(full, w)
+		block := filePassages(passages, []string{"manual"}, w.Room/4)
+		want := "user:" + strings.Join([]string{searchedLine("manual.txt"), query, block, recalled, "Web results"}, "\n\n")
+		if got := sentTexts(p); got[len(got)-1] != want || !strings.Contains(block, "KX4471") {
+			t.Fatalf("got %q, want %q", got[len(got)-1], want)
+		}
+	})
+
+	t.Run("the block is counted under Files", func(t *testing.T) {
+		p, base := Assemble(full, w), without(full)
+		if p.Parts.Passages == 0 || p.Parts.Recall == 0 || sum(p) != p.Tokens {
+			t.Fatalf("parts %+v, tokens %d", p.Parts, p.Tokens)
+		}
+		if p.Tokens-p.Parts.Recall != base.Tokens-base.Parts.Recall+p.Parts.Passages ||
+			p.Parts.Files != base.Parts.Files+p.Parts.Passages ||
+			p.Parts.Messages-p.Parts.Recall != base.Parts.Messages-base.Parts.Recall {
+			t.Fatalf("with %d %+v, without %d %+v", p.Tokens, p.Parts, base.Tokens, base.Parts)
+		}
+	})
+
+	t.Run("over the trigger with the block is still sent", func(t *testing.T) {
+		in := Input{Fixed: "S", Messages: []Message{msg(1, "user", words(1200)), msg(2, "assistant", words(1200)),
+			msg(3, "user", words(1200)), msg(4, "assistant", words(1200)), withFiles(msg(5, "user", query), carried)}, Passages: passages}
+		p, base := Assemble(in, w), without(in)
+		if base.Tokens > w.Trigger || p.Tokens <= w.Trigger || p.Verdict != Send || p.Tokens > w.Room {
+			t.Fatalf("without %d; with %d, verdict %d", base.Tokens, p.Tokens, p.Verdict)
+		}
+	})
+
+	for name, c := range map[string]struct {
+		verdict Verdict
+		in      Input
+	}{
+		"a prompt to compact": {Compact, Input{Fixed: "S", Messages: append(chat(4, 700), withFiles(msg(9, "user", query), carried)), Passages: passages}},
+		"a last assistant message": {Send, Input{Fixed: "S", Messages: []Message{withFiles(msg(1, "user", query), carried),
+			msg(2, "assistant", query)}, Passages: passages}},
+	} {
+		t.Run(name+" has no block", func(t *testing.T) {
+			p, base := Assemble(c.in, w), without(c.in)
+			if p.Verdict != c.verdict || p.Parts.Passages != 0 || p.Tokens != base.Tokens {
+				t.Fatalf("verdict %d, passages %d, tokens %d, without %d", p.Verdict, p.Parts.Passages, p.Tokens, base.Tokens)
+			}
+		})
+	}
 }
