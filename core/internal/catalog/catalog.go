@@ -24,7 +24,7 @@ import (
 var builtin []byte
 
 // BuiltinVersion is catalog.json's version: raise it with every edit, then sign (cmd/catalogsign).
-const BuiltinVersion = 1
+const BuiltinVersion = 2
 
 const gib = 1 << 30
 
@@ -39,7 +39,7 @@ const (
 )
 
 // Tags say what a model is good at.
-var tags = []string{"chat", "code", "vision"}
+var tags = []string{"chat", "code", "vision", "embedding"}
 
 // File is one file of a model, as Hugging Face lists it at the pinned revision.
 type File struct {

@@ -19,14 +19,21 @@ func TestBuiltinIsValid(t *testing.T) {
 	if len(entries) < 5 || len(entries) > 10 {
 		t.Fatalf("%d entries, the spec asks for 5–10", len(entries))
 	}
-	var chat, code, vision bool
+	var chat, code, vision, embedding bool
 	for _, e := range entries {
+		if slices.Contains(e.Tags, "embedding") {
+			embedding = true
+			if slices.Contains(e.Tags, "chat") {
+				t.Errorf("%s: an embedding model must not be offered as a chat model", e.ID)
+			}
+		}
 		chat = chat || slices.Contains(e.Tags, "chat")
 		code = code || slices.Contains(e.Tags, "code")
 		vision = vision || slices.Contains(e.Tags, "vision")
 	}
-	if !chat || !code || !vision {
-		t.Fatalf("needs a chat, a code and a vision model: chat=%v code=%v vision=%v", chat, code, vision)
+	if !chat || !code || !vision || !embedding {
+		t.Fatalf("needs a chat, a code, a vision and an embedding model: chat=%v code=%v vision=%v embedding=%v",
+			chat, code, vision, embedding)
 	}
 }
 
@@ -123,6 +130,9 @@ func TestRecommend(t *testing.T) {
 		}, "mid"},
 		{"code models are never the pick", []Item{
 			item("chat", 20, FitFits, "chat"), item("coder", 90, FitFits, "code"),
+		}, "chat"},
+		{"embedding models are never the pick", []Item{
+			item("chat", 20, FitFits, "chat"), item("embed", 90, FitFits, "embedding"),
 		}, "chat"},
 		{"slower when nothing fits", []Item{
 			item("a", 20, FitSlower, "chat"), item("b", 50, FitSlower, "chat"), item("c", 90, FitTooBig, "chat"),
