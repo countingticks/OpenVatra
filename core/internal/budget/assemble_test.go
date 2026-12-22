@@ -373,13 +373,56 @@ func TestAssembleSendsTextAttachmentsBeforeTheText(t *testing.T) {
 			t.Errorf("Messages = %d did not shrink by the files", with.Parts.Messages)
 		}
 	})
-	t.Run("a file too big for the room refuses with ErrMessageTooLong", func(t *testing.T) {
+	t.Run("a file too big for the room is named, not sent whole", func(t *testing.T) {
 		m := withFiles(msg(1, "user", "hi"), File{Name: "big.txt", Text: words(w.Room)})
+		p := Assemble(Input{Fixed: "S", Messages: []Message{m}}, w)
+		if p.Verdict != Send || p.Request.Messages[1].Parts[0].Text != searchedLine("big.txt")+"\n\nhi" {
+			t.Fatalf("plan = %+v", p)
+		}
+		if want := EstimateTokens(searchedLine("big.txt")); p.Parts.Files != want {
+			t.Errorf("Files = %d, want %d", p.Parts.Files, want)
+		}
+		if p.Parts.System+p.Parts.Messages+p.Parts.Search+p.Parts.Files != p.Tokens {
+			t.Errorf("parts = %+v, tokens %d", p.Parts, p.Tokens)
+		}
+	})
+	t.Run("a text too long by itself still refuses with ErrMessageTooLong", func(t *testing.T) {
+		m := withFiles(msg(1, "user", words(w.Room)), a)
 		p := Assemble(Input{Fixed: "S", Messages: []Message{m}}, w)
 		if p.Verdict != Refuse || !errors.Is(p.Err, ErrMessageTooLong) {
 			t.Errorf("plan = %+v", p)
 		}
 	})
+}
+
+func TestAssembleKnownWithFiles(t *testing.T) {
+	w := NewWindow(8192)
+	small := File{ID: "f1", Name: "a.txt", Text: "alpha"}
+	big := File{ID: "f1", Name: "a.txt", Text: words(w.Room)}
+	for _, c := range []struct {
+		name     string
+		file     File
+		searched []string
+		used     bool
+	}{
+		{"whole then and now", small, nil, true},
+		{"whole then, searched now", big, nil, false},
+		{"searched then and now", big, []string{"f1"}, true},
+		{"searched then, whole now", small, []string{"f1"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := Input{Fixed: "S", Messages: []Message{withFiles(msg(1, "user", "aaaa"), c.file),
+				msg(2, "assistant", "bbbb"), msg(3, "user", "cccc")}}
+			want := Assemble(in, w).Tokens // the estimate
+			if c.used {
+				want = 1000 + 20 // the answer and the input, 2+8 each
+			}
+			in.Known = Known{PromptTokens: 1000, Seq: 2, Searched: c.searched}
+			if got := Assemble(in, w).Tokens; got != want {
+				t.Fatalf("tokens = %d, want %d", got, want)
+			}
+		})
+	}
 }
 
 func withImages(m Message, names ...string) Message {

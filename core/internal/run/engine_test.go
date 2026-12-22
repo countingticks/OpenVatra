@@ -1375,34 +1375,44 @@ func TestContextUse(t *testing.T) {
 		}
 	})
 
-	t.Run("an answer's web results and recalled messages are not counted in the next prompt's known size", func(t *testing.T) {
-		f := newFixture(t)
-		chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
-		stats := event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true}
-		for _, e := range []struct {
-			stream string
-			ps     []event.Payload
-		}{
-			{"chat:" + chatID, []event.Payload{event.ChatCreated{Model: "m1", Profile: "chat"}}},
-			{"run:" + runID, []event.Payload{
-				event.RunQueued{ChatID: chatID, Profile: "chat", Model: "m1", Origin: "user", RequestID: req},
-				event.InputReceived{ChatID: chatID, Text: "hi", RequestID: req},
-				event.RunStarted{ChatID: chatID},
-				event.MessageCompleted{ChatID: chatID, Parts: []event.MessagePart{{Kind: "text", Text: "Hello there"}}, Model: "m1", Stats: stats},
-				event.RunFinished{ChatID: chatID, State: "done"}}},
-		} {
-			if _, err := f.store.Log().Append(bg, e.stream, e.ps...); err != nil {
+	for _, c := range []struct {
+		name  string
+		stats event.MessageStats
+		known int
+	}{
+		{"an answer's web results and recalled messages are not counted in the next prompt's known size",
+			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true}, 3500},
+		{"an answer's file passages are not counted in the next prompt's known size either",
+			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, FileTokens: 500, Exact: true}, 3000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
+			for _, e := range []struct {
+				stream string
+				ps     []event.Payload
+			}{
+				{"chat:" + chatID, []event.Payload{event.ChatCreated{Model: "m1", Profile: "chat"}}},
+				{"run:" + runID, []event.Payload{
+					event.RunQueued{ChatID: chatID, Profile: "chat", Model: "m1", Origin: "user", RequestID: req},
+					event.InputReceived{ChatID: chatID, Text: "hi", RequestID: req},
+					event.RunStarted{ChatID: chatID},
+					event.MessageCompleted{ChatID: chatID, Parts: []event.MessagePart{{Kind: "text", Text: "Hello there"}}, Model: "m1", Stats: c.stats},
+					event.RunFinished{ChatID: chatID, State: "done"}}},
+			} {
+				if _, err := f.store.Log().Append(bg, e.stream, e.ps...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			use, err := f.eng.ContextUse(bg, chatID)
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		use, err := f.eng.ContextUse(bg, chatID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := 3500 + budget.EstimateTokens("Hello there") + perMessageTokens; use.Used != want {
-			t.Fatalf("used %d, want %d", use.Used, want)
-		}
-	})
+			if want := c.known + budget.EstimateTokens("Hello there") + perMessageTokens; use.Used != want {
+				t.Fatalf("used %d, want %d", use.Used, want)
+			}
+		})
+	}
 
 	t.Run("a model no longer installed gives size 0", func(t *testing.T) {
 		f := newFixture(t, answer("a"))
@@ -4581,7 +4591,10 @@ func TestRecall(t *testing.T) {
 	t.Run("an attachment's text is not recalled", func(t *testing.T) {
 		f, chatID := summarised(t, "boiler serial number filesecret", answer("ok"))
 		f.say(chatID, question)
-		if got, want := f.lastSent(5), "user:"+question+"\n\n"+block; got != want {
+		// The file is searched on its own; the recalled block holds only the message's text.
+		files := "From the attached files (only the parts that match, not the whole text):\n\n" +
+			"[f1.txt]\nboiler serial number filesecret\n\n(1 of 1 passages of f1.txt)"
+		if got, want := f.lastSent(5), "user:"+question+"\n\n"+files+"\n\n"+block; got != want {
 			t.Fatalf("sent %q, want %q", got, want)
 		}
 	})

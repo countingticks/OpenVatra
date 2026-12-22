@@ -317,19 +317,21 @@ func AttachmentsOf(parts []MessagePart) []Attachment {
 
 // MessageStats is the provider's usage plus the run's timing; Exact is false when the counts are estimated.
 type MessageStats struct {
-	PromptTokens    int     `json:"promptTokens"`
-	AnswerTokens    int     `json:"answerTokens"`
-	Exact           bool    `json:"exact"`
-	TokensPerSecond float64 `json:"tokensPerSecond"`
-	FirstTokenMs    int64   `json:"firstTokenMs"`
-	ReasoningMs     int64   `json:"reasoningMs"`
-	DurationMs      int64   `json:"durationMs"`
-	ContextSize     int     `json:"contextSize"`
-	SearchTokens    int     `json:"searchTokens,omitempty" doc:"estimated tokens of the web results in this answer's prompt"`
-	RecallTokens    int     `json:"recallTokens,omitempty" doc:"estimated tokens of the earlier messages recalled into this answer's prompt"`
-	Looped          bool    `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
-	Truncated       bool    `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
-	ContextFull     bool    `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`
+	PromptTokens    int      `json:"promptTokens"`
+	AnswerTokens    int      `json:"answerTokens"`
+	Exact           bool     `json:"exact"`
+	TokensPerSecond float64  `json:"tokensPerSecond"`
+	FirstTokenMs    int64    `json:"firstTokenMs"`
+	ReasoningMs     int64    `json:"reasoningMs"`
+	DurationMs      int64    `json:"durationMs"`
+	ContextSize     int      `json:"contextSize"`
+	SearchTokens    int      `json:"searchTokens,omitempty" doc:"estimated tokens of the web results in this answer's prompt"`
+	RecallTokens    int      `json:"recallTokens,omitempty" doc:"estimated tokens of the earlier messages recalled into this answer's prompt"`
+	FileTokens      int      `json:"fileTokens,omitempty" doc:"estimated tokens of the attached files' passages in this answer's prompt"`
+	SearchedFiles   []string `json:"searchedFiles,omitempty" doc:"ids of the attached files searched for this answer, not sent whole"`
+	Looped          bool     `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
+	Truncated       bool     `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
+	ContextFull     bool     `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`
 
 	CachedPromptTokens int `json:"cachedPromptTokens,omitempty" doc:"prompt tokens the model server reused instead of reading them again"`
 }

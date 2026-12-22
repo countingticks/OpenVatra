@@ -175,6 +175,12 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		return append([]event.MessagePart{*found.part}, parts...)
 	}
 
+	// After the web search, whose block leaves less room for whole files.
+	searchedFiles, err := e.searchFiles(w.ctx, &in, win)
+	if err != nil {
+		return st, stepOutcome{end: true, err: w.ctxErr(err)}
+	}
+
 	// Plan, compact when the plan says so, and send. After the provider says the prompt is too long, plan once more
 	// as if over the trigger: that compacts if anything older is left, and otherwise the run fails.
 	var (
@@ -202,6 +208,10 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 				}
 				e.log.Warn("run compaction failed", "run", st.ID, "chat", st.ChatID, "err", err)
 				return st, stepOutcome{end: true, err: errContextExceeded}
+			}
+			// A file may have left the prompt with the messages summarised.
+			if searchedFiles, err = e.searchFiles(w.ctx, &in, win); err != nil {
+				return st, stepOutcome{end: true, err: w.ctxErr(err)}
 			}
 			compacted = true
 			continue
@@ -242,6 +252,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		if parts := w.live.parts(); textOf(parts) != "" {
 			stats := statsOf(res.Usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 			stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
+			stats.FileTokens, stats.SearchedFiles = plan.Parts.Passages, searchedFiles
 			partial = &partialAnswer{parts: withSearch(parts), stats: stats}
 		}
 		if w.ctx.Err() != nil {
@@ -257,6 +268,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	}
 	stats := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 	stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
+	stats.FileTokens, stats.SearchedFiles = plan.Parts.Passages, searchedFiles
 	if res.Stop == provider.StopLength {
 		// Without a limit of the chat's own (MaxOut), only the end of the context stops an answer this way.
 		if plan.Request.MaxOut > 0 {
@@ -574,7 +586,7 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 			break
 		}
 	}
-	pieces := budget.Pieces(in.Messages[:cut], win, budget.EstimateTokens(system)+perMessageTokens)
+	pieces := budget.Pieces(budget.MarkSearched(in, win)[:cut], win, budget.EstimateTokens(system)+perMessageTokens)
 	if len(pieces) == 0 {
 		return in, errors.New("nothing to summarise")
 	}
@@ -599,6 +611,7 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 
 	out := in
 	out.Force = false
+	out.Passages = nil // tokensAfter doesn't count them, and ask ranks them again for the shorter prompt
 	out.Messages = in.Messages[cut:]
 	out.Earlier = slices.Concat(in.Earlier, in.Messages[:cut]) // the answer after this can recall what was summarised
 	out.Known = budget.Known{}                                 // in.Known is the last exact answer: it stays only if it was kept

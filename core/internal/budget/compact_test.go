@@ -125,6 +125,14 @@ func TestPieces(t *testing.T) {
 		}
 	})
 
+	t.Run("a searched file is its line, without its text", func(t *testing.T) {
+		m := withFiles(msg(1, "user", "what is this?"), File{Name: "notes.txt", Text: "FILEBODY", Searched: true})
+		got := pieceLines(Pieces([]Message{m}, w, 20)[0])
+		if !strings.Contains(got, "User: "+searchedLine("notes.txt")+"\n\nwhat is this?\n") || strings.Contains(got, "FILEBODY") {
+			t.Fatalf("piece = %q", got)
+		}
+	})
+
 	t.Run("a cut message renders its attachments once and leaves the caller's message alone", func(t *testing.T) {
 		long := msg(1, "user", words(5000))
 		long.Files = []File{{Name: "notes.txt", Text: "FILEBODY"}}
