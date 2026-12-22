@@ -57,6 +57,7 @@ var eventDocs = []eventDoc{
 	{event.PromptProgress{}.EventType(), reflect.TypeFor[event.PromptProgress]()},
 	{event.MessagePartial{}.EventType(), reflect.TypeFor[event.MessagePartial]()},
 	{event.MessageCompleted{}.EventType(), reflect.TypeFor[event.MessageCompleted]()},
+	{event.AnswerLinked{}.EventType(), reflect.TypeFor[event.AnswerLinked]()},
 	{event.CompactionCompleted{}.EventType(), reflect.TypeFor[event.CompactionCompleted]()},
 	{event.CompactionStarted{}.EventType(), reflect.TypeFor[event.CompactionStarted]()},
 	{event.CompactRequested{}.EventType(), reflect.TypeFor[event.CompactRequested]()},

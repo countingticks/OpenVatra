@@ -41,6 +41,7 @@ type MessageRow struct {
 	Stats                      json.RawMessage
 	Partial, Failed, Retracted bool
 	CreatedAt                  int64
+	Links                      json.RawMessage // an answer's []event.AnswerLink; nil = not matched with its files
 }
 
 // RequestRef is the run a client request id made or fed.
@@ -289,7 +290,7 @@ func (s *Store) Transcript(ctx context.Context, chatID string) (msgs []MessageRo
 			return ErrNotFound
 		}
 		msgs, err = queryAll(ctx, tx, scanMessage, `SELECT seq, chat_id, run_id, role, parts, stats, partial, failed,
-				retracted, created_at FROM messages WHERE chat_id = ? ORDER BY seq`, chatID)
+				retracted, created_at, links FROM messages WHERE chat_id = ? ORDER BY seq`, chatID)
 		if err != nil {
 			return err
 		}
@@ -306,9 +307,13 @@ func (s *Store) Transcript(ctx context.Context, chatID string) (msgs []MessageRo
 func scanMessage(r rowScanner) (MessageRow, error) {
 	var m MessageRow
 	var parts, stats string
+	var links sql.NullString
 	err := r.Scan(&m.Seq, &m.ChatID, &m.RunID, &m.Role, &parts, &stats, &m.Partial, &m.Failed, &m.Retracted,
-		&m.CreatedAt)
+		&m.CreatedAt, &links)
 	m.Parts, m.Stats = json.RawMessage(parts), json.RawMessage(stats)
+	if links.Valid {
+		m.Links = json.RawMessage(links.String)
+	}
 	return m, err
 }
 
@@ -483,7 +488,8 @@ type runEvent struct {
 func applyRunEvent(tx *sql.Tx, runID string, e event.Event) error {
 	switch e.Type {
 	case "run.queued", "input.received", "run.started", "run.paused", "run.resumed", "run.finished",
-		"message.completed", "compaction.completed", "compact.requested", "compaction.failed", "compaction.skipped":
+		"message.completed", "answer.linked", "compaction.completed", "compact.requested", "compaction.failed",
+		"compaction.skipped":
 	default:
 		return nil
 	}
@@ -515,6 +521,11 @@ func applyRunEvent(tx *sql.Tx, runID string, e event.Event) error {
 		err = applyRunFinished(tx, runID, e)
 	case "message.completed":
 		err = applyMessageCompleted(tx, runID, e)
+	case "answer.linked":
+		var found bool
+		if found, err = applyAnswerLinked(tx, e); err == nil && !found {
+			return nil
+		}
 	case "compaction.completed":
 		var p event.CompactionCompleted
 		if p, err = decode[event.CompactionCompleted](e); err == nil {
@@ -743,6 +754,28 @@ func applyRunFinished(tx *sql.Tx, runID string, e event.Event) error {
 	_, err = tx.Exec(`UPDATE messages SET failed = 1 WHERE partial = 1 AND seq =
 		(SELECT max(seq) FROM messages WHERE run_id = ? AND role = 'assistant')`, runID)
 	return err
+}
+
+// applyAnswerLinked replaces the links of the answer the event names; false when the chat has no such answer.
+func applyAnswerLinked(tx *sql.Tx, e event.Event) (bool, error) {
+	p, err := decode[event.AnswerLinked](e)
+	if err != nil {
+		return false, err
+	}
+	if p.Links == nil {
+		p.Links = []event.AnswerLink{}
+	}
+	links, err := json.Marshal(p.Links)
+	if err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(`UPDATE messages SET links = ? WHERE seq = ? AND chat_id = ? AND role = 'assistant'`,
+		string(links), p.Seq, p.ChatID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func applyMessageCompleted(tx *sql.Tx, runID string, e event.Event) error {

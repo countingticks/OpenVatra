@@ -800,6 +800,19 @@ export type ContextUse = {
   size: number
   used: number
 }
+export type AnswerLink = {
+  /** the passage in the file's text; absent = 0 */
+  at?: number
+  attachmentId?: string
+  /** in the answer's text, in UTF-16 units like every place here */
+  from: number
+  len?: number
+  /** absent = the file has no pages */
+  page?: number
+  /** the passage, from the line closest to the stretch on */
+  text: string
+  to: number
+}
 export type SearchSource = {
   /** the page's text was read, not only its snippet */
   fetched: boolean
@@ -869,6 +882,8 @@ export type TranscriptItem = {
   /** summary: the focus it was asked for */
   focus?: string
   kind: 'input' | 'answer' | 'summary' | 'compact'
+  /** answer: its stretches that are close to a passage of its files */
+  links?: AnswerLink[]
   /** the answer was cut off by a stop or a failure */
   partial?: boolean
   /** answer */
@@ -1389,6 +1404,22 @@ export type MessageCompletedEvent = {
   type: 'message.completed'
   v: number
 }
+export type AnswerLinked = {
+  chatId: string
+  /** empty = matched without a hit */
+  links: AnswerLink[]
+  /** the answer's message */
+  seq: number
+}
+export type AnswerLinkedEvent = {
+  data: AnswerLinked
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'answer.linked'
+  v: number
+}
 export type CompactionCompleted = {
   chatId: string
   firstKeptSeq: number
@@ -1579,6 +1610,7 @@ export type Event =
   | PromptProgressEvent
   | MessagePartialEvent
   | MessageCompletedEvent
+  | AnswerLinkedEvent
   | CompactionCompletedEvent
   | CompactionStartedEvent
   | CompactRequestedEvent

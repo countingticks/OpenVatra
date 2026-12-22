@@ -349,6 +349,27 @@ func (MessageCompleted) EventType() Type {
 	return Type{Name: "message.completed", V: 1, Class: Durable}
 }
 
+// AnswerLinked says which stretches of a stored answer are close to a passage of its files. Durable, on the run's
+// stream; it can come after run.finished.
+type AnswerLinked struct {
+	ChatID string       `json:"chatId"`
+	Seq    int64        `json:"seq" doc:"the answer's message"`
+	Links  []AnswerLink `json:"links" doc:"empty = matched without a hit"` // never null
+}
+
+func (AnswerLinked) EventType() Type { return Type{Name: "answer.linked", V: 1, Class: Durable} }
+
+// AnswerLink is one of them; every place counts UTF-16 units, as the window does.
+type AnswerLink struct {
+	From         int    `json:"from" doc:"in the answer's text, in UTF-16 units like every place here"`
+	To           int    `json:"to"`
+	AttachmentID string `json:"attachmentId,omitempty"`
+	Page         int    `json:"page,omitempty" doc:"absent = the file has no pages"`
+	At           int    `json:"at,omitempty" doc:"the passage in the file's text; absent = 0"`
+	Len          int    `json:"len,omitempty"`
+	Text         string `json:"text" doc:"the passage, from the line closest to the stretch on"`
+}
+
 // CompactionCompleted replaces the messages before FirstKeptSeq with Summary in the run's context.
 type CompactionCompleted struct {
 	ChatID       string `json:"chatId"`
@@ -498,6 +519,6 @@ var Types = []Payload{
 	RunQueued{}, InputReceived{}, RunStarted{}, RunPaused{}, RunResumed{}, RunFinished{},
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
 	CompactionStarted{}, CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
-	SearchCompleted{}, SearchFailed{}, SearchProgress{},
+	SearchCompleted{}, SearchFailed{}, SearchProgress{}, AnswerLinked{},
 	SchedState{}, CatalogUpdated{}, AttachmentIndexing{},
 }
