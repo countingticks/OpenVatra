@@ -329,6 +329,7 @@ type MessageStats struct {
 	RecallTokens    int     `json:"recallTokens,omitempty" doc:"estimated tokens of the earlier messages recalled into this answer's prompt"`
 	Looped          bool    `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
 	Truncated       bool    `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
+	ContextFull     bool    `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`
 
 	CachedPromptTokens int `json:"cachedPromptTokens,omitempty" doc:"prompt tokens the model server reused instead of reading them again"`
 }

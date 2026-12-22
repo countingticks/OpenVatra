@@ -627,6 +627,32 @@ describe('Transcript', () => {
     })
   })
 
+  describe('an answer that filled the context', () => {
+    it.each([
+      ['with text', {}, /^Stopped: the model's context is full$/],
+      [
+        'that also looped',
+        { stats: stats({ contextFull: true, looped: true }) },
+        /^Stopped: the model's context is full$/
+      ],
+      [
+        'with only reasoning',
+        { parts: [{ kind: 'reasoning', text: 'Hmm' }] },
+        /^Stopped: thinking used up the model's context\. A larger context or a thinking budget/
+      ]
+    ] as const)('says so, and nothing else, %s', (_name, overrides, line) => {
+      show(
+        transcript([
+          input(1, 'Hi'),
+          answer(2, { stats: stats({ contextFull: true }), ...overrides } as Partial<TranscriptItem>)
+        ])
+      )
+
+      expect(screen.getAllByText(/^(Stopped|The model started repeating)/)).toHaveLength(1)
+      expect(screen.getByText(line)).toBeInTheDocument()
+    })
+  })
+
   it('shows what a summary saved and opens to its text', () => {
     show(
       transcript([
