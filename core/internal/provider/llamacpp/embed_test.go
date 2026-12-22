@@ -3,7 +3,9 @@ package llamacpp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/countingticks/openvatra/core/internal/provider"
@@ -32,6 +34,22 @@ func TestEmbed(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+	for _, c := range []struct {
+		status  int
+		refused bool
+	}{{400, true}, {500, true}, {503, false}} {
+		t.Run(fmt.Sprintf("status %d", c.status), func(t *testing.T) {
+			p, servers, _ := newFleet(t, map[string]int{"embed": 2048})
+			servers["embed"].status = c.status
+			_, err := p.Embed(context.Background(), "", []string{"a"})
+			if want := fmt.Sprintf("embedding server answered %d", c.status); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want %q in it", err, want)
+			}
+			if got := errors.Is(err, provider.ErrEmbedRefused); got != c.refused {
+				t.Fatalf("refused = %v, want %v (%v)", got, c.refused, err)
+			}
+		})
+	}
 }
 
 func TestCount(t *testing.T) {

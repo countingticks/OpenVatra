@@ -38,6 +38,9 @@ func (p *Provider) Embed(ctx context.Context, model string, texts []string) ([][
 	if err != nil {
 		return nil, err
 	}
+	if embedRefused(status) {
+		return nil, fmt.Errorf("%w: embedding server answered %d", provider.ErrEmbedRefused, status)
+	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("embedding server answered %d", status)
 	}
@@ -50,6 +53,16 @@ func (p *Provider) Embed(ctx context.Context, model string, texts []string) ([][
 		vecs[i] = d.Embedding
 	}
 	return vecs, nil
+}
+
+// embedRefused says whether a status is about the texts. llama-server answers a too long one with 400 or 500, depending
+// on the check it fails; the statuses left out are about access, the address and a server that is still loading.
+func embedRefused(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusServiceUnavailable:
+		return false
+	}
+	return status >= 400 && status <= 599
 }
 
 // Count returns how many tokens model's tokenizer makes of text. The embedding model counts in its own slot, any
