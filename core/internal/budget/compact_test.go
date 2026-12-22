@@ -1,8 +1,11 @@
 package budget
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
@@ -64,14 +67,61 @@ func TestPieces(t *testing.T) {
 		}
 	})
 
-	t.Run("a single message over the budget is cut and marked", func(t *testing.T) {
-		p := Pieces([]Message{msg(1, "user", words(5000))}, w, 20)
-		if len(p) != 1 {
+	// cutLine is the line of the only message of the only piece m makes.
+	cutLine := func(t *testing.T, m Message) string {
+		t.Helper()
+		p := Pieces([]Message{m}, w, 20)
+		if len(p) != 1 || len(p[0]) != 1 {
 			t.Fatalf("pieces = %d", len(p))
 		}
 		l, _ := line(p[0][0])
-		if !strings.HasSuffix(l, "[…]") || EstimateTokens(l) > 3036 {
-			t.Fatalf("line of %d tokens ends %q", EstimateTokens(l), l[len(l)-10:])
+		return l
+	}
+	mark := regexp.MustCompile(`\n\[… (\d+) characters cut …\]\n`)
+
+	t.Run("a single message over the budget is cut in the middle and marked", func(t *testing.T) {
+		text := "HEAD " + words(5000) + " TAIL"
+		l := cutLine(t, msg(1, "user", text))
+		marks := mark.FindAllStringSubmatch(l, -1)
+		if !strings.HasPrefix(l, "User: HEAD ") || !strings.HasSuffix(l, " TAIL") || len(marks) != 1 || EstimateTokens(l) > 3036 {
+			t.Fatalf("line of %d tokens, %d marks: %.40q", EstimateTokens(l), len(marks), l)
+		}
+		left, err := strconv.Atoi(marks[0][1])
+		kept := utf8.RuneCountInString(l) - len("User: ") - utf8.RuneCountInString(marks[0][0])
+		if err != nil || left+kept != utf8.RuneCountInString(text) {
+			t.Fatalf("%d left out + %d kept, want %d", left, kept, utf8.RuneCountInString(text))
+		}
+	})
+
+	t.Run("a cut message keeps more of its start than of its end, about 60 to 40", func(t *testing.T) {
+		parts := mark.Split(cutLine(t, msg(1, "user", words(5000))), -1)
+		if len(parts) != 2 {
+			t.Fatalf("parts = %d", len(parts))
+		}
+		start, end := len(parts[0])-len("User: "), len(parts[1])
+		if share := float64(start) / float64(start+end); share < 0.59 || share > 0.61 {
+			t.Fatalf("start %d, end %d: share %.3f", start, end, share)
+		}
+	})
+
+	t.Run("a long run of digits is cut to the budget", func(t *testing.T) {
+		if l := cutLine(t, msg(1, "user", strings.Repeat("7", 9000))); EstimateTokens(l) > 3036 {
+			t.Fatalf("line of %d tokens", EstimateTokens(l))
+		}
+	})
+
+	t.Run("a cut message names its image once", func(t *testing.T) {
+		l := cutLine(t, withImages(msg(1, "user", words(5000)), "a.png"))
+		if n := strings.Count(l, "[image: a.png]"); n != 1 {
+			t.Fatalf("placeholder appears %d times", n)
+		}
+	})
+
+	t.Run("the text typed after a long file survives the cut", func(t *testing.T) {
+		m := msg(1, "user", "what is this?")
+		m.Files = []File{{Name: "notes.txt", Text: words(5000)}}
+		if l := cutLine(t, m); !strings.HasSuffix(l, "what is this?") {
+			t.Fatalf("line ends %q", l[len(l)-40:])
 		}
 	})
 
