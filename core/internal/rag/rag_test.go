@@ -1,0 +1,79 @@
+package rag_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/countingticks/openvatra/core/internal/rag"
+)
+
+// para is a line of about 900 characters that starts with text: a passage of its own next to another one.
+func para(text string) string { return text + strings.Repeat(" lorem ipsum", 75) }
+
+func doc(id string, lines ...string) rag.Doc {
+	return rag.Doc{ID: id, Name: id + ".txt", Text: strings.Join(lines, "\n")}
+}
+
+// places is each passage as "<doc id><ord>", with "*" when it matches.
+func places(ps []rag.Passage) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.DocID + string(rune('0'+p.Ord))
+		if p.Match {
+			out[i] += "*"
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestRank(t *testing.T) {
+	a := doc("a", para("garden"), para("the boiler is old"), para("kitchen"))
+	b := doc("b", para("roof"), para("the boiler has a serial number"))
+	section := doc("s", "# Boiler", para("first"), para("second"))
+
+	for _, c := range []struct {
+		name  string
+		docs  []rag.Doc
+		query string
+		want  string
+	}{
+		{"both words come first and match, one of two does not", []rag.Doc{a, b}, "boiler serial", "b1* a1 a0 a2 b0"},
+		{"a one-word query matches a passage with the word", []rag.Doc{a, b}, "kitchen?", "a2* a0 a1 b0 b1"},
+		{"a word only in the heading trail matches", []rag.Doc{section}, "boiler", "s0* s1*"},
+		{"stop words only: file order, no match", []rag.Doc{a, b}, "what is the", "a0 a1 a2 b0 b1"},
+		{"an empty query: file order, no match", []rag.Doc{a, b}, "", "a0 a1 a2 b0 b1"},
+		{"equal scores keep file order", []rag.Doc{b, a}, "lorem", "b0* a0* a2* a1* b1*"},
+		{"no docs", nil, "boiler", ""},
+		{"a doc with blank text", []rag.Doc{doc("x", " ", "\t")}, "boiler", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := places(rag.Rank(c.docs, c.query)); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+
+	t.Run("a passage says where it comes from", func(t *testing.T) {
+		got := rag.Rank([]rag.Doc{a, section}, "boiler second")[0]
+		want := rag.Passage{Doc: 1, DocID: "s", Name: "s.txt", Heading: "# Boiler", Ord: 1, Text: para("second"), Match: true}
+		if got != want {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestRankPages(t *testing.T) {
+	docs := []rag.Doc{
+		doc("a", para("before"), "--- Page 3 ---", para("starts with it"), para("after it"),
+			para("holds the next --- Page 9 --- inside a line"), "--- Page 4 ---", para("last")),
+		doc("b", para("no pages")),
+	}
+	var pages []int
+	for _, p := range rag.Rank(docs, "") {
+		pages = append(pages, p.Page)
+	}
+	if want := []int{0, 3, 3, 3, 4, 0}; !slices.Equal(pages, want) {
+		t.Fatalf("pages %v, want %v", pages, want)
+	}
+}

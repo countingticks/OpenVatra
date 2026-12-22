@@ -837,6 +837,8 @@ export type MessageStats = {
   contextSize: number
   durationMs: number
   exact: boolean
+  /** estimated tokens of the attached files' passages in this answer's prompt */
+  fileTokens?: number
   firstTokenMs: number
   /** the model repeated itself; the repeats were cut and it was asked once more to go on */
   looped?: boolean
@@ -846,6 +848,8 @@ export type MessageStats = {
   recallTokens?: number
   /** estimated tokens of the web results in this answer's prompt */
   searchTokens?: number
+  /** ids of the attached files searched for this answer, not sent whole */
+  searchedFiles?: string[]
   tokensPerSecond: number
   /** the answer reached the longest length the chat allows, thinking included */
   truncated?: boolean

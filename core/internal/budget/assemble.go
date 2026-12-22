@@ -8,6 +8,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
 // Message is one row of the conversation in the order the model reads it.
@@ -21,7 +22,11 @@ type Message struct {
 }
 
 // File is a text attachment as the model reads it.
-type File struct{ Name, Text string }
+type File struct {
+	ID, Name, Text string
+	Gone           bool // Text only says that the file is gone; never searched
+	Searched       bool // set by MarkSearched: the prompt names the file and leaves its text out
+}
 
 // Image is an image attachment as the prompt refers to it.
 type Image struct{ ID, Name string }
@@ -45,16 +50,18 @@ type Summary struct {
 type Known struct {
 	PromptTokens int
 	Seq          int64
+	Searched     []string // ids of the files that were searched, not whole, for that answer
 }
 
 // Input is everything Assemble plans from.
 type Input struct {
 	Model, CacheKey string
-	Fixed           string    // the profile's system prompt, date filled in
-	FixedTokens     int       // exact count of Fixed; 0 = estimate it
-	Summary         *Summary  // latest compaction, if any
-	Messages        []Message // from the summary's first kept message on; a last "user" message is the input being answered
-	Earlier         []Message // the messages before the summary's first kept one, oldest first; nil without a summary
+	Fixed           string        // the profile's system prompt, date filled in
+	FixedTokens     int           // exact count of Fixed; 0 = estimate it
+	Summary         *Summary      // latest compaction, if any
+	Messages        []Message     // from the summary's first kept message on; a last "user" message is the input being answered
+	Earlier         []Message     // the messages before the summary's first kept one, oldest first; nil without a summary
+	Passages        []rag.Passage // every passage of the files searched for the last message, best first; nil = none
 	Known           Known
 	PruneTo         int64  // tool messages with Seq <= PruneTo are sent as stubs
 	Force           bool   // plan as if over Trigger: the retry after the provider said the prompt is too long
@@ -80,6 +87,7 @@ type Parts struct {
 	MessageCount  int // messages sent; the summary is not a message
 	Search, Files int // Search: the web results block; Files: the attachments' blocks in the messages sent
 	Recall        int // the recalled passages' block; part of Messages, not a part of its own
+	Passages      int // the file passages' block; part of Files, not a part of its own
 }
 
 // Plan is the outcome of Assemble.
@@ -144,11 +152,16 @@ func sentText(m Message, imageParts bool) (string, bool) {
 	return strings.Join(pieces, "\n\n"), true
 }
 
-// fileBlocks is m's attachments as FileBlocks joined by a blank line; "" when it has none.
+// fileBlocks is m's attachments joined by a blank line: a FileBlock each, or searchedLine for a searched one; ""
+// when it has none.
 func fileBlocks(m Message) string {
 	blocks := make([]string, len(m.Files))
 	for i, f := range m.Files {
-		blocks[i] = FileBlock(f.Name, f.Text)
+		if f.Searched {
+			blocks[i] = searchedLine(f.Name)
+		} else {
+			blocks[i] = FileBlock(f.Name, f.Text)
+		}
 	}
 	return strings.Join(blocks, "\n\n")
 }
@@ -242,6 +255,7 @@ func joinBlocks(blocks ...string) string {
 
 // Assemble plans one prompt: send it, prune old tool results, compact the start, or refuse.
 func Assemble(in Input, w Window) Plan {
+	in.Messages = MarkSearched(in, w)
 	system := in.Fixed
 	summaryCost := 0
 	if in.Summary != nil {
@@ -249,11 +263,7 @@ func Assemble(in Input, w Window) Plan {
 		system += add
 		summaryCost = EstimateTokens(add)
 	}
-	fixedCost := in.FixedTokens
-	if fixedCost == 0 {
-		fixedCost = EstimateTokens(in.Fixed)
-	}
-	fixedCost += perMessageTokens
+	fixedCost := systemCost(in)
 
 	window := imageWindow(in.Messages, in.Vision)
 	sent := make([]sentMsg, 0, len(in.Messages))
@@ -302,7 +312,8 @@ func Assemble(in Input, w Window) Plan {
 		tokens += s.cost
 	}
 	if in.Known.Seq != 0 && (in.Summary == nil || in.Known.Seq > in.Summary.Seq) {
-		if at, ok := index[in.Known.Seq]; ok {
+		answer := slices.IndexFunc(in.Messages, func(m Message) bool { return m.Seq == in.Known.Seq })
+		if at, ok := index[in.Known.Seq]; ok && sameFiles(in.Messages[:answer], in.Known) {
 			tokens = in.Known.PromptTokens
 			for _, s := range sent[at:] {
 				tokens += s.cost
@@ -321,28 +332,36 @@ func Assemble(in Input, w Window) Plan {
 		return plan
 	}
 
-	// Recall only uses the room left over, so it never causes a compaction or a refusal (decision 147).
-	recall := func() {
+	// The files' passages and then recall only use the room left over, so they never cause a compaction or a refusal
+	// (decision 147).
+	addPassages := func() {
 		n := len(in.Messages)
-		if _, ok := costOf[n-1]; !ok || in.Summary == nil || in.Messages[n-1].Role != "user" {
+		if _, ok := costOf[n-1]; !ok || in.Messages[n-1].Role != "user" {
 			return
 		}
 		last := in.Messages[n-1]
-		query, _ := ownText(last)
-		block := recallBlock(Recall(query, in.Earlier, min(recallCap, w.Room/8, w.Room-plan.Tokens)))
-		if block == "" {
+		fromFiles := filePassages(in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
+		plan.Parts.Passages = EstimateTokens(fromFiles)
+		plan.Parts.Files += plan.Parts.Passages
+		plan.Tokens += plan.Parts.Passages
+		recalled := ""
+		if in.Summary != nil {
+			query, _ := ownText(last)
+			recalled = recallBlock(Recall(query, in.Earlier, min(recallCap, w.Room/8, w.Room-plan.Tokens)))
+			plan.Parts.Recall = EstimateTokens(recalled)
+			plan.Parts.Messages += plan.Parts.Recall
+			plan.Tokens += plan.Parts.Recall
+		}
+		if fromFiles == "" && recalled == "" {
 			return
 		}
-		// Written again from its parts: the block goes between the input and the web results.
+		// Written again from its parts: the blocks go between the input and the web results.
 		text, _ := sentText(last, window[n-1])
-		sent[len(sent)-1].text = joinBlocks(text, block, in.Search)
-		plan.Parts.Recall = EstimateTokens(block)
-		plan.Parts.Messages += plan.Parts.Recall
-		plan.Tokens += plan.Parts.Recall
+		sent[len(sent)-1].text = joinBlocks(text, fromFiles, recalled, in.Search)
 	}
 
 	send := func() Plan {
-		recall()
+		addPassages()
 		msgs := make([]provider.Message, 0, len(sent)+1)
 		msgs = append(msgs, provider.TextMessage("system", system))
 		for _, s := range sent {
