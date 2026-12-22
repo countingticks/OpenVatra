@@ -834,6 +834,8 @@ export type MessageStats = {
   answerTokens: number
   /** prompt tokens the model server reused instead of reading them again */
   cachedPromptTokens?: number
+  /** the answer ended because the model's context was full, thinking included */
+  contextFull?: boolean
   contextSize: number
   durationMs: number
   exact: boolean

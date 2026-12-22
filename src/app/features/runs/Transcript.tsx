@@ -191,10 +191,18 @@ export function Transcript({
             quotable
             links={entry.search ? sourceUrls(entry.search) : undefined}
           >
-            {entry.search && <SourceList search={entry.search} />}
+            {entry.search && (entry.search.failed || entry.stats?.contextFull !== true) && (
+              <SourceList search={entry.search} />
+            )}
             {entry.stats?.truncated === true ? (
               <p className="mt-2 text-sm text-muted-foreground">
                 Stopped: it reached the longest answer set for this chat
+              </p>
+            ) : entry.stats?.contextFull === true ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {joined(entry.parts, 'text').trim() === ''
+                  ? "Stopped: thinking used up the model's context. A larger context or a thinking budget, in the model's settings, leaves room for the answer."
+                  : "Stopped: the model's context is full"}
               </p>
             ) : entry.stats?.looped === true ? (
               <p className="mt-2 text-sm text-muted-foreground">

@@ -3965,20 +3965,22 @@ func TestAnswerRequestsFollowTheChatsOptions(t *testing.T) {
 	}
 }
 
-func TestAnswerThatReachesTheLongestLengthIsMarkedTruncated(t *testing.T) {
+func TestAnswerCutByALengthLimitSaysWhich(t *testing.T) {
 	custom := event.ChatOptions{Thinking: true, Effort: "medium", Preset: "custom", Sampling: &event.ChatSampling{MaxTokens: ptr(16)}}
 	for _, tc := range []struct {
 		name    string
 		options event.ChatOptions
 		turn    providertest.Turn
-		want    bool
+		want    bool // truncated and partial
+		full    bool // the context was full
 		text    string
 		reason  string
 	}{
-		{"text cut at maxTokens", custom, providertest.Turn{Text: []string{"cut off"}, Stop: provider.StopLength}, true, "cut off", ""},
-		{"only reasoning", custom, providertest.Turn{Reasoning: []string{"thinking on"}, Stop: provider.StopLength}, true, "", "thinking on"},
-		{"default options, same turn", event.DefaultChatOptions(), providertest.Turn{Text: []string{"cut off"}, Stop: provider.StopLength}, false, "cut off", ""},
-		{"maxTokens and a normal end", custom, providertest.Turn{Text: []string{"whole"}}, false, "whole", ""},
+		{"text cut at maxTokens", custom, providertest.Turn{Text: []string{"cut off"}, Stop: provider.StopLength}, true, false, "cut off", ""},
+		{"only reasoning", custom, providertest.Turn{Reasoning: []string{"thinking on"}, Stop: provider.StopLength}, true, false, "", "thinking on"},
+		{"text cut by a full context", event.DefaultChatOptions(), providertest.Turn{Text: []string{"cut off"}, Stop: provider.StopLength}, false, true, "cut off", ""},
+		{"only reasoning, cut by a full context", event.DefaultChatOptions(), providertest.Turn{Reasoning: []string{"thinking on"}, Stop: provider.StopLength}, false, true, "", "thinking on"},
+		{"maxTokens and a normal end", custom, providertest.Turn{Text: []string{"whole"}}, false, false, "whole", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, tc.turn)
@@ -3988,9 +3990,9 @@ func TestAnswerThatReachesTheLongestLengthIsMarkedTruncated(t *testing.T) {
 				t.Fatalf("run %s", got)
 			}
 			c := completedOf(t, f, ref.RunID)
-			if c.Partial != tc.want || c.Stats.Truncated != tc.want || partText(c.Parts, "text") != tc.text ||
+			if c.Partial != tc.want || c.Stats.Truncated != tc.want || c.Stats.ContextFull != tc.full || partText(c.Parts, "text") != tc.text ||
 				partText(c.Parts, "reasoning") != tc.reason {
-				t.Errorf("completed partial=%t truncated=%t parts %+v", c.Partial, c.Stats.Truncated, c.Parts)
+				t.Errorf("completed partial=%t truncated=%t contextFull=%t parts %+v", c.Partial, c.Stats.Truncated, c.Stats.ContextFull, c.Parts)
 			}
 		})
 	}

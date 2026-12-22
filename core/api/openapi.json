@@ -2211,6 +2211,10 @@
             "description": "prompt tokens the model server reused instead of reading them again",
             "type": "integer"
           },
+          "contextFull": {
+            "description": "the answer ended because the model's context was full, thinking included",
+            "type": "boolean"
+          },
           "contextSize": {
             "type": "integer"
           },
