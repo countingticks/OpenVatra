@@ -56,6 +56,19 @@ describe('readPdfText', () => {
     })
   })
 
+  it('reads U+FFFF, which some PDFs have between words, as a space', async () => {
+    pdf.current.next([[line('Coolant\uffffis\uffffcirculated\uffffthrough\uffffit.\uffff')]])
+    expect(await readPdfText(data)).toEqual({
+      ok: true,
+      text: '--- Page 1 ---\nCoolant is circulated through it.'
+    })
+  })
+
+  it('does not count U+FFFF as text of a scanned PDF', async () => {
+    pdf.current.next([[line('\uffff'.repeat(30))]])
+    expect((await readPdfText(data)).ok).toBe(false)
+  })
+
   it('reads at most 500 pages and says so', async () => {
     pdf.current.next(Array.from({ length: PDF_MAX_PAGES + 1 }, () => pageOf(30)))
     const result = await readPdfText(data)
