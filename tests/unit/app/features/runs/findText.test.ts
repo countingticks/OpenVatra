@@ -23,6 +23,7 @@ const input = (
   text,
   quotes: quotes as never,
   attachments: [],
+  searched: [],
   queued: false
 })
 

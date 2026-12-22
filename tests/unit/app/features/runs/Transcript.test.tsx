@@ -1035,6 +1035,20 @@ describe('Transcript', () => {
       expect(screen.getByRole('list', { name: 'Attached files' })).toBeInTheDocument()
     })
 
+    it.each([
+      ['lists the file', ['a1'], true],
+      ['does not list it', undefined, false]
+    ])('says it was searched only when the answer %s', (_name, searchedFiles, noted) => {
+      show(
+        transcript([
+          { ...input(1, 'Read this'), attachments: [notes] },
+          answer(2, { stats: stats({ searchedFiles }) })
+        ])
+      )
+
+      expect(screen.queryByText('Searched, not sent whole') !== null).toBe(noted)
+    })
+
     it('opens a preview with the text, and Esc closes it', async () => {
       const shown = show(withFiles('Read this'))
       shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ status: 200, body: '# Notes' }))
