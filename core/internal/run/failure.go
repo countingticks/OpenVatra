@@ -57,12 +57,16 @@ func (e *Engine) writeEnd(st State, fin event.RunFinished, partial *partialAnswe
 		e.log.Error("run finish not stored", "run", st.ID, "err", err)
 		return wrote
 	}
+	e.logFinished(st, fin)
+	return true
+}
+
+func (e *Engine) logFinished(st State, fin event.RunFinished) {
 	code := ""
 	if fin.Error != nil {
 		code = fin.Error.Code
 	}
 	e.log.Info("run finished", "run", st.ID, "chat", st.ChatID, "state", fin.State, "code", code)
-	return true
 }
 
 func failure(err error) *event.RunError {

@@ -277,7 +277,48 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		e.title(w, lease, next)
 		next.WantTitle = false
 	}
-	return next, stepOutcome{}
+	return e.compactAfter(w, lease, next, in, win)
+}
+
+// compactAfter summarises the chat's earlier messages when the answer just stored leaves the next prompt over
+// Trigger and no input waits. It runs under the answer's lease. last is the input the answer was planned from.
+func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, last budget.Input, win budget.Window) (State, stepOutcome) {
+	st, err := e.catchUp(w.ctx, st, st.ID) // something may have come during the title
+	if err != nil {
+		return st, stepOutcome{end: true, err: w.ctxErr(err)}
+	}
+	if len(st.Inbox) > 0 {
+		return st, stepOutcome{}
+	}
+	// The next send compacts if this can't, so a failure costs only the time saved.
+	failed := func(err error) (State, stepOutcome) {
+		if w.ctx.Err() != nil {
+			return st, stepOutcome{end: true}
+		}
+		e.log.Warn("run compaction after the answer failed", "run", st.ID, "chat", st.ChatID, "err", err)
+		return st, stepOutcome{}
+	}
+	in, err := e.input(w.ctx, st, last.Fixed)
+	if err != nil {
+		return failed(err)
+	}
+	in.FixedTokens, in.Vision = last.FixedTokens, last.Vision
+	// An input sent since the read above is not in st: left in, it would move the cut.
+	for i, m := range in.Messages {
+		if m.Role == "user" && m.Seq > st.LastSeq {
+			in.Messages = in.Messages[:i]
+			break
+		}
+	}
+	plan := budget.Assemble(in, win)
+	if plan.Verdict != budget.Compact {
+		return st, stepOutcome{}
+	}
+	e.c.Log.Publish("run:"+st.ID, event.CompactionStarted{ChatID: st.ChatID})
+	if _, err := e.compact(w, lease, st, in, plan, win, nil); err != nil {
+		return failed(err)
+	}
+	return st, stepOutcome{}
 }
 
 // complete asks the model for the run's answer, adding to its live text; a loop found in that text ends the call.

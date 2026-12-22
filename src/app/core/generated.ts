@@ -1403,6 +1403,18 @@ export type CompactionCompletedEvent = {
   type: 'compaction.completed'
   v: number
 }
+export type CompactionStarted = {
+  chatId: string
+}
+export type CompactionStartedEvent = {
+  data: CompactionStarted
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'compaction.started'
+  v: number
+}
 export type CompactRequested = {
   chatId: string
   /** what the summary should focus on, at most 1,000 characters once trimmed */
@@ -1546,6 +1558,7 @@ export type Event =
   | MessagePartialEvent
   | MessageCompletedEvent
   | CompactionCompletedEvent
+  | CompactionStartedEvent
   | CompactRequestedEvent
   | CompactionFailedEvent
   | CompactionSkippedEvent

@@ -177,6 +177,34 @@ func (l *readLog) Read(ctx context.Context, after int64, f event.Filter, limit i
 	return l.Log.Read(ctx, after, f, limit)
 }
 
+// emptyReadLog is a Log that calls a func once, after the first Read that finds nothing new.
+type emptyReadLog struct {
+	event.Log
+	mu   sync.Mutex
+	call func() // nil = nothing to call
+}
+
+func (l *emptyReadLog) onEmptyRead(call func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.call = call
+}
+
+func (l *emptyReadLog) Read(ctx context.Context, after int64, f event.Filter, limit int) ([]event.Event, error) {
+	events, err := l.Log.Read(ctx, after, f, limit)
+	if err != nil || len(events) > 0 {
+		return events, err
+	}
+	l.mu.Lock()
+	call := l.call
+	l.call = nil
+	l.mu.Unlock()
+	if call != nil {
+		call()
+	}
+	return events, nil
+}
+
 // fakeSearch is a Searcher over maps of query to results or error and of URL to page; a URL without a page fails.
 // With gate set, each Fetch waits for it to close (or its ctx). It records the queries and URLs it was asked for.
 type fakeSearch struct {
@@ -1665,6 +1693,41 @@ func TestRecoverAndResume(t *testing.T) {
 		}
 	})
 
+	t.Run("an answered run whose last compact request failed is failed with that error after Recover", func(t *testing.T) {
+		f := newFixture(t, providertest.Turn{Text: []string{"cut"}, Hang: true})
+		ref := f.send("hi", "req-1")
+		f.waitFor("message.delta", ref.RunID)
+		f.eng.Close()
+		requested, err := f.store.Log().Append(bg, "run:"+ref.RunID,
+			event.MessageCompleted{ChatID: ref.ChatID, Parts: []event.MessagePart{{Kind: "text", Text: "a1"}}, Model: "m1"},
+			event.CompactRequested{ChatID: ref.ChatID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := event.RunError{Code: "summary_failed", Message: "The earlier messages couldn't be summarised."}
+		if _, err := f.store.Log().Append(bg, "run:"+ref.RunID,
+			event.CompactionFailed{ChatID: ref.ChatID, RequestSeq: requested[1].Seq, Error: want}); err != nil {
+			t.Fatal(err)
+		}
+		f.newEngine()
+		if err := f.eng.Recover(bg); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "failed" {
+			t.Fatalf("state %s", s)
+		}
+		fin := f.storedOf("run.finished")
+		if len(fin) != 1 {
+			t.Fatalf("%d run.finished stored", len(fin))
+		}
+		if got := decodeAs[event.RunFinished](t, fin[0]).Error; got == nil || *got != want {
+			t.Fatalf("error %+v, want %+v", got, want)
+		}
+		if p, n := len(f.storedOf("run.paused")), len(f.model.Requests()); p != 0 || n != 0 {
+			t.Fatalf("%d run.paused stored, the model was asked %d times", p, n)
+		}
+	})
+
 	t.Run("a new message to an interrupted chat resumes its run", func(t *testing.T) {
 		f, ref := interrupted(t, providertest.Turn{Text: []string{"a1"}}, providertest.Turn{Text: []string{"a2"}})
 		more := f.start(Spec{ChatID: ref.ChatID, Text: "more", RequestID: "req-2"})
@@ -1871,14 +1934,17 @@ func TestCompaction(t *testing.T) {
 	})
 
 	t.Run("a history too large for one compaction call is summarised in two pieces", func(t *testing.T) {
-		// Two 1,400-rune answers (about 400 tokens each) are over one piece's 614 together.
-		f := newFixture(t, answer(long("a1", 1400)), answer(long("a2", 1400)), answer(long("a3", 1400)),
+		// Two 1,200-rune answers are over one piece's 614 together; only the long fourth input goes over Trigger.
+		f := newFixture(t, answer(long("a1", 1200)), answer(long("a2", 1200)), answer(long("a3", 700)),
 			answer("PIECE ONE"), answer("PIECE TWO"), answer("a4"))
 		f.size = 2048
 		first, _ := f.say("", "q1")
 		f.say(first.ChatID, "q2")
 		f.say(first.ChatID, "q3")
-		if _, fin := f.say(first.ChatID, "q4"); fin.State != "done" {
+		if n := len(f.compactions()); n != 0 {
+			t.Fatalf("%d compactions before the fourth input", n)
+		}
+		if _, fin := f.say(first.ChatID, long("q4", 1000)); fin.State != "done" {
 			t.Fatalf("finished %+v", fin)
 		}
 		comps := f.compactions()
@@ -1983,6 +2049,248 @@ func TestCompaction(t *testing.T) {
 		if n := len(f.storedOf("compaction.completed")); n != 1 {
 			t.Fatalf("%d compactions stored", n)
 		}
+	})
+}
+
+func TestCompactionAfterTheAnswer(t *testing.T) {
+	// A chat on a 2,048 window (Trigger 1,229): three 1,400-rune answers take it over only after the third, and a
+	// summary of the first turn takes it back under.
+	a1, a2, a3 := long("a1", 1400), long("a2", 1400), long("a3", 1400)
+	// thirdTurn asks q1 and q2, then starts q3 with model call hold (0 = none) held until release. turns answer from
+	// call 4 on, the summary's.
+	thirdTurn := func(t *testing.T, hold int, turns ...providertest.Turn) (f *fixture, ref Ref, release func()) {
+		t.Helper()
+		f = newFixture(t, append([]providertest.Turn{answer(a1), answer(a2), answer(a3)}, turns...)...)
+		f.size = 2048
+		release = f.model.holdCall(hold)
+		first, _ := f.say("", "q1")
+		f.say(first.ChatID, "q2")
+		return f, f.start(Spec{ChatID: first.ChatID, Text: "q3", RequestID: "req-q3"}), release
+	}
+	// summarising is thirdTurn with the summary's call held: q3 is answered and its summary has started.
+	summarising := func(t *testing.T, turns ...providertest.Turn) (*fixture, Ref, func()) {
+		t.Helper()
+		f, ref, release := thirdTurn(t, 4, turns...)
+		f.waitFor("compaction.started", ref.RunID)
+		return f, ref, release
+	}
+	done := func(t *testing.T, f *fixture, ref Ref) {
+		t.Helper()
+		if fin := f.finished(ref.RunID); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+	}
+	// stored fails unless n summaries are stored.
+	stored := func(t *testing.T, f *fixture, n int) {
+		t.Helper()
+		if got := len(f.storedOf("compaction.completed")); got != n {
+			t.Fatalf("%d compactions stored, want %d", got, n)
+		}
+	}
+	hasSummary := func(t *testing.T, f *fixture, i int, summary string) {
+		t.Helper()
+		if sys := f.model.Requests()[i].Messages[0].Parts[0].Text; !strings.HasSuffix(sys,
+			"Summary of the earlier conversation:\n"+summary) {
+			t.Fatalf("system %q", sys)
+		}
+	}
+	afterSummary := []string{"user:q2", "assistant:" + a2, "user:q3", "assistant:" + a3, "user:q4"}
+
+	t.Run("an answer that leaves the chat over Trigger is followed by a summary in the same run", func(t *testing.T) {
+		f, ref, _ := thirdTurn(t, 0, answer("SUMMARY"))
+		done(t, f, ref)
+		var order []string
+		for _, e := range f.seen {
+			switch e.Type {
+			case "message.completed", "compaction.started", "compaction.completed", "run.finished":
+				if e.Stream == "run:"+ref.RunID {
+					order = append(order, e.Type)
+				}
+			}
+		}
+		if want := []string{"message.completed", "compaction.started", "compaction.completed", "run.finished"}; !slices.Equal(order, want) {
+			t.Fatalf("events %v, want %v", order, want)
+		}
+		if s := decodeAs[event.CompactionStarted](t, f.seenOf("compaction.started", ref.RunID)[0]); s.ChatID != ref.ChatID {
+			t.Fatalf("started %+v", s)
+		}
+		stored(t, f, 1)
+		c := decodeAs[event.CompactionCompleted](t, f.storedOf("compaction.completed")[0])
+		if c.Summary != "SUMMARY" || c.RequestSeq != 0 || c.FirstKeptSeq != f.storedOf("input.received")[1].Seq {
+			t.Fatalf("compaction %+v", c)
+		}
+		if n := f.grants(ref.RunID); n != 1 {
+			t.Fatalf("the run was given the lease %d times", n)
+		}
+		f.checkContext(ref.ChatID)
+	})
+
+	t.Run("an answer that leaves the chat under Trigger is followed by nothing", func(t *testing.T) {
+		f := newFixture(t, answer(a1), answer(a2))
+		f.size = 2048
+		first, _ := f.say("", "q1")
+		second, _ := f.say(first.ChatID, "q2")
+		for _, ref := range []Ref{first, second} {
+			if n := len(f.seenOf("compaction.started", ref.RunID)); n != 0 {
+				t.Fatalf("%d compaction.started on run %s", n, ref.RunID)
+			}
+		}
+		if n := len(f.model.Requests()); n != 2 || len(f.compactions()) != 0 {
+			t.Fatalf("%d requests, %d of them compactions", n, len(f.compactions()))
+		}
+	})
+
+	t.Run("the next message is answered with the summary in one model call", func(t *testing.T) {
+		f, ref, _ := thirdTurn(t, 0, answer("SUMMARY"), answer("a4"))
+		done(t, f, ref)
+		if _, fin := f.say(ref.ChatID, "q4"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.model.Requests()); n != 5 {
+			t.Fatalf("%d requests, want 5", n)
+		}
+		hasSummary(t, f, 4, "SUMMARY")
+		if got := f.prompt(4); !slices.Equal(got, afterSummary) {
+			t.Fatalf("prompt %.40q", got)
+		}
+	})
+
+	t.Run("a failed summary ends nothing and the next message compacts", func(t *testing.T) {
+		f, ref, _ := thirdTurn(t, 0, providertest.Turn{Err: errors.New("connection reset")},
+			answer("PIECE ONE"), answer("PIECE TWO"), answer("a4"))
+		done(t, f, ref)
+		stored(t, f, 0)
+		if n := len(f.storedOf("compaction.failed")); n != 0 {
+			t.Fatalf("%d compaction.failed stored", n)
+		}
+		if _, fin := f.say(ref.ChatID, "q4"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.model.Requests()); n != 7 || len(f.compactions()) != 3 {
+			t.Fatalf("%d requests, %d of them compactions", n, len(f.compactions()))
+		}
+		stored(t, f, 1)
+		hasSummary(t, f, 6, "PIECE TWO")
+	})
+
+	t.Run("Stop during the summary finishes stopped with the answers whole and no summary", func(t *testing.T) {
+		f, ref, _ := summarising(t, answer("SUMMARY"))
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "stopped" {
+			t.Fatalf("state %s", s)
+		}
+		answers := f.storedOf("message.completed")
+		if len(answers) != 3 {
+			t.Fatalf("%d answers stored", len(answers))
+		}
+		for _, a := range answers {
+			if decodeAs[event.MessageCompleted](t, a).Partial {
+				t.Fatalf("answer %d is partial", a.Seq)
+			}
+		}
+		stored(t, f, 0)
+	})
+
+	t.Run("a message sent during the summary is answered after it, in the same run", func(t *testing.T) {
+		f, ref, release := summarising(t, answer("SUMMARY"), answer("a4"))
+		if q4 := f.start(Spec{ChatID: ref.ChatID, Text: "q4", RequestID: "req-q4"}); q4.RunID != ref.RunID {
+			t.Fatalf("went to run %s, not %s", q4.RunID, ref.RunID)
+		}
+		release()
+		done(t, f, ref)
+		if comps := f.compactions(); len(comps) != 1 || strings.Contains(comps[0], "q4") {
+			t.Fatalf("compactions %.60q", comps)
+		}
+		hasSummary(t, f, 4, "SUMMARY")
+		if got := f.prompt(4); !slices.Equal(got, afterSummary) {
+			t.Fatalf("prompt %.40q", got)
+		}
+	})
+
+	t.Run("a message sent while the summary is being planned doesn't move the cut", func(t *testing.T) {
+		f := newFixture(t)
+		log := &emptyReadLog{Log: f.store.Log()}
+		f.log, f.size = log, 2048
+		f.newEngine(answer(a1), answer(a2), answer(a3), answer("SUMMARY"), answer("a4"))
+		first, _ := f.say("", "q1")
+		f.say(first.ChatID, "q2")
+		sent := make(chan error, 1)
+		// The run's first read that finds nothing is the one that looks for inputs before the summary.
+		log.onEmptyRead(func() {
+			_, err := f.eng.Start(bg, Spec{ChatID: first.ChatID, Text: "q4", RequestID: "req-q4"})
+			sent <- err
+		})
+		ref := f.start(Spec{ChatID: first.ChatID, Text: "q3", RequestID: "req-q3"})
+		done(t, f, ref)
+		if err := <-sent; err != nil {
+			t.Fatal(err)
+		}
+		stored(t, f, 1)
+		c := decodeAs[event.CompactionCompleted](t, f.storedOf("compaction.completed")[0])
+		if want := f.storedOf("input.received")[1].Seq; c.FirstKeptSeq != want {
+			t.Fatalf("first kept %d, want %d", c.FirstKeptSeq, want)
+		}
+		if got := f.prompt(4); !slices.Equal(got, afterSummary) {
+			t.Fatalf("prompt %.40q", got)
+		}
+	})
+
+	t.Run("a message sent while the answer is written is compacted for by its own step", func(t *testing.T) {
+		f, ref, release := thirdTurn(t, 3, answer("PIECE ONE"), answer("PIECE TWO"), answer("a4"))
+		for f.entered() != 3 {
+		}
+		f.start(Spec{ChatID: ref.ChatID, Text: "q4", RequestID: "req-q4"})
+		release()
+		done(t, f, ref)
+		if n := len(f.seenOf("compaction.started", ref.RunID)); n != 0 {
+			t.Fatalf("%d compaction.started", n)
+		}
+		stored(t, f, 1)
+		if reqs := f.model.Requests(); len(reqs) != 6 || !reqs[3].NoThinking || !reqs[4].NoThinking || reqs[5].NoThinking {
+			t.Fatalf("%d requests", len(reqs))
+		}
+		hasSummary(t, f, 5, "PIECE TWO")
+		if got := f.prompt(5); !slices.Equal(got, afterSummary[2:]) {
+			t.Fatalf("prompt %.40q", got)
+		}
+	})
+
+	t.Run("a compact request that comes during the summary is served after it", func(t *testing.T) {
+		f, ref, release := summarising(t, answer("SUMMARY"))
+		// Compact refuses a chat of three turns, so the request is written as it would be.
+		request, err := f.store.Log().Append(bg, "run:"+ref.RunID, event.CompactRequested{ChatID: ref.ChatID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		done(t, f, ref)
+		stored(t, f, 1)
+		skipped := f.storedOf("compaction.skipped")
+		if len(skipped) != 1 || decodeAs[event.CompactionSkipped](t, skipped[0]).RequestSeq != request[0].Seq ||
+			skipped[0].Seq < f.storedOf("compaction.completed")[0].Seq {
+			t.Fatalf("skipped %+v", skipped)
+		}
+	})
+
+	t.Run("Close during the summary, then Recover, finishes done with no summary", func(t *testing.T) {
+		f, ref, _ := summarising(t, answer("SUMMARY"))
+		f.eng.Close()
+		if s := f.runState(ref.RunID); s != "running" {
+			t.Fatalf("state after Close %s", s)
+		}
+		f.newEngine()
+		if err := f.eng.Recover(bg); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "done" {
+			t.Fatalf("state after Recover %s", s)
+		}
+		if n := len(f.storedOf("run.paused")); n != 0 {
+			t.Fatalf("%d run.paused stored", n)
+		}
+		stored(t, f, 0)
 	})
 }
 
@@ -2700,7 +3008,7 @@ func TestTitle(t *testing.T) {
 		}
 	})
 
-	t.Run("Close during the title call, then Recover and Resume, finishes done with no title", func(t *testing.T) {
+	t.Run("Close during the title call, then Recover, finishes done with no title", func(t *testing.T) {
 		f := newTitleFixture(t, answer("a1"), providertest.Turn{Text: []string{"Half"}, Hang: true})
 		ref := f.send("q1", "req-1")
 		waitUntil(t, func() bool { return len(f.titleRequests()) == 1 })
@@ -2712,17 +3020,17 @@ func TestTitle(t *testing.T) {
 		if err := f.eng.Recover(bg); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.eng.Resume(bg, ref.RunID); err != nil {
-			t.Fatal(err)
+		if s := f.runState(ref.RunID); s != "done" {
+			t.Fatalf("state after Recover %s", s)
 		}
-		if fin := f.finished(ref.RunID); fin.State != "done" {
-			t.Fatalf("finished %+v", fin)
+		if err := f.eng.Resume(bg, ref.RunID); !errors.Is(err, ErrNotInterrupted) {
+			t.Fatalf("Resume of the finished run: %v", err)
 		}
 		if n := len(f.model.Requests()); n != 0 {
 			t.Fatalf("the new engine asked %d times", n)
 		}
-		if n := len(f.storedOf("chat.titled")); n != 0 {
-			t.Fatalf("%d chat.titled stored", n)
+		if titled, paused := len(f.storedOf("chat.titled")), len(f.storedOf("run.paused")); titled != 0 || paused != 0 {
+			t.Fatalf("%d chat.titled and %d run.paused stored", titled, paused)
 		}
 	})
 }

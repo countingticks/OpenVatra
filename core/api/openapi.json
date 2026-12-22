@@ -1000,6 +1000,51 @@
         ],
         "type": "object"
       },
+      "CompactionStarted": {
+        "properties": {
+          "chatId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chatId"
+        ],
+        "type": "object"
+      },
+      "CompactionStartedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CompactionStarted"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "compaction.started"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ConfigAll": {
         "properties": {
           "sections": {
@@ -1343,6 +1388,9 @@
           },
           {
             "$ref": "#/components/schemas/CompactionCompletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CompactionStartedEvent"
           },
           {
             "$ref": "#/components/schemas/CompactRequestedEvent"
