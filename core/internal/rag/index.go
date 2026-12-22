@@ -59,8 +59,9 @@ type IndexConfig struct {
 	Model    func() string // the embedding model that serves; "" = none
 	Store    Vectors
 	Publish  func(event.AttachmentIndexing)
-	Logger   *slog.Logger // nil = discard
-	MaxBytes int64        // vectors kept in memory; 0 = 64 MiB
+	Logger   *slog.Logger  // nil = discard
+	MaxBytes int64         // vectors kept in memory; 0 = 64 MiB
+	LinkWait time.Duration // the most Link waits for the files' vectors; 0 = 60 s
 }
 
 // Index computes the embedding vectors of files in the background, one file at a time, and keeps them.
@@ -116,6 +117,9 @@ func NewIndex(c IndexConfig) *Index {
 	}
 	if c.MaxBytes == 0 {
 		c.MaxBytes = defaultMaxBytes
+	}
+	if c.LinkWait == 0 {
+		c.LinkWait = defaultLinkWait
 	}
 	x := &Index{c: c, wake: make(chan struct{}, 1), done: make(chan struct{}), files: map[string]*vectors{},
 		held: map[string]context.Context{}, waiters: map[*waiter]struct{}{}}
@@ -493,7 +497,7 @@ func (x *Index) index(j *job) error {
 		for i, ord := range ords {
 			texts[i] = ps[ord].scored()
 		}
-		embedded, err := x.embed(j, texts)
+		embedded, err := x.embed(j.ctx, j.model, texts)
 		if err != nil {
 			return err
 		}
@@ -521,12 +525,12 @@ func (x *Index) stored(ctx context.Context, id, model string, total int) ([]stor
 
 // embed is one vector per text. Texts the server refuses are sent again one by one, and one refused alone gets an
 // empty vector.
-func (x *Index) embed(j *job, texts []string) ([][]float32, error) {
-	if x.c.Model() != j.model {
+func (x *Index) embed(ctx context.Context, model string, texts []string) ([][]float32, error) {
+	if x.c.Model() != model {
 		return nil, errModelChanged
 	}
-	out, err := x.c.Embed.Embed(j.ctx, j.model, texts)
-	if x.c.Model() != j.model {
+	out, err := x.c.Embed.Embed(ctx, model, texts)
+	if x.c.Model() != model {
 		return nil, errModelChanged
 	}
 	if errors.Is(err, provider.ErrEmbedRefused) {
@@ -535,7 +539,7 @@ func (x *Index) embed(j *job, texts []string) ([][]float32, error) {
 		}
 		out = make([][]float32, 0, len(texts))
 		for i := range texts {
-			one, err := x.embed(j, texts[i:i+1])
+			one, err := x.embed(ctx, model, texts[i:i+1])
 			if err != nil {
 				return nil, err
 			}
@@ -547,7 +551,7 @@ func (x *Index) embed(j *job, texts []string) ([][]float32, error) {
 		return nil, err
 	}
 	if len(out) != len(texts) {
-		return nil, fmt.Errorf("%d vectors for %d passages", len(out), len(texts))
+		return nil, fmt.Errorf("%d vectors for %d texts", len(out), len(texts))
 	}
 	return out, nil
 }
