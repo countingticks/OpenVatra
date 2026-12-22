@@ -276,7 +276,8 @@ func (e *Engine) Resume(ctx context.Context, runID string) error {
 	return nil
 }
 
-// Recover marks every run left open by the last core as interrupted. No worker starts, so no model loads at login.
+// Recover ends every run the last core left open: one with nothing left to answer is finished, any other is marked
+// interrupted. No worker starts, so no model loads at login.
 func (e *Engine) Recover(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -286,6 +287,18 @@ func (e *Engine) Recover(ctx context.Context) error {
 	}
 	for _, r := range runs {
 		if r.Origin != "user" || e.workers[r.ID] != nil {
+			continue
+		}
+		st, err := e.catchUp(ctx, State{}, r.ID)
+		if err != nil {
+			return err
+		}
+		if len(st.Inbox) == 0 { // it was closed during the title or the summary after its last answer
+			fin := finishOf(st)
+			if _, err := e.c.Log.Append(ctx, "run:"+r.ID, fin); err != nil {
+				return err
+			}
+			e.logFinished(st, fin)
 			continue
 		}
 		if _, err := e.c.Log.Append(ctx, "run:"+r.ID,
@@ -494,15 +507,19 @@ func (e *Engine) settle(w *worker, st *State, p profile.Profile) bool {
 	case Finish:
 		// A failed compact request with nothing behind it fails the run; anything that landed since was answered
 		// first, because catchUp above made Next AskModel instead (decision 105).
-		fin := event.RunFinished{ChatID: next.ChatID, State: string(Done)}
-		if next.Failure != nil {
-			fin.State, fin.Error = string(Failed), next.Failure
-		}
-		e.writeEnd(next, fin, nil)
+		e.writeEnd(next, finishOf(next), nil)
 		e.removeLocked(w)
 		return true
 	}
 	return false
+}
+
+// finishOf is how a run with nothing left to do ends: done, or failed with its last compact request's failure.
+func finishOf(st State) event.RunFinished {
+	if st.Failure != nil {
+		return event.RunFinished{ChatID: st.ChatID, State: string(Failed), Error: st.Failure}
+	}
+	return event.RunFinished{ChatID: st.ChatID, State: string(Done)}
 }
 
 func (e *Engine) workerLive(runID string) *live {

@@ -1665,6 +1665,41 @@ func TestRecoverAndResume(t *testing.T) {
 		}
 	})
 
+	t.Run("an answered run whose last compact request failed is failed with that error after Recover", func(t *testing.T) {
+		f := newFixture(t, providertest.Turn{Text: []string{"cut"}, Hang: true})
+		ref := f.send("hi", "req-1")
+		f.waitFor("message.delta", ref.RunID)
+		f.eng.Close()
+		requested, err := f.store.Log().Append(bg, "run:"+ref.RunID,
+			event.MessageCompleted{ChatID: ref.ChatID, Parts: []event.MessagePart{{Kind: "text", Text: "a1"}}, Model: "m1"},
+			event.CompactRequested{ChatID: ref.ChatID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := event.RunError{Code: "summary_failed", Message: "The earlier messages couldn't be summarised."}
+		if _, err := f.store.Log().Append(bg, "run:"+ref.RunID,
+			event.CompactionFailed{ChatID: ref.ChatID, RequestSeq: requested[1].Seq, Error: want}); err != nil {
+			t.Fatal(err)
+		}
+		f.newEngine()
+		if err := f.eng.Recover(bg); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "failed" {
+			t.Fatalf("state %s", s)
+		}
+		fin := f.storedOf("run.finished")
+		if len(fin) != 1 {
+			t.Fatalf("%d run.finished stored", len(fin))
+		}
+		if got := decodeAs[event.RunFinished](t, fin[0]).Error; got == nil || *got != want {
+			t.Fatalf("error %+v, want %+v", got, want)
+		}
+		if p, n := len(f.storedOf("run.paused")), len(f.model.Requests()); p != 0 || n != 0 {
+			t.Fatalf("%d run.paused stored, the model was asked %d times", p, n)
+		}
+	})
+
 	t.Run("a new message to an interrupted chat resumes its run", func(t *testing.T) {
 		f, ref := interrupted(t, providertest.Turn{Text: []string{"a1"}}, providertest.Turn{Text: []string{"a2"}})
 		more := f.start(Spec{ChatID: ref.ChatID, Text: "more", RequestID: "req-2"})
@@ -2700,7 +2735,7 @@ func TestTitle(t *testing.T) {
 		}
 	})
 
-	t.Run("Close during the title call, then Recover and Resume, finishes done with no title", func(t *testing.T) {
+	t.Run("Close during the title call, then Recover, finishes done with no title", func(t *testing.T) {
 		f := newTitleFixture(t, answer("a1"), providertest.Turn{Text: []string{"Half"}, Hang: true})
 		ref := f.send("q1", "req-1")
 		waitUntil(t, func() bool { return len(f.titleRequests()) == 1 })
@@ -2712,17 +2747,17 @@ func TestTitle(t *testing.T) {
 		if err := f.eng.Recover(bg); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.eng.Resume(bg, ref.RunID); err != nil {
-			t.Fatal(err)
+		if s := f.runState(ref.RunID); s != "done" {
+			t.Fatalf("state after Recover %s", s)
 		}
-		if fin := f.finished(ref.RunID); fin.State != "done" {
-			t.Fatalf("finished %+v", fin)
+		if err := f.eng.Resume(bg, ref.RunID); !errors.Is(err, ErrNotInterrupted) {
+			t.Fatalf("Resume of the finished run: %v", err)
 		}
 		if n := len(f.model.Requests()); n != 0 {
 			t.Fatalf("the new engine asked %d times", n)
 		}
-		if n := len(f.storedOf("chat.titled")); n != 0 {
-			t.Fatalf("%d chat.titled stored", n)
+		if titled, paused := len(f.storedOf("chat.titled")), len(f.storedOf("run.paused")); titled != 0 || paused != 0 {
+			t.Fatalf("%d chat.titled and %d run.paused stored", titled, paused)
 		}
 	})
 }
