@@ -512,7 +512,6 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 chatId={chatId}
                 answering={answering}
                 imageWarning={imageWarning}
-                contextSize={current?.context?.context ?? null}
                 onSend={send}
                 onStop={stop}
                 menuItems={<WebSearchItem chatId={chatId} model={model} />}

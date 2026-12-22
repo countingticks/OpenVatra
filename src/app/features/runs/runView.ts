@@ -24,8 +24,6 @@ export type TranscriptEntry =
       text: string
       quotes: Quote[]
       attachments: Attachment[]
-      /** Ids of its own files that its answer searched instead of reading whole. */
-      searched: string[]
       queued: boolean
     }
   | {
@@ -93,22 +91,17 @@ export const emptyTranscript: Transcript = {
   context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
 }
 
-const inputEntry = (item: TranscriptItem, queued: boolean, answer?: TranscriptItem): TranscriptEntry => {
-  const attachments = item.attachments ?? []
-  const listed = answer?.stats?.searchedFiles ?? []
-  return {
-    kind: 'input',
-    key: `seq:${item.seq}`,
-    runId: item.runId,
-    seq: item.seq,
-    time: item.time,
-    text: item.text ?? '',
-    quotes: item.quotes ?? [],
-    attachments,
-    searched: attachments.map((file) => file.id).filter((id) => listed.includes(id)),
-    queued
-  }
-}
+const inputEntry = (item: TranscriptItem, queued: boolean): TranscriptEntry => ({
+  kind: 'input',
+  key: `seq:${item.seq}`,
+  runId: item.runId,
+  seq: item.seq,
+  time: item.time,
+  text: item.text ?? '',
+  quotes: item.quotes ?? [],
+  attachments: item.attachments ?? [],
+  queued
+})
 
 const answerEntry = (item: TranscriptItem): TranscriptEntry => ({
   kind: 'answer',
@@ -194,7 +187,7 @@ function runEntries(
   const out: TranscriptEntry[] = after(-1)
   let waiting = false
   inputs.forEach((input, i) => {
-    out.push(inputEntry(input, waiting, answers[i]))
+    out.push(inputEntry(input, waiting))
     if (i < answers.length) {
       out.push(answerEntry(answers[i]))
     } else if ((answering || interrupted) && !waiting) {

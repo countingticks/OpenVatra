@@ -11,27 +11,22 @@ interface FileChipProps {
   attachment?: Attachment
   /** An image that has no attachment yet (still uploading) shows the image icon. */
   image?: boolean
-  /** The file is searched for each question instead of sent whole. */
-  searched?: boolean
   error?: string
   warning?: ChipWarning
   onRemove?(): void
   onOpen?(): void
 }
 
-/** An AttachmentChip that shows an image attachment's thumbnail, and how a file is read. */
-export function FileChip({ attachment, image, searched, ...chip }: FileChipProps): React.JSX.Element {
+/** An AttachmentChip that shows an image attachment's thumbnail, and how far a file's indexing is. */
+export function FileChip({ attachment, image, ...chip }: FileChipProps): React.JSX.Element {
   const isImage = attachment?.kind === 'image'
   const thumbnail = useAttachmentImageQuery(
     { id: attachment?.id ?? '', thumb: true },
     { skip: !isImage }
   ).data
   const share = useAppSelector((state) => selectIndexing(state, attachment?.id))
-  let note: string | undefined
-  if (!isImage && !image) {
-    if (share !== undefined) note = `Indexing ${Math.floor(share * 100 + 1e-9)}%`
-    else if (searched) note = 'Searched, not sent whole'
-  }
+  const note =
+    share !== undefined && !isImage && !image ? `Indexing ${Math.floor(share * 100 + 1e-9)}%` : undefined
   return (
     <AttachmentChip
       {...chip}

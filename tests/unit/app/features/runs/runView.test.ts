@@ -1,14 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type {
-  Attachment,
-  Event,
-  RunSnapshot,
-  SchedState,
-  Transcript,
-  TranscriptItem
-} from '@app/core/generated'
+import type { Event, RunSnapshot, SchedState, Transcript, TranscriptItem } from '@app/core/generated'
 import {
   answerEnd,
   answerState,
@@ -958,54 +951,5 @@ describe('compact requests in the transcript', () => {
       { kind: 'summary', focus: 'dates' }
     ])
     expect(failed.items[0]).toMatchObject({ compactState: 'failed', error })
-  })
-})
-
-describe('runView searched files of an input', () => {
-  const attached = (...ids: string[]): Attachment[] =>
-    ids.map((id) => ({ id, kind: 'text' as const, mime: 'text/plain', name: id, size: 1, tokens: 1 }))
-  const asked = (seq: number, ...ids: string[]): TranscriptItem => ({
-    kind: 'input',
-    seq,
-    runId: 'r1',
-    time: 0,
-    text: 'q',
-    attachments: attached(...ids)
-  })
-  const answered = (seq: number, searchedFiles: string[]): TranscriptItem => ({
-    kind: 'answer',
-    seq,
-    runId: 'r1',
-    time: 0,
-    parts: [{ kind: 'text', text: 'a' }],
-    stats: {
-      promptTokens: 1,
-      answerTokens: 1,
-      exact: true,
-      tokensPerSecond: 1,
-      firstTokenMs: 1,
-      durationMs: 1,
-      contextSize: 8192,
-      reasoningMs: 0,
-      searchedFiles
-    }
-  })
-  const marked = (items: TranscriptItem[]): string[][] =>
-    runView({ ...emptyTranscript, items, runs: [run({ state: 'done' })], activeRun: null }).entries.flatMap(
-      (entry) => (entry.kind === 'input' ? [entry.searched] : [])
-    )
-
-  it('marks only its own files that the answer lists', () => {
-    expect(marked([asked(1, 'a1', 'a2'), answered(2, ['a1', 'a0'])])).toEqual([['a1']])
-  })
-
-  it('marks nothing without an answer', () => {
-    expect(marked([asked(1, 'a1')])).toEqual([[]])
-  })
-
-  it("takes each input's own answer's list", () => {
-    const items = [asked(1, 'a1'), answered(2, ['a1']), asked(3, 'a2'), answered(4, ['a1', 'a2'])]
-
-    expect(marked(items)).toEqual([['a1'], ['a2']])
   })
 })

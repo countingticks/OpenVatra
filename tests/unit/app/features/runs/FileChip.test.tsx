@@ -24,13 +24,8 @@ const indexing = (done: number): Event =>
   }) as Event
 
 describe('FileChip', () => {
-  it.each([
-    ['searched', true],
-    ['not searched', false]
-  ])('shows how far indexing is, then the note of a %s file', (_name, searched) => {
-    const { store } = renderWithStore(
-      <FileChip name="notes.md" status="done" attachment={notes} searched={searched} />
-    )
+  it('shows how far indexing is, and nothing once it ends', () => {
+    const { store } = renderWithStore(<FileChip name="notes.md" status="done" attachment={notes} />)
 
     act(() => {
       store.dispatch(coreEvent(indexing(16)))
@@ -41,18 +36,17 @@ describe('FileChip', () => {
       store.dispatch(coreEvent(indexing(40)))
     })
     expect(screen.queryByText(/Indexing/)).toBeNull()
-    expect(screen.queryByText('Searched, not sent whole') !== null).toBe(searched)
   })
 
   it('never notes an image', () => {
     const { store } = renderWithStore(
-      <FileChip name="photo.png" status="done" attachment={{ ...notes, kind: 'image' }} searched />
+      <FileChip name="photo.png" status="done" attachment={{ ...notes, kind: 'image' }} />
     )
 
     act(() => {
       store.dispatch(coreEvent(indexing(16)))
     })
 
-    expect(screen.queryByText(/Indexing|Searched/)).toBeNull()
+    expect(screen.queryByText(/Indexing/)).toBeNull()
   })
 })

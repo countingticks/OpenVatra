@@ -124,7 +124,6 @@ export function Transcript({
                       attachment={file}
                       name={file.name}
                       status="done"
-                      searched={entry.searched.includes(file.id)}
                       onOpen={() => setPreviewing(file)}
                     />
                   </li>
