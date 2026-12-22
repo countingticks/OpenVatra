@@ -1540,6 +1540,22 @@ export type CatalogUpdatedEvent = {
   type: 'catalog.updated'
   v: number
 }
+export type AttachmentIndexing = {
+  /** passages indexed */
+  done: number
+  failed?: boolean
+  id: string
+  total: number
+}
+export type AttachmentIndexingEvent = {
+  data: AttachmentIndexing
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'attachment.indexing'
+  v: number
+}
 export type Event =
   | ConfigChangedEvent
   | ModelStateEvent
@@ -1573,6 +1589,7 @@ export type Event =
   | SearchProgressEvent
   | SchedStateEvent
   | CatalogUpdatedEvent
+  | AttachmentIndexingEvent
 export type Gpu = {
   freeBytes: number
   name: string

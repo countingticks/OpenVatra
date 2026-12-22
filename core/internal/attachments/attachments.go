@@ -17,6 +17,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
 
@@ -34,6 +35,9 @@ const (
 	orphanAge = time.Hour
 	// maxNameRunes caps the stored file name.
 	maxNameRunes = 255
+	// indexAtOnce is the size, in tokens, over which a file is indexed when it is attached: about half the room of the
+	// default 16k context (decision 157). A shorter one waits until it is searched.
+	indexAtOnce = 6000
 )
 
 // uuidV4 is the form store.NewID makes. Every id is checked against it before it becomes part of a path.
@@ -41,12 +45,20 @@ var uuidV4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-
 
 func validID(id string) bool { return uuidV4.MatchString(id) }
 
+// Index is told about files that come and go; *rag.Index implements it.
+type Index interface {
+	Ensure(doc rag.Doc)
+	Remove(ids []string)
+	Copy(ctx context.Context, ids map[string]string) error
+}
+
 // Config sets up a Service.
 type Config struct {
 	Dir    string // data/attachments
 	Store  *store.Store
 	Now    func() time.Time // nil = time.Now
 	Logger *slog.Logger     // nil = discard
+	Index  Index            // nil = files are not indexed
 }
 
 // Upload is one file the user attached.
@@ -63,11 +75,12 @@ type Service struct {
 	store *store.Store
 	now   func() time.Time
 	log   *slog.Logger
+	index Index
 }
 
 // New returns a Service over c.
 func New(c Config) *Service {
-	s := &Service{dir: c.Dir, store: c.Store, now: c.Now, log: c.Logger}
+	s := &Service{dir: c.Dir, store: c.Store, now: c.Now, log: c.Logger, index: c.Index}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -116,7 +129,17 @@ func (s *Service) Put(ctx context.Context, u Upload) (event.Attachment, error) {
 		removeQuietly(data, text)
 		return event.Attachment{}, err
 	}
+	if s.index != nil && ex.Kind == "text" && row.Tokens > indexAtOnce {
+		s.index.Ensure(rag.Doc{ID: row.ID, Name: name, Text: ex.Text})
+	}
 	return toEvent(row), nil
+}
+
+// unindex stops the indexing of files whose rows are gone.
+func (s *Service) unindex(ids ...string) {
+	if s.index != nil && len(ids) > 0 {
+		s.index.Remove(ids)
+	}
 }
 
 // writeFiles writes every file, or none: on an error the ones written are removed.
@@ -268,6 +291,8 @@ func (s *Service) CopyToChat(ctx context.Context, ids []string, chatID string) (
 		removeQuietly(files...)
 		if derr := s.store.DeleteAttachments(ctx, rows); derr != nil {
 			err = errors.Join(err, derr)
+		} else {
+			s.unindex(rows...)
 		}
 		return nil, err
 	}
@@ -306,6 +331,12 @@ func (s *Service) CopyToChat(ctx context.Context, ids []string, chatID string) (
 		}
 		rows = append(rows, copied.ID)
 		out[id] = copied.ID
+	}
+	if s.index != nil && len(out) > 0 {
+		// Not a reason to fail the branch: the copies are indexed when they are needed.
+		if err := s.index.Copy(ctx, out); err != nil {
+			s.log.Error("copy the index of attachments", "err", err)
+		}
 	}
 	return out, nil
 }
@@ -360,6 +391,7 @@ func (s *Service) DeleteChat(ctx context.Context, chatID string) error {
 	if err := s.store.DeleteAttachments(ctx, ids); err != nil {
 		return err
 	}
+	s.unindex(ids...)
 	if err := os.RemoveAll(s.path(chatID)); err != nil {
 		return fmt.Errorf("delete chat attachments: %w", err)
 	}
@@ -374,6 +406,11 @@ func (s *Service) CleanPending(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]string, len(stale))
+	for i, r := range stale {
+		ids[i] = r.ID
+	}
+	s.unindex(ids...)
 	for _, r := range stale {
 		s.removeFiles(r)
 	}
@@ -425,6 +462,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	case err != nil:
 		return err
 	}
+	s.unindex(row.ID)
 	s.removeFiles(row)
 	return nil
 }

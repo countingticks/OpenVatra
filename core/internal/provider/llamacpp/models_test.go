@@ -21,6 +21,7 @@ type modelServer struct {
 	tokens    int         // tokens /tokenize returns
 	failCount atomic.Bool // /tokenize answers 500
 	vectors   int         // vectors /v1/embeddings returns; -1 = one per input
+	status    int         // /v1/embeddings answers with it; 0 = 200
 }
 
 // newFleet starts one modelServer per id and a provider whose instances answer on them. List reports every id, each
@@ -63,6 +64,10 @@ func (ms *modelServer) serve(w http.ResponseWriter, r *http.Request) {
 		toks := make([]int, ms.tokens)
 		_ = json.NewEncoder(w).Encode(map[string]any{"tokens": toks})
 	case "/v1/embeddings":
+		if ms.status != 0 {
+			w.WriteHeader(ms.status)
+			return
+		}
 		var in struct {
 			Input []string `json:"input"`
 		}

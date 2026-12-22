@@ -1,0 +1,450 @@
+package rag
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/provider"
+	"github.com/countingticks/openvatra/core/internal/store"
+)
+
+var ctx = context.Background()
+
+// fakeEmbedder records its calls. answer, when set, gets the call's number from 1 and says what it returns.
+type fakeEmbedder struct {
+	mu     sync.Mutex
+	calls  [][]string
+	answer func(ctx context.Context, call int, texts []string) ([][]float32, error)
+}
+
+func (e *fakeEmbedder) Embed(ctx context.Context, _ string, texts []string) ([][]float32, error) {
+	e.mu.Lock()
+	e.calls = append(e.calls, slices.Clone(texts))
+	call, answer := len(e.calls), e.answer
+	e.mu.Unlock()
+	if answer != nil {
+		return answer(ctx, call, texts)
+	}
+	return threeFour(texts), nil
+}
+
+// threeFour is a vector of length 5 per text.
+func threeFour(texts []string) [][]float32 {
+	out := make([][]float32, len(texts))
+	for i := range out {
+		out[i] = []float32{3, 4}
+	}
+	return out
+}
+
+// sizes is how many passages of doc id each call carried, calls without any left out.
+func (e *fakeEmbedder) sizes(id string) []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []int
+	for _, texts := range e.calls {
+		n := 0
+		for _, text := range texts {
+			if strings.Contains(text, id+" passage ") {
+				n++
+			}
+		}
+		if n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// countingStore is a real store that counts the reads of each file's vectors.
+type countingStore struct {
+	*store.Store
+	mu    sync.Mutex
+	reads map[string]int
+}
+
+func (s *countingStore) RagVectors(ctx context.Context, id, model string, split int) ([]store.RagVector, error) {
+	s.mu.Lock()
+	s.reads[id]++
+	s.mu.Unlock()
+	return s.Store.RagVectors(ctx, id, model, split)
+}
+
+func (s *countingStore) readsOf(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reads[id]
+}
+
+type indexFixture struct {
+	store  *countingStore
+	embed  *fakeEmbedder
+	model  atomic.Value // string
+	events chan event.AttachmentIndexing
+}
+
+func newIndexFixture(t *testing.T) *indexFixture {
+	t.Helper()
+	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	f := &indexFixture{store: &countingStore{Store: st, reads: map[string]int{}}, embed: &fakeEmbedder{},
+		events: make(chan event.AttachmentIndexing, 1000)}
+	f.model.Store("m1")
+	return f
+}
+
+// start is an Index over the fixture; the test's end closes it, before the store.
+func (f *indexFixture) start(t *testing.T, maxBytes int64) *Index {
+	t.Helper()
+	x := NewIndex(IndexConfig{Embed: f.embed, Model: func() string { return f.model.Load().(string) }, Store: f.store,
+		Publish: func(e event.AttachmentIndexing) { f.events <- e }, MaxBytes: maxBytes})
+	t.Cleanup(x.Close)
+	return x
+}
+
+// doc is a file of n passages, with its attachment row.
+func (f *indexFixture) doc(t *testing.T, id string, n int) Doc {
+	t.Helper()
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("%s passage %d.", id, i) + strings.Repeat(" lorem ipsum", 75)
+	}
+	d := Doc{ID: id, Name: id + ".txt", Text: strings.Join(lines, "\n")}
+	if got := len(split(0, d)); got != n {
+		t.Fatalf("%s has %d passages, want %d", id, got, n)
+	}
+	if err := f.store.InsertAttachment(ctx, store.AttachmentRow{ID: id, Kind: "text", Name: d.Name, Mime: "text/plain",
+		CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// want reads the next events, each written "<id> <done>/<total>", with " failed" when it is.
+func (f *indexFixture) want(t *testing.T, events ...string) {
+	t.Helper()
+	for _, want := range events {
+		e := receive(t, f.events, "event "+want)
+		got := fmt.Sprintf("%s %d/%d", e.ID, e.Done, e.Total)
+		if e.Failed {
+			got += " failed"
+		}
+		if got != want {
+			t.Fatalf("event %q, want %q", got, want)
+		}
+	}
+}
+
+func receive[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no %s within 10 s", what)
+		panic("unreachable")
+	}
+}
+
+func (f *indexFixture) rows(t *testing.T, id, model string) []store.RagVector {
+	t.Helper()
+	rows, err := f.store.Store.RagVectors(ctx, id, model, splitVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func (f *indexFixture) wantSizes(t *testing.T, id string, want ...int) {
+	t.Helper()
+	if got := f.embed.sizes(id); !slices.Equal(got, want) {
+		t.Fatalf("calls for %s carried %v passages, want %v", id, got, want)
+	}
+}
+
+// blockCall makes call number n signal started and wait for release or the end of its ctx, which it reports on ended.
+func (f *indexFixture) blockCall(n int) (started, release, ended chan struct{}) {
+	started, release, ended = make(chan struct{}, 1), make(chan struct{}), make(chan struct{}, 1)
+	f.embed.answer = func(ctx context.Context, call int, texts []string) ([][]float32, error) {
+		if call == n {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				ended <- struct{}{}
+			}
+		}
+		return threeFour(texts), nil // also after a cancel: the answer may already have been on its way
+	}
+	return started, release, ended
+}
+
+func TestIndexEmbedsInBatches(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	x.Ensure(f.doc(t, "a", 40))
+	f.want(t, "a 0/40", "a 16/40", "a 32/40", "a 40/40")
+	f.wantSizes(t, "a", 16, 16, 8)
+
+	rows := f.rows(t, "a", "m1")
+	if len(rows) != 40 {
+		t.Fatalf("%d rows, want 40", len(rows))
+	}
+	for i, r := range rows {
+		var sum float64
+		for _, v := range r.Vector {
+			sum += float64(v) * float64(v)
+		}
+		if r.Ord != i || math.Abs(math.Sqrt(sum)-1) > 1e-6 {
+			t.Fatalf("row %d = %+v, want ord %d and length 1", i, r, i)
+		}
+	}
+}
+
+func TestIndexEnsuresAFileOnce(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	a, b, last := f.doc(t, "a", 2), f.doc(t, "b", 2), f.doc(t, "last", 1)
+	started, release, _ := f.blockCall(1)
+	x.Ensure(a)
+	receive(t, started, "call")
+	x.Ensure(a) // being indexed
+	x.Ensure(b)
+	x.Ensure(b) // queued
+	close(release)
+	f.want(t, "a 0/2", "a 2/2", "b 0/2", "b 2/2")
+	x.Ensure(a) // complete
+	x.Ensure(last)
+	f.want(t, "last 0/1", "last 1/1")
+	f.wantSizes(t, "a", 2)
+	f.wantSizes(t, "b", 2)
+	if n := f.store.readsOf("a"); n != 1 {
+		t.Fatalf("a was read %d times, want 1", n)
+	}
+}
+
+func TestIndexGoesOnAfterARestart(t *testing.T) {
+	f := newIndexFixture(t)
+	a := f.doc(t, "a", 40)
+	started, _, _ := f.blockCall(2)
+	first := f.start(t, 0)
+	first.Ensure(a)
+	receive(t, started, "second call")
+	first.Close()
+	f.want(t, "a 0/40", "a 16/40")
+
+	f.embed = &fakeEmbedder{}
+	f.start(t, 0).Ensure(a)
+	f.want(t, "a 16/40", "a 32/40", "a 40/40")
+	f.wantSizes(t, "a", 16, 8)
+	if n := len(f.rows(t, "a", "m1")); n != 40 {
+		t.Fatalf("%d rows, want 40", n)
+	}
+}
+
+func TestIndexWithoutAnEmbeddingModel(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	a, b := f.doc(t, "a", 2), f.doc(t, "b", 1)
+	f.model.Store("")
+	x.Ensure(a)
+	f.model.Store("m1")
+	x.Ensure(b)
+	f.want(t, "b 0/1", "b 1/1") // a, asked for first, had no event
+	f.wantSizes(t, "a")
+}
+
+func TestIndexKeepsAnEmptyVectorForARefusedPassage(t *testing.T) {
+	f := newIndexFixture(t)
+	f.embed.answer = func(_ context.Context, _ int, texts []string) ([][]float32, error) {
+		if slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, "a passage 5.") }) {
+			return nil, fmt.Errorf("too long: %w", provider.ErrEmbedRefused)
+		}
+		return threeFour(texts), nil
+	}
+	f.start(t, 0).Ensure(f.doc(t, "a", 20))
+	f.want(t, "a 0/20", "a 16/20", "a 20/20")
+	f.wantSizes(t, "a", append(append([]int{16}, slices.Repeat([]int{1}, 16)...), 4)...)
+	rows := f.rows(t, "a", "m1")
+	if len(rows) != 20 {
+		t.Fatalf("%d rows, want 20", len(rows))
+	}
+	for _, r := range rows {
+		if empty := len(r.Vector) == 0; empty != (r.Ord == 5) {
+			t.Fatalf("row %d = %v", r.Ord, r.Vector)
+		}
+	}
+}
+
+func TestIndexStopsAFileOnAnError(t *testing.T) {
+	f := newIndexFixture(t)
+	f.embed.answer = func(_ context.Context, call int, texts []string) ([][]float32, error) {
+		if call == 2 {
+			return nil, errors.New("server gone")
+		}
+		return threeFour(texts), nil
+	}
+	x := f.start(t, 0)
+	a := f.doc(t, "a", 40)
+	x.Ensure(a)
+	x.Ensure(f.doc(t, "b", 1))
+	f.want(t, "a 0/40", "a 16/40", "a 16/40 failed", "b 0/1", "b 1/1")
+	x.Ensure(a)
+	f.want(t, "a 16/40", "a 32/40", "a 40/40")
+	f.wantSizes(t, "a", 16, 16, 16, 8)
+	if n := len(f.rows(t, "a", "m1")); n != 40 {
+		t.Fatalf("%d rows, want 40", n)
+	}
+}
+
+func TestIndexRemove(t *testing.T) {
+	t.Run("the file being indexed", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		started, _, ended := f.blockCall(1)
+		x.Ensure(f.doc(t, "a", 2))
+		x.Ensure(f.doc(t, "b", 1))
+		receive(t, started, "call")
+		x.Remove([]string{"a"})
+		receive(t, ended, "end of the call's ctx")
+		f.want(t, "a 0/2", "b 0/1", "b 1/1")
+		if rows := f.rows(t, "a", "m1"); len(rows) != 0 {
+			t.Fatalf("rows = %v", rows)
+		}
+	})
+	t.Run("a queued file", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		started, release, _ := f.blockCall(1)
+		x.Ensure(f.doc(t, "a", 1))
+		x.Ensure(f.doc(t, "b", 1))
+		x.Ensure(f.doc(t, "c", 1))
+		receive(t, started, "call")
+		x.Remove([]string{"b"})
+		close(release)
+		f.want(t, "a 0/1", "a 1/1", "c 0/1", "c 1/1")
+		f.wantSizes(t, "b")
+	})
+}
+
+func TestIndexOfADeletedAttachment(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	started, release, _ := f.blockCall(1)
+	x.Ensure(f.doc(t, "a", 2))
+	x.Ensure(f.doc(t, "b", 1))
+	receive(t, started, "call")
+	if err := f.store.DeleteAttachments(ctx, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	f.want(t, "a 0/2", "b 0/1", "b 1/1")
+	if rows := f.rows(t, "a", "m1"); len(rows) != 0 {
+		t.Fatalf("rows = %v", rows)
+	}
+}
+
+func TestIndexWithAnotherModel(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	a := f.doc(t, "a", 2)
+	x.Ensure(a)
+	f.want(t, "a 0/2", "a 2/2")
+	f.model.Store("m2")
+	x.Ensure(a)
+	f.want(t, "a 0/2", "a 2/2")
+	f.wantSizes(t, "a", 2, 2)
+	if old, now := len(f.rows(t, "a", "m1")), len(f.rows(t, "a", "m2")); old != 0 || now != 2 {
+		t.Fatalf("%d rows of m1 and %d of m2, want 0 and 2", old, now)
+	}
+}
+
+// The provider embeds with the model that serves at the call, so a batch that ran across a change is not the first
+// model's.
+func TestIndexDropsABatchWhenTheModelChanges(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	started, release, _ := f.blockCall(2)
+	a := f.doc(t, "a", 20)
+	x.Ensure(a)
+	receive(t, started, "second call")
+	f.model.Store("m2")
+	close(release)
+	f.want(t, "a 0/20", "a 16/20", "a 16/20 failed")
+	if n := len(f.rows(t, "a", "m1")); n != 16 {
+		t.Fatalf("%d rows of m1, want 16", n)
+	}
+	x.Ensure(a)
+	f.want(t, "a 0/20", "a 16/20", "a 20/20")
+	if old, now := len(f.rows(t, "a", "m1")), len(f.rows(t, "a", "m2")); old != 0 || now != 20 {
+		t.Fatalf("%d rows of m1 and %d of m2, want 0 and 20", old, now)
+	}
+}
+
+func TestIndexReadsAFileThatLeftMemoryFromTheStore(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 16) // two vectors of two numbers: one file
+	a := f.doc(t, "a", 2)
+	x.Ensure(a)
+	x.Ensure(f.doc(t, "b", 2))
+	f.want(t, "a 0/2", "a 2/2", "b 0/2", "b 2/2")
+	x.Ensure(a)
+	x.Ensure(f.doc(t, "last", 1))
+	f.want(t, "last 0/1", "last 1/1")
+	f.wantSizes(t, "a", 2)
+	if n := f.store.readsOf("a"); n != 2 {
+		t.Fatalf("a was read %d times, want 2: it should have left memory", n)
+	}
+}
+
+func TestIndexCopy(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	a := f.doc(t, "a", 2)
+	x.Ensure(a)
+	f.want(t, "a 0/2", "a 2/2")
+	f.doc(t, "copy", 1)
+	if err := x.Copy(ctx, map[string]string{"a": "copy"}); err != nil {
+		t.Fatal(err)
+	}
+	x.Ensure(Doc{ID: "copy", Name: a.Name, Text: a.Text})
+	x.Ensure(f.doc(t, "last", 1))
+	f.want(t, "last 0/1", "last 1/1")
+	f.wantSizes(t, "a", 2)
+	if n := len(f.rows(t, "copy", "m1")); n != 2 {
+		t.Fatalf("the copy has %d rows, want 2", n)
+	}
+}
+
+func TestIndexClose(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	started, _, _ := f.blockCall(1)
+	x.Ensure(f.doc(t, "a", 2))
+	receive(t, started, "call")
+	closed := make(chan struct{})
+	go func() {
+		x.Close()
+		close(closed)
+	}()
+	receive(t, closed, "return of Close")
+
+	x.Ensure(f.doc(t, "b", 1))
+	f.want(t, "a 0/2")
+	if len(f.events) != 0 || len(f.rows(t, "a", "m1")) != 0 {
+		t.Fatalf("%d events and %d rows after Close, want none", len(f.events), len(f.rows(t, "a", "m1")))
+	}
+	f.wantSizes(t, "b")
+}

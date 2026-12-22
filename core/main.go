@@ -40,6 +40,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
+	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/removal"
 	runengine "github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
@@ -508,8 +509,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 	var chatService *chats.Service
 	var scheduler sched.Scheduler // an untyped nil without a database, never a nil *sched.FIFO inside the interface
 	if chatStore != nil && chatStore.ReadOnly() == nil {
+		index := rag.NewIndex(rag.IndexConfig{Embed: lc, Model: emb.Get, Store: chatStore, Logger: logger,
+			Publish: func(e event.AttachmentIndexing) { eventLog.Publish("system", e) }})
+		// Deferred before engine.Close, so it runs after it, and before the provider and the store close.
+		defer index.Close()
 		files = attachments.New(attachments.Config{Dir: filepath.Join(*dataDir, "attachments"), Store: chatStore,
-			Logger: logger})
+			Logger: logger, Index: index})
 		go cleanAttachments(ctx, files, time.Hour, logger)
 		fifo := sched.NewFIFO(func(st sched.State) { eventLog.Publish("system", schedState(st)) })
 		engine = runengine.New(runengine.Config{Log: eventLog, Views: chatStore, Writer: chatStore, Chat: lc, Sched: fifo,

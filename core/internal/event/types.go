@@ -477,6 +477,19 @@ type CatalogUpdated struct {
 
 func (CatalogUpdated) EventType() Type { return Type{Name: "catalog.updated", V: 1, Class: Ephemeral} }
 
+// AttachmentIndexing is the progress of indexing an attached file, on the stream "system". Done == Total or Failed ends
+// it.
+type AttachmentIndexing struct {
+	ID     string `json:"id"`
+	Done   int    `json:"done" doc:"passages indexed"`
+	Total  int    `json:"total"`
+	Failed bool   `json:"failed,omitempty"`
+}
+
+func (AttachmentIndexing) EventType() Type {
+	return Type{Name: "attachment.indexing", V: 1, Class: Ephemeral}
+}
+
 // Types lists every payload type. A new type is added here and to api's eventDocs (a test checks both).
 var Types = []Payload{
 	ConfigChanged{}, ModelState{}, DownloadProgress{},
@@ -486,5 +499,5 @@ var Types = []Payload{
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
 	CompactionStarted{}, CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
 	SearchCompleted{}, SearchFailed{}, SearchProgress{},
-	SchedState{}, CatalogUpdated{},
+	SchedState{}, CatalogUpdated{}, AttachmentIndexing{},
 }
