@@ -29,7 +29,7 @@ type Limits struct {
 }
 
 // LinkLimits are the measured ones.
-var LinkLimits = Limits{Words: 0.4, Meaning: 0.6, Keywords: 0.75}
+var LinkLimits = Limits{Words: 0.55, Meaning: 0.51, Keywords: 0.5}
 
 // LinkVectors are the vectors at hand, of length 1; nil or empty = none for that sentence or passage.
 type LinkVectors struct {
@@ -54,11 +54,12 @@ type Link struct {
 	Text     string // the passage from the line closest to the stretch on, at most 1,500 characters
 }
 
-// LinkSentences is the sentences of answer that can be linked: those with at least 4 different terms.
+// LinkSentences is the sentences of answer that can be linked: those with at least 4 different terms that don't end in a
+// colon. A line that introduces a list says nothing a passage can back, yet it scores as high as a real match.
 func LinkSentences(answer string) []sentences.Sentence {
 	var out []sentences.Sentence
 	for _, s := range sentences.Cut(answer) {
-		if len(termSet(s.Text)) >= minLinkTerms {
+		if len(termSet(s.Text)) >= minLinkTerms && !strings.HasSuffix(s.Text, ":") {
 			out = append(out, s)
 		}
 	}

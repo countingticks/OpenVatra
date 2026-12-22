@@ -40,12 +40,23 @@ func linked(answer string, links []rag.Link) []string {
 }
 
 func TestLinkSentences(t *testing.T) {
-	var got []string
-	for _, s := range rag.LinkSentences("Old boiler leaks. The boiler, the old boiler leaks. The old boiler leaks water.") {
-		got = append(got, s.Text)
-	}
-	if want := []string{"The old boiler leaks water."}; !slices.Equal(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
+	for _, c := range []struct {
+		name, answer string
+		want         []string
+	}{
+		{"3 and 4 different terms", "Old boiler leaks. The boiler, the old boiler leaks. The old boiler leaks water.", []string{"The old boiler leaks water."}},
+		{"a colon at the end", "The old boiler leaks water:\n\n**The old boiler leaks water:**", nil},
+		{"a colon in the middle", "The old boiler: it leaks water.", []string{"The old boiler: it leaks water."}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			for _, s := range rag.LinkSentences(c.answer) {
+				got = append(got, s.Text)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
@@ -147,6 +158,7 @@ func TestLinksJoin(t *testing.T) {
 		{"in two list items", "- " + boiler + "\n- " + pump, []string{boiler, pump}},
 		{"an unlinked one between", boiler + " Cats chase small grey mice. " + pump, []string{boiler, pump}},
 		{"a short one between", boiler + " It leaks water. " + pump, []string{boiler, pump}},
+		{"one that ends in a colon between", boiler + "\n\n**The old boiler leaks water:**\n\n" + boiler, []string{boiler, boiler}},
 		{"none", "Cats chase small grey mice.", nil},
 		{"no prose", "# " + boiler, nil},
 	} {
@@ -156,6 +168,16 @@ func TestLinksJoin(t *testing.T) {
 			}
 		})
 	}
+	t.Run("one that ends in a colon between, in one paragraph", func(t *testing.T) {
+		// Cut makes no such sentence today: a colon ends one only at the end of its block.
+		answer := boiler + " **The old boiler leaks water:** " + pump
+		at := strings.Index(answer, pump)
+		ss := []sentences.Sentence{{To: len(boiler), Text: boiler}, {From: at, To: len(answer), Text: pump}}
+		p := rag.Rank(docs, "boiler")[0]
+		if got := linked(answer, rag.Links(answer, ss, docs, []*rag.Passage{&p, &p})); !slices.Equal(got, []string{boiler, pump}) {
+			t.Fatalf("got %q", got)
+		}
+	})
 	t.Run("no docs", func(t *testing.T) {
 		if got := link(boiler, nil, rag.LinkVectors{}); len(got) != 0 {
 			t.Fatalf("got %+v", got)
