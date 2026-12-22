@@ -1,14 +1,18 @@
 package run
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider/providertest"
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
 const (
@@ -55,6 +59,204 @@ func (f *fixture) lastStats() event.MessageStats {
 		f.t.Fatal("no answer stored")
 	}
 	return answers[len(answers)-1].Stats
+}
+
+// indexPassage is the text of the one passage fakeIndex finds.
+const indexPassage = "Found by the index."
+
+// fakeIndex is a FileIndex that records its calls: "pending", "wait" and "rank", each with the files' ids. Wait ends
+// when release is closed or with its ctx.
+type fakeIndex struct {
+	release chan struct{}
+
+	mu       sync.Mutex
+	pending  bool
+	recorded []string
+}
+
+func (x *fakeIndex) record(call string, docs []rag.Doc) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for _, d := range docs {
+		call += " " + d.ID
+	}
+	x.recorded = append(x.recorded, call)
+}
+
+func (x *fakeIndex) Pending(_ context.Context, docs []rag.Doc) bool {
+	x.record("pending", docs)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.pending
+}
+
+func (x *fakeIndex) Wait(ctx context.Context, docs []rag.Doc) {
+	x.record("wait", docs)
+	select {
+	case <-x.release:
+	case <-ctx.Done():
+	}
+}
+
+func (x *fakeIndex) Rank(_ context.Context, docs []rag.Doc, _ string) []rag.Passage {
+	x.record("rank", docs)
+	return []rag.Passage{{DocID: docs[0].ID, Name: docs[0].Name, Text: indexPassage, Match: true}}
+}
+
+func (x *fakeIndex) setPending(pending bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.pending = pending
+}
+
+func (x *fakeIndex) calls() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return slices.Clone(x.recorded)
+}
+
+// wantCalls checks every call the engine has made to the index.
+func (x *fakeIndex) wantCalls(t *testing.T, want ...string) {
+	t.Helper()
+	if got := x.calls(); !slices.Equal(got, want) {
+		t.Fatalf("index calls %q, want %q", got, want)
+	}
+}
+
+// indexOrNil is the fixture's fake index as a FileIndex, or a nil interface when there is none.
+func (f *fixture) indexOrNil() FileIndex {
+	if f.index == nil {
+		return nil
+	}
+	return f.index
+}
+
+// useIndex gives the engine a fakeIndex and the file f1 with text; wait is its IndexWait.
+func (f *fixture) useIndex(text string, pending bool, wait time.Duration, turns ...providertest.Turn) *fakeIndex {
+	f.index, f.indexWait = &fakeIndex{pending: pending, release: make(chan struct{})}, wait
+	f.useFiles(map[string]string{"f1": text}, turns...)
+	return f.index
+}
+
+// untilIndexWait waits for the run to wait for the index without holding the lease.
+func (f *fixture) untilIndexWait(runID string) {
+	f.t.Helper()
+	waitUntil(f.t, func() bool {
+		return slices.Contains(f.index.calls(), "wait f1") && f.sched.State().Holder != runID
+	})
+}
+
+func TestFileIndex(t *testing.T) {
+	// indexed is what the model reads for boilerQuestion with the passage of fakeIndex.
+	const indexed = "user:" + manualLine + "\n\n" + boilerQuestion + "\n\n" + fileHeading + "\n\n[f1.txt]\n" + indexPassage +
+		"\n\n(1 of 1 passages of f1.txt)"
+
+	t.Run("a ready index ranks at once under the same lease", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(longManual(), false, 0, answer("KX4471"))
+		ref, fin := f.sayWithFile("", boilerQuestion)
+		if fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		x.wantCalls(t, "pending f1", "rank f1")
+		if n := f.grants(ref.RunID); n != 1 {
+			t.Fatalf("%d leases, want 1", n)
+		}
+		if got := f.lastSent(0); got != indexed {
+			t.Fatalf("sent %q, want %q", got, indexed)
+		}
+	})
+
+	t.Run("another chat answers while the index is waited for", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(longManual(), true, time.Minute, answer("other"), answer("KX4471"))
+		a := f.start(Spec{Model: "m1", Text: boilerQuestion, Attachments: []string{"f1"}, RequestID: "r1"})
+		f.untilIndexWait(a.RunID)
+		b := f.send("other", "r2")
+		if fin := f.finished(b.RunID); fin.State != "done" {
+			t.Fatalf("the second chat finished %+v", fin)
+		}
+		if s := f.runState(a.RunID); s != "running" {
+			t.Fatalf("the first chat is %s, want running", s)
+		}
+		close(x.release)
+		if fin := f.finished(a.RunID); fin.State != "done" {
+			t.Fatalf("the first chat finished %+v", fin)
+		}
+		x.wantCalls(t, "pending f1", "wait f1", "rank f1")
+		if n := f.grants(a.RunID); n != 2 {
+			t.Fatalf("%d leases, want 2", n)
+		}
+		if got := f.lastSent(1); got != indexed {
+			t.Fatalf("sent %q, want %q", got, indexed)
+		}
+	})
+
+	t.Run("an index that takes too long is not waited for longer", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(longManual(), true, 10*time.Millisecond, answer("KX4471"))
+		if _, fin := f.sayWithFile("", boilerQuestion); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		x.wantCalls(t, "pending f1", "wait f1", "rank f1")
+		if got := f.lastSent(0); got != indexed {
+			t.Fatalf("sent %q, want %q", got, indexed)
+		}
+	})
+
+	t.Run("a compaction in the send does not wait again", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(longManual(), false, 10*time.Millisecond, answer("a1"), answer("a2"), answer("a3"), answer("SUMMARY"),
+			answer("KX4471"))
+		ref, _ := f.sayWithFile("", long("q1", 5000))
+		f.say(ref.ChatID, long("q2", 2450))
+		f.say(ref.ChatID, long("q3", 7350))
+		if n := len(f.storedOf("compaction.completed")); n != 0 {
+			t.Fatalf("%d compactions before the send", n)
+		}
+		before := len(x.calls())
+		x.setPending(true)
+		last, fin := f.say(ref.ChatID, boilerQuestion+" "+strings.Repeat("v", 3100))
+		if fin.State != "done" || len(f.storedOf("compaction.completed")) != 1 || len(f.model.Requests()) != 5 {
+			t.Fatalf("finished %+v, %d compactions, %d requests", fin, len(f.storedOf("compaction.completed")), len(f.model.Requests()))
+		}
+		if got, want := x.calls()[before:], []string{"pending f1", "wait f1", "rank f1", "pending f1", "rank f1"}; !slices.Equal(got, want) {
+			t.Fatalf("index calls %q, want %q", got, want)
+		}
+		if n := f.grants(last.RunID); n != 2 {
+			t.Fatalf("%d leases, want 2", n)
+		}
+	})
+
+	t.Run("a stop ends the wait", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(longManual(), true, time.Minute, answer("KX4471"))
+		ref := f.start(Spec{Model: "m1", Text: boilerQuestion, Attachments: []string{"f1"}, RequestID: "r1"})
+		f.untilIndexWait(ref.RunID)
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "stopped" {
+			t.Fatalf("state %s", s)
+		}
+		if n := len(f.model.Requests()); n != 0 {
+			t.Fatalf("%d model requests, want none", n)
+		}
+		if s := f.sched.State(); s.Holder != "" || len(s.Waiting) != 0 {
+			t.Fatalf("scheduler %+v, want no holder", s)
+		}
+		x.wantCalls(t, "pending f1", "wait f1")
+	})
+
+	t.Run("a chat without searched files never calls it", func(t *testing.T) {
+		f := newFixture(t)
+		x := f.useIndex(boilerFact, true, 0, answer("KX4471"), answer("a2"))
+		ref, _ := f.sayWithFile("", boilerQuestion) // the file is small: it is sent whole
+		if _, fin := f.say(ref.ChatID, "thanks"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		x.wantCalls(t)
+	})
 }
 
 func TestSearchedFiles(t *testing.T) {

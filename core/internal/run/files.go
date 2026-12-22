@@ -5,29 +5,78 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/attachments"
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/passages"
 	"github.com/countingticks/openvatra/core/internal/rag"
+	"github.com/countingticks/openvatra/core/internal/sched"
 )
 
 // minQueryTerms is how many different terms a message needs to be searched for on its own words alone.
 const minQueryTerms = 3
 
-// searchFiles ranks the passages of the files in searches into in.Passages, and returns those files' ids.
-func (e *Engine) searchFiles(ctx context.Context, in *budget.Input, win budget.Window) ([]string, error) {
-	docs, err := e.searchedDocs(ctx, *in, win)
+// defaultIndexWait is Config.IndexWait when it is 0.
+const defaultIndexWait = 30 * time.Second
+
+// FileIndex ranks the passages of attached files by meaning too; *rag.Index implements it.
+type FileIndex interface {
+	Pending(ctx context.Context, docs []rag.Doc) bool
+	Wait(ctx context.Context, docs []rag.Doc)
+	Rank(ctx context.Context, docs []rag.Doc, query string) []rag.Passage
+}
+
+var _ FileIndex = (*rag.Index)(nil)
+
+// searchFiles ranks the passages of the files in searches into in.Passages, and returns those files' ids and the
+// lease the caller holds from then on: a new one when it waited for the index. left is how long the step may still
+// wait for it. An error ends the run; the lease is then the one given, which may already be released.
+func (e *Engine) searchFiles(w *worker, lease sched.Lease, st State, in *budget.Input, win budget.Window,
+	left *time.Duration) ([]string, sched.Lease, error) {
+	docs, err := e.searchedDocs(w.ctx, *in, win)
 	if err != nil {
-		return nil, err
+		return nil, lease, err
 	}
-	in.Passages = rag.Rank(docs, fileQuery(*in))
+	if len(docs) == 0 || e.c.Index == nil {
+		in.Passages = rag.Rank(docs, fileQuery(*in))
+	} else {
+		if e.c.Index.Pending(w.ctx, docs) && *left > 0 {
+			held, err := e.waitForIndex(w, lease, st, docs, left)
+			if err != nil {
+				return nil, lease, err
+			}
+			lease = held
+		}
+		in.Passages = e.c.Index.Rank(w.ctx, docs, fileQuery(*in))
+		if err := w.ctx.Err(); err != nil { // stopped while the question was embedded
+			return nil, lease, err
+		}
+	}
 	var ids []string
 	for _, d := range docs {
 		ids = append(ids, d.ID)
 	}
-	return ids, nil
+	return ids, lease, nil
+}
+
+// waitForIndex waits for the index of docs, for at most left, which it lowers by the time taken. As in webSearch, the
+// lease is released meanwhile so another chat can use the model, and the one returned is new. On an error no lease is
+// held.
+func (e *Engine) waitForIndex(w *worker, lease sched.Lease, st State, docs []rag.Doc, left *time.Duration) (sched.Lease, error) {
+	lease.Release()
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(w.ctx, *left)
+	e.c.Index.Wait(ctx, docs)
+	cancel()
+	waited := time.Since(started)
+	*left -= waited
+	if err := w.ctx.Err(); err != nil {
+		return nil, err
+	}
+	e.log.Info("run waited for the file index", "run", st.ID, "chat", st.ChatID, "ms", waited.Milliseconds())
+	return e.c.Sched.Acquire(w.ctx, sched.Request{RunID: st.ID, Model: st.Model, Class: sched.Interactive, Why: waitWhy})
 }
 
 // searchedDocs is the text of the files a question to in searches: every text file of the chat's sent messages

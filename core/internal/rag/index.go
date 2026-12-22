@@ -1,16 +1,20 @@
 package rag
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/passages"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
@@ -22,6 +26,13 @@ const (
 	batchSize = 16
 	// defaultMaxBytes is IndexConfig.MaxBytes when it is 0.
 	defaultMaxBytes = 64 << 20
+
+	// rrfK flattens the reciprocal rank 1/(rrfK+place), so being in both rankings counts more than leading one.
+	rrfK = 60
+	// minCosine is how close to the query a passage has to be to match without its words.
+	minCosine = 0.45
+	// queryTimeout bounds the query's Embed call, loading the model included.
+	queryTimeout = 15 * time.Second
 )
 
 // errModelChanged ends a file whose embedding model stopped serving: the provider embeds with whichever model serves,
@@ -61,6 +72,10 @@ type Index struct {
 	current *job
 	files   map[string]*vectors // by doc id
 	uses    int64               // counts uses of files, to order them by the last one
+	// held are the files a Pending asked for, by doc id, with its ctx: they stay in memory until their Rank, or until
+	// that ctx ends and no Rank comes.
+	held    map[string]context.Context
+	waiters map[*waiter]struct{}
 }
 
 // job is one file being indexed. Only the worker touches it, except removed, which Index.mu guards.
@@ -71,6 +86,13 @@ type job struct {
 	removed     bool
 	model       string
 	done, total int
+	released    []*waiter // had only this file left; the worker wakes them after the file's last event
+}
+
+// waiter is one Wait: the files it still waits for, and done, closed when there are none left.
+type waiter struct {
+	left map[string]bool
+	done chan struct{}
 }
 
 // vectors is what memory holds of one file.
@@ -90,7 +112,8 @@ func NewIndex(c IndexConfig) *Index {
 	if c.MaxBytes == 0 {
 		c.MaxBytes = defaultMaxBytes
 	}
-	x := &Index{c: c, wake: make(chan struct{}, 1), done: make(chan struct{}), files: map[string]*vectors{}}
+	x := &Index{c: c, wake: make(chan struct{}, 1), done: make(chan struct{}), files: map[string]*vectors{},
+		held: map[string]context.Context{}, waiters: map[*waiter]struct{}{}}
 	x.ctx, x.cancel = context.WithCancel(context.Background())
 	go x.work()
 	return x
@@ -104,13 +127,29 @@ func (x *Index) Ensure(doc Doc) {
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.closed || x.current != nil && x.current.doc.ID == doc.ID && !x.current.removed {
+	if x.closed || x.indexing(doc.ID) || x.complete(doc.ID, model) {
 		return
 	}
-	if f := x.files[doc.ID]; f != nil && f.model == model && f.missing == 0 {
-		x.use(f)
-		return
+	x.enqueue(doc)
+}
+
+// indexing reports whether the worker is on the file. x.mu is held.
+func (x *Index) indexing(id string) bool {
+	return x.current != nil && x.current.doc.ID == id && !x.current.removed
+}
+
+// complete reports whether memory has all of model's vectors of the file, which counts as a use. x.mu is held.
+func (x *Index) complete(id, model string) bool {
+	f := x.files[id]
+	if f == nil || f.model != model || f.missing > 0 {
+		return false
 	}
+	x.use(f)
+	return true
+}
+
+// enqueue queues doc once. x.mu is held.
+func (x *Index) enqueue(doc Doc) {
 	if slices.ContainsFunc(x.queue, func(d Doc) bool { return d.ID == doc.ID }) {
 		return
 	}
@@ -121,6 +160,121 @@ func (x *Index) Ensure(doc Doc) {
 	}
 }
 
+// Pending queues what is missing and reports whether any of docs is still to be indexed. Vectors complete in the store
+// are read into memory here.
+func (x *Index) Pending(ctx context.Context, docs []Doc) bool {
+	model := x.c.Model()
+	if model == "" {
+		return false
+	}
+	x.mu.Lock()
+	if x.closed {
+		x.mu.Unlock()
+		return false
+	}
+	for _, d := range docs { // all of them first, so reading one in can't push out another
+		x.held[d.ID] = ctx
+	}
+	x.mu.Unlock()
+
+	pending := false
+	for _, d := range docs {
+		p, err := x.pending(ctx, d, model)
+		if err != nil && ctx.Err() == nil {
+			x.c.Logger.Error("read file vectors", "id", d.ID, "err", err)
+		}
+		pending = pending || p
+	}
+	return pending
+}
+
+// pending is Pending for one file.
+func (x *Index) pending(ctx context.Context, doc Doc, model string) (bool, error) {
+	x.mu.Lock()
+	indexing, complete := x.indexing(doc.ID), x.complete(doc.ID, model)
+	x.mu.Unlock()
+	if indexing || complete {
+		return indexing, nil
+	}
+	total := len(split(0, doc))
+	rows, err := x.stored(ctx, doc.ID, model, total)
+	if err != nil {
+		return false, err
+	}
+
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	switch { // the worker may have got to the file during the read
+	case x.closed, x.complete(doc.ID, model):
+		return false, nil
+	case x.indexing(doc.ID):
+		return true, nil
+	case len(rows) < total:
+		x.enqueue(doc)
+		return true, nil
+	}
+	f := newVectors(model, total)
+	f.put(rows)
+	x.files[doc.ID] = f
+	x.use(f)
+	x.evict()
+	return false, nil
+}
+
+// Wait returns when none of docs is queued or being indexed any more, finished or failed, or when ctx ends.
+func (x *Index) Wait(ctx context.Context, docs []Doc) {
+	w := &waiter{left: map[string]bool{}, done: make(chan struct{})}
+	x.mu.Lock()
+	var first, rest []Doc
+	for _, d := range x.queue {
+		if slices.ContainsFunc(docs, func(o Doc) bool { return o.ID == d.ID }) {
+			w.left[d.ID] = true
+			first = append(first, d)
+		} else {
+			rest = append(rest, d)
+		}
+	}
+	x.queue = append(first, rest...)
+	for _, d := range docs {
+		if x.indexing(d.ID) {
+			w.left[d.ID] = true
+		}
+	}
+	if len(w.left) == 0 {
+		x.mu.Unlock()
+		return
+	}
+	x.waiters[w] = struct{}{}
+	x.mu.Unlock()
+
+	select {
+	case <-w.done:
+	case <-ctx.Done():
+		x.mu.Lock()
+		delete(x.waiters, w)
+		x.mu.Unlock()
+	}
+}
+
+// over takes the file off every waiter and returns those with nothing left, for the caller to wake. x.mu is held.
+func (x *Index) over(id string) []*waiter {
+	var released []*waiter
+	for w := range x.waiters {
+		delete(w.left, id)
+		if len(w.left) == 0 {
+			delete(x.waiters, w)
+			released = append(released, w)
+		}
+	}
+	return released
+}
+
+func wakeAll(ws []*waiter) {
+	for _, w := range ws {
+		close(w.done)
+	}
+}
+
 // Remove forgets the files and stops their indexing.
 func (x *Index) Remove(ids []string) {
 	x.mu.Lock()
@@ -128,6 +282,8 @@ func (x *Index) Remove(ids []string) {
 	x.queue = slices.DeleteFunc(x.queue, func(d Doc) bool { return slices.Contains(ids, d.ID) })
 	for _, id := range ids {
 		delete(x.files, id)
+		delete(x.held, id)
+		wakeAll(x.over(id))
 	}
 	if x.current != nil && slices.Contains(ids, x.current.doc.ID) {
 		x.current.removed = true
@@ -140,11 +296,120 @@ func (x *Index) Copy(ctx context.Context, ids map[string]string) error {
 	return x.c.Store.CopyRagVectors(ctx, ids)
 }
 
+// Rank is rag.Rank with the vectors that are ready joined in. Without any, or when the query can't be embedded, it
+// is rag.Rank.
+func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
+	model := x.c.Model()
+	ready := x.ready(docs, model)
+	terms := passages.Terms(query)
+	if len(terms) == 0 || ready == nil {
+		return Rank(docs, query)
+	}
+	asked, err := x.embedQuery(ctx, model, query)
+	if err != nil {
+		if ctx.Err() == nil {
+			x.c.Logger.Warn("query not embedded, files are searched by keywords only", "err", err)
+		}
+		return Rank(docs, query)
+	}
+
+	all, keywords := byKeywords(docs, terms)
+	cosines := make([]float64, len(all))
+	var withWords, withVector []int
+	for i, p := range all {
+		if keywords[i] > 0 {
+			withWords = append(withWords, i)
+		}
+		vector := ready[p.Doc][p.Ord]
+		if len(vector) == 0 || len(vector) != len(asked) {
+			continue
+		}
+		withVector = append(withVector, i)
+		cosine := dot(asked, vector)
+		cosines[i] = float64(cosine)
+		if cosine >= minCosine {
+			all[i].Match = true
+		}
+	}
+	joined := make([]float64, len(all))
+	addPlaces(joined, withWords, keywords)
+	addPlaces(joined, withVector, cosines)
+	return bestFirst(all, joined)
+}
+
+// ready is, for each of docs, model's vectors in memory by Ord; nil when there is none at all. It ends the docs' hold
+// on memory.
+func (x *Index) ready(docs []Doc, model string) []map[int][]float32 {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	out, found := make([]map[int][]float32, len(docs)), false
+	for i, d := range docs {
+		delete(x.held, d.ID)
+		f := x.files[d.ID]
+		if f == nil || f.model != model {
+			continue
+		}
+		x.use(f)
+		out[i] = map[int][]float32{}
+		for ord, v := range f.byOrd {
+			if len(v) > 0 {
+				out[i][ord], found = v, true
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	return out
+}
+
+// embedQuery is the vector of query, of length 1.
+func (x *Index) embedQuery(ctx context.Context, model, query string) ([]float32, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	text := query
+	if strings.Contains(strings.ToLower(model), "qwen3-embedding") {
+		text = "Instruct: Given a question, retrieve the passages of a document that answer it\nQuery: " + query
+	}
+	out, err := x.c.Embed.Embed(ctx, model, []string{text})
+	if err != nil {
+		return nil, err
+	}
+	if x.c.Model() != model {
+		return nil, errModelChanged
+	}
+	if len(out) != 1 {
+		return nil, fmt.Errorf("%d vectors for the query", len(out))
+	}
+	return unit(out[0]), nil
+}
+
+// addPlaces ranks the passages in by scores, highest first, and adds each one's reciprocal rank to joined.
+func addPlaces(joined []float64, in []int, scores []float64) {
+	slices.SortStableFunc(in, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
+	for i, at := range in {
+		joined[at] += 1 / float64(rrfK+i+1)
+	}
+}
+
+// dot is the cosine of two vectors of length 1, in the precision they are kept in.
+func dot(a, b []float32) float32 {
+	var sum float64
+	for i := range a {
+		sum += float64(a[i]) * float64(b[i])
+	}
+	return float32(sum)
+}
+
 // Close stops the indexing and waits for the worker. What is stored stays, and a later Index goes on from it.
 func (x *Index) Close() {
 	x.mu.Lock()
 	x.closed = true
 	x.queue = nil
+	for w := range x.waiters {
+		close(w.done)
+	}
+	clear(x.waiters)
 	x.mu.Unlock()
 	x.cancel()
 	<-x.done
@@ -163,6 +428,7 @@ func (x *Index) work() {
 			}
 		}
 		x.end(j, x.index(j))
+		wakeAll(j.released)
 		j.cancel()
 	}
 }
@@ -189,12 +455,11 @@ func (x *Index) index(j *job) error {
 	}
 	ps := split(0, j.doc)
 	j.total = len(ps)
-	stored, err := x.c.Store.RagVectors(j.ctx, j.doc.ID, j.model, splitVersion)
+	stored, err := x.stored(j.ctx, j.doc.ID, j.model, len(ps))
 	if err != nil {
 		return err
 	}
 	held := make([]bool, len(ps))
-	stored = slices.DeleteFunc(stored, func(r store.RagVector) bool { return r.Ord < 0 || r.Ord >= len(ps) })
 	for _, r := range stored {
 		held[r.Ord] = true
 	}
@@ -232,6 +497,12 @@ func (x *Index) index(j *job) error {
 	}
 	x.c.Logger.Info("file indexed", "id", j.doc.ID, "passages", j.total, "ms", time.Since(started).Milliseconds())
 	return nil
+}
+
+// stored is the store's vectors of a file cut into total passages.
+func (x *Index) stored(ctx context.Context, id, model string, total int) ([]store.RagVector, error) {
+	rows, err := x.c.Store.RagVectors(ctx, id, model, splitVersion)
+	return slices.DeleteFunc(rows, func(r store.RagVector) bool { return r.Ord < 0 || r.Ord >= total }), err
 }
 
 // embed is one vector per text. Texts the server refuses are sent again one by one, and one refused alone gets an
@@ -276,21 +547,31 @@ func (x *Index) keep(j *job, rows []store.RagVector) bool {
 	}
 	f := x.files[j.doc.ID]
 	if f == nil || j.done == 0 { // j.done == 0: what is there is from an earlier try, or another model
-		f = &vectors{model: j.model, byOrd: make([][]float32, j.total), missing: j.total}
+		f = newVectors(j.model, j.total)
 		x.files[j.doc.ID] = f
 	}
+	f.put(rows)
+	j.done += len(rows)
+	x.use(f)
+	x.evict()
+	if f.missing == 0 {
+		x.current = nil // before the last event, so whoever reacts to it finds the file finished
+		j.released = x.over(j.doc.ID)
+	}
+	return true
+}
+
+func newVectors(model string, total int) *vectors {
+	return &vectors{model: model, byOrd: make([][]float32, total), missing: total}
+}
+
+// put adds rows that f does not have yet.
+func (f *vectors) put(rows []store.RagVector) {
 	for _, r := range rows {
 		f.byOrd[r.Ord] = r.Vector
 		f.bytes += int64(4 * len(r.Vector))
 	}
 	f.missing -= len(rows)
-	j.done += len(rows)
-	x.use(f)
-	x.evict(f)
-	if f.missing == 0 {
-		x.current = nil // before the last event, so whoever reacts to it finds the file finished
-	}
-	return true
 }
 
 // use marks f as the file used last. x.mu is held.
@@ -299,8 +580,10 @@ func (x *Index) use(f *vectors) {
 	f.used = x.uses
 }
 
-// evict drops whole files, the least recently used first, until the rest fits; added stays. x.mu is held.
-func (x *Index) evict(added *vectors) {
+// evict drops whole files, the least recently used first, until the rest fits; the one being indexed and those held for
+// a Rank stay. x.mu is held.
+func (x *Index) evict() {
+	maps.DeleteFunc(x.held, func(_ string, ctx context.Context) bool { return ctx.Err() != nil })
 	var total int64
 	for _, f := range x.files {
 		total += f.bytes
@@ -308,7 +591,7 @@ func (x *Index) evict(added *vectors) {
 	for total > x.c.MaxBytes {
 		oldest := ""
 		for id, f := range x.files {
-			if f != added && (oldest == "" || f.used < x.files[oldest].used) {
+			if x.held[id] == nil && !x.indexing(id) && (oldest == "" || f.used < x.files[oldest].used) {
 				oldest = id
 			}
 		}
@@ -323,6 +606,9 @@ func (x *Index) evict(added *vectors) {
 // end finishes j. An error is logged and published, unless the file is gone or the index is closing.
 func (x *Index) end(j *job, err error) {
 	x.mu.Lock()
+	if x.indexing(j.doc.ID) { // not finished in keep, nor removed
+		j.released = x.over(j.doc.ID)
+	}
 	x.current = nil // before the event, so an Ensure that reacts to it queues the file again
 	quiet := x.closed || j.removed
 	if errors.Is(err, store.ErrNotFound) && !j.removed {

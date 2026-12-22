@@ -119,11 +119,20 @@ func (f *indexFixture) doc(t *testing.T, id string, n int) Doc {
 	t.Helper()
 	lines := make([]string, n)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("%s passage %d.", id, i) + strings.Repeat(" lorem ipsum", 75)
+		lines[i] = fmt.Sprintf("%s passage %d.", id, i)
+	}
+	return f.docOf(t, id, lines...)
+}
+
+// docOf is a file with one passage per line, each starting with its line, with its attachment row.
+func (f *indexFixture) docOf(t *testing.T, id string, lines ...string) Doc {
+	t.Helper()
+	for i := range lines {
+		lines[i] += strings.Repeat(" lorem ipsum", 75)
 	}
 	d := Doc{ID: id, Name: id + ".txt", Text: strings.Join(lines, "\n")}
-	if got := len(split(0, d)); got != n {
-		t.Fatalf("%s has %d passages, want %d", id, got, n)
+	if got := len(split(0, d)); got != len(lines) {
+		t.Fatalf("%s has %d passages, want %d", id, got, len(lines))
 	}
 	if err := f.store.InsertAttachment(ctx, store.AttachmentRow{ID: id, Kind: "text", Name: d.Name, Mime: "text/plain",
 		CreatedAt: 1}); err != nil {
@@ -426,6 +435,154 @@ func TestIndexCopy(t *testing.T) {
 	if n := len(f.rows(t, "copy", "m1")); n != 2 {
 		t.Fatalf("the copy has %d rows, want 2", n)
 	}
+}
+
+// waiting calls Wait for docs in the background and returns once it waits; the channel closes when Wait returns.
+func waiting(t *testing.T, x *Index, ctx context.Context, docs ...Doc) <-chan struct{} {
+	t.Helper()
+	returned := make(chan struct{})
+	go func() {
+		x.Wait(ctx, docs)
+		close(returned)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		x.mu.Lock()
+		n := len(x.waiters)
+		x.mu.Unlock()
+		if n == 1 {
+			return returned
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Wait did not start waiting within 10 s")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func stillWaiting(t *testing.T, returned <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-returned:
+		t.Fatal("Wait returned too early")
+	default:
+	}
+}
+
+func TestIndexPending(t *testing.T) {
+	t.Run("files complete in the store are read into memory, over the limit too", func(t *testing.T) {
+		f := newIndexFixture(t)
+		docs := []Doc{f.doc(t, "a", 2), f.doc(t, "b", 2)}
+		first := f.start(t, 0)
+		for _, d := range docs {
+			f.indexed(t, first, d)
+		}
+		first.Close()
+
+		f.embed = &fakeEmbedder{}
+		x := f.start(t, 16) // two vectors of two numbers: one of the files
+		if x.Pending(ctx, docs) {
+			t.Fatal("pending, want the vectors of the store")
+		}
+		if n := f.callCount(); n != 0 {
+			t.Fatalf("%d Embed calls, want none", n)
+		}
+		// No passage has the word, and the fake gives every text the same vector.
+		if got, want := ranked(x.Rank(ctx, docs, "boiler")), "a0* a1* b0* b1*"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a file that is not indexed is waited for until its last event", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		a := f.doc(t, "a", 2)
+		started, release, _ := f.blockCall(1)
+		if !x.Pending(ctx, []Doc{a}) {
+			t.Fatal("not pending")
+		}
+		receive(t, started, "call")
+		returned := waiting(t, x, ctx, a)
+		stillWaiting(t, returned)
+		close(release)
+		receive(t, returned, "return of Wait")
+		if n := len(f.events); n != 2 {
+			t.Fatalf("%d events when Wait returned, want 2", n)
+		}
+		f.want(t, "a 0/2", "a 2/2")
+		if x.Pending(ctx, []Doc{a}) {
+			t.Fatal("still pending")
+		}
+	})
+
+	t.Run("a file that failed is over, and pending again", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		a := f.doc(t, "a", 2)
+		started, release := make(chan struct{}, 1), make(chan struct{})
+		f.embed.answer = func(_ context.Context, call int, texts []string) ([][]float32, error) {
+			if call > 1 {
+				return threeFour(texts), nil
+			}
+			started <- struct{}{}
+			<-release
+			return nil, errors.New("server gone")
+		}
+		if !x.Pending(ctx, []Doc{a}) {
+			t.Fatal("not pending")
+		}
+		receive(t, started, "call")
+		returned := waiting(t, x, ctx, a)
+		stillWaiting(t, returned)
+		close(release)
+		receive(t, returned, "return of Wait")
+		f.want(t, "a 0/2", "a 0/2 failed")
+		if !x.Pending(ctx, []Doc{a}) {
+			t.Fatal("not pending after the failure")
+		}
+		f.want(t, "a 0/2", "a 2/2")
+	})
+}
+
+func TestIndexWaitEnds(t *testing.T) {
+	for name, end := range map[string]func(x *Index, cancel context.CancelFunc){
+		"with its ctx": func(_ *Index, cancel context.CancelFunc) { cancel() },
+		"after Remove": func(x *Index, _ context.CancelFunc) { x.Remove([]string{"a"}) },
+		"after Close":  func(x *Index, _ context.CancelFunc) { x.Close() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIndexFixture(t)
+			x := f.start(t, 0)
+			a := f.doc(t, "a", 2)
+			started, _, _ := f.blockCall(1)
+			if !x.Pending(ctx, []Doc{a}) {
+				t.Fatal("not pending")
+			}
+			receive(t, started, "call")
+			waitCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			returned := waiting(t, x, waitCtx, a)
+			stillWaiting(t, returned)
+			end(x, cancel)
+			receive(t, returned, "return of Wait")
+		})
+	}
+}
+
+func TestIndexWaitMovesItsFileToTheFront(t *testing.T) {
+	f := newIndexFixture(t)
+	x := f.start(t, 0)
+	a, b, c := f.doc(t, "a", 1), f.doc(t, "b", 1), f.doc(t, "c", 1)
+	started, release, _ := f.blockCall(1)
+	x.Ensure(a)
+	receive(t, started, "call")
+	if !x.Pending(ctx, []Doc{b, c}) {
+		t.Fatal("not pending")
+	}
+	returned := waiting(t, x, ctx, c)
+	close(release)
+	f.want(t, "a 0/1", "a 1/1", "c 0/1", "c 1/1", "b 0/1", "b 1/1")
+	receive(t, returned, "return of Wait")
 }
 
 func TestIndexClose(t *testing.T) {

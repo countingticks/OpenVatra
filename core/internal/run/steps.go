@@ -154,7 +154,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		return st, out
 	}
 	lease, model, contextSize, in, win := prep.lease, prep.model, prep.contextSize, prep.in, prep.win
-	// The search may swap the lease for a new one: release whichever the run holds at return.
+	// The web search and the wait for the file index swap the lease for a new one: release whichever the run holds at return.
 	defer func() { lease.Release() }()
 	var err error
 
@@ -176,8 +176,12 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	}
 
 	// After the web search, whose block leaves less room for whole files.
-	searchedFiles, err := e.searchFiles(w.ctx, &in, win)
-	if err != nil {
+	indexWait := e.c.IndexWait // what is left of it for this step
+	if indexWait == 0 {
+		indexWait = defaultIndexWait
+	}
+	var searchedFiles []string
+	if searchedFiles, lease, err = e.searchFiles(w, lease, st, &in, win, &indexWait); err != nil {
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
 	}
 
@@ -210,7 +214,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 				return st, stepOutcome{end: true, err: errContextExceeded}
 			}
 			// A file may have left the prompt with the messages summarised.
-			if searchedFiles, err = e.searchFiles(w.ctx, &in, win); err != nil {
+			if searchedFiles, lease, err = e.searchFiles(w, lease, st, &in, win, &indexWait); err != nil {
 				return st, stepOutcome{end: true, err: w.ctxErr(err)}
 			}
 			compacted = true
