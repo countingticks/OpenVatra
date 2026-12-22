@@ -7,12 +7,25 @@ import (
 
 func TestEstimateTokens(t *testing.T) {
 	t.Run("EstimateTokens rounds up", func(t *testing.T) {
-		for in, want := range map[string]int{"": 0, "abcdefg": 2, "abcdefgh": 3, strings.Repeat("x", 35): 10, "ăîș": 1} {
+		for in, want := range map[string]int{
+			"": 0, "abcdefg": 2, "abcdefgh": 3, strings.Repeat("x", 35): 10, "ăîș": 1,
+			"1234567": 7, "a1": 2, "日本語": 2, "你好吗啊": 3, "한국어": 2, "１２３": 2, "、。": 2, "привет!": 2,
+			strings.Repeat("x", 21): 6, strings.Repeat("x", 2100): 600,
+		} {
 			if got := EstimateTokens(in); got != want {
 				t.Errorf("EstimateTokens(%q) = %d, want %d", in, got, want)
 			}
 		}
 	})
+}
+
+func TestHeadAndTailRunes(t *testing.T) {
+	text := []rune("aaaaaaa777")
+	for _, c := range []struct{ tokens, head, tail int }{{3, 8, 3}, {2, 7, 2}, {0, 0, 0}, {100, 10, 10}} {
+		if head, tail := headRunes(text, c.tokens), tailRunes(text, c.tokens); head != c.head || tail != c.tail {
+			t.Errorf("%d tokens: head %d, tail %d; want %d, %d", c.tokens, head, tail, c.head, c.tail)
+		}
+	}
 }
 
 func TestFileBlockFenceIsLongerThanAnyInside(t *testing.T) {

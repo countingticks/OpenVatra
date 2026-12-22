@@ -16,7 +16,15 @@ type WebSource struct {
 const (
 	searchHeader = "Web results for this message (the app lists them under your answer; don't cite them inline or list them):"
 	pageCutMark  = " …"
+	// charsPerToken is what web pages are cut by (see charTokens).
+	charsPerToken = 3.5
 )
+
+// charTokens estimates a text by its length alone. The search block is sized with it, not with EstimateTokens: a
+// page's share is cut as a number of characters, and counting digits there would lose the facts the page holds.
+func charTokens(s string) int {
+	return int(float64(utf8.RuneCountInString(s))/charsPerToken + 0.999999)
+}
 
 // SearchBlock writes the web results for the input being answered within maxTokens (estimated); "" for none.
 // The header and every source's line and snippet come first, dropping sources from the end when even those don't
@@ -25,7 +33,7 @@ func SearchBlock(sources []WebSource, maxTokens int) string {
 	for n := len(sources); n > 0; n-- {
 		kept := sources[:n]
 		base := writeSearchBlock(kept, nil)
-		if EstimateTokens(base) > maxTokens {
+		if charTokens(base) > maxTokens {
 			continue
 		}
 		withText := 0
@@ -37,7 +45,7 @@ func SearchBlock(sources []WebSource, maxTokens int) string {
 		if withText == 0 {
 			return base
 		}
-		limit := int(float64((maxTokens-EstimateTokens(base))/withText) * charsPerToken)
+		limit := int(float64((maxTokens-charTokens(base))/withText) * charsPerToken)
 		bodies := make([]string, n)
 		for i, s := range kept {
 			bodies[i] = s.Snippet

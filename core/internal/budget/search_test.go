@@ -28,10 +28,10 @@ func TestSearchBlock(t *testing.T) {
 		big[0].Text, big[1].Text = long, long
 		base := SearchBlock([]WebSource{{N: 1, Title: "A", URL: "https://a.example/", Snippet: "snippet a"},
 			{N: 2, Title: "B", URL: "https://b.example/", Snippet: "snippet b"}, sources[2]}, 1000)
-		room := EstimateTokens(base) + 20 // 10 tokens, 35 runes, per page
+		room := charTokens(base) + 20 // 10 tokens, 35 runes, per page
 		got := SearchBlock(big, room)
-		if EstimateTokens(got) > room {
-			t.Errorf("block costs %d, over %d", EstimateTokens(got), room)
+		if charTokens(got) > room {
+			t.Errorf("block costs %d, over %d", charTokens(got), room)
 		}
 		bodies := strings.Split(got, "\n\n")
 		if len(bodies) != 3 {

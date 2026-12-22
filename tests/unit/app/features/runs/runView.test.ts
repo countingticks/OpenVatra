@@ -467,6 +467,9 @@ describe('event routing', () => {
 
   it('estimates tokens as core does', () => {
     expect(estimateTokens('abcdefg')).toBe(2)
+    expect(estimateTokens('1234567')).toBe(7)
+    expect(estimateTokens('日本語')).toBe(2)
+    expect(estimateTokens('a1')).toBe(2)
   })
 })
 
