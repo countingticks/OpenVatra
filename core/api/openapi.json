@@ -2185,6 +2185,10 @@
           "reasoningMs": {
             "type": "integer"
           },
+          "recallTokens": {
+            "description": "estimated tokens of the earlier messages recalled into this answer's prompt",
+            "type": "integer"
+          },
           "searchTokens": {
             "description": "estimated tokens of the web results in this answer's prompt",
             "type": "integer"

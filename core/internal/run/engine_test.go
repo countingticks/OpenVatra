@@ -1347,6 +1347,35 @@ func TestContextUse(t *testing.T) {
 		}
 	})
 
+	t.Run("an answer's web results and recalled messages are not counted in the next prompt's known size", func(t *testing.T) {
+		f := newFixture(t)
+		chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
+		stats := event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true}
+		for _, e := range []struct {
+			stream string
+			ps     []event.Payload
+		}{
+			{"chat:" + chatID, []event.Payload{event.ChatCreated{Model: "m1", Profile: "chat"}}},
+			{"run:" + runID, []event.Payload{
+				event.RunQueued{ChatID: chatID, Profile: "chat", Model: "m1", Origin: "user", RequestID: req},
+				event.InputReceived{ChatID: chatID, Text: "hi", RequestID: req},
+				event.RunStarted{ChatID: chatID},
+				event.MessageCompleted{ChatID: chatID, Parts: []event.MessagePart{{Kind: "text", Text: "Hello there"}}, Model: "m1", Stats: stats},
+				event.RunFinished{ChatID: chatID, State: "done"}}},
+		} {
+			if _, err := f.store.Log().Append(bg, e.stream, e.ps...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		use, err := f.eng.ContextUse(bg, chatID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := 3500 + budget.EstimateTokens("Hello there") + perMessageTokens; use.Used != want {
+			t.Fatalf("used %d, want %d", use.Used, want)
+		}
+	})
+
 	t.Run("a model no longer installed gives size 0", func(t *testing.T) {
 		f := newFixture(t, answer("a"))
 		ref, _ := f.say("", "hi")
@@ -4182,6 +4211,129 @@ func TestSendWithAttachments(t *testing.T) {
 		reqs := f.titleRequests()
 		if len(reqs) != 1 || reqs[0].Messages[1].Parts[0].Text != "a.txt" {
 			t.Fatalf("title requests = %+v, want one asking about a.txt", reqs)
+		}
+	})
+}
+
+func TestRecall(t *testing.T) {
+	const (
+		fact     = "The boiler serial number is KX4471, bought in Turda."
+		question = "What was the boiler serial number?"
+		block    = "Earlier in this conversation (use it only if it helps):\n\nUser: " + fact
+	)
+	// summarised is a chat whose first turn, the fact, a compaction has replaced; the model then answers with more.
+	summarised := func(t *testing.T, attachment string, more ...providertest.Turn) (*fixture, string) {
+		turns := append([]providertest.Turn{answer("a1"), answer("a2"), answer("a3"), answer("a4"), answer("SUMMARY")}, more...)
+		f := newFixture(t)
+		var files []string
+		if attachment != "" {
+			f.useFiles(map[string]string{"f1": attachment}, turns...)
+			files = []string{"f1"}
+		} else {
+			f.newEngine(turns...)
+		}
+		first := f.start(Spec{Model: "m1", Text: fact, Attachments: files, RequestID: "req-first"})
+		f.finished(first.RunID)
+		for _, q := range []string{"q2", "q3", "q4"} {
+			f.say(first.ChatID, q)
+		}
+		ref, err := f.eng.Compact(bg, first.ChatID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fin := f.finished(ref.RunID); fin.State != "done" || len(f.storedOf("compaction.completed")) != 1 {
+			t.Fatalf("finished %+v", fin)
+		}
+		return f, first.ChatID
+	}
+
+	t.Run("a question about a summarised detail is sent with the message that holds it", func(t *testing.T) {
+		f, chatID := summarised(t, "", answer("ok"), answer("you're welcome"))
+		f.say(chatID, question)
+		if got, want := f.lastSent(5), "user:"+question+"\n\n"+block; got != want {
+			t.Fatalf("sent %q, want %q", got, want)
+		}
+		if got, want := f.storedAnswers()[4].Stats.RecallTokens, budget.EstimateTokens(block); got != want {
+			t.Fatalf("recallTokens %d, want %d", got, want)
+		}
+		f.checkContext(chatID)
+
+		f.say(chatID, "thanks a lot")
+		got := f.prompt(6)
+		if got[len(got)-1] != "user:thanks a lot" || got[len(got)-3] != "user:"+question {
+			t.Fatalf("sent %q", got)
+		}
+		if n := f.storedAnswers()[5].Stats.RecallTokens; n != 0 {
+			t.Fatalf("recallTokens %d, want 0", n)
+		}
+	})
+
+	t.Run("an attachment's text is not recalled", func(t *testing.T) {
+		f, chatID := summarised(t, "boiler serial number filesecret", answer("ok"))
+		f.say(chatID, question)
+		if got, want := f.lastSent(5), "user:"+question+"\n\n"+block; got != want {
+			t.Fatalf("sent %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a stopped answer keeps its recalled tokens", func(t *testing.T) {
+		f, chatID := summarised(t, "", providertest.Turn{Text: []string{"par", "tial"}, Hang: true})
+		ref := f.start(Spec{ChatID: chatID, Text: question, RequestID: "req-ask"})
+		f.waitFor("message.delta", ref.RunID)
+		f.waitFor("message.delta", ref.RunID)
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		answers := f.storedAnswers()
+		if last := answers[len(answers)-1]; !last.Partial || last.Stats.RecallTokens <= 0 {
+			t.Fatalf("answer %+v", last)
+		}
+	})
+
+	t.Run("compacting a chat with an unanswered question leaves recall out of tokensBefore", func(t *testing.T) {
+		f, chatID := summarised(t, "", answer("a5"), providertest.Turn{Hang: true}, answer("SUMMARY TWO"))
+		f.say(chatID, "q5")
+		ref := f.start(Spec{ChatID: chatID, Text: question, RequestID: "req-ask"})
+		waitUntil(t, func() bool { return len(f.model.Requests()) == 7 })
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		used := f.contextOf(chatID).Used // the question is unanswered, so this counts its recalled block
+		compact, err := f.eng.Compact(bg, chatID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.finished(compact.RunID)
+		done := f.storedOf("compaction.completed")
+		if got, want := decodeAs[event.CompactionCompleted](t, done[len(done)-1]).TokensBefore,
+			used-budget.EstimateTokens(block); got != want {
+			t.Fatalf("tokensBefore %d, want %d", got, want)
+		}
+	})
+
+	t.Run("an answer after a compaction in its own send recalls what was just summarised", func(t *testing.T) {
+		const serial = "The boiler serial number is KX4471."
+		f := newFixture(t, answer(long("a1", 700)), answer("a2"), answer(long("a3", 700)), answer("SUMMARY"), answer("a4"))
+		f.size = 2048
+		first, _ := f.say("", serial)
+		f.say(first.ChatID, long("q2", 700))
+		f.say(first.ChatID, long("q3", 700))
+		input := question + " " + strings.Repeat("v", 1165)
+		if _, fin := f.say(first.ChatID, input); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		done := f.storedOf("compaction.completed")
+		if len(done) != 1 || len(f.compactions()) != 1 || len(f.model.Requests()) != 5 {
+			t.Fatalf("%d compactions, %d requests", len(done), len(f.model.Requests()))
+		}
+		want := "user:" + input + "\n\nEarlier in this conversation (use it only if it helps):\n\nUser: " + serial
+		if got := f.lastSent(4); got != want {
+			t.Fatalf("sent %q", got)
+		}
+		stats := f.storedAnswers()[3].Stats
+		if after := decodeAs[event.CompactionCompleted](t, done[0]).TokensAfter; stats.RecallTokens == 0 ||
+			after != stats.PromptTokens-stats.RecallTokens {
+			t.Fatalf("tokensAfter %d, stats %+v", after, stats)
 		}
 	})
 }
