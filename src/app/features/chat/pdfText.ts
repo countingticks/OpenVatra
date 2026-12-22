@@ -29,7 +29,8 @@ async function read(data: ArrayBuffer): Promise<PdfText> {
         if (!('str' in item)) continue
         text += item.str + (item.hasEOL ? '\n' : '')
       }
-      pages.push(text.trim())
+      // Some PDFs map their space glyph to U+FFFF, which is no character at all.
+      pages.push(text.replaceAll('\uffff', ' ').trim())
     }
     const chars = pages.reduce((sum, page) => sum + page.replace(/\s/g, '').length, 0)
     if (count === 0 || chars / count < MIN_CHARS_PER_PAGE) return { ok: false, error: SCANNED }
