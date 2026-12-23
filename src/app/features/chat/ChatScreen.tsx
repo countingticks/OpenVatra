@@ -395,7 +395,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       }}
     >
       {find !== null && view !== null && (
-        <div className="absolute top-11 right-7 z-10">
+        <div data-glide="" className="absolute top-11 right-7 z-10">
           <FindBar
             ref={findBar}
             entries={view.entries}
@@ -443,6 +443,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                     variant="outline"
                     size="icon"
                     aria-label="Scroll to latest"
+                    data-glide=""
                     onClick={jumpToLatest}
                     className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-160 fade-in slide-in-from-bottom-1"
                   >
@@ -482,7 +483,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
         <CustomStyleDialog chatId={chatId} model={model} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
         <div ref={dock} className="px-7 pb-4">
-          <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
+          <div ref={ground} data-glide="" className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
               <div className={cn('absolute inset-x-0 bottom-full mb-[52px]', fadeIn)}>
                 <Greeting ref={greeting} />

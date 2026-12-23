@@ -3,6 +3,7 @@ import { cn } from '@app/lib/utils'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
+import { endGlide, startGlide } from './chatGlide'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
 import {
@@ -103,6 +104,20 @@ export function SidePanel({
     if (typeof content?.animate === 'function') content.animate({ opacity: [0, 1] }, 200)
   }, [chat, open, expanded, reduced])
 
+  // As it starts to slide, the chat goes with it.
+  const section = useRef<HTMLElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+  const away = open === motion.waiting
+  const slid = useRef({ chat, away })
+  const roomWidth = (open ? view : motion.last)?.width ?? 0
+  useLayoutEffect(() => {
+    const was = slid.current
+    slid.current = { chat, away }
+    if (!section.current || !sheet.current) return
+    if (was.chat !== chat || !motion.moving) endGlide(section.current)
+    else if (was.away !== away) startGlide(section.current, sheet.current, !away, roomWidth)
+  }, [chat, away, motion.moving, roomWidth])
+
   // Closed, what it showed at the end.
   const shown = open ? view : motion.last
   const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
@@ -118,12 +133,13 @@ export function SidePanel({
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
+      ref={section}
       id={panelId}
       aria-label="Side panel"
       inert={!open}
       aria-hidden={!open || undefined}
       data-expanded={wide || undefined}
-      data-away={open === motion.waiting || undefined}
+      data-away={away || undefined}
       data-rest={resting || undefined}
       data-easing={motion.easing || undefined}
       style={widthStyle}
@@ -140,6 +156,7 @@ export function SidePanel({
       }}
     >
       <div
+        ref={sheet}
         style={widthStyle}
         className={cn(
           'side-panel-sheet absolute inset-y-0 flex flex-col border-l bg-background',

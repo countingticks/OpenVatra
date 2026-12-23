@@ -160,13 +160,26 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   expect(await box(sheet)).toEqual(half)
   expect(await box(panel)).toEqual(column)
 
-  /** Clicks a title bar button; where the panel's and its content's sides are, and the chat's right side and width, per frame. */
+  /**
+   * Clicks a title bar button; where the panel's and its content's sides, the chat's right side and width, and the
+   * left of the message box are, per frame.
+   */
   const watch = (
     name: string
-  ): Promise<{ edge: number; end: number; contentEnd: number; right: number; width: number }[]> =>
+  ): Promise<
+    { edge: number; end: number; contentEnd: number; right: number; width: number; box: number }[]
+  > =>
     mainWindow.evaluate(async (label) => {
       const [main, sheet] = [document.querySelector('main'), document.querySelector('#side-panel > div')]
-      const seen: { edge: number; end: number; contentEnd: number; right: number; width: number }[] = []
+      const input = main!.querySelector('[role="textbox"], textarea')!
+      const seen: {
+        edge: number
+        end: number
+        contentEnd: number
+        right: number
+        width: number
+        box: number
+      }[] = []
       document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
       for (const start = performance.now(); performance.now() - start < 400;) {
         // First: right after the click React hasn't drawn the change yet.
@@ -178,7 +191,8 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
             end: sheet!.getBoundingClientRect().right,
             contentEnd: sheet!.querySelector('[role="tabpanel"]')!.getBoundingClientRect().right,
             right: chat.right,
-            width: chat.width
+            width: chat.width,
+            box: input.getBoundingClientRect().left
           })
         }
       }
@@ -209,10 +223,16 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await panel.getByRole('tab', { name: 'New tab' }).press('Delete')
   await settled()
 
-  // Closing, it slides out.
+  // Closing, it slides out, and the chat goes along: at each frame both are as far on their way.
   const closing = await watch('Side panel')
   expect(glides(closing.map(({ edge }) => edge))).toBe(true)
-  expect(glides(closing.map(({ width }) => width))).toBe(true)
+  expect(glides(closing.map(({ box }) => box))).toBe(true)
+  const [first, last] = [closing[0], closing[closing.length - 1]]
+  const moving = closing.filter(({ edge }) => edge > first.edge && edge < last.edge)
+  for (const { edge, box } of moving) {
+    const way = (edge - first.edge) / (last.edge - first.edge)
+    expect(Math.abs(first.box + way * (last.box - first.box) - box)).toBeLessThanOrEqual(1)
+  }
   await expect(linked).toBeFocused()
 
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
