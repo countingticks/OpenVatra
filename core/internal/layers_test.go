@@ -40,6 +40,7 @@ var layers = map[string]pkg{
 	"sentences": {layer: foundation},
 	"store":     {layer: foundation},
 	"trash":     {layer: foundation},
+	"userfile":  {layer: foundation},
 	// a test-only fixture of the openapi tests
 	"api/openapi/internal/clash": {layer: foundation},
 
