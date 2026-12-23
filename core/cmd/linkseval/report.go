@@ -134,10 +134,10 @@ func writeParts(w io.Writer, cases []linkCase, n int, seed int64) {
 	}
 }
 
-// parts is the case's sentence linked with p: its Markdown with the grey parts in [[ ]], or all of it when it has none,
-// how many characters the parts have, and the start of the link's text.
+// parts is the case's sentence linked with p: its Markdown with what is grey in [[ ]], how many characters its parts
+// have, 0 when it has none and is linked whole, and the start of the link's text.
 func (c linkCase) parts(p rag.Passage) (shown string, grey int, text string) {
-	// A sentence without a part is linked from its start to its end: with both at the same place, that link is empty.
+	// A sentence without a part is linked up to its end: with that at its start, the link ends no later than it starts.
 	s := c.sentence
 	s.To = s.From
 	links := rag.Links(c.question.Question, c.answer, []sentences.Sentence{s}, c.docs, []*rag.Passage{&p})
@@ -148,21 +148,17 @@ func (c linkCase) parts(p rag.Passage) (shown string, grey int, text string) {
 	end := at + len(utf16.Encode([]rune(c.answer[c.sentence.From:c.sentence.To])))
 	var b strings.Builder
 	for _, l := range links {
-		part := cut(l.From, l.To)
-		if part == "" {
-			break
+		if l.To <= l.From {
+			l.To = end
+		} else {
+			grey += utf8.RuneCountInString(cut(l.From, l.To))
 		}
-		b.WriteString(cut(at, l.From) + "[[" + part + "]]")
-		grey += utf8.RuneCountInString(part)
+		b.WriteString(cut(at, l.From) + "[[" + cut(l.From, l.To) + "]]")
 		at = l.To
 	}
 	b.WriteString(cut(at, end))
-	shown = b.String()
-	if grey == 0 {
-		shown = "[[" + shown + "]]"
-	}
 	start := []rune(links[0].Text)
-	return shown, grey, string(start[:min(linkedText, len(start))])
+	return b.String(), grey, string(start[:min(linkedText, len(start))])
 }
 
 // writeUnmarked prints what is needed to mark the sentences without marks. It doesn't say what the matcher would pick,

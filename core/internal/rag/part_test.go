@@ -86,6 +86,60 @@ func TestLinksParts(t *testing.T) {
 			"The garden shed needs fresh paint. The garden shed needs paint every summer.",
 			[]string{"The garden shed needs fresh paint.", "every summer"},
 		},
+		{
+			"a percent sign", "", "Romi 17,802 11.55%", "Romi are (11.55% of the total population) here now.",
+			[]string{"11.55%"},
+		},
+		{
+			"a percent sign after a space and a sign in bold", "", "Romi 17,802 +11.55%", "Romi grew **+11.55** % during these long decades.",
+			[]string{"+11.55** %"},
+		},
+		{
+			"degrees below zero", "", "Night: -5 °C", "Expect the nights near -5 °C during these long winter weeks.",
+			[]string{"-5 °C"},
+		},
+		{
+			"a price", "", "Ticket: $300", "Expect paying around $300 during these long winter weeks.", []string{"$300"},
+		},
+		{
+			"a hyphen is no sign", "", "S 58", "Expect engine type S-58 during these long winter weeks.", []string{"58"},
+		},
+		{
+			"ranges", "How wide is the canal?", "width of 50–75 m (164–246 ft)", "The canal measures 50–75 m (164–246 ft).",
+			[]string{"50–75 m", "164–246 ft"},
+		},
+		{
+			"ranges with units and spaces", "How wide is the canal?", "width of 164 ft – 246 ft, once 8,000 – 10,000 feet",
+			"The canal measures 164 ft – 246 ft, once 8,000 – 10,000 feet.", []string{"164 ft – 246 ft", "once 8,000 – 10,000 feet"},
+		},
+		{
+			"a dash with spaces between words", "", "warm summer\ncold winter", "Expect a cold winter – summer is warm.",
+			[]string{"cold winter", "summer is warm"},
+		},
+		{
+			"a dash without spaces between words", "", "The north–south ridge is steep.", "This north–south ridge looks steep.",
+			[]string{"north–south ridge looks steep"},
+		},
+		{
+			"a date", "When was the bridge ready?", "The bridge opened on August 6, 1991 for all.", "The bridge was opened August 6, 1991.",
+			[]string{"opened August 6, 1991"},
+		},
+		{
+			"a number that looks like a date", "", "in 12, 1991 people", "We counted 12, 1991 people.", []string{"12, 1991 people"},
+		},
+		{
+			"no date after a longer number", "", "in 120 rooms, 1991 people", "We counted 120, 1991 people.",
+			[]string{"120", "1991 people"},
+		},
+		{
+			"without a part, its label stays out", "Is the default limit 2,000 columns?", "The default limit is 2,000 columns.",
+			"**Default limit:** **2,000** columns", []string{"2,000** columns"},
+		},
+		{
+			"a label after a sentence without a part", "The garden shed needs fresh paint?", shed,
+			"The garden shed needs fresh paint. Garden shed: it needs fresh paint. Fresh paint the garden shed needs.",
+			[]string{"The garden shed needs fresh paint.", "it needs fresh paint. Fresh paint the garden shed needs."},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			docs := []rag.Doc{doc("a", c.file)}

@@ -25,6 +25,8 @@ type word struct {
 	term string // as passages.Terms has it, or a digit by itself; "" = a stop word or another single letter
 }
 
+func inWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
 func words(text string) []word {
 	var out []word
 	add := func(from, to int) {
@@ -38,7 +40,7 @@ func words(text string) []word {
 	}
 	start := -1
 	for i, r := range text {
-		switch in := unicode.IsLetter(r) || unicode.IsDigit(r); {
+		switch in := inWord(r); {
 		case in && start < 0:
 			start = i
 		case !in && start >= 0:
@@ -69,7 +71,7 @@ func parts(s sentences.Sentence, lines string, question map[string]bool) []span 
 	held := wordSet(lines)
 	left := words(s.Text)
 	var out []span
-	for _, c := range clauses(s.Text) {
+	for _, c := range clauses(s.Text, left) {
 		n := 0
 		for n < len(left) && left[n].from < c.to {
 			n++
@@ -80,10 +82,73 @@ func parts(s sentences.Sentence, lines string, question map[string]bool) []span 
 			continue
 		}
 		if p, ok := part(in, held, question); ok {
+			p = span{signBefore(s.Text, p.from), signAfter(s.Text, p.to)}
 			out = append(out, span{s.Places[p.from], s.Places[p.to-1] + 1})
 		}
 	}
 	return out
+}
+
+// afterLabel is where s goes on after its label, as a byte of the Markdown: s.From without a label, or when only signs
+// follow it.
+func afterLabel(s sentences.Sentence) (from int, labelled bool) {
+	ws := words(s.Text)
+	at := 0
+	for _, c := range clauses(s.Text, ws) {
+		if c.label {
+			at, labelled = c.to, true
+		}
+	}
+	if labelled {
+		for _, w := range ws {
+			if w.from > at {
+				return s.Places[signBefore(s.Text, w.from)], true
+			}
+		}
+	}
+	return s.From, labelled
+}
+
+// signBefore is the start of the signs right before the number at i; i when no number starts there.
+func signBefore(text string, i int) int {
+	if !digit(text, i) {
+		return i
+	}
+	for {
+		r, n := utf8.DecodeLastRuneInString(text[:i])
+		switch r {
+		case '+', '-', '−':
+			if joins, _ := utf8.DecodeLastRuneInString(text[:i-n]); inWord(joins) {
+				return i // the hyphen of "S-58"
+			}
+		case '~', '€', '$', '£':
+		default:
+			return i
+		}
+		i -= n
+	}
+}
+
+// signAfter is the end of the sign right after the number that ends at i, or one space further; i when there is none.
+func signAfter(text string, i int) int {
+	if !digit(text, i-1) {
+		return i
+	}
+	rest := strings.TrimPrefix(text[i:], " ")
+	r, n := utf8.DecodeRuneInString(rest)
+	if !strings.ContainsRune("%‰°€$£", r) || digit(rest, n) { // "5 $3": the next number's
+		return i
+	}
+	if r == '°' {
+		for n < len(rest) {
+			letter, size := utf8.DecodeRuneInString(rest[n:])
+			if !unicode.IsLetter(letter) {
+				break
+			}
+			n += size
+		}
+	}
+	return len(text) - len(rest) + n
 }
 
 // part is the run of a clause's words that says the most new things.
@@ -135,20 +200,29 @@ type clause struct {
 	label bool // it stands before the sentence's last colon
 }
 
-func clauses(text string) []clause {
+// clauses cuts text, whose words are ws.
+func clauses(text string, ws []word) []clause {
 	var out []clause
 	start, labels := 0, 0
+	next := 0      // the first word after the character
 	space := false // before the character
 	for i, r := range text {
 		end := i + utf8.RuneLen(r)
 		spaced := end < len(text) && text[end] == ' ' // Text has no other white space
+		for next < len(ws) && ws[next].from <= i {
+			next++
+		}
 		var cuts bool
 		switch r {
-		case ',', ';', ':':
+		case ',':
+			cuts = spaced && !inDate(text, ws, next)
+		case ';', ':':
 			cuts = spaced
 		case '-':
 			cuts = space && spaced
-		case '–', '—':
+		case '–':
+			cuts = space && spaced && !inRange(text, ws, next)
+		case '—':
 			cuts = true
 		default:
 			cuts = strings.ContainsRune("()[]{}", r)
@@ -168,3 +242,36 @@ func clauses(text string) []clause {
 	}
 	return out
 }
+
+// inDate says whether the comma before ws[next] stands between a day and a year: "August 6, 1991".
+func inDate(text string, ws []word, next int) bool {
+	if next == 0 || next == len(ws) {
+		return false
+	}
+	day, year := ws[next-1], ws[next]
+	return text[day.to:year.from] == ", " &&
+		day.to-day.from <= 2 && digits(text, day.from) == day.to-day.from && !decimal(text, day.from-1) &&
+		year.to-year.from == 4 && digits(text, year.from) == 4 && !decimal(text, year.to)
+}
+
+// decimal says whether the character at i joins two parts of a number.
+func decimal(text string, i int) bool {
+	return i > 0 && digit(text, i-1) && digit(text, i+1) && strings.IndexByte(".,'", text[i]) >= 0
+}
+
+// inRange says whether the dash before ws[next] stands between two numbers, the first with or without its unit.
+func inRange(text string, ws []word, next int) bool {
+	if next == 0 || next == len(ws) || !digit(text, ws[next].from) {
+		return false
+	}
+	first := next - 1
+	if !digit(text, ws[first].from) {
+		if first--; first < 0 || !digit(text, ws[first].from) || !signs(text[ws[first].to:ws[first+1].from]) {
+			return false
+		}
+	}
+	return signs(strings.Replace(text[ws[next-1].to:ws[next].from], "–", "", 1))
+}
+
+// signs says whether only spaces and a number's signs are in text.
+func signs(text string) bool { return strings.Trim(text, " %‰°€$£+-−~") == "" }

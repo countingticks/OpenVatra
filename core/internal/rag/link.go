@@ -140,7 +140,7 @@ func Best(cs []Candidate, l Limits) (Passage, bool) {
 }
 
 // Links is the stretches of answer, given each sentence's passage (nil = none): the parts of a sentence that say what
-// the passage says and question doesn't, or all of a sentence that has no such part.
+// the passage says and question doesn't, or all of a sentence that has no such part, without its label.
 func Links(question, answer string, ss []sentences.Sentence, docs []Doc, best []*Passage) []Link {
 	ss = ss[:min(len(ss), len(best))]
 	asked := wordSet(question)
@@ -160,11 +160,14 @@ func Links(question, answer string, ss []sentences.Sentence, docs []Doc, best []
 		}
 		stretches, terms := found[i], termSet(ss[i].Text)
 		if stretches == nil {
-			from := ss[i].From
+			from, _ := afterLabel(ss[i])
 			for ; i+1 < len(ss); i++ {
 				next, q := ss[i+1], best[i+1]
 				if q == nil || q.Doc != p.Doc || q.Ord != p.Ord || found[i+1] != nil || next.Block != ss[i].Block ||
 					strings.TrimSpace(answer[ss[i].To:next.From]) != "" {
+					break
+				}
+				if _, labelled := afterLabel(next); labelled {
 					break
 				}
 				for t := range termSet(next.Text) {
