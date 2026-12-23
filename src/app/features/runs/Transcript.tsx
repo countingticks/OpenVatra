@@ -320,7 +320,7 @@ export function Transcript({
           <div
             key={entry.key}
             data-entry={entry.key}
-            className="[contain-intrinsic-size:auto_400px] [content-visibility:auto]"
+            className="group/message [contain-intrinsic-size:auto_400px] [content-visibility:auto]"
           >
             {render(entry)}
           </div>
