@@ -47,11 +47,12 @@ export function SidePanel({
   const wanted = useAppSelector(selectPanelWidth)
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const windowWidth = useSyncExternalStore(onWindowResize, () => window.innerWidth)
-  const room = windowWidth - (sidebarOpen ? sidebarWidth : 0)
+  const yields = open && yieldsSidebar(windowWidth)
+  // Without the sidebar from the first render on, or the panel would open narrower and grow.
+  const room = windowWidth - (sidebarOpen && !yields ? sidebarWidth : 0)
   const width = panelWidth(room, wanted)
 
   // Before the paint, so no frame has three columns.
-  const yields = open && yieldsSidebar(windowWidth)
   useLayoutEffect(() => {
     if (!yields) return
     dispatch(sidebarYieldsSet(true))
@@ -67,7 +68,7 @@ export function SidePanel({
     () => ({ panel, width, room, besideButtons: expanded && !sidebarOpen }),
     [panel, width, room, expanded, sidebarOpen]
   )
-  const motion = usePanelMotion({ chat, known: chat in chats, open, expanded, view })
+  const motion = usePanelMotion({ chat, known: chat in chats, open, expanded, width, sidebarOpen, view })
   useEffect(() => {
     const ids = new Set(Object.values(chats).flatMap(({ tabs }) => tabs.map(({ id }) => id)))
     for (const id of scrolls.current.keys()) if (!ids.has(id)) scrolls.current.delete(id)
@@ -103,6 +104,7 @@ export function SidePanel({
       data-entering={motion.entering || undefined}
       data-leaving={!open || undefined}
       data-still={motion.still || undefined}
+      data-easing={motion.easing || undefined}
       style={{ '--panel-width': `${shown.width}px` } as React.CSSProperties}
       className="side-panel z-[17] shrink-0"
       onKeyDown={(event) => {

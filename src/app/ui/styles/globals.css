@@ -268,110 +268,76 @@
 }
 
 /*
- * Collapsible sidebar (design decision: 240ms, fast start, gentle stop). Only the width animates; the content
- * keeps its own width, so nothing reflows mid-slide. `visibility` waits for the slide to finish before hiding,
- * and flips back at once when opening. The closed width and border are Tailwind utilities on the element (data-[state=closed]:w-0): this layer
- * loses to utilities, so a width set here would be overridden by w-56.
+ * Collapsible sidebar (design decision: fast start, gentle stop; 200ms like the side panel). Its column slides with a
+ * transform; the room it leaves or takes changes at once, and SlideRow lets the content glide there: easing a width would
+ * wrap the whole conversation again on every frame. `visibility` waits for the slide to finish before hiding.
+ *
+ * Floating (the closed one, shown while the mouse rests on its button) it keeps no room and has a shadow over the content;
+ * `pinning` keeps the shadow until the content has made room.
  */
 @layer components {
   .sidebar-panel {
-    transition:
-      width 240ms var(--panel-ease),
-      visibility 0s linear 0s;
+    transition: visibility 0s;
   }
   .sidebar-panel[data-state='closed'] {
     visibility: hidden;
-    transition:
-      width 240ms var(--panel-ease),
-      visibility 0s linear 240ms;
+    transition: visibility 0s 200ms;
+  }
+  .sidebar-column {
+    background: var(--sidebar);
+    border-right: 1px solid var(--sidebar-border);
+    transition: transform 200ms var(--panel-ease);
+  }
+  .sidebar-panel:is([data-state='closed'], [data-state='leaving']) > .sidebar-column {
+    transform: translateX(-104%);
+  }
+  .sidebar-panel:is([data-state='floating'], [data-state='leaving'], [data-state='pinning'])
+    > .sidebar-column {
+    box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);
   }
 }
 
 /*
- * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
- * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, not a
- * transition: from `closed` there is no painted start to transition from. `pinning` grows the width (above) under the
- * column, which stays put, and the panel's own border and background take over when it is `open`.
+ * The side panel. Its column takes and leaves its room at once (SlideRow moves the chat); its sheet slides past the window's
+ * right side with a transform. Expanding, and making room for the sidebar (data-easing), move the sheet's left side only;
+ * dragging the edge and resizing the window don't ease. Transitions, so a change halfway goes on from there.
  */
 @layer components {
-  .sidebar-panel:is([data-state='floating'], [data-state='leaving'], [data-state='pinning'])
-    > .sidebar-column {
-    background: var(--sidebar);
-    border-right: 1px solid var(--sidebar-border);
-    box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);
-  }
-  .sidebar-panel[data-state='floating'] > .sidebar-column {
-    animation: sidebar-in 200ms var(--panel-ease) both;
-  }
-  .sidebar-panel[data-state='leaving'] > .sidebar-column {
-    animation: sidebar-out 200ms var(--panel-ease) both;
-  }
-}
-
-@keyframes sidebar-in {
-  from {
-    transform: translateX(-104%);
-  }
-}
-
-@keyframes sidebar-out {
-  to {
-    transform: translateX(-104%);
-  }
-}
-
-/* The side panel. --panel-open is how much of its column is there, --panel-wide how much of the chat's room its sheet has
-   taken too; both are eased here, so a change halfway goes on from where they are. The width the user gave it
-   (--panel-width) and the row's own are not. Opening and closing move the whole sheet past the window's right side;
-   expanding moves its left side only. */
-@property --panel-open {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 1;
-}
-
-@property --panel-wide {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@layer components {
   .side-panel {
-    --panel-open: 1;
-    --panel-wide: 0;
-    width: calc(var(--panel-width) * var(--panel-open));
-    transition:
-      --panel-open 200ms var(--panel-ease),
-      --panel-wide 200ms var(--panel-ease);
+    width: var(--panel-width);
   }
-
-  .side-panel[data-expanded] {
-    --panel-wide: 1;
-  }
-
   .side-panel[data-leaving] {
-    --panel-open: 0;
+    width: 0;
   }
-
-  @starting-style {
-    .side-panel[data-entering] {
-      --panel-open: 0;
-    }
-  }
-
   .side-panel-sheet {
-    --sheet-width: (100% * var(--panel-wide) + var(--panel-width) * (1 - var(--panel-wide)));
-    left: calc(100% - var(--sheet-width) * var(--panel-open));
-    width: calc(var(--sheet-width));
-    transition: border-color 200ms var(--panel-ease);
+    right: 0;
+    left: calc(100% - var(--panel-width));
+    transition:
+      transform 200ms var(--panel-ease),
+      border-color 200ms var(--panel-ease);
+  }
+  .side-panel[data-easing] > .side-panel-sheet {
+    transition:
+      left 200ms var(--panel-ease),
+      transform 200ms var(--panel-ease),
+      border-color 200ms var(--panel-ease);
+  }
+  .side-panel[data-expanded] > .side-panel-sheet {
+    left: 0;
+  }
+  .side-panel[data-leaving] > .side-panel-sheet {
+    transform: translateX(100%);
+  }
+  @starting-style {
+    .side-panel[data-entering] > .side-panel-sheet {
+      transform: translateX(100%);
+    }
   }
 
   .side-panel-strip {
     transition: padding-left 200ms var(--panel-ease);
   }
 
-  .side-panel[data-still],
   .side-panel[data-still] :is(.side-panel-sheet, .side-panel-strip) {
     transition: none;
   }

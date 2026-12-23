@@ -3,6 +3,7 @@ import { DialogHost } from './DialogHost'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Sidebar } from './Sidebar'
 import { Routes } from './Routes'
+import { SlideRow } from './SlideRow'
 import { TitleBar } from './TitleBar'
 import { useAppShortcuts } from './useAppShortcuts'
 import { useApplyMotion } from './useApplyMotion'
@@ -17,6 +18,7 @@ import { selectActiveTab, selectSidebarOpen } from '@app/store/uiSlice'
 import { sidebarId } from './tabs'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
+import { useReducedMotion } from '@app/ui/useReducedMotion'
 
 export function Shell(): React.JSX.Element {
   useTabShortcuts()
@@ -31,6 +33,8 @@ export function Shell(): React.JSX.Element {
   useSidePanelShortcut(panelChat)
   const panelToggle = useRef<HTMLButtonElement>(null)
   const expanded = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).expanded)
+  const panelOpen = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).open)
+  const reduced = useReducedMotion()
 
   // Ctrl+B can hide the sidebar while focus is on one of its tabs; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
@@ -45,7 +49,7 @@ export function Shell(): React.JSX.Element {
   const floatingPanel = useMemo<FloatingPanel>(
     () => ({
       phase,
-      // The column keeps its width while the panel slides, so its right side is the edge on screen.
+      // The column slides, the panel around it only keeps its room: the column's right side is the edge on screen.
       edge: () => document.getElementById(sidebarId)?.firstElementChild?.getBoundingClientRect().right ?? 0
     }),
     [phase]
@@ -64,15 +68,20 @@ export function Shell(): React.JSX.Element {
           />
           <Sidebar state={sidebar.state} overPanel={expanded} />
           {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
-          <div className="relative flex min-w-0 flex-1">
-            <main inert={expanded} className="relative min-w-0 flex-1">
+          <SlideRow
+            place={`${sidebarOpen} ${panelOpen}`}
+            page={`${activeTab} ${panelChat}`}
+            still={reduced}
+            className="relative flex min-w-0 flex-1"
+          >
+            <main inert={expanded} data-slide="center" className="relative min-w-0 flex-1">
               {/* Keyed by tab: switching tabs starts a fresh boundary, so a broken page doesn't follow you around. */}
               <ErrorBoundary key={activeTab}>
                 <Routes />
               </ErrorBoundary>
             </main>
             {panelChat !== null && <SidePanel chat={panelChat} toggle={panelToggle} />}
-          </div>
+          </SlideRow>
           <DialogHost />
         </div>
       </FloatingPanelProvider>

@@ -420,13 +420,17 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
         <div
           data-sidebar={sidebarOpen ? 'open' : 'closed'}
           className={cn(
-            'flex h-10 shrink-0 items-center pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]',
+            'flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px]',
             // The title bar's buttons on the right are over the side panel while it is open.
             panelOpen ? 'pr-5' : 'pr-40'
           )}
         >
           {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
-          {chatId !== undefined && <h1 className="truncate text-sm font-medium">{chat?.chat.title ?? ''}</h1>}
+          {chatId !== undefined && (
+            <h1 data-slide="left" className="truncate text-sm font-medium">
+              {chat?.chat.title ?? ''}
+            </h1>
+          )}
         </div>
         <OverlayScroll
           // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and

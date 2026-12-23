@@ -25,15 +25,18 @@ test.afterAll(async () => {
 })
 
 /**
- * Presses Ctrl+B and returns the sidebar's width 60 ms later, a quarter into the 240 ms slide: mid-way if it
+ * Presses Ctrl+B and returns how much of the sidebar shows 60 ms later, into the 200 ms slide: mid-way if it
  * animates, already final if not. (One frame is too early: a transition's first frame only records its start.)
  */
-const widthSoonAfterToggle = (): Promise<number> =>
+const shownSoonAfterToggle = (): Promise<number> =>
   mainWindow.evaluate(
     () =>
       new Promise<number>((resolve) => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }))
-        setTimeout(() => resolve(document.getElementById('sidebar')?.getBoundingClientRect().width ?? -1), 60)
+        setTimeout(() => {
+          const column = document.getElementById('sidebar')?.firstElementChild
+          resolve(column ? Math.max(0, column.getBoundingClientRect().right) : -1)
+        }, 60)
       })
   )
 
@@ -45,8 +48,8 @@ test('Animations Off: the sidebar closes and opens at once, without sliding', as
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
 
-  expect(await widthSoonAfterToggle()).toBe(0)
-  expect(await widthSoonAfterToggle()).toBe(224)
+  expect(await shownSoonAfterToggle()).toBe(0)
+  expect(await shownSoonAfterToggle()).toBe(224)
 })
 
 test('Animations On: the sidebar slides (60 ms in, it is still on its way)', async () => {
@@ -57,9 +60,9 @@ test('Animations On: the sidebar slides (60 ms in, it is still on its way)', asy
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
 
-  const width = await widthSoonAfterToggle()
-  expect(width).toBeGreaterThan(0)
-  expect(width).toBeLessThan(224)
+  const shown = await shownSoonAfterToggle()
+  expect(shown).toBeGreaterThan(0)
+  expect(shown).toBeLessThan(224)
 })
 
 test('System with Windows asking for less motion: Settings opens without animating', async () => {
