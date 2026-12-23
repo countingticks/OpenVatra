@@ -145,6 +145,11 @@ export function useDrag(options: DragOptions): void {
       )
     }
 
+    /** On its way home it lets the mouse through: it may pass over the buttons of the title bar. */
+    function letThrough(on: boolean): void {
+      if (latest.current.home.current) latest.current.home.current.style.pointerEvents = on ? 'none' : ''
+    }
+
     function release(): void {
       if (pointerId === undefined) return
       try {
@@ -156,7 +161,9 @@ export function useDrag(options: DragOptions): void {
 
     /** Over when Ember is home: tells the parent, and with `happy` goes on into the cheer. */
     function* arriving(motion: Motion, happy: boolean): Motion {
+      letThrough(true)
       yield* motion
+      letThrough(false)
       const h = hops()
       if (h) h.away = false
       phase = 'idle'
@@ -168,6 +175,7 @@ export function useDrag(options: DragOptions): void {
 
     function homeAtOnce(): void {
       hops()?.rest()
+      letThrough(false)
       phase = 'idle'
       onAway(false)
     }

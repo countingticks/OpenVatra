@@ -175,6 +175,22 @@ describe('Ember, dragged', () => {
     until(() => mover().style.transform === '', 500)
   })
 
+  it('lets the mouse through on its way home, and takes it again there', () => {
+    const onAway = vi.fn()
+    render(<Harness onAway={onAway} />)
+    layout()
+    const lets = (): boolean => getComputedStyle(art()).pointerEvents === 'none'
+
+    pickUp(200, -100)
+    expect(lets()).toBe(false)
+    pointer('pointerUp', 300, 200)
+    advance(100)
+    expect(lets()).toBe(true)
+
+    until(() => onAway.mock.calls.length === 2, 6000)
+    expect(lets()).toBe(false)
+  })
+
   it('springs home on Esc, swallowing the key, then cheers', () => {
     const heard = vi.fn()
     const onAway = vi.fn()

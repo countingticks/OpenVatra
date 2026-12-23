@@ -500,8 +500,8 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
               ref={ember}
               className={cn(
                 'absolute left-[18px]',
-                // Over the sidebar (z-[15]) while it is away, under the title bar (z-20).
-                away ? 'z-[16]' : 'z-[6]',
+                // While it is away, over everything of the page: the sidebar, the side panel, the title bar (z-20).
+                away ? 'z-[21]' : 'z-[6]',
                 chatId === undefined ? '-top-[45px]' : '-top-[30px]'
               )}
             >

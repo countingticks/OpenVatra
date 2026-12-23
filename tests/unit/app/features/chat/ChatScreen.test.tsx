@@ -776,13 +776,13 @@ describe('ChatScreen', () => {
       return art
     }
 
-    it('moves Ember on a new chat and lifts it over the sidebar while it is away', async () => {
+    it('moves Ember on a new chat and lifts it over the title bar (z-20) while it is away', async () => {
       show()
 
       const art = await drag()
 
       expect(art.parentElement?.style.transform).toContain('translate(')
-      expect(art.parentElement?.parentElement?.parentElement).toHaveClass('z-[16]')
+      expect(art.parentElement?.parentElement?.parentElement).toHaveClass('z-[21]')
     })
 
     it('does not move Ember in an open chat', async () => {
