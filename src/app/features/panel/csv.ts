@@ -105,7 +105,7 @@ export function readCsv(text: string, separator: string, around: number | null):
 
   let total = 0
   let aroundRow = 0
-  // Where the row that starts the shown ones may be: each row's start, a window's worth back from the last one read.
+  // Counts the rows and finds the one that holds `around`.
   for (let at = body; at < text.length; total++) {
     if (around !== null && around >= at) aroundRow = total
     at = readRecord(text, separator, at)

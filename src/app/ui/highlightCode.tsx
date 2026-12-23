@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
 import rehypeHighlight from 'rehype-highlight'
 
-/** A text longer than this, in characters, gets no colours: finding them would hold up the window. */
+/**
+ * A file longer than this, in characters, is shown plain: code without colours, Markdown unformatted. Reading it for
+ * either would hold up the window.
+ */
 export const plainAbove = 200_000
 
 /** The little of hast the highlighter writes. */

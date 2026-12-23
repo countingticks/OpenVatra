@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ReactNode } from 'react'
+import { plainAbove } from '@app/ui/highlightCode'
 import { drawsMarks, Markdown } from '@app/ui/Markdown'
 import { TextView } from './TextView'
 import { stretchOf, usePlaceInView, type FileViewProps } from './usePlaceInView'
@@ -27,10 +28,14 @@ function Formatted({ text, place, asked, zoom }: FileViewProps): React.JSX.Eleme
   )
 }
 
-/** A Markdown file, formatted, with the passage in grey. A place that is only in a code block is shown in the plain text. */
+/**
+ * A Markdown file, formatted, with the passage in grey. A place that is only in a code block is shown in the plain text,
+ * and so is a long file.
+ */
 export function MarkdownView(props: FileViewProps): React.JSX.Element {
   const { text, place } = props
   const formatted = useMemo(() => {
+    if (text.length > plainAbove) return false
     const passage = stretchOf(text, place)
     try {
       const marked = drawsMarks(text, passage ? [passage] : [])

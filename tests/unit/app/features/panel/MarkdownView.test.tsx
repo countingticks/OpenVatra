@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import ReactMarkdown from 'react-markdown'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownView } from '@app/features/panel/MarkdownView'
+import { plainAbove } from '@app/ui/highlightCode'
 
 // Still the real parser; wrapped, so one test can make it fail.
 vi.mock('react-markdown', async (importOriginal) => {
@@ -65,6 +66,23 @@ describe('a Markdown file', () => {
 
     expect(view).toHaveTextContent(shown)
     expect(view.querySelector('script, img, a')).toBeNull()
+  })
+
+  it('is shown as plain text at the passage when it is long', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
+    vi.mocked(ReactMarkdown).mockClear()
+    const text = `# Title\n\nThe passage.\n\n${'word '.repeat(plainAbove / 5)}`
+
+    const view = show(text, 'The passage.')
+
+    // Compared here, as a failure would print both texts.
+    expect(view.textContent === text).toBe(true)
+    // By tag: a role query would print the long text too.
+    expect(view.querySelector('h1')).toBeNull()
+    expect(marks()).toEqual(['The passage.'])
+    expect(view.scrollTop).toBe(800)
+    expect(ReactMarkdown).not.toHaveBeenCalled()
   })
 
   it('is shown as plain text when it is nested too deep to format', () => {
