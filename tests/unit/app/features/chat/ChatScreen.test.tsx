@@ -13,6 +13,7 @@ import type {
 } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { ChatScreen } from '@app/features/chat'
+import { newChatKey, panelToggled, selectChatPanel } from '@app/features/panel'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { applyMotion } from '@app/ui/motion'
 import { navigated, selectCanGoBack, selectRoute, sidebarToggled } from '@app/store/uiSlice'
@@ -324,6 +325,22 @@ describe('ChatScreen', () => {
     await waitFor(() => expect(message()).toHaveAttribute('placeholder', 'Reply…'))
     expect(message()).toBe(before)
     expect(message()).toHaveFocus()
+  })
+
+  it("a new chat's side panel stays open after its first send", async () => {
+    const { store } = show()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    act(() => void store.dispatch(panelToggled({ chat: newChatKey })))
+    const before = selectChatPanel(store.getState(), newChatKey)
+
+    await type('hi')
+    enter()
+
+    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+    expect(before.open).toBe(true)
+    expect(selectChatPanel(store.getState(), 'c1')).toEqual(before)
+    // The next new chat starts without one.
+    expect(selectChatPanel(store.getState(), newChatKey)).toMatchObject({ open: false, tabs: [] })
   })
 
   it("shows nothing of the first chat while another chat's messages are on their way", async () => {

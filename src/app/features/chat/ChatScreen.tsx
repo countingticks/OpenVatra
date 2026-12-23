@@ -15,7 +15,7 @@ import {
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
-import { newChatKey, selectChatPanel } from '@app/features/panel'
+import { newChatKey, panelMoved, selectChatPanel, useShowFile } from '@app/features/panel'
 import {
   FindBar,
   lastAnswerSeq,
@@ -109,6 +109,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
   const panelOpen = useAppSelector((state) => selectChatPanel(state, chatId ?? newChatKey).open)
+  const showFile = useShowFile(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick: pickModel } = useChatModel(chatId)
@@ -226,9 +227,10 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     if (!chatId) storage.set(newChatOptionsKey, null)
     if (chatId === undefined) {
       startSlide()
-      // Together, so no render sees the new chat with the old mark (which would clear it).
+      // Together, so no render sees the new chat with the old mark (which would clear it) or without its side panel.
       flushSync(() => {
         setSent({ chatId: ref.chatId, after: 0 })
+        dispatch(panelMoved({ to: ref.chatId }))
         dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
       })
     }
@@ -477,6 +479,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 onEdit={edit}
                 onRewind={rewind}
                 onBranch={(seq) => void branch(seq)}
+                onOpenFile={showFile}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }

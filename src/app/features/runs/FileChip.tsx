@@ -14,7 +14,7 @@ interface FileChipProps {
   error?: string
   warning?: ChipWarning
   onRemove?(): void
-  onOpen?(): void
+  onOpen?(chip: HTMLElement): void
 }
 
 /** An AttachmentChip that shows an image attachment's thumbnail, and how far a file's indexing is. */

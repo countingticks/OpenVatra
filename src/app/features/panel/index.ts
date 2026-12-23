@@ -9,3 +9,4 @@ export {
   selectShownChat
 } from './panelSlice'
 export { SidePanel } from './SidePanel'
+export { useShowFile } from './useShowFile'

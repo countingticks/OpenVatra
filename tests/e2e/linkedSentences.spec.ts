@@ -99,11 +99,12 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
     .toBe(true)
 
   await mainWindow.keyboard.press('Enter')
-  const dialog = mainWindow.getByRole('dialog', { name: 'tower.txt' })
-  await expect(dialog.locator('mark')).toContainText(copied)
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
+  await expect(panel.locator('mark')).toContainText(copied)
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
+  await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
 
   // The title the model gave it.

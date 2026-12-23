@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
+import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
 import { panelClosed, panelExpanded, panelResized, selectChatPanel, selectPanelWidth } from './panelSlice'
 import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
@@ -53,6 +54,9 @@ export function SidePanel({
       dispatch(sidebarYieldsSet(false))
     }
   }, [yields, dispatch])
+
+  /** Where each tab was left, also while the panel is closed. */
+  const scrolls = useRef(new Map<string, KeptScroll>())
 
   const before = useRef({ chat, open })
   useLayoutEffect(() => {
@@ -110,9 +114,12 @@ export function SidePanel({
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
-          className="relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+          onScroll={(event) => {
+            scrolls.current.set(tab.key, { asked: tab.asked, top: event.currentTarget.scrollTop })
+          }}
+          className="relativemin-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         >
-          {tab.file === null && <StartPage chat={chat} />}
+          {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}
         </div>
       </div>
     </section>

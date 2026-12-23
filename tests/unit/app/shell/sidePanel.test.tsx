@@ -36,14 +36,17 @@ const setWidth = (width: number): void => {
 }
 
 /** The app with a chat model, on a new chat unless `saved` names another place. */
-async function show(saved: Partial<Settings> = {}): Promise<ReturnType<typeof renderWithStore>> {
+async function show(
+  saved: Partial<Settings> = {},
+  messages = transcript
+): Promise<ReturnType<typeof renderWithStore>> {
   const shown = renderWithStore(<Shell />, saved, { models: [tiny] })
   for (const id of ['c1', 'c2']) {
     shown.coreHttp.answer(`/api/chats/${id}`, {
       seq: 0,
       chat: { id, title: id, titleSource: 'auto', model: 'tiny', updatedAt: 0 }
     })
-    shown.coreHttp.answer(`/api/chats/${id}/messages`, transcript)
+    shown.coreHttp.answer(`/api/chats/${id}/messages`, messages)
   }
   await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
   return shown
@@ -239,6 +242,92 @@ describe('side panel', () => {
 
     act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c1' })))
     expect(panel()).toBeInTheDocument()
+  })
+
+  describe('with a file of the chat', () => {
+    const passage = 'The tower opened in 1889.'
+    const body = `Start\n${passage}\nThe end.`
+    const answer = 'It opened in 1889.'
+    const withFile: Transcript = {
+      ...transcript,
+      seq: 2,
+      items: [
+        {
+          kind: 'input',
+          seq: 1,
+          runId: 'r1',
+          time: 0,
+          text: 'When?',
+          attachments: [
+            { id: 'a1', kind: 'text', mime: 'text/plain', name: 'tower.txt', size: 2048, tokens: 500 }
+          ]
+        },
+        {
+          kind: 'answer',
+          seq: 2,
+          runId: 'r1',
+          time: 0,
+          parts: [{ kind: 'text', text: answer }],
+          links: [
+            {
+              from: 0,
+              to: answer.length,
+              attachmentId: 'a1',
+              at: body.indexOf(passage),
+              len: passage.length,
+              text: passage
+            }
+          ]
+        }
+      ],
+      runs: [{ id: 'r1', chatId: 'c1', state: 'done', profile: 'chat', model: 'tiny', seq: 1, error: null }]
+    }
+    const showChat = async (response: { status?: number; body: unknown }): Promise<void> => {
+      const { coreHttp } = await show({ lastRoute: 'chat/c1' }, withFile)
+      coreHttp.respond('GET', '/api/attachments/a1/content', () => response)
+      await screen.findByRole('button', { name: 'Preview tower.txt' })
+    }
+    const sentence = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[aria-description="Closest passage: tower.txt"]')!
+    const popUp = (): HTMLElement | null => screen.queryByRole('button', { name: /The tower opened/ })
+    const content = (): HTMLElement => screen.getByRole('tabpanel', { name: 'tower.txt' })
+
+    it('a sentence opens it at the passage; Esc gives the focus back, without the pop-up', async () => {
+      await showChat({ body })
+      press('Tab', {}, document.body)
+      act(() => sentence().focus())
+      expect(popUp()).toBeInTheDocument()
+
+      press('Enter', {}, sentence())
+      expect(content()).toHaveFocus()
+      await waitFor(() => expect(content().querySelector('mark')?.textContent).toBe(passage))
+      expect(content().textContent).toBe(body)
+
+      press('Escape', {}, content())
+      expect(panel()).toBeNull()
+      expect(sentence()).toHaveFocus()
+      await waitFor(() => expect(popUp()).toBeNull())
+    })
+
+    it('its chip opens it without a passage, and takes the focus back', async () => {
+      await showChat({ body })
+      const chip = button('Preview tower.txt')
+
+      fireEvent.click(chip)
+      await waitFor(() => expect(content().textContent).toBe(body))
+      expect(content().querySelector('mark')).toBeNull()
+
+      press('Escape', {}, content())
+      expect(chip).toHaveFocus()
+    })
+
+    it("says so when it can't be loaded", async () => {
+      await showChat({ status: 404, body: { error: 'not_found', message: 'gone' } })
+
+      fireEvent.click(button('Preview tower.txt'))
+
+      expect(await screen.findByText("Couldn't load this file.")).toBeInTheDocument()
+    })
   })
 
   it('is not there on the welcome page: no button, and the shortcut does nothing', async () => {

@@ -21,8 +21,8 @@ interface AttachmentChipProps {
   /** Shows the image icon instead of the file icon (an image whose thumbnail isn't there yet). */
   image?: boolean
   onRemove?(): void
-  /** The name becomes a button. */
-  onOpen?(): void
+  /** The name becomes a button, which it gets, so the focus can come back to it. */
+  onOpen?(chip: HTMLElement): void
 }
 
 /** One attached file: icon and name (and why it failed), a spinner while it uploads. */
@@ -67,7 +67,7 @@ export function AttachmentChip({
             type="button"
             title={name}
             aria-label={`Preview ${name}`}
-            onClick={onOpen}
+            onClick={(event) => onOpen(event.currentTarget)}
             className={cn(
               nameClass,
               'rounded-sm hover:underline focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
