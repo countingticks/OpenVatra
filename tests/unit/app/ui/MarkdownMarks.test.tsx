@@ -13,14 +13,16 @@ vi.mock('react-markdown', async (importOriginal) => {
 function Mark({
   index,
   first,
+  last,
   children
 }: {
   index: number
   first: boolean
+  last: boolean
   children: ReactNode
 }): React.JSX.Element {
   return (
-    <span data-testid={`mark-${index}`} data-first={first}>
+    <span data-testid={`mark-${index}`} data-first={first} data-last={last}>
       {children}
     </span>
   )
@@ -92,13 +94,42 @@ describe('Markdown marks', () => {
     expect(screen.getByTestId('mark-0')).toContainElement(link)
   })
 
-  it('cuts a mark that starts inside bold and ends after it into two pieces, one of them first', () => {
+  it.each([
+    [
+      'from bold to bold',
+      'It is **cast aluminium** made of **AlSi9Cu3**.',
+      'cast aluminium** made of **AlSi9Cu3',
+      'cast aluminium made of AlSi9Cu3'
+    ],
+    [
+      'from a link to code',
+      'See [the docs](https://example.com/a) and `code`.',
+      'the docs](https://example.com/a) and `code',
+      'the docs and code'
+    ],
+    [
+      'of all of a bold with a link in it',
+      'It is **[the docs](https://example.com/a)** here.',
+      'the docs',
+      'the docs'
+    ]
+  ])(
+    'draws a mark %s as one piece, though the signs around it are outside',
+    (_name, text, stretch, shown) => {
+      expect(pieces(text, marksOf(text, [stretch]))).toEqual([[shown]])
+    }
+  )
+
+  it('cuts a mark that starts inside bold and ends after it into two pieces, the first and the last', () => {
     const text = 'It is **one. Two** and more. End.'
 
     expect(pieces(text, marksOf(text, ['Two** and more.']))).toEqual([['Two', ' and more.']])
 
-    const first = screen.getAllByTestId('mark-0').map((el) => el.dataset.first)
-    expect(first).toEqual(['true', 'false'])
+    const ends = screen.getAllByTestId('mark-0').map(({ dataset }) => [dataset.first, dataset.last])
+    expect(ends).toEqual([
+      ['true', 'false'],
+      ['false', 'true']
+    ])
   })
 
   it('takes an inline formula into the piece when the text on both sides is in it', () => {
