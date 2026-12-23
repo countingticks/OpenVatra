@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { FreshText } from '@app/ui/freshText'
 import { Markdown } from '@app/ui/Markdown'
+import { LinkedText, type LinkedAnswer } from './LinkedText'
 import { ThinkingDisclosure } from './ThinkingDisclosure'
 
 /** One answer as the reader sees it: its thinking (when there was some), its text, and what goes under it. */
@@ -13,6 +14,7 @@ export function AnswerBlock({
   thinking = false,
   fresh,
   links,
+  linked,
   children
 }: {
   text: string
@@ -28,6 +30,8 @@ export function AnswerBlock({
   fresh?: readonly FreshText[]
   /** The answer searched: only these addresses are links in its text, so a made-up one can't be clicked. */
   links?: readonly string[]
+  /** The stretches of its text that are close to an attached file; read only with `quotable`. */
+  linked?: LinkedAnswer
   children?: ReactNode
 }): React.JSX.Element {
   return (
@@ -36,7 +40,11 @@ export function AnswerBlock({
       {text !== '' &&
         (quotable ? (
           <div data-quote data-find>
-            <Markdown text={text} links={links} />
+            {linked ? (
+              <LinkedText text={text} sources={links} linked={linked} />
+            ) : (
+              <Markdown text={text} links={links} />
+            )}
           </div>
         ) : (
           <Markdown text={text} live={live} fresh={fresh} links={links} />
