@@ -1,6 +1,7 @@
 import {
   createContext,
   createElement,
+  isValidElement,
   memo,
   useContext,
   useMemo,
@@ -194,8 +195,8 @@ const parsed = new Map<string, ReactElement>()
 const placesOf = (marks: readonly TextMark[]): string =>
   marks.map(({ from, to }) => `${from}-${to}`).join(' ')
 
-function parsedAnswer(text: string, places: string): ReactElement {
-  const key = places === '' ? text : `${places}\0${text}`
+function parsedAnswer(text: string, places: string, everywhere: boolean): ReactElement {
+  const key = places === '' ? text : `${everywhere ? 'everywhere ' : ''}${places}\0${text}`
   const hit = parsed.get(key)
   if (hit) {
     // Most recently used goes last, so the oldest is first to go.
@@ -213,13 +214,29 @@ function parsedAnswer(text: string, places: string): ReactElement {
     children: source,
     remarkPlugins,
     rehypePlugins: placed.length
-      ? [...rehypePlugins, [rehypeMarks, { marks: placed, source }]]
+      ? [...rehypePlugins, [rehypeMarks, { marks: placed, source, everywhere }]]
       : rehypePlugins,
     components: placed.length ? markComponents : components
   })
   parsed.set(key, element)
   if (parsed.size > parsedLimit) parsed.delete(parsed.keys().next().value as string)
   return element
+}
+
+const isMarked = (node: ReactNode): boolean => {
+  if (Array.isArray(node)) return node.some(isMarked)
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false
+  return node.type === MarkNode || isMarked(node.props.children)
+}
+
+/**
+ * Whether Markdown with `marksEverywhere` draws any of the marks; none when they lie in code. Throws for a text nested
+ * too deep to parse, as Markdown would. The parsed text is kept, so drawing it afterwards costs no second parse.
+ */
+// Beside the cache it shares; a pure function does not break Fast Refresh in practice.
+// eslint-disable-next-line react-refresh/only-export-components
+export function drawsMarks(text: string, marks: readonly TextMark[]): boolean {
+  return isMarked(parsedAnswer(text, placesOf(marks), true))
 }
 
 const noMarks: readonly TextMark[] = []
@@ -271,7 +288,8 @@ export const Markdown = memo(function Markdown({
   fresh,
   links,
   marks = noMarks,
-  Mark
+  Mark,
+  marksEverywhere = false
 }: {
   text: string
   live?: boolean
@@ -282,13 +300,18 @@ export const Markdown = memo(function Markdown({
   /** Stretches of `text` that `Mark` draws, in order and without overlaps; read only without `live`. */
   marks?: readonly TextMark[]
   Mark?: MarkComponent
+  /** Also in headings and tables, for a file; read only without `live`. */
+  marksEverywhere?: boolean
 }): React.JSX.Element {
   const key = links?.join(' ')
   // Keyed on the joined addresses, not the array, which callers build anew on each render; a URL has no spaces.
   const allowed = useMemo(() => (key === undefined ? null : new Set(key.split(' ').map(pageKey))), [key])
   const places = placesOf(marks)
   // Kept here too: a chat with more answers than the cache holds would parse them all again on every event.
-  const answer = useMemo(() => (live ? null : parsedAnswer(text, places)), [live, text, places])
+  const answer = useMemo(
+    () => (live ? null : parsedAnswer(text, places, marksEverywhere)),
+    [live, text, places, marksEverywhere]
+  )
   if (!live) {
     return (
       <AllowedLinks.Provider value={allowed}>
