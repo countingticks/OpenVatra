@@ -15,7 +15,7 @@ import (
 
 // Linker finds an answer's links; *rag.Index implements it.
 type Linker interface {
-	Link(ctx context.Context, docs []rag.Doc, question, answer string) ([]rag.Link, error)
+	Link(ctx context.Context, docs []rag.Doc, answer string) ([]rag.Link, error)
 }
 
 var _ Linker = (*rag.Index)(nil)
@@ -23,7 +23,6 @@ var _ Linker = (*rag.Index)(nil)
 // linkJob is a stored answer to match with the files its prompt held.
 type linkJob struct {
 	runID, chatID string
-	question      int64 // the message it answers; 0 = none
 	seq           int64 // the answer's message
 	text          string
 	files         []string // attachment ids
@@ -62,8 +61,8 @@ func (q *linkQueue) close() chan struct{} {
 	return q.done
 }
 
-// queueLinks has the answer stored at seq matched with files, the ones its prompt held. st is the run before that
-// answer. It never waits, and the caller may hold mu.
+// queueLinks has the answer stored at seq matched with files, the ones its prompt held. It never waits, and the caller
+// may hold mu.
 func (e *Engine) queueLinks(st State, seq int64, text string, files []string) {
 	if e.c.Links == nil || e.c.Files == nil || len(files) == 0 || strings.TrimSpace(text) == "" {
 		return
@@ -74,11 +73,7 @@ func (e *Engine) queueLinks(st State, seq int64, text string, files []string) {
 	if q.ctx.Err() != nil {
 		return
 	}
-	j := linkJob{runID: st.ID, chatID: st.ChatID, seq: seq, text: text, files: files}
-	if len(st.Inbox) > 0 && st.Inbox[0].Kind == InputItem {
-		j.question = st.Inbox[0].Seq // not the run's last input: another may have come during the answer
-	}
-	q.jobs = append(q.jobs, j)
+	q.jobs = append(q.jobs, linkJob{runID: st.ID, chatID: st.ChatID, seq: seq, text: text, files: files})
 	if q.done == nil {
 		q.done = make(chan struct{})
 		go e.linkAnswers(q.done)
@@ -115,11 +110,8 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 	}
 	var found []rag.Link
 	if len(docs) > 0 {
-		question, err := e.questionOf(ctx, j)
-		if err != nil && ctx.Err() == nil {
-			e.log.Warn("answer matched without its question", "run", j.runID, "chat", j.chatID, "err", err)
-		}
-		if found, err = e.c.Links.Link(ctx, docs, question, j.text); err != nil {
+		var err error
+		if found, err = e.c.Links.Link(ctx, docs, j.text); err != nil {
 			return // only ctx ends it: the engine is closing
 		}
 	}
@@ -135,21 +127,6 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 		e.log.Info("answer matched with its files", "run", j.runID, "chat", j.chatID, "files", len(docs), "links", len(links),
 			"ms", time.Since(started).Milliseconds())
 	}
-}
-
-// questionOf is the text of the message that an answer answers, "" when there is none. It is never logged.
-func (e *Engine) questionOf(ctx context.Context, j linkJob) (string, error) {
-	msgs, _, _, err := e.c.Views.Transcript(ctx, j.chatID)
-	if err != nil {
-		return "", ignoreNotFound(err)
-	}
-	for _, m := range msgs {
-		if m.Seq == j.question && m.Role == "user" {
-			msg, err := message(m)
-			return textOf(msg.Parts), err
-		}
-	}
-	return "", nil
 }
 
 // writeLinks appends the links unless the engine closed, or the chat or the answer went away, during the matching; it

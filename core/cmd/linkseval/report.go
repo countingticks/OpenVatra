@@ -6,11 +6,8 @@ import (
 	"math/rand"
 	"strings"
 	"text/tabwriter"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/rag"
-	"github.com/countingticks/openvatra/core/internal/sentences"
 )
 
 // groups are the rows of a table.
@@ -83,82 +80,6 @@ func share(n, of int) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.1f%% (%d/%d)", 100*float64(n)/float64(of), n, of)
-}
-
-// linkedText is how many characters of a linked passage --parts prints.
-const linkedText = 200
-
-// writeParts prints how much of the sentences linked by meaning turns grey, by language, then n of them drawn at random
-// with their grey parts in [[ ]].
-func writeParts(w io.Writer, cases []linkCase, n int, seed int64) {
-	type drawn struct {
-		linkCase
-		shown, text string
-	}
-	type sum struct{ links, parted, grey, length int }
-	byLanguage := groups[:3]
-	sums := make([]sum, len(byLanguage))
-	var all []drawn
-	for _, c := range cases {
-		p, ok := rag.Best(c.meaning, rag.LinkLimits)
-		if !ok {
-			continue
-		}
-		shown, grey, text := c.parts(p)
-		all = append(all, drawn{c, shown, text})
-		for i, g := range byLanguage {
-			if !g.has(c) {
-				continue
-			}
-			sums[i].links++
-			if grey > 0 {
-				sums[i].parted++
-				sums[i].grey += grey
-				sums[i].length += utf8.RuneCountInString(c.answer[c.sentence.From:c.sentence.To])
-			}
-		}
-	}
-
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "\tlinked\twith a part\tgrey in those")
-	for i, g := range byLanguage {
-		s := sums[i]
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", g.name, s.links, share(s.parted, s.links), share(s.grey, s.length))
-	}
-	tw.Flush()
-
-	r := rand.New(rand.NewSource(seed))
-	r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
-	for i, d := range all[:min(n, len(all))] {
-		fmt.Fprintf(w, "\n=== %d. (%s) %s\n%s\n--- %s\n", i+1, d.question.ID, d.question.Question, d.shown, d.text)
-	}
-}
-
-// parts is the case's sentence linked with p: its Markdown with what is grey in [[ ]], how many characters its parts
-// have, 0 when it has none and is linked whole, and the start of the link's text.
-func (c linkCase) parts(p rag.Passage) (shown string, grey int, text string) {
-	// A sentence without a part is linked up to its end: with that at its start, the link ends no later than it starts.
-	s := c.sentence
-	s.To = s.From
-	links := rag.Links(c.question.Question, c.answer, []sentences.Sentence{s}, c.docs, []*rag.Passage{&p})
-
-	units := utf16.Encode([]rune(c.answer))
-	cut := func(from, to int) string { return string(utf16.Decode(units[from:to])) }
-	at := len(utf16.Encode([]rune(c.answer[:c.sentence.From])))
-	end := at + len(utf16.Encode([]rune(c.answer[c.sentence.From:c.sentence.To])))
-	var b strings.Builder
-	for _, l := range links {
-		if l.To <= l.From {
-			l.To = end
-		} else {
-			grey += utf8.RuneCountInString(cut(l.From, l.To))
-		}
-		b.WriteString(cut(at, l.From) + "[[" + cut(l.From, l.To) + "]]")
-		at = l.To
-	}
-	b.WriteString(cut(at, end))
-	start := []rune(links[0].Text)
-	return b.String(), grey, string(start[:min(linkedText, len(start))])
 }
 
 // writeUnmarked prints what is needed to mark the sentences without marks. It doesn't say what the matcher would pick,

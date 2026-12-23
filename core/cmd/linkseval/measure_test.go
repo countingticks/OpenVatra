@@ -233,40 +233,6 @@ func TestMarkPrintsNoPick(t *testing.T) {
 	}
 }
 
-func TestParts(t *testing.T) {
-	f := measured()
-	f.questions[1].Question = tank // so tank says nothing more and is grey as a whole, without its label
-	labelled := "Storage: " + tank
-	f.answers["q-ro"] = list(append(f.answers["q-ro"].Sentences, mark{labelled, []string{"b.txt#0"}})...)
-	f.sentences[labelled] = aim(2, 1)
-	dir := f.write(t)
-	code, first, errs := eval(t, "--set", dir, "--parts", "5", "--seed", "7")
-	if code != 0 {
-		t.Fatalf("exit %d: %s", code, errs)
-	}
-	for name, want := range map[string]string{
-		"all": "5 60.0% (3/5) 80.8% (63/78)",
-		"en":  "2 100.0% (2/2) 80.8% (42/52)",
-		"ro":  "3 33.3% (1/3) 80.8% (21/26)",
-	} {
-		if got := row(t, first, "grey in those", name); got != want {
-			t.Errorf("%s: got %q, want %q", name, got, want)
-		}
-	}
-	for _, want := range []string{
-		"(q-en) What is broken?\nThe [[old boiler leaks water]].\n--- " + boiler + "\n",
-		"(q-ro) " + tank + "\n[[" + tank + "]]\n--- " + tank + "\n",
-		"(q-ro) " + tank + "\nStorage: [[" + tank + "]]\n--- " + tank + "\n",
-	} {
-		if !strings.Contains(first, want) {
-			t.Errorf("no %q in\n%s", want, first)
-		}
-	}
-	if _, again, _ := eval(t, "--set", dir, "--parts", "5", "--seed", "7"); again != first {
-		t.Fatalf("the same seed gave\n%s\nthen\n%s", first, again)
-	}
-}
-
 func TestSample(t *testing.T) {
 	f := measured()
 	for _, i := range []int{0, 1} {

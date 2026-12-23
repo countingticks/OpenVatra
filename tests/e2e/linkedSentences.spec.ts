@@ -11,11 +11,6 @@ const run = promisify(execFile)
 
 const copied =
   'The lighthouse keeper recorded every passing vessel in a leather notebook, and the harbour master read the notebook aloud each winter evening.'
-// What the question doesn't say already, by clause.
-const parts = [
-  'lighthouse keeper recorded every passing vessel in a leather notebook',
-  'harbour master read the notebook aloud each winter evening'
-]
 const other = 'Bananas ripen faster beside apples because ethylene gas speeds softening.'
 const file = [
   'Granite blocks for the foundation arrived by barge from the northern quarry.',
@@ -71,7 +66,6 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   const linked = conversation.locator('[aria-description="Closest passage: tower.txt"]')
-  const first = linked.first()
 
   await mainWindow
     .locator('input[type="file"]')
@@ -83,16 +77,16 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await message.fill('Who kept the notebook?')
   await message.press('Enter')
 
-  await expect(linked).toHaveText(parts, { timeout: 20_000 })
-  await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(parts.length)
+  await expect(linked).toHaveText(copied, { timeout: 20_000 })
+  await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(1)
   await expect(conversation.getByText(other)).toBeVisible()
 
-  // By keyboard, so its pop-up shows; it lies 3px under the stretch, level with its start.
+  // By keyboard, so its pop-up shows; it lies 3px under the sentence, level with its start.
   await mainWindow.keyboard.press('Shift')
-  await first.focus()
+  await linked.focus()
   const popUp = mainWindow.getByRole('button', { name: /tower\.txt$/ }).and(mainWindow.locator('[data-open]'))
   await expect(popUp).toBeVisible()
-  const under = await first.evaluate((el) => ({
+  const under = await linked.evaluate((el) => ({
     left: el.getClientRects()[0].left,
     bottom: el.getBoundingClientRect().bottom
   }))
@@ -110,12 +104,12 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(first).toBeFocused()
+  await expect(linked).toBeFocused()
 
   // The title the model gave it.
   const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
   await expect(linked).toHaveCount(0)
   await mainWindow.getByRole('list', { name: 'Chats' }).getByTitle(title, { exact: true }).click()
-  await expect(linked).toHaveText(parts)
+  await expect(linked).toHaveText(copied)
 })

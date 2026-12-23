@@ -12,7 +12,6 @@ type Sentence struct {
 	From, To int    // its bytes in the Markdown, without the white space around it
 	Block    int    // the paragraph or list item it is in, counted from 0
 	Text     string // what the reader sees: without Markdown's signs, white space runs as one space
-	Places   []int  // for each byte of Text, its byte in the Markdown
 }
 
 // Cut is the sentences of markdown's paragraphs, list items and quotes, in order.
@@ -771,8 +770,8 @@ func closes(r rune) bool { return strings.ContainsRune("\"'”’“»›)]}*_~"
 func (x *prose) sentences(block int) []Sentence {
 	var out []Sentence
 	add := func(from, to int) {
-		if text, places := x.shown(from, to); text != "" {
-			out = append(out, Sentence{From: x.at[from], To: x.at[to-1] + 1, Block: block, Text: text, Places: places})
+		if text := x.shown(from, to); text != "" {
+			out = append(out, Sentence{From: x.at[from], To: x.at[to-1] + 1, Block: block, Text: text})
 		}
 	}
 	start := 0 // the lines come trimmed, so a block starts and ends with a letter or a sign
@@ -896,29 +895,24 @@ func (x *prose) goesOn(start, i, end int, single bool) bool {
 	}
 }
 
-// shown is what the reader sees of a stretch, and where each byte of it is in the Markdown.
-func (x *prose) shown(from, to int) (string, []int) {
+// shown is what the reader sees of a stretch.
+func (x *prose) shown(from, to int) string {
 	var b strings.Builder
-	var places []int
-	gap := -1 // the white space to write before the next letter
+	gap := false
 	for i := from; i < to; {
 		r, n := utf8.DecodeRuneInString(x.src[i:to])
 		switch {
 		case x.hidden[i]:
 		case unicode.IsSpace(r):
-			if gap < 0 && b.Len() > 0 {
-				gap = i
-			}
+			gap = b.Len() > 0
 		default:
-			if gap >= 0 {
+			if gap {
 				b.WriteByte(' ')
-				places = append(places, x.at[gap])
-				gap = -1
+				gap = false
 			}
 			b.WriteString(x.src[i : i+n])
-			places = append(places, x.at[i:i+n]...)
 		}
 		i += n
 	}
-	return b.String(), places
+	return b.String()
 }
