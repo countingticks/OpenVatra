@@ -2,7 +2,7 @@
 
 /** The panel's content: what gets the focus when it opens. */
 export const contentId = 'side-panel-content'
-/** The title bar's button that expands and shrinks the panel. */
+/** The tab row's button that expands and shrinks the panel. */
 export const expandButtonId = 'side-panel-expand'
 
 let opener: HTMLElement | null = null

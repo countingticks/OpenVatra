@@ -1,8 +1,24 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
 import { renderWithStore } from '../../renderWithStore'
 import { showHint } from '../../showHint'
+
+const tiny: ModelInfo = {
+  id: 'tiny',
+  state: 'stopped',
+  busy: false,
+  sizeBytes: 1024 ** 3,
+  kind: 'chat',
+  context: null,
+  maxContext: null,
+  moe: false,
+  name: 'tiny',
+  quant: null,
+  tags: [],
+  memory: null
+}
 
 const titleBar = (): HTMLElement => screen.getByRole('banner')
 const windowButton = (name: string): HTMLElement => within(titleBar()).getByRole('button', { name })
@@ -24,6 +40,14 @@ describe('title bar', () => {
       'Maximize',
       'Close'
     ])
+  })
+
+  it('has no expand button while the side panel is open: that is in the panel', async () => {
+    renderWithStore(<Shell />, {}, { models: [tiny] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Side panel' }))
+
+    expect(screen.getByRole('button', { name: 'Expand side panel' })).toBeInTheDocument()
+    expect(within(titleBar()).queryByRole('button', { name: /(Expand|Shrink) side panel/ })).toBeNull()
   })
 
   it('shows styled hints, not native titles', async () => {

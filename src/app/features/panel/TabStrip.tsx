@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Plus, X } from 'lucide-react'
+import { Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
-import { contentId, focusLost } from './panelFocus'
-import { tabAdded, tabClosed, tabSelected, type ChatPanel } from './panelSlice'
+import { iconButton } from '@app/ui/iconButton'
+import { contentId, expandButtonId, focusLost } from './panelFocus'
+import { panelExpanded, tabAdded, tabClosed, tabSelected, type ChatPanel } from './panelSlice'
 import { tabId, tabName } from './tabNames'
 import { useStripScroll } from './useStripScroll'
 
@@ -21,7 +22,8 @@ export function TabStrip({
   besideButtons: boolean
 }): React.JSX.Element {
   const dispatch = useAppDispatch()
-  const { tabs, active } = panel
+  const { tabs, active, expanded } = panel
+  const resize = expanded ? 'Shrink side panel' : 'Expand side panel'
   const { list, thumb, onScroll, drag } = useStripScroll(active, tabs)
   const grabbed = useRef({ x: 0, from: 0 })
   const [dragging, setDragging] = useState(false)
@@ -49,10 +51,10 @@ export function TabStrip({
   }
 
   return (
-    // On the right: the title bar's buttons.
+    // On the right: the title bar's Side panel button and the window's. The panel's edge takes 1px on the left.
     <div
       data-beside-buttons={besideButtons || undefined}
-      className="flex h-10 shrink-0 items-center gap-0.5 pr-[212px] pl-2 data-beside-buttons:pl-[150px]"
+      className="side-panel-strip flex h-10 shrink-0 items-center gap-0.5 pr-[174px] pl-2 data-beside-buttons:pl-[149px]"
     >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div
@@ -142,6 +144,21 @@ export function TabStrip({
           className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground outline-hidden [-webkit-app-region:no-drag] hover:bg-foreground/10 focus-visible:bg-focus-fill focus-visible:text-foreground"
         >
           <Plus aria-hidden className="size-4" />
+        </button>
+      </Hint>
+      <Hint label={resize} side="bottom">
+        <button
+          id={expandButtonId}
+          type="button"
+          aria-label={resize}
+          onClick={() => dispatch(panelExpanded({ chat, expanded: !expanded }))}
+          className={cn(iconButton, 'ml-auto shrink-0')}
+        >
+          {expanded ? (
+            <Minimize2 aria-hidden className="size-4" />
+          ) : (
+            <Maximize2 aria-hidden className="size-4" />
+          )}
         </button>
       </Hint>
     </div>

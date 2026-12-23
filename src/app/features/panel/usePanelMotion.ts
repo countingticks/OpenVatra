@@ -1,0 +1,62 @@
+// When the side panel moves, and what it shows while it slides away. The motion itself is in styles/globals.css.
+import { useEffect, useState } from 'react'
+import { useReducedMotion } from '@app/ui/useReducedMotion'
+
+/** The slide in styles/globals.css (200ms), and a little more: it starts a frame after the panel is told to leave. */
+const leaveMs = 250
+
+interface PanelMotion<View> {
+  /** It opened, rather than coming with its chat or tab. */
+  entering: boolean
+  /** It jumps to its place: another chat's panel took over. */
+  still: boolean
+  /** What it showed when it was closed, until it has slid away; null when nothing leaves. */
+  last: View | null
+}
+
+export function usePanelMotion<View>({
+  chat,
+  known,
+  open,
+  expanded,
+  view
+}: {
+  chat: string
+  /** The chat has a panel; a deleted one's goes without motion. */
+  known: boolean
+  open: boolean
+  expanded: boolean
+  /** What to keep showing after a close; the same object until it changes. */
+  view: View
+}): PanelMotion<View> {
+  const reduced = useReducedMotion()
+  const [shown, setShown] = useState({
+    chat,
+    open,
+    expanded,
+    entering: false,
+    still: true,
+    last: open ? view : null
+  })
+  const same = shown.chat === chat
+  const changed = shown.open !== open || shown.expanded !== expanded
+  if (!same || changed || (open && shown.last !== view) || (!open && shown.last && (reduced || !known))) {
+    setShown({
+      chat,
+      open,
+      expanded,
+      entering: same && open && (shown.entering || !shown.open),
+      still: same ? shown.still && !changed : true,
+      last: open ? view : same && known && !reduced ? shown.last : null
+    })
+  }
+
+  const leaving = !open && shown.last !== null
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => setShown((now) => ({ ...now, last: null })), leaveMs)
+    return () => clearTimeout(timer)
+  }, [leaving])
+
+  return { entering: shown.entering, still: shown.still, last: shown.last }
+}

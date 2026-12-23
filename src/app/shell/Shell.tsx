@@ -54,7 +54,8 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        <div className="relative flex h-full overflow-hidden">
+        {/* Clipped, not hidden: a tab scrolled into view while its panel slides in must not scroll the whole app. */}
+        <div className="relative flex h-full overflow-clip">
           <TitleBar
             toggleRef={sidebarToggle}
             sidebar={sidebar}

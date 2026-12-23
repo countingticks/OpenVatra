@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
@@ -18,6 +18,9 @@ import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
 import { TabStrip } from './TabStrip'
 import { Toolbar } from './Toolbar'
+import { usePanelMotion } from './usePanelMotion'
+
+const panelId = 'side-panel'
 
 function onWindowResize(onChange: () => void): () => void {
   window.addEventListener('resize', onChange)
@@ -25,8 +28,9 @@ function onWindowResize(onChange: () => void): () => void {
 }
 
 /**
- * The column to the right of the chat, there while the chat's panel is open. It stands in a positioned row with <main>:
- * expanded, its content lies over that whole row while the column keeps its place, so the chat under it keeps its width.
+ * The column to the right of the chat, there while the chat's panel is open and until it has slid away. It stands in a
+ * positioned row with <main>: its sheet lies over that row, expanded over all of it, while the column keeps its place, so
+ * the chat under it keeps its width. How both move is in styles/globals.css.
  */
 export function SidePanel({
   chat,
@@ -46,12 +50,6 @@ export function SidePanel({
   const room = windowWidth - (sidebarOpen ? sidebarWidth : 0)
   const width = panelWidth(room, wanted)
 
-  // It slides in only where it opens: not when another chat comes with its panel open.
-  const [shown, setShown] = useState({ chat, open, entering: false })
-  if (shown.chat !== chat || shown.open !== open) {
-    setShown({ chat, open, entering: open && shown.chat === chat })
-  }
-
   // Before the paint, so no frame has three columns.
   const yields = open && yieldsSidebar(windowWidth)
   useLayoutEffect(() => {
@@ -65,6 +63,11 @@ export function SidePanel({
   /** Where each tab of every chat was left, by the tab's id; also while the panel is closed. */
   const scrolls = useRef(new Map<number, KeptScroll>())
   const chats = useAppSelector(selectChatPanels)
+  const view = useMemo(
+    () => ({ panel, width, room, besideButtons: expanded && !sidebarOpen }),
+    [panel, width, room, expanded, sidebarOpen]
+  )
+  const motion = usePanelMotion({ chat, known: chat in chats, open, expanded, view })
   useEffect(() => {
     const ids = new Set(Object.values(chats).flatMap(({ tabs }) => tabs.map(({ id }) => id)))
     for (const id of scrolls.current.keys()) if (!ids.has(id)) scrolls.current.delete(id)
@@ -76,21 +79,32 @@ export function SidePanel({
     before.current = { chat, open }
     if (was.chat !== chat || was.open === open) return
     if (open) focusContent()
-    // Focus that is elsewhere (in the message box, on a button that closed it) stays there.
-    else if (focusLost()) returnFocus(toggle.current)
+    // Focus that is elsewhere (in the message box, on a button that closed it) stays there. The panel may still be there,
+    // sliding away.
+    else if (focusLost() || document.getElementById(panelId)?.contains(document.activeElement)) {
+      returnFocus(toggle.current)
+    }
   }, [chat, open, toggle])
 
-  const tab = panel.tabs.find((candidate) => candidate.key === panel.active)
-  if (!open || tab === undefined) return null
+  // While it leaves, what it showed at the end.
+  const shown = open ? view : motion.last
+  const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
+  if (!shown || tab === undefined) return null
+  const wide = shown.panel.expanded
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
-      id="side-panel"
+      id={panelId}
       aria-label="Side panel"
-      data-entering={shown.entering || undefined}
-      style={{ width }}
-      className={cn('side-panel z-[17] shrink-0', !expanded && 'relative overflow-hidden')}
+      inert={!open}
+      aria-hidden={!open || undefined}
+      data-expanded={wide || undefined}
+      data-entering={motion.entering || undefined}
+      data-leaving={!open || undefined}
+      data-still={motion.still || undefined}
+      style={{ '--panel-width': `${shown.width}px` } as React.CSSProperties}
+      className="side-panel z-[17] shrink-0"
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         // A menu opened from here is drawn elsewhere, and its Esc is its own.
@@ -103,29 +117,30 @@ export function SidePanel({
       }}
     >
       <div
-        style={expanded ? undefined : { width }}
         className={cn(
-          'absolute inset-y-0 left-0 flex flex-col bg-background',
-          expanded ? 'right-0' : 'border-l'
+          'side-panel-sheet absolute inset-y-0 flex flex-col border-l bg-background',
+          wide && 'border-transparent'
         )}
       >
-        {!expanded && (
+        {!wide && (
           <ResizeEdge
-            value={width}
-            min={panelWidth(room, 0)}
-            max={panelWidth(room, Infinity)}
+            value={shown.width}
+            min={panelWidth(shown.room, 0)}
+            max={panelWidth(shown.room, Infinity)}
             onResize={(next) => dispatch(panelResized(next))}
           />
         )}
-        <TabStrip chat={chat} panel={panel} besideButtons={expanded && !sidebarOpen} />
+        <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
         {tab.file && <Toolbar chat={chat} tab={tab} file={tab.file} />}
-        {/* Keyed by tab, so each scrolls on its own. */}
+        {/* Keyed by tab, so each scrolls on its own. Its width is the final one also while the sheet moves (1px is the
+            sheet's edge), so the text wraps once. */}
         <div
           key={tab.id}
           id={contentId}
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
+          style={{ width: (wide ? shown.room : shown.width) - 1 }}
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}

@@ -320,16 +320,60 @@
   }
 }
 
-/* The side panel opens to its width; its content has the final width from the start, so nothing reflows. */
-@layer components {
-  .side-panel[data-entering] {
-    animation: side-panel-in 200ms var(--panel-ease);
-  }
+/* The side panel. --panel-open is how much of its column is there, --panel-wide how much of the chat's room its sheet has
+   taken too; both are eased here, so a change halfway goes on from where they are. The width the user gave it
+   (--panel-width) and the row's own are not. Opening and closing move the whole sheet past the window's right side;
+   expanding moves its left side only. */
+@property --panel-open {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
 }
 
-@keyframes side-panel-in {
-  from {
-    width: 0;
+@property --panel-wide {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@layer components {
+  .side-panel {
+    --panel-open: 1;
+    --panel-wide: 0;
+    width: calc(var(--panel-width) * var(--panel-open));
+    transition:
+      --panel-open 200ms var(--panel-ease),
+      --panel-wide 200ms var(--panel-ease);
+  }
+
+  .side-panel[data-expanded] {
+    --panel-wide: 1;
+  }
+
+  .side-panel[data-leaving] {
+    --panel-open: 0;
+  }
+
+  @starting-style {
+    .side-panel[data-entering] {
+      --panel-open: 0;
+    }
+  }
+
+  .side-panel-sheet {
+    --sheet-width: (100% * var(--panel-wide) + var(--panel-width) * (1 - var(--panel-wide)));
+    left: calc(100% - var(--sheet-width) * var(--panel-open));
+    width: calc(var(--sheet-width));
+    transition: border-color 200ms var(--panel-ease);
+  }
+
+  .side-panel-strip {
+    transition: padding-left 200ms var(--panel-ease);
+  }
+
+  .side-panel[data-still],
+  .side-panel[data-still] :is(.side-panel-sheet, .side-panel-strip) {
+    transition: none;
   }
 }
 

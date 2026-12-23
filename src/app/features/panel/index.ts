@@ -1,7 +1,6 @@
-export { expandButtonId, rememberOpener } from './panelFocus'
+export { rememberOpener } from './panelFocus'
 export {
   newChatKey,
-  panelExpanded,
   panelMoved,
   panelToggled,
   registerPanel,

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { Transcript } from '@app/core/generated'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { coreEvent } from '@app/core/events'
+import type { Event, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
 import { navigated, tabSelected } from '@app/store/uiSlice'
@@ -210,6 +211,128 @@ describe('side panel', () => {
     expect(makesRoom()).toBe(false)
   })
 
+  describe('sliding away', () => {
+    // It is still drawn, but is no region any more.
+    const leaving = (): HTMLElement | null => document.getElementById('side-panel')
+
+    it('is out of use and shows what it showed, then is gone', async () => {
+      await show()
+      fireEvent.click(toggle())
+      const text = panel()!.textContent
+
+      vi.useFakeTimers()
+      try {
+        fireEvent.click(toggle())
+        expect(panel()).toBeNull()
+        expect(leaving()).toHaveAttribute('inert')
+        expect(leaving()).toHaveAttribute('aria-hidden', 'true')
+        expect(leaving()!.textContent).toBe(text)
+        expect(toggle()).toHaveFocus()
+
+        act(() => void vi.advanceTimersByTime(199))
+        expect(leaving()).toBeInTheDocument()
+        act(() => void vi.advanceTimersByTime(100))
+        expect(leaving()).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows its last tab also when that was closed', async () => {
+      await show()
+      fireEvent.click(toggle())
+      const text = panel()!.textContent
+
+      fireEvent.click(button('Close New tab'))
+
+      expect(leaving()).toHaveAttribute('inert')
+      expect(leaving()!.textContent).toBe(text)
+      expect(toggle()).toHaveFocus()
+      await waitFor(() => expect(leaving()).toBeNull())
+    })
+
+    it('keeps its width while the sidebar comes back beside it', async () => {
+      window.innerWidth = 900
+      await show()
+      fireEvent.click(toggle())
+
+      fireEvent.click(toggle())
+
+      expect(sidebar()).toHaveAttribute('data-state', 'open')
+      expect(leaving()).toHaveStyle({ '--panel-width': '450px' })
+    })
+
+    it('opened again halfway it is of use and stays', async () => {
+      await show()
+      fireEvent.click(toggle())
+      vi.useFakeTimers()
+      try {
+        fireEvent.click(toggle())
+        const same = leaving()
+        act(() => void vi.advanceTimersByTime(100))
+        fireEvent.click(toggle())
+        expect(panel()).toBe(same)
+        expect(panel()).not.toHaveAttribute('inert')
+        expect(focusInPanel()).toBe(true)
+
+        act(() => void vi.advanceTimersByTime(1000))
+        expect(panel()).toBe(same)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('goes at once with another chat', async () => {
+      const { store } = await show({ lastRoute: 'chat/c1' })
+      fireEvent.click(toggle())
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))
+      expect(leaving()).toBeNull()
+
+      // Also when it was sliding away already.
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c1' })))
+      fireEvent.click(toggle())
+      expect(leaving()).not.toBeNull()
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))
+      expect(leaving()).toBeNull()
+    })
+
+    it('goes at once when its chat is deleted', async () => {
+      const { store } = await show({ lastRoute: 'chat/c1' })
+      fireEvent.click(toggle())
+
+      act(
+        () =>
+          void store.dispatch(
+            coreEvent({
+              type: 'chat.deleted',
+              stream: 'chat:c1',
+              v: 1,
+              time: 0,
+              data: { chatId: 'c1' }
+            } as Event)
+          )
+      )
+
+      expect(leaving()).toBeNull()
+    })
+
+    it('goes at once with reduced motion', async () => {
+      await show({ motion: 'off' })
+      fireEvent.click(toggle())
+
+      fireEvent.click(toggle())
+
+      expect(leaving()).toBeNull()
+    })
+  })
+
+  it('has the expand button in its own row of tabs', async () => {
+    await show()
+    fireEvent.click(toggle())
+
+    expect(panel()).toContainElement(button('Expand side panel'))
+  })
+
   it('in a window of 1200px shows beside the sidebar', async () => {
     await show()
 
@@ -230,7 +353,7 @@ describe('side panel', () => {
     press('ArrowRight', {}, edge())
     press('ArrowRight', {}, edge())
     expect(edgeValues()[0]).toBe('472')
-    expect(panel()).toHaveStyle({ width: '472px' })
+    expect(panel()).toHaveStyle({ '--panel-width': '472px' })
 
     for (let i = 0; i < 20; i++) press('ArrowLeft', {}, edge())
     expect(edgeValues()[0]).toBe('576')

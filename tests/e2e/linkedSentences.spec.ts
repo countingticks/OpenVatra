@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
@@ -23,6 +30,7 @@ let mainWindow: Page
 let userDataDir: string
 let workDir: string
 
+type Box = { x: number; y: number; width: number; height: number }
 type PageWithApi = { api: { core: { getState(): Promise<{ status: string }> } } }
 
 test.beforeAll(async () => {
@@ -113,15 +121,61 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
 
+  // Expanded it covers the row and its button stays where it is; shrunk, all is as before.
+  const box = (target: Locator): Promise<Box> => target.boundingBox() as Promise<Box>
+  const settled = async (): Promise<void> => {
+    // The sidebar may slide too.
+    await mainWindow.evaluate(async () => {
+      const moving = ['side-panel', 'sidebar'].flatMap(
+        (id) => document.getElementById(id)?.getAnimations({ subtree: true }) ?? []
+      )
+      await Promise.allSettled(moving.map((animation) => animation.finished))
+    })
+  }
+  const toggle = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
+  const sheet = panel.locator('> div')
+  await mainWindow.keyboard.press('Enter')
+  await expect(panel).toBeVisible()
+  await settled()
+  const [column, half, expand] = [
+    await box(panel),
+    await box(sheet),
+    await box(mainWindow.getByRole('button', { name: 'Expand side panel' }))
+  ]
+  expect(half).toEqual(column)
+  expect(expand.x + expand.width).toBeLessThanOrEqual((await box(toggle)).x)
+  await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
+  await settled()
+  const shrink = mainWindow.getByRole('button', { name: 'Shrink side panel' })
+  expect(await box(shrink)).toEqual(expand)
+  const full = await box(sheet)
+  expect(full.x).toBe((await box(mainWindow.locator('main'))).x)
+  expect(full.x + full.width).toBe(half.x + half.width)
+  await shrink.click()
+  await settled()
+  expect(await box(sheet)).toEqual(half)
+  expect(await box(panel)).toEqual(column)
+
+  // Closing, it gives the room back bit by bit.
+  const widths = await mainWindow.evaluate(async () => {
+    const seen: number[] = []
+    const leaving = document.getElementById('side-panel')
+    document.querySelector<HTMLElement>('button[aria-label="Side panel"]')?.click()
+    while (leaving?.isConnected) {
+      seen.push(leaving.getBoundingClientRect().width)
+      await new Promise(requestAnimationFrame)
+    }
+    return seen
+  })
+  expect(widths.some((width) => width > 0 && width < column.width)).toBe(true)
+  await expect(linked).toBeFocused()
+
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 700))
   await mainWindow.keyboard.press('Enter')
   await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
-  // The sidebar slides out and the panel in.
-  await expect.poll(async () => (await mainWindow.locator('main').boundingBox())?.x).toBe(0)
-  await panel.evaluate((element) =>
-    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished))
-  )
+  await expect.poll(async () => (await box(mainWindow.locator('main'))).x).toBe(0)
+  await settled()
   const forward = await mainWindow.getByRole('button', { name: 'Forward', exact: true }).first().boundingBox()
   const tab = await panel.getByRole('tab', { name: 'tower.txt' }).boundingBox()
   expect(tab!.x).toBeGreaterThan(forward!.x + forward!.width)

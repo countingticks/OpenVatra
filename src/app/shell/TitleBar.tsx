@@ -1,6 +1,5 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { AppMenu } from './AppMenu'
-import { iconButton } from './iconButton'
 import { SidePanelButtons } from './SidePanelButtons'
 import { WindowControls } from './WindowControls'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
@@ -14,13 +13,14 @@ import {
 import type { FloatingSidebar } from './useFloatingSidebar'
 import { sidebarId, sidebarShortcut } from './tabs'
 import { Hint } from '@app/ui/Hint'
+import { iconButton } from '@app/ui/iconButton'
 import { PanelIcon } from '@app/ui/PanelIcon'
 
 interface TitleBarProps {
   /** Lets the app move focus to the toggle when Ctrl+B hides the sidebar that had it. */
   toggleRef?: React.Ref<HTMLButtonElement>
   sidebar: FloatingSidebar
-  /** Whose side panel the buttons are for; null: there are none. */
+  /** Whose side panel the button is for; null: there is none. */
   panelChat: string | null
   /** The side panel's button, which gets the focus when the panel closes. */
   panelToggleRef: React.Ref<HTMLButtonElement>
