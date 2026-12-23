@@ -91,7 +91,7 @@ export function SidePanel({
     }
   }, [chat, open, toggle])
 
-  // Expanding and shrinking wrap the text anew in one step; it fades in, so that doesn't show as a jump.
+  // Expanding and shrinking wrap a file's text anew in one step; it fades in, so that doesn't show as a jump.
   const reduced = useReducedMotion()
   const wrapped = useRef({ chat, open, expanded })
   useLayoutEffect(() => {
@@ -99,6 +99,7 @@ export function SidePanel({
     wrapped.current = { chat, open, expanded }
     if (reduced || !open || !was.open || was.chat !== chat || was.expanded === expanded) return
     const content = document.getElementById(contentId)
+    if (content?.classList.contains('side-panel-fit')) return
     if (typeof content?.animate === 'function') content.animate({ opacity: [0, 1] }, 200)
   }, [chat, open, expanded, reduced])
 
@@ -159,8 +160,8 @@ export function SidePanel({
             <Toolbar chat={chat} tab={tab} file={tab.file} />
           </div>
         )}
-        {/* Keyed by tab, so each scrolls on its own. Its width is the final one also while the sheet moves, so the
-            text wraps once. */}
+        {/* Keyed by tab, so each scrolls on its own. A file's text gets its final width at once, so it wraps once; the
+            short start page eases with the sheet, or its centred list would jump. */}
         <div
           key={tab.id}
           id={contentId}
@@ -171,7 +172,10 @@ export function SidePanel({
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
-          className="relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+          className={cn(
+            'relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring',
+            !tab.file && 'side-panel-fit'
+          )}
         >
           {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}
         </div>

@@ -154,11 +154,13 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   expect(await box(sheet)).toEqual(half)
   expect(await box(panel)).toEqual(column)
 
-  /** Clicks a title bar button; where the panel's left side is, and the chat's right side and width, per frame. */
-  const watch = (name: string): Promise<{ edge: number; right: number; width: number }[]> =>
+  /** Clicks a title bar button; where the panel's and its content's sides are, and the chat's right side and width, per frame. */
+  const watch = (
+    name: string
+  ): Promise<{ edge: number; end: number; contentEnd: number; right: number; width: number }[]> =>
     mainWindow.evaluate(async (label) => {
       const [main, sheet] = [document.querySelector('main'), document.querySelector('#side-panel > div')]
-      const seen: { edge: number; right: number; width: number }[] = []
+      const seen: { edge: number; end: number; contentEnd: number; right: number; width: number }[] = []
       document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
       for (const start = performance.now(); performance.now() - start < 400;) {
         // First: right after the click React hasn't drawn the change yet.
@@ -167,6 +169,8 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
         if (sheet!.isConnected) {
           seen.push({
             edge: sheet!.getBoundingClientRect().left,
+            end: sheet!.getBoundingClientRect().right,
+            contentEnd: sheet!.querySelector('[role="tabpanel"]')!.getBoundingClientRect().right,
             right: chat.right,
             width: chat.width
           })
@@ -188,6 +192,16 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   }
   await settled()
   expect(await box(sheet)).toEqual(half)
+
+  // A new tab's list is centred in the panel: its room changes with the panel, not at once.
+  await panel.getByRole('button', { name: 'New tab', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'In this chat' })).toBeVisible()
+  for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
+    expect(glides(seen.map(({ edge }) => edge))).toBe(true)
+    for (const { end, contentEnd } of seen) expect(Math.abs(contentEnd - end)).toBeLessThanOrEqual(1)
+  }
+  await panel.getByRole('tab', { name: 'New tab' }).press('Delete')
+  await settled()
 
   // Closing, it slides out.
   const closing = await watch('Side panel')
