@@ -438,6 +438,56 @@ describe('applyRunEvent', () => {
     expect(applyRunEvent(started, stale)).toBe(started)
   })
 
+  describe('links', () => {
+    const links = [{ from: 0, to: 1, attachmentId: 'a1', page: 2, at: 10, len: 7, text: 'A thing' }]
+    const linked = (seq: number, answer: number): Event => ({
+      type: 'answer.linked',
+      stream: 'run:r1',
+      seq,
+      v: 1,
+      time: 0,
+      data: { chatId: 'c1', seq: answer, links }
+    })
+    const linksOf = (transcript: Transcript): unknown[] =>
+      runView(transcript).entries.flatMap((entry) => (entry.kind === 'answer' ? [entry.links] : []))
+
+    it("come from the transcript's item, and are empty without any", () => {
+      const items = started.items.map((item) => (item.kind === 'answer' ? { ...item, links } : item))
+
+      expect(linksOf({ ...started, items })).toEqual([links])
+      expect(linksOf(started)).toEqual([[]])
+    })
+
+    it('come from answer.linked, also after the run finished', () => {
+      const finished = applyRunEvent(started, {
+        type: 'run.finished',
+        stream: 'run:r1',
+        seq: 4,
+        v: 1,
+        time: 0,
+        data: { chatId: 'c1', state: 'done' }
+      })
+
+      expect(linksOf(applyRunEvent(started, linked(4, 3)))).toEqual([links])
+      expect(linksOf(applyRunEvent(finished, linked(5, 3)))).toEqual([links])
+      expect(chatIdOf(linked(4, 3))).toBe('c1')
+    })
+
+    it.each([
+      ['of an unknown answer', started, 99],
+      ['of an input', started, 2],
+      ['of a retracted turn', { ...started, items: [] }, 3]
+    ])('%s only move the seq', (_name, transcript, answer) => {
+      const next = applyRunEvent(transcript, linked(4, answer))
+
+      expect(next).toEqual({ ...transcript, seq: 4 })
+    })
+
+    it('at or below the transcript seq change nothing', () => {
+      expect(applyRunEvent(started, linked(3, 3))).toBe(started)
+    })
+  })
+
   describe('search', () => {
     const stats = {
       promptTokens: 10,

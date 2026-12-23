@@ -1,10 +1,12 @@
 import {
   createContext,
+  createElement,
   memo,
   useContext,
   useMemo,
   useRef,
   type ComponentProps,
+  type ComponentType,
   type ReactElement,
   type ReactNode
 } from 'react'
@@ -18,8 +20,9 @@ import { CopyButton } from '@app/ui/CopyButton'
 import { Expandable } from '@app/ui/Expandable'
 import { FreshParts } from '@app/ui/FreshParts'
 import type { FreshText, TextPart } from '@app/ui/freshText'
-import { normalizeMath } from '@app/ui/normalizeMath'
+import { mapMath, normalizeMath } from '@app/ui/normalizeMath'
 import { freshTag, rehypeFresh } from '@app/ui/rehypeFresh'
+import { markTag, rehypeMarks, type MarkPiece, type TextMark } from '@app/ui/rehypeMarks'
 import { isWebUrl } from '@app/ui/webUrl'
 import { endsInOpenFence, splitLive } from '@app/ui/splitLive'
 
@@ -139,6 +142,28 @@ function FreshNode({ node }: { node?: { data?: { parts?: TextPart[] } } }): Reac
   return parts ? <FreshParts parts={parts} /> : null
 }
 
+/** Draws a marked stretch. One mark can come in several pieces; `first` is true for the first only. */
+type MarkComponent = ComponentType<{ index: number; first: boolean; children: ReactNode }>
+
+// Read at render time, like AllowedLinks: the cached tree holds only which mark a piece belongs to.
+const MarkContext = createContext<MarkComponent | undefined>(undefined)
+
+function MarkNode({
+  node,
+  children
+}: {
+  node?: { data?: MarkPiece }
+  children?: ReactNode
+}): React.ReactNode {
+  const Mark = useContext(MarkContext)
+  if (!Mark || !node?.data) return children
+  const props = { ...node.data, children }
+  // createElement: in JSX the lint rule takes a component read from a context for one made during render.
+  return createElement(Mark, props)
+}
+
+const markComponents = { ...components, [markTag]: MarkNode } as Components
+
 // Components is typed by HTML's own tags; the cast lets ours in.
 const freshComponents = { ...components, [freshTag]: FreshNode } as Components
 
@@ -161,24 +186,43 @@ const rehypePlugins: NonNullable<Options['rehypePlugins']> = [[rehypeKatex, kate
 const mathOnly: NonNullable<Options['rehypePlugins']> = [[rehypeKatex, katexOptions]]
 
 // The parsed output of recent finished answers. Parsing a long answer takes hundreds of milliseconds; the output is
-// a pure function of the text (plugins and components never change), so reopening a chat reuses it.
+// a pure function of the text and its marks (plugins and components never change), so reopening a chat reuses it.
 const parsedLimit = 32
 const parsed = new Map<string, ReactElement>()
 
-function parsedAnswer(text: string): ReactElement {
-  const hit = parsed.get(text)
+/** Marks as one string, "from-to" by a space: equal for equal marks, whatever array they come in. */
+const placesOf = (marks: readonly TextMark[]): string =>
+  marks.map(({ from, to }) => `${from}-${to}`).join(' ')
+
+function parsedAnswer(text: string, places: string): ReactElement {
+  const key = places === '' ? text : `${places}\0${text}`
+  const hit = parsed.get(key)
   if (hit) {
     // Most recently used goes last, so the oldest is first to go.
-    parsed.delete(text)
-    parsed.set(text, hit)
+    parsed.delete(key)
+    parsed.set(key, hit)
     return hit
   }
+  const { source, toSource } = mapMath(text)
+  const placed = (places === '' ? [] : places.split(' ')).map((place) => {
+    const [from, to] = place.split('-').map(Number)
+    return { from: toSource(from), to: toSource(to) }
+  })
   // react-markdown's sync Markdown is a plain function (no hooks), so its element tree can be kept and reused.
-  const element = ReactMarkdown({ children: normalizeMath(text), remarkPlugins, rehypePlugins, components })
-  parsed.set(text, element)
+  const element = ReactMarkdown({
+    children: source,
+    remarkPlugins,
+    rehypePlugins: placed.length
+      ? [...rehypePlugins, [rehypeMarks, { marks: placed, source }]]
+      : rehypePlugins,
+    components: placed.length ? markComponents : components
+  })
+  parsed.set(key, element)
   if (parsed.size > parsedLimit) parsed.delete(parsed.keys().next().value as string)
   return element
 }
+
+const noMarks: readonly TextMark[] = []
 
 /** One live chunk: finished chunks keep their props, so memo skips them. */
 const Chunk = memo(function Chunk({
@@ -225,7 +269,9 @@ export const Markdown = memo(function Markdown({
   text,
   live = false,
   fresh,
-  links
+  links,
+  marks = noMarks,
+  Mark
 }: {
   text: string
   live?: boolean
@@ -233,14 +279,22 @@ export const Markdown = memo(function Markdown({
   fresh?: readonly FreshText[]
   /** Set for an answer that searched: only these addresses stay links, so a made-up one can't be clicked. */
   links?: readonly string[]
+  /** Stretches of `text` that `Mark` draws, in order and without overlaps; read only without `live`. */
+  marks?: readonly TextMark[]
+  Mark?: MarkComponent
 }): React.JSX.Element {
   const key = links?.join(' ')
   // Keyed on the joined addresses, not the array, which callers build anew on each render; a URL has no spaces.
   const allowed = useMemo(() => (key === undefined ? null : new Set(key.split(' ').map(pageKey))), [key])
+  const places = placesOf(marks)
+  // Kept here too: a chat with more answers than the cache holds would parse them all again on every event.
+  const answer = useMemo(() => (live ? null : parsedAnswer(text, places)), [live, text, places])
   if (!live) {
     return (
       <AllowedLinks.Provider value={allowed}>
-        <div className="break-words select-text">{parsedAnswer(text)}</div>
+        <MarkContext.Provider value={Mark}>
+          <div className="break-words select-text">{answer}</div>
+        </MarkContext.Provider>
       </AllowedLinks.Provider>
     )
   }

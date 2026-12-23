@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
 import type { Attachment, Quote } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
@@ -57,6 +57,11 @@ interface TranscriptProps {
 /** How far above the view the first rendered entry may be before the batch before it mounts. */
 const preload = '1200px 0px 0px 0px'
 
+/** The answers among the entries that have links. */
+function linkedKeys(entries: TranscriptEntry[]): string[] {
+  return entries.flatMap((entry) => (entry.kind === 'answer' && entry.links.length > 0 ? [entry.key] : []))
+}
+
 /** A chat's conversation: the user's bubbles, the answers, the live answer and the notices, in reading order. */
 export function Transcript({
   view,
@@ -75,10 +80,24 @@ export function Transcript({
 }: TranscriptProps): React.JSX.Element {
   const { core } = usePlatform()
   const [editing, setEditing] = useState<string | null>(null)
-  const [previewing, setPreviewing] = useState<Attachment | null>(null)
+  // Once closed only the attachment goes: the focus is returned after that.
+  const [previewing, setPreviewing] = useState<{
+    attachment: Attachment | null
+    place?: { at: number; len: number }
+    returnTo?: HTMLElement
+  }>({ attachment: null })
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
+  const files = useMemo(
+    () => view.entries.flatMap((entry) => (entry.kind === 'input' ? entry.attachments : [])),
+    [view.entries]
+  )
+  // The answers whose links need no fade: those that had them when the chat opened, then those drawn since.
+  const [drawnLinks] = useState(() => new Set(linkedKeys(entries)))
+  useEffect(() => {
+    for (const key of linkedKeys(entries.slice(start))) drawnLinks.add(key)
+  }, [entries, start, drawnLinks])
   // Only the last turn can be regenerated, and nothing is redone while a run is at work.
   // A summary, the "summarising" line and a compact run's notice are not turns.
   const last = view.entries.findLast(
@@ -124,7 +143,7 @@ export function Transcript({
                       attachment={file}
                       name={file.name}
                       status="done"
-                      onOpen={() => setPreviewing(file)}
+                      onOpen={() => setPreviewing({ attachment: file })}
                     />
                   </li>
                 ))}
@@ -190,6 +209,18 @@ export function Transcript({
             thinkingLabel={thoughtLabel(entry.stats?.reasoningMs)}
             quotable
             links={entry.search ? sourceUrls(entry.search) : undefined}
+            linked={{
+              links: entry.links,
+              files,
+              fade: !drawnLinks.has(entry.key),
+              scroller,
+              onOpen: (link, from) =>
+                setPreviewing({
+                  attachment: files.find((candidate) => candidate.id === link.attachmentId) ?? null,
+                  place: { at: link.at ?? 0, len: link.len ?? 0 },
+                  returnTo: from
+                })
+            }}
           >
             {entry.search && (entry.search.failed || entry.stats?.contextFull !== true) && (
               <SourceList search={entry.search} />
@@ -283,7 +314,10 @@ export function Transcript({
 
   return (
     <>
-      <AttachmentPreview attachment={previewing} onClose={() => setPreviewing(null)} />
+      <AttachmentPreview
+        {...previewing}
+        onClose={() => setPreviewing((shown) => ({ ...shown, attachment: null }))}
+      />
       {start > 0 && <div ref={sentinel} aria-hidden />}
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
         {start === 0 && header}

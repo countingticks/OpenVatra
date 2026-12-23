@@ -79,6 +79,19 @@ describe('useHeldAnswer', () => {
     expect(shown()).toEqual(answered)
   })
 
+  it('hands over the links that come while it holds the answer', () => {
+    const { shown, next } = hold(answering)
+    next(answered)
+    const links = [{ from: 0, to: 5, attachmentId: 'a1', text: 'Hello' }]
+    const linked = entriesOf([input(1), answer(2, { links })])
+
+    next(linked)
+    expect(shown().at(-1)).toMatchObject({ kind: 'live', final: { links } })
+    pass(750)
+
+    expect(shown().at(-1)).toMatchObject({ kind: 'answer', links })
+  })
+
   it.each([
     ['a stopped answer', answer(2, { partial: true }), false],
     ['a failed answer', answer(2, { partial: true, failed: true }), false],

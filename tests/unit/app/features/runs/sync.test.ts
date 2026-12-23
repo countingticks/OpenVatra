@@ -109,6 +109,25 @@ describe('registerRuns', () => {
     ])
   })
 
+  it("puts an answer's links in the cached transcript without reading it again", async () => {
+    const { store, http, push, flush } = await connect()
+    http.answer(transcriptPath, {
+      ...snapshot(5),
+      items: [{ kind: 'answer', seq: 5, runId: 'r1', time: 0, parts: [{ kind: 'text', text: 'Hello' }] }]
+    })
+    await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    const reads = (): number => http.requests.filter(({ url }) => url.endsWith(transcriptPath)).length
+    const before = reads()
+    const links = [{ from: 0, to: 5, attachmentId: 'a1', text: 'Hello' }]
+
+    push(event('answer.linked', 6, { chatId: 'c1', seq: 5, links }))
+    await flush()
+
+    expect(cachedTranscript(store)).toMatchObject({ seq: 6, items: [{ kind: 'answer', links }] })
+    expect(before).toBe(1)
+    expect(reads()).toBe(1)
+  })
+
   it('ignores an event at or below the snapshot seq', async () => {
     const { store, http, push, flush } = await connect()
     http.answer(transcriptPath, snapshot(7))

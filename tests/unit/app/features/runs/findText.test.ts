@@ -34,6 +34,7 @@ const answer = (key: string, parts: { kind: 'text' | 'reasoning'; text: string }
   time: 0,
   parts: parts as never,
   search: null,
+  links: [],
   stats: null,
   partial: false,
   failed: false

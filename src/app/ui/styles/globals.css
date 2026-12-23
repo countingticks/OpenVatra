@@ -22,6 +22,9 @@
   --focus-fill: color-mix(in oklch, var(--accent), var(--foreground) 9%);
   /* Hover and chosen fill on the Settings surface; the dark theme's accent is too close to the popover. */
   --hover-fill: color-mix(in oklch, var(--accent) 60%, transparent);
+  /* A stretch of an answer that is close to an attached file; -on: pointed at or focused. Both themes. */
+  --linked: color-mix(in oklch, var(--foreground) 7%, transparent);
+  --linked-on: color-mix(in oklch, var(--foreground) 15%, transparent);
   --background: oklch(1 0 0); /* #FFFFFF */
   --foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --card: oklch(0.967 0.001 286.4); /* #F4F4F5 */
@@ -132,6 +135,8 @@
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
   --color-hover-fill: var(--hover-fill);
+  --color-linked: var(--linked);
+  --color-linked-on: var(--linked-on);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -325,6 +330,19 @@
 @keyframes fresh-in {
   from {
     opacity: 0;
+  }
+}
+
+/* The grey of links that came while the answer was on screen (LinkedText). */
+@layer components {
+  [data-linked][data-fade] {
+    animation: linked-in 300ms var(--panel-ease);
+  }
+}
+
+@keyframes linked-in {
+  from {
+    background-color: transparent;
   }
 }
 

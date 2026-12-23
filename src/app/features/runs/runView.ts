@@ -1,5 +1,6 @@
 // A chat's transcript as the window shows it, and how core's run events change it. Pure: no React, no Redux.
 import type {
+  AnswerLink,
   Attachment,
   Event,
   MessagePart,
@@ -34,6 +35,8 @@ export type TranscriptEntry =
       time: number
       parts: MessagePart[]
       search: WebSearch | null
+      /** Its stretches that are close to an attached file, in order; they come after the answer. */
+      links: AnswerLink[]
       stats: MessageStats | null
       partial: boolean
       failed: boolean
@@ -111,6 +114,7 @@ const answerEntry = (item: TranscriptItem): TranscriptEntry => ({
   time: item.time,
   parts: item.parts ?? [],
   search: item.search ?? null,
+  links: item.links ?? [],
   stats: item.stats ?? null,
   partial: item.partial ?? false,
   failed: item.failed ?? false
@@ -335,6 +339,15 @@ export function applyRunEvent(transcript: Transcript, event: Event): Transcript 
         items: [...next.items, answer]
       }
     }
+    case 'answer.linked': {
+      const { seq: answer, links } = event.data
+      return {
+        ...next,
+        items: next.items.map((item) =>
+          item.kind === 'answer' && item.seq === answer ? { ...item, links } : item
+        )
+      }
+    }
     case 'compact.requested':
       return {
         ...next,
@@ -412,6 +425,7 @@ export function chatIdOf(event: Event): string | null {
     case 'run.finished':
     case 'input.received':
     case 'message.completed':
+    case 'answer.linked':
     case 'compaction.completed':
     case 'compact.requested':
     case 'compaction.failed':
