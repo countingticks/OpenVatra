@@ -1,6 +1,7 @@
 // The side panel of each chat: its tabs, the one shown, and whether it is open. Not kept over a restart (decision 175).
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit'
 import { coreEvent } from '@app/core/events'
+import type { Attachment } from '@app/core/generated'
 import { rootReducer, type AppStartListening, type RootState } from '@app/store/store'
 import { sidebarToggled, type UiState } from '@app/store/uiSlice'
 
@@ -57,6 +58,14 @@ const startKey = 'start'
 
 const initialState: PanelState = { chats: {}, width: null }
 const noPanel: ChatPanel = { tabs: [], active: null, open: false, expanded: false }
+
+/** An attached file as the panel keeps it. */
+export const panelFile = ({ id, name, mime }: Attachment): PanelFile => ({
+  id,
+  name,
+  pdf: mime === 'application/pdf',
+  opened: false
+})
 
 const samePlace = (a: PanelPlace | null, b: PanelPlace | null): boolean =>
   a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len)

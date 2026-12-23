@@ -6,6 +6,10 @@ import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from 
 import { panelClosed, panelExpanded, panelResized, selectChatPanel, selectPanelWidth } from './panelSlice'
 import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
 import { ResizeEdge } from './ResizeEdge'
+import { StartPage } from './StartPage'
+import { tabId } from './tabNames'
+import { TabStrip } from './TabStrip'
+import { Toolbar } from './Toolbar'
 
 function onWindowResize(onChange: () => void): () => void {
   window.addEventListener('resize', onChange)
@@ -26,7 +30,8 @@ export function SidePanel({
   toggle: React.RefObject<HTMLButtonElement | null>
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
-  const { open, expanded } = useAppSelector((state) => selectChatPanel(state, chat))
+  const panel = useAppSelector((state) => selectChatPanel(state, chat))
+  const { open, expanded } = panel
   const wanted = useAppSelector(selectPanelWidth)
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const windowWidth = useSyncExternalStore(onWindowResize, () => window.innerWidth)
@@ -59,7 +64,8 @@ export function SidePanel({
     else if (focusLost()) returnFocus(toggle.current)
   }, [chat, open, toggle])
 
-  if (!open) return null
+  const tab = panel.tabs.find((candidate) => candidate.key === panel.active)
+  if (!open || tab === undefined) return null
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -95,13 +101,19 @@ export function SidePanel({
             onResize={(next) => dispatch(panelResized(next))}
           />
         )}
-        <div className="h-10 shrink-0" />
+        <TabStrip chat={chat} panel={panel} />
+        {tab.file && <Toolbar chat={chat} tab={tab} file={tab.file} />}
+        {/* Keyed by tab, so each scrolls on its own. */}
         <div
+          key={tab.key}
           id={contentId}
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so the keyboard must reach it
+          role="tabpanel"
+          aria-labelledby={tabId(tab.key)}
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
-        />
+          className="relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        >
+          {tab.file === null && <StartPage chat={chat} />}
+        </div>
       </div>
     </section>
   )

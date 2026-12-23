@@ -17,7 +17,7 @@ import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
-import { firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
+import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
 import { SourceList } from './SourceList'
 import { SummaryLine } from './SummaryLine'
 import { batchStart } from './transcriptWindow'
@@ -89,10 +89,7 @@ export function Transcript({
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
-  const files = useMemo(
-    () => view.entries.flatMap((entry) => (entry.kind === 'input' ? entry.attachments : [])),
-    [view.entries]
-  )
+  const files = useMemo(() => chatFiles(view.entries), [view.entries])
   // The answers whose links need no fade: those that had them when the chat opened, then those drawn since.
   const [drawnLinks] = useState(() => new Set(linkedKeys(entries)))
   useEffect(() => {

@@ -1,11 +1,19 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { Event, RunSnapshot, SchedState, Transcript, TranscriptItem } from '@app/core/generated'
+import type {
+  Attachment,
+  Event,
+  RunSnapshot,
+  SchedState,
+  Transcript,
+  TranscriptItem
+} from '@app/core/generated'
 import {
   answerEnd,
   answerState,
   applyRunEvent,
+  chatFiles,
   chatIdOf,
   compactable,
   emptyTranscript,
@@ -116,6 +124,32 @@ describe('runView while summarising after an answer', () => {
 
   it('shows no line for a run without an answer', () => {
     expect(view([asked], run(), true)).toEqual(['input', 'live'])
+  })
+})
+
+describe('chatFiles', () => {
+  const file = (id: string, kind: Attachment['kind']): Attachment => ({
+    id,
+    kind,
+    mime: kind === 'image' ? 'image/png' : 'text/plain',
+    name: `${id}.file`,
+    size: 1,
+    tokens: 1
+  })
+  const [notes, photo, table] = [file('notes', 'text'), file('photo', 'image'), file('table', 'text')]
+  const input = (seq: number, attachments: Attachment[]): TranscriptItem => ({
+    kind: 'input',
+    seq,
+    runId: `r${seq}`,
+    time: 0,
+    text: 'A',
+    attachments
+  })
+
+  it('lists each file once, in the order sent, images included', () => {
+    const items = [input(1, [notes, photo]), input(2, []), input(3, [table, notes])]
+
+    expect(chatFiles(runView({ ...emptyTranscript, items }).entries)).toEqual([notes, photo, table])
   })
 })
 
