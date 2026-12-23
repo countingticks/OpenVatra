@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { PanelPlace } from './panelSlice'
 
 /** What every view of a file's text takes. */
@@ -8,6 +8,8 @@ export interface FileViewProps {
   place: PanelPlace | null
   /** Changes each time the place is asked for: it scrolls there again. */
   asked: number
+  /** How large the view is drawn, by what it stands in; 1 when left out. */
+  zoom?: number
 }
 
 /** The place as a stretch of the text; null when there is none in it. */
@@ -22,62 +24,88 @@ export function stretchOf(text: string, place: PanelPlace | null): { from: numbe
 const scrollerOf = (element: Element | null): HTMLElement | null =>
   element?.closest<HTMLElement>('[role="tabpanel"]') ?? null
 
-/** How far down the scrolled content an element starts. Table cells, among others, are an offsetParent of their own. */
-function topIn(scroller: HTMLElement, element: HTMLElement): number {
+/**
+ * How far down the scrolled content the first mark under `root` starts, or null without one. Table cells and what is
+ * zoomed, among others, are an offsetParent of their own, and an offset is in the element's own zoomed pixels.
+ */
+function markTop(scroller: HTMLElement, root: HTMLElement | null): number | null {
+  let at: Element | null = root?.querySelector('mark') ?? null
+  if (at === null) return null
   let top = 0
-  let at: Element | null = element
   while (at instanceof HTMLElement && at !== scroller) {
-    top += at.offsetTop
+    // Not in jsdom.
+    const zoom = (at as Partial<Pick<Element, 'currentCSSZoom'>>).currentCSSZoom ?? 1
+    top += at.offsetTop * zoom
     at = at.offsetParent
   }
   return top
 }
 
-/** Keeps the first `<mark>` under `root` in view: scrolls to it each time it is asked for, and holds it on a new width. */
+/**
+ * Keeps the first `<mark>` under `root` in view: scrolls to it each time it is asked for, and holds it when another
+ * width or zoom moves it.
+ */
 export function usePlaceInView(
   root: RefObject<HTMLElement | null>,
   place: PanelPlace | null,
-  asked: number
+  asked: number,
+  zoom = 1
 ): void {
   const at = place?.at
   const len = place?.len
+  /** The last scroll, and how far below the view's top the mark was then. */
+  const seen = useRef<{ top: number; below: number | null }>({ top: 0, below: null })
+  const zoomed = useRef(zoom)
 
   useLayoutEffect(() => {
     const scroller = scrollerOf(root.current)
     if (!scroller) return
-    const mark = root.current?.querySelector('mark')
+    const top = markTop(scroller, root.current)
     // Set, not animated: the reader asked for this place.
-    scroller.scrollTop = mark ? topIn(scroller, mark) - scroller.clientHeight / 3 : 0
+    scroller.scrollTop = top === null ? 0 : top - scroller.clientHeight / 3
     scroller.scrollLeft = 0
   }, [root, asked, at, len])
 
-  // Another width wraps the text anew: a passage that was in view stays where it was.
+  // A passage that was in view stays where it was; without one, what was at the top stays about there.
+  useLayoutEffect(() => {
+    const scale = zoom / zoomed.current
+    zoomed.current = zoom
+    const scroller = scrollerOf(root.current)
+    if (!scroller || scale === 1) return
+    const { top, below } = seen.current
+    const now = markTop(scroller, root.current)
+    scroller.scrollTop =
+      now !== null && below !== null && below >= 0 && below < scroller.clientHeight
+        ? now - below
+        : top * scale
+  }, [root, zoom])
+
   useEffect(() => {
     const scroller = scrollerOf(root.current)
-    if (!scroller || typeof ResizeObserver === 'undefined') return
-    const passageTop = (): number | null => {
-      const mark = root.current?.querySelector('mark')
-      return mark ? topIn(scroller, mark) : null
-    }
-    let width = scroller.clientWidth
-    let below: number | null = null
+    if (!scroller) return
     const note = (): void => {
-      const top = passageTop()
-      below = top === null ? null : top - scroller.scrollTop
+      const top = markTop(scroller, root.current)
+      seen.current = { top: scroller.scrollTop, below: top === null ? null : top - scroller.scrollTop }
     }
     note()
-    const observer = new ResizeObserver(() => {
-      if (scroller.clientWidth === width) return
-      width = scroller.clientWidth
-      const top = passageTop()
-      if (top !== null && below !== null && below >= 0 && below < scroller.clientHeight) {
-        scroller.scrollTop = top - below
-      }
-    })
-    observer.observe(scroller)
     scroller.addEventListener('scroll', note)
+    // Another width wraps the text anew.
+    let width = scroller.clientWidth
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (scroller.clientWidth === width) return
+            width = scroller.clientWidth
+            const top = markTop(scroller, root.current)
+            const { below } = seen.current
+            if (top !== null && below !== null && below >= 0 && below < scroller.clientHeight) {
+              scroller.scrollTop = top - below
+            }
+          })
+    observer?.observe(scroller)
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       scroller.removeEventListener('scroll', note)
     }
   }, [root, at, len])

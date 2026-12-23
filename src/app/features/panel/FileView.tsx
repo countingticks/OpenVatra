@@ -46,7 +46,13 @@ export function FileView({
     if (ready && content && kept?.asked === asked) content.scrollTop = kept.top
   }, [ready, id, asked, scrolls])
 
-  if (isError) return <p className="p-1.5 text-destructive select-text">Couldn&apos;t load this file.</p>
-  if (text === undefined) return <p className="p-1.5 text-muted-foreground">Loading…</p>
-  return <View name={file.name} text={text} place={tab.steps[tab.step]?.place ?? null} asked={asked} />
+  if (isError) return <p className="p-4.5 text-destructive select-text">Couldn&apos;t load this file.</p>
+  if (text === undefined) return <p className="p-4.5 text-muted-foreground">Loading…</p>
+  const place = tab.steps[tab.step]?.place ?? null
+  return (
+    // The space around the file is here, not on what scrolls: a header or line numbers that stay would stop short of it.
+    <div style={{ zoom: tab.zoom }} className="p-3">
+      <View name={file.name} text={text} place={place} asked={asked} zoom={tab.zoom} />
+    </div>
+  )
 }

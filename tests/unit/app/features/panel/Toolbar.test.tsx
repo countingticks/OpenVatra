@@ -83,6 +83,19 @@ describe('the panel’s toolbar', () => {
     expect(button('Forward')).toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('ends with a menu, which asks where the file is again when it opens', async () => {
+    const shown = await show()
+    shown.coreHttp.answer('/api/sources/a1', source())
+    open(shown)
+    await waitFor(() => expect(address()).toHaveValue(path))
+    shown.coreHttp.answer('/api/sources/a1', source({ path: 'D:\\tower.txt' }))
+
+    expect(screen.getByRole('toolbar').lastElementChild).toBe(button('More'))
+    fireEvent.click(button('More'))
+
+    await waitFor(() => expect(address()).toHaveValue('D:\\tower.txt'))
+  })
+
   it('Reload asks for the place and the text again', async () => {
     const shown = await show()
     shown.coreHttp.answer('/api/sources/a1', source())

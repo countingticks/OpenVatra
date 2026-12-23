@@ -36,6 +36,8 @@ export interface PanelTab {
   step: number
   /** Grows each time a place is asked for, so the view scrolls to it again. */
   asked: number
+  /** How large its content is drawn. */
+  zoom: number
 }
 
 export interface ChatPanel {
@@ -55,6 +57,8 @@ interface PanelState {
   /** The next tab's id. */
   nextId: number
 }
+
+export const zoomSteps = { min: 0.5, max: 3, by: 0.25 }
 
 /** Stands for the chat that has no id yet. */
 export const newChatKey = 'new'
@@ -87,7 +91,7 @@ function activeTab(panel: ChatPanel | undefined): PanelTab | undefined {
 
 function showStart(state: PanelState, panel: ChatPanel): void {
   if (!panel.tabs.some((tab) => tab.key === startKey)) {
-    panel.tabs.push({ id: state.nextId++, key: startKey, file: null, steps: [], step: 0, asked: 0 })
+    panel.tabs.push({ id: state.nextId++, key: startKey, file: null, steps: [], step: 0, asked: 0, zoom: 1 })
   }
   panel.active = startKey
   panel.open = true
@@ -115,7 +119,8 @@ export const panelSlice = createSlice({
           file,
           steps: [{ place }],
           step: 0,
-          asked: 1
+          asked: 1,
+          zoom: 1
         }
         const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
         if (panel.tabs[at]?.file === null) panel.tabs[at] = added
@@ -152,6 +157,11 @@ export const panelSlice = createSlice({
       if (tab?.steps[tab.step + action.payload.by] === undefined) return
       tab.step += action.payload.by
       tab.asked += 1
+    },
+    zoomed(state, action: PayloadAction<{ chat: string; key: string; zoom: number }>) {
+      const { chat, key, zoom } = action.payload
+      const tab = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)
+      if (tab) tab.zoom = Math.min(zoomSteps.max, Math.max(zoomSteps.min, zoom))
     },
     panelToggled(state, action: PayloadAction<{ chat: string }>) {
       const panel = panelOf(state, action.payload.chat)
@@ -195,6 +205,7 @@ export const {
   tabSelected,
   tabClosed,
   stepped,
+  zoomed,
   panelToggled,
   panelClosed,
   panelExpanded,

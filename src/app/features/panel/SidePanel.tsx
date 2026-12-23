@@ -157,7 +157,8 @@ export function SidePanel({
         </div>
         {tab.file && (
           <div className="side-panel-fit shrink-0" style={{ minWidth: inner }}>
-            <Toolbar chat={chat} tab={tab} file={tab.file} />
+            {/* Keyed by tab: what it says about an action is that tab's. */}
+            <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
           </div>
         )}
         {/* Keyed by tab, so each scrolls on its own. A file's text gets its final width at once, so it wraps once; the
@@ -173,8 +174,8 @@ export function SidePanel({
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
           className={cn(
-            'relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring',
-            !tab.file && 'side-panel-fit'
+            'relative min-h-0 flex-1 overflow-auto outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring',
+            !tab.file && 'side-panel-fit p-3'
           )}
         >
           {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}

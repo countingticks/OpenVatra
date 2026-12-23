@@ -10,10 +10,10 @@ function Mark({ children }: { children: ReactNode }): React.JSX.Element {
   return <mark className="bg-linked text-inherit">{children}</mark>
 }
 
-function Formatted({ text, place, asked }: FileViewProps): React.JSX.Element {
+function Formatted({ text, place, asked, zoom }: FileViewProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const passage = stretchOf(text, place)
-  usePlaceInView(root, place, asked)
+  usePlaceInView(root, place, asked, zoom)
   return (
     <div ref={root} className="mx-auto max-w-[720px] p-1.5 text-sm leading-[1.6]">
       <Markdown

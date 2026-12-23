@@ -36,9 +36,9 @@ const cellClass = 'px-3 py-1.5 text-left font-normal wrap-anywhere whitespace-pr
 // A grid, not a table's own layout, which can't skip the rows out of view.
 const rowClass = 'grid grid-cols-(--columns) border-b'
 
-function Table({ table, text, place, asked }: FileViewProps & { table: CsvTable }): React.JSX.Element {
+function Table({ table, text, place, asked, zoom }: FileViewProps & { table: CsvTable }): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
-  usePlaceInView(root, place, asked)
+  usePlaceInView(root, place, asked, zoom)
 
   // Kept: up to 5,000 rows, which asking for the place again doesn't change.
   const drawn = useMemo(() => {
