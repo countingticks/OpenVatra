@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { useAttachmentTextQuery } from '@app/core/attachments'
+import { CodeView } from './CodeView'
 import { fileKind, type FileKind } from './fileKind'
 import { MarkdownView } from './MarkdownView'
 import { contentId } from './panelFocus'
@@ -12,7 +13,7 @@ const views: Record<FileKind, React.ComponentType<FileViewProps & { name: string
   pdf: TextView,
   markdown: MarkdownView,
   table: TableView,
-  code: TextView,
+  code: CodeView,
   text: TextView
 }
 
