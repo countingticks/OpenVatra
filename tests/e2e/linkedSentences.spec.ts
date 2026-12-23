@@ -102,6 +102,12 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
   await expect(panel.locator('mark')).toContainText(copied)
+  // The view scrolls to the passage by its offsetTop, which has to count from what scrolls.
+  expect(
+    await panel
+      .locator('mark')
+      .evaluate((mark) => (mark as HTMLElement).offsetParent === mark.closest('[role="tabpanel"]'))
+  ).toBe(true)
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)

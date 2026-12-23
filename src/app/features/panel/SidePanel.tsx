@@ -1,10 +1,17 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
-import { panelClosed, panelExpanded, panelResized, selectChatPanel, selectPanelWidth } from './panelSlice'
+import {
+  panelClosed,
+  panelExpanded,
+  panelResized,
+  selectChatPanel,
+  selectChatPanels,
+  selectPanelWidth
+} from './panelSlice'
 import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
 import { ResizeEdge } from './ResizeEdge'
 import { StartPage } from './StartPage'
@@ -55,8 +62,13 @@ export function SidePanel({
     }
   }, [yields, dispatch])
 
-  /** Where each tab was left, also while the panel is closed. */
-  const scrolls = useRef(new Map<string, KeptScroll>())
+  /** Where each tab of every chat was left, by the tab's id; also while the panel is closed. */
+  const scrolls = useRef(new Map<number, KeptScroll>())
+  const chats = useAppSelector(selectChatPanels)
+  useEffect(() => {
+    const ids = new Set(Object.values(chats).flatMap(({ tabs }) => tabs.map(({ id }) => id)))
+    for (const id of scrolls.current.keys()) if (!ids.has(id)) scrolls.current.delete(id)
+  }, [chats])
 
   const before = useRef({ chat, open })
   useLayoutEffect(() => {
@@ -109,15 +121,15 @@ export function SidePanel({
         {tab.file && <Toolbar chat={chat} tab={tab} file={tab.file} />}
         {/* Keyed by tab, so each scrolls on its own. */}
         <div
-          key={tab.key}
+          key={tab.id}
           id={contentId}
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
           onScroll={(event) => {
-            scrolls.current.set(tab.key, { asked: tab.asked, top: event.currentTarget.scrollTop })
+            scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
-          className="relativemin-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+          className="relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         >
           {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}
         </div>

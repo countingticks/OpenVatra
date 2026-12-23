@@ -18,19 +18,19 @@ export function FileView({
 }: {
   tab: PanelTab
   file: PanelFile
-  /** By tab key. */
-  scrolls: React.RefObject<Map<string, KeptScroll>>
+  /** By tab id. */
+  scrolls: React.RefObject<Map<number, KeptScroll>>
 }): React.JSX.Element {
   const { data: text, isError } = useAttachmentTextQuery({ id: file.id })
-  const { key, asked } = tab
+  const { id, asked } = tab
   const ready = text !== undefined && !isError
 
   // After the view went to its place: a tab that comes back is where it was left, unless a place was asked for since.
   useLayoutEffect(() => {
-    const kept = scrolls.current.get(key)
+    const kept = scrolls.current.get(id)
     const content = document.getElementById(contentId)
     if (ready && content && kept?.asked === asked) content.scrollTop = kept.top
-  }, [ready, key, asked, scrolls])
+  }, [ready, id, asked, scrolls])
 
   if (isError) return <p className="p-1.5 text-destructive select-text">Couldn&apos;t load this file.</p>
   if (text === undefined) return <p className="p-1.5 text-muted-foreground">Loading…</p>

@@ -1,11 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SidePanel } from '@app/features/panel'
 import {
   fileShown,
+  newChatKey,
+  panelMoved,
   panelToggled,
   stepped,
+  tabAdded,
+  tabClosed,
   tabSelected,
   type PanelPlace
 } from '@app/features/panel/panelSlice'
@@ -109,11 +113,19 @@ describe('a file in the panel', () => {
     opened: false
   })
 
+  /** A panel of whichever chat `setChat` named last. */
+  let setChat: (next: string) => void
+  function Panel(): React.JSX.Element {
+    const [shown, setShown] = useState(chat)
+    setChat = setShown
+    return <SidePanel chat={shown} toggle={createRef()} />
+  }
+
   async function show(answer: () => { status?: number; body?: unknown }): Promise<{
     store: ReturnType<typeof renderWithStore>['store']
     content(): HTMLElement
   }> {
-    const { store, coreHttp } = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
+    const { store, coreHttp } = renderWithStore(<Panel />)
     for (const id of ['a', 'b']) coreHttp.respond('GET', `/api/attachments/${id}/content`, answer)
     await waitFor(() => expect(store.getState().coreConnection).not.toBeNull())
     return { store, content: () => screen.getByRole('tabpanel') }
@@ -172,6 +184,76 @@ describe('a file in the panel', () => {
     expect(content().scrollTop).toBe(120)
 
     go(stepped({ chat, by: -1 }))
+    expect(content().scrollTop).toBe(0)
+  })
+
+  describe('whose tab is gone', () => {
+    // Without layout: each passage is as far down as its text, so another one is at another place.
+    const other: PanelPlace = { at: 0, len: 5 }
+    const topOf = (mark: string): number => mark.length * 10
+
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+        return topOf(this.textContent)
+      })
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it.each([
+      ['the last tab', false],
+      ['one of two tabs', true]
+    ])('opens at the new place after %s was closed', async (_name, second) => {
+      const { store, content } = await show(() => ({ body }))
+      const go = (action: Parameters<typeof store.dispatch>[0]): void =>
+        act(() => void store.dispatch(action))
+      if (second) go(fileShown({ chat, file: file('b'), place: null }))
+      go(fileShown({ chat, file: file('a'), place }))
+      await waitFor(() => expect(content().scrollTop).toBe(topOf(passage)))
+      content().scrollTop = 120
+      fireEvent.scroll(content())
+
+      go(tabClosed({ chat, key: 'a' }))
+      go(fileShown({ chat, file: file('a'), place: other }))
+
+      await waitFor(() => expect(marks()).toEqual(['Start']))
+      expect(content().scrollTop).toBe(topOf('Start'))
+    })
+  })
+
+  it('two chats with the same file each keep their own scroll', async () => {
+    const { store, content } = await show(() => ({ body }))
+    const go = (action: Parameters<typeof store.dispatch>[0]): void => act(() => void store.dispatch(action))
+    go(fileShown({ chat, file: file('a'), place: null }))
+    await waitFor(() => expect(content().textContent).toBe(body))
+    content().scrollTop = 120
+    fireEvent.scroll(content())
+    go(fileShown({ chat: 'c2', file: file('a'), place: null }))
+
+    act(() => setChat('c2'))
+    expect(content().scrollTop).toBe(0)
+    act(() => setChat(chat))
+    expect(content().scrollTop).toBe(120)
+  })
+
+  it('a new chat that gets its id takes its scroll along; the next new chat starts afresh', async () => {
+    const { store, content } = await show(() => ({ body }))
+    const go = (action: Parameters<typeof store.dispatch>[0]): void => act(() => void store.dispatch(action))
+    act(() => setChat(newChatKey))
+    go(fileShown({ chat: newChatKey, file: file('a'), place: null }))
+    await waitFor(() => expect(content().textContent).toBe(body))
+    content().scrollTop = 120
+    fireEvent.scroll(content())
+    go(tabAdded({ chat: newChatKey }))
+
+    act(() => {
+      store.dispatch(panelMoved({ to: 'c9' }))
+      setChat('c9')
+    })
+    go(tabSelected({ chat: 'c9', key: 'a' }))
+    expect(content().scrollTop).toBe(120)
+
+    act(() => setChat(newChatKey))
+    go(fileShown({ chat: newChatKey, file: file('a'), place: null }))
     expect(content().scrollTop).toBe(0)
   })
 })

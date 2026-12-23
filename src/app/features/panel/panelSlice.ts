@@ -24,6 +24,9 @@ export interface PanelStep {
 }
 
 export interface PanelTab {
+  /** Its own in every chat, and never used again: the same file opened anew has another. */
+  id: number
+  /** Which tab of its chat. */
   key: string
   /** Null: the start page. */
   file: PanelFile | null
@@ -49,6 +52,8 @@ interface PanelState {
   chats: Record<string, ChatPanel>
   /** The width the user gave it, in px; null: half of the room. */
   width: number | null
+  /** The next tab's id. */
+  nextId: number
 }
 
 /** Stands for the chat that has no id yet. */
@@ -56,7 +61,8 @@ export const newChatKey = 'new'
 /** The start page's key; a file's tab has the file's id. */
 const startKey = 'start'
 
-const initialState: PanelState = { chats: {}, width: null }
+const initialState: PanelState = { chats: {}, width: null, nextId: 1 }
+const noChats: PanelState['chats'] = {}
 const noPanel: ChatPanel = { tabs: [], active: null, open: false, expanded: false }
 
 /** An attached file as the panel keeps it. */
@@ -79,9 +85,9 @@ function activeTab(panel: ChatPanel | undefined): PanelTab | undefined {
   return panel?.tabs.find((tab) => tab.key === panel.active)
 }
 
-function showStart(panel: ChatPanel): void {
+function showStart(state: PanelState, panel: ChatPanel): void {
   if (!panel.tabs.some((tab) => tab.key === startKey)) {
-    panel.tabs.push({ key: startKey, file: null, steps: [], step: 0, asked: 0 })
+    panel.tabs.push({ id: state.nextId++, key: startKey, file: null, steps: [], step: 0, asked: 0 })
   }
   panel.active = startKey
   panel.open = true
@@ -103,7 +109,14 @@ export const panelSlice = createSlice({
       const panel = panelOf(state, chat)
       const tab = panel.tabs.find((candidate) => candidate.key === file.id)
       if (tab === undefined) {
-        const added: PanelTab = { key: file.id, file, steps: [{ place }], step: 0, asked: 1 }
+        const added: PanelTab = {
+          id: state.nextId++,
+          key: file.id,
+          file,
+          steps: [{ place }],
+          step: 0,
+          asked: 1
+        }
         const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
         if (panel.tabs[at]?.file === null) panel.tabs[at] = added
         else panel.tabs.push(added)
@@ -118,7 +131,7 @@ export const panelSlice = createSlice({
       panel.open = true
     },
     tabAdded(state, action: PayloadAction<{ chat: string }>) {
-      showStart(panelOf(state, action.payload.chat))
+      showStart(state, panelOf(state, action.payload.chat))
     },
     tabSelected(state, action: PayloadAction<{ chat: string; key: string }>) {
       const panel = state.chats[action.payload.chat]
@@ -143,7 +156,7 @@ export const panelSlice = createSlice({
     panelToggled(state, action: PayloadAction<{ chat: string }>) {
       const panel = panelOf(state, action.payload.chat)
       if (panel.open) close(panel)
-      else if (panel.tabs.length === 0) showStart(panel)
+      else if (panel.tabs.length === 0) showStart(state, panel)
       else panel.open = true
     },
     /** The tabs stay for the next time. */
@@ -191,6 +204,8 @@ export const {
 
 export const selectChatPanel = (state: RootState, chat: string): ChatPanel =>
   state.panel?.chats[chat] ?? noPanel
+
+export const selectChatPanels = (state: RootState): PanelState['chats'] => state.panel?.chats ?? noChats
 
 export const selectPanelWidth = (state: RootState): number | null => state.panel?.width ?? null
 
