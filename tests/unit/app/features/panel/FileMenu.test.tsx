@@ -99,11 +99,11 @@ describe('the menu of a file in the panel', () => {
       'tower.txt',
       'ok',
       [],
-      ['Copy path', '-', 'Open in its own app', 'Show in folder', '-', ...zoom]
+      ['Copy path', 'Open file…', '-', 'Open in its own app', 'Show in folder', '-', ...zoom]
     ],
-    ['a moved file', 'tower.txt', 'moved', [], zoom],
-    ['a changed file', 'tower.txt', 'changed', [], ['Copy path', '-', ...zoom]],
-    ['a script', 'run.py', 'ok', [], ['Copy path', '-', 'Show in folder', '-', ...zoom]],
+    ['a moved file', 'tower.txt', 'moved', [], ['Open file…', '-', ...zoom]],
+    ['a changed file', 'tower.txt', 'changed', [], ['Copy path', 'Open file…', '-', ...zoom]],
+    ['a script', 'run.py', 'ok', [], ['Copy path', 'Open file…', '-', 'Show in folder', '-', ...zoom]],
     ['a host without files', 'tower.txt', 'ok', ['files'], ['Copy path', '-', ...zoom]]
   ])('for %s has only what works', async (_name, name, state, omit, expected) => {
     await show(name, state, omit)
@@ -135,7 +135,7 @@ describe('the menu of a file in the panel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't open this file.")
     expect(logged).toHaveBeenCalledWith(expect.any(String), error)
     const menu = await openMenu()
-    await waitFor(() => expect(rows(menu)).toEqual(['Copy path', '-', ...zoom]))
+    await waitFor(() => expect(rows(menu)).toEqual(['Copy path', 'Open file…', '-', ...zoom]))
     fireEvent.click(item('Zoom in'))
     expect(screen.queryByRole('alert')).toBeNull()
   })

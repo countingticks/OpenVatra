@@ -55,22 +55,24 @@ export const Toolbar = memo(function Toolbar({
   } = useGetSourceQuery({ id: file.id }, { refetchOnMountOrArgChange: true })
   const address = (!isError && source?.path) || file.name
   /** What the tab had been asked for when an action failed: another step ends the message. */
-  const [failedAt, setFailedAt] = useState<number | null>(null)
+  const [failure, setFailure] = useState<{ asked: number; message: string } | null>(null)
 
-  const run = (action: () => Promise<void> | void): void => {
-    setFailedAt(null)
+  const run = (action: () => Promise<void> | void, message?: (error: unknown) => string): void => {
+    setFailure(null)
     Promise.resolve(action()).catch((error: unknown) => {
       console.error('Could not open the file', error)
-      setFailedAt(tab.asked)
+      setFailure({ asked: tab.asked, message: message?.(error) ?? "Couldn't open this file." })
       // It may just have moved.
       void refetch()
     })
   }
 
   const reload = (): void => {
-    setFailedAt(null)
+    setFailure(null)
     void refetch()
     dispatch(reloaded({ chat, key: tab.key }))
+    // The model read no text of it.
+    if (file.opened) return
     void dispatch(
       attachmentsApi.endpoints.attachmentText.initiate(
         { id: file.id },
@@ -121,9 +123,9 @@ export const Toolbar = memo(function Toolbar({
           run={run}
         />
       </div>
-      {failedAt === tab.asked && (
+      {failure?.asked === tab.asked && (
         <p role="alert" className="border-b px-4 py-1.5 text-[13px] text-destructive select-text">
-          Couldn&apos;t open this file.
+          {failure.message}
         </p>
       )}
     </>

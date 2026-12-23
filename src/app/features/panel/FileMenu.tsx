@@ -14,6 +14,7 @@ import {
 import { Hint } from '@app/ui/Hint'
 import { opensInOwnApp } from '@shared/fileTypes'
 import { zoomed, zoomSteps, type PanelTab } from './panelSlice'
+import { openFileMessage, useOpenFile } from './useOpenFile'
 
 function ZoomButton({
   label,
@@ -42,6 +43,12 @@ function ZoomButton({
   )
 }
 
+interface MenuAction {
+  label: string
+  act(): Promise<void> | void
+  message?(error: unknown): string
+}
+
 /** What can be done with a tab's file. */
 export function FileMenu({
   chat,
@@ -59,11 +66,12 @@ export function FileMenu({
   source: Source | undefined
   /** The file may have moved since the last look. */
   onOpen(): void
-  /** Does what was chosen; a rejection is the caller's to show. */
-  run(action: () => Promise<void> | void): void
+  /** Does what was chosen; a rejection is the caller's to show, in the words of `message` if it is given. */
+  run(action: MenuAction['act'], message?: MenuAction['message']): void
 }): React.JSX.Element {
   const { files } = usePlatform()
   const dispatch = useAppDispatch()
+  const openFile = useOpenFile(chat)
   const path = source?.path ?? ''
   const here = files !== undefined && source?.state === 'ok'
   const zoomBy = (by: number): void =>
@@ -77,14 +85,15 @@ export function FileMenu({
           navigator.clipboard
             .writeText(path)
             .catch((error: unknown) => console.error('Could not copy', error))
-      }
+      },
+      openFile && { label: 'Open file…', act: openFile, message: openFileMessage }
     ],
     [
       here && opensInOwnApp(path) && { label: 'Open in its own app', act: () => files.openInOwnApp(id) },
       here && { label: 'Show in folder', act: () => files.showInFolder(id) }
     ]
   ]
-    .map((group) => group.filter((item) => item !== false))
+    .map((group): MenuAction[] => group.filter((item) => item !== false && item !== undefined))
     .filter((group) => group.length > 0)
 
   return (
@@ -106,8 +115,8 @@ export function FileMenu({
       <DropdownMenuContent align="end" className="w-56">
         {groups.map((group) => (
           <Fragment key={group[0].label}>
-            {group.map(({ label, act }) => (
-              <DropdownMenuItem key={label} className="h-7" onClick={() => run(act)}>
+            {group.map(({ label, act, message }) => (
+              <DropdownMenuItem key={label} className="h-7" onClick={() => run(act, message)}>
                 {label}
               </DropdownMenuItem>
             ))}
