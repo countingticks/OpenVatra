@@ -38,9 +38,8 @@ func toSet(words string) map[string]bool {
 	return set
 }
 
-// Terms lowercases s, folds diacritics, splits it on anything that is not a letter or digit and drops
-// single-rune terms and stop words. Order and repeats are kept: BM25 counts them.
-func Terms(s string) []string {
+// Fold lowercases s and writes Latin diacritics as ASCII.
+func Fold(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		r = unicode.ToLower(r)
@@ -50,8 +49,14 @@ func Terms(s string) []string {
 			b.WriteRune(r)
 		}
 	}
+	return b.String()
+}
+
+// Terms folds s, splits it on anything that is not a letter or digit and drops single-rune terms and stop words. Order
+// and repeats are kept: BM25 counts them.
+func Terms(s string) []string {
 	var out []string
-	for _, t := range strings.FieldsFunc(b.String(), func(r rune) bool {
+	for _, t := range strings.FieldsFunc(Fold(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
 		if utf8.RuneCountInString(t) > 1 && !stop[t] {

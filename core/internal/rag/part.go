@@ -16,6 +16,15 @@ const (
 	maxTail = 2
 )
 
+// openings start a clause that names a subject or a source and says nothing about it, folded. English and Romanian, as
+// the stop words.
+var openings = []string{
+	"regarding", "concerning", "as for", "as regards", "with regard to", "with regards to", "with respect to",
+	"in regard to", "in regards to", "in terms of", "when it comes to", "based on", "according to",
+	"in ceea ce priveste", "in privinta", "cu privire la", "referitor la", "cat despre", "cat priveste", "legat de",
+	"conform", "potrivit", "pe baza", "in baza",
+}
+
 // span is a stretch of a text, in bytes.
 type span struct{ from, to int }
 
@@ -70,7 +79,7 @@ func wordSet(text string) map[string]bool {
 func parts(s sentences.Sentence, lines string, question map[string]bool) []span {
 	held := wordSet(lines)
 	left := words(s.Text)
-	var out []span
+	var said, introduced []span
 	for _, c := range clauses(s.Text, left) {
 		n := 0
 		for n < len(left) && left[n].from < c.to {
@@ -83,10 +92,33 @@ func parts(s sentences.Sentence, lines string, question map[string]bool) []span 
 		}
 		if p, ok := part(in, held, question); ok {
 			p = span{signBefore(s.Text, p.from), signAfter(s.Text, p.to)}
-			out = append(out, span{s.Places[p.from], s.Places[p.to-1] + 1})
+			p = span{s.Places[p.from], s.Places[p.to-1] + 1}
+			if introduces(s.Text, in) {
+				introduced = append(introduced, p)
+			} else {
+				said = append(said, p)
+			}
 		}
 	}
-	return out
+	if said == nil {
+		return introduced // without a comma the fact is in the same clause: "According to the text the block is ..."
+	}
+	return said
+}
+
+// introduces says whether a clause, whose words are ws, starts with one of openings.
+func introduces(text string, ws []word) bool {
+	var start strings.Builder
+	for _, w := range ws[:min(len(ws), 5)] { // the longest has 4 words
+		start.WriteString(passages.Fold(text[w.from:w.to]))
+		start.WriteByte(' ')
+	}
+	for _, o := range openings {
+		if strings.HasPrefix(start.String(), o+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 // afterLabel is where s goes on after its label, as a byte of the Markdown: s.From without a label, or when only signs

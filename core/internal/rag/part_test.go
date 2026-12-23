@@ -50,6 +50,19 @@ func TestLinksParts(t *testing.T) {
 			"The paste is mixed with 0,5 litres water at 12:30 sharp.", []string{"0,5 litres water at 12:30 sharp"},
 		},
 		{
+			"a clause that only names the subject", block, "4.1.1. Oil sump\nThe sump of the S58 engine is a cast aluminium design made of AlSi9Cu3.",
+			"Regarding the oil sump, which is part of the engine housing assembly, the text states it is a **cast aluminium** design made of **AlSi9Cu3**.",
+			[]string{"cast aluminium** design made of **AlSi9Cu3"},
+		},
+		{
+			"one in Romanian", "Ce acoperiș are șura?", "Șura veche are acoperiș din țiglă roșie arsă.",
+			"În ceea ce privește șura veche arsă, are un acoperiș din țiglă roșie.", []string{"țiglă roșie"},
+		},
+		{
+			"a fact in the clause that names its source", block, crankcase,
+			"According to the text the crankcase is made of gravity die-cast Al Si 7.", []string{"crankcase is made of gravity die-cast Al Si 7"},
+		},
+		{
 			"two words after it", "What does the shed need?", shed,
 			"The shed needs fresh paint every summer, or fresh paint gladly somehow.",
 			[]string{"needs fresh paint every summer", "fresh paint gladly somehow"},
