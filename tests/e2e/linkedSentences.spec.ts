@@ -20,6 +20,7 @@ const copied =
   'The lighthouse keeper recorded every passing vessel in a leather notebook, and the harbour master read the notebook aloud each winter evening.'
 const other = 'Bananas ripen faster beside apples because ethylene gas speeds softening.'
 const file = [
+  ...Array.from({ length: 300 }, (_, i) => `Page ${i + 1} of the album is empty.`),
   'Granite blocks for the foundation arrived by barge from the northern quarry.',
   copied,
   'Visitors climb the spiral staircase during summer weekends.'
@@ -109,13 +110,18 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await mainWindow.keyboard.press('Enter')
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
-  await expect(panel.locator('mark')).toContainText(copied)
-  // The view scrolls to the passage by its offsetTop, which has to count from what scrolls.
-  expect(
-    await panel
-      .locator('mark')
-      .evaluate((mark) => (mark as HTMLElement).offsetParent === mark.closest('[role="tabpanel"]'))
-  ).toBe(true)
+  await expect(panel.locator('mark').filter({ hasText: copied })).toBeVisible()
+  // The passage is deep in the file, and a third of the way down the view, also once what is out of view is skipped.
+  await expect(panel.locator('[data-drawn]')).toBeVisible()
+  const third = await panel
+    .locator('mark')
+    .first()
+    .evaluate((mark) => {
+      const view = mark.closest('[role="tabpanel"]')!.getBoundingClientRect()
+      return (mark.getBoundingClientRect().top - view.top) / view.height
+    })
+  expect(third).toBeGreaterThan(0.25)
+  expect(third).toBeLessThan(0.4)
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)

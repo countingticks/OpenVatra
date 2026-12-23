@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import rehypeHighlight from 'rehype-highlight'
+import { blockClass, marked, textBlocks, type Stretch } from './textBlocks'
 
 /**
  * A file longer than this, in characters, is shown plain: code without colours, Markdown unformatted. Reading it for
@@ -15,9 +16,9 @@ interface Node {
   children?: Node[]
 }
 
-interface Stretch {
-  from: number
-  to: number
+/** A piece of the text with the classes around it, outermost first. */
+interface Piece extends Stretch {
+  classes: string[]
 }
 
 const highlight = rehypeHighlight()
@@ -42,35 +43,51 @@ function coloured(text: string, language: string | null): Node[] {
   return code.children
 }
 
-/** A text with the marked part of it in a `<mark>`; `at` is its place in the whole text. */
-function cut(value: string, at: number, mark: Stretch | null): ReactNode {
-  const from = Math.max(0, (mark?.from ?? 0) - at)
-  const to = Math.min(value.length, (mark?.to ?? 0) - at)
-  if (from >= to) return value
-  return (
-    <>
-      {value.slice(0, from)}
-      <mark className="bg-linked text-inherit">{value.slice(from, to)}</mark>
-      {value.slice(to)}
-    </>
-  )
-}
-
-/** The text as coloured spans, with `mark` around the stretch from–to. */
-export function highlightCode(text: string, language: string | null, mark: Stretch | null): ReactNode {
+function piecesOf(nodes: readonly Node[]): Piece[] {
+  const pieces: Piece[] = []
   let at = 0
-  const draw = (node: Node, key: number): ReactNode => {
+  const walk = (node: Node, classes: string[]): void => {
     if (node.value !== undefined) {
-      const start = at
+      pieces.push({ from: at, to: at + node.value.length, classes })
       at += node.value.length
-      return <span key={key}>{cut(node.value, start, mark)}</span>
+      return
     }
     const { className } = node.properties ?? {}
+    const own = Array.isArray(className) ? [...classes, className.join(' ')] : classes
+    node.children?.forEach((child) => walk(child, own))
+  }
+  nodes.forEach((node) => walk(node, []))
+  return pieces
+}
+
+/** The text as coloured spans in blocks of lines (textBlocks), with `mark` around the stretch from–to. */
+export function highlightCode(text: string, language: string | null, mark: Stretch | null): ReactNode {
+  const pieces = piecesOf(coloured(text, language))
+  let next = 0
+  return textBlocks(text).map((block) => {
+    const drawn: ReactNode[] = []
+    // A piece can go on in the next block: a long comment, or a text without colours.
+    for (; next < pieces.length && pieces[next].from < block.to; next++) {
+      const piece = pieces[next]
+      const from = Math.max(piece.from, block.from)
+      const to = Math.min(piece.to, block.to)
+      const inner = marked(text.slice(from, to), from, mark)
+      drawn.push(
+        <Fragment key={from}>
+          {piece.classes.reduceRight<ReactNode>(
+            (inside, className) => (
+              <span className={className}>{inside}</span>
+            ),
+            inner
+          )}
+        </Fragment>
+      )
+      if (piece.to > block.to) break
+    }
     return (
-      <span key={key} className={Array.isArray(className) ? className.join(' ') : undefined}>
-        {node.children?.map(draw)}
+      <span key={block.from} className={blockClass}>
+        {drawn}
       </span>
     )
-  }
-  return coloured(text, language).map(draw)
+  })
 }

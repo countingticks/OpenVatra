@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAttachmentTextQuery } from '@app/core/attachments'
 import { cn } from '@app/lib/utils'
 import { CodeView } from './CodeView'
@@ -55,14 +55,25 @@ export function FileView({
     if (ready && content && kept?.asked === asked) content.scrollTop = kept.top
   }, [ready, id, asked, scrolls])
 
+  // Two frames on, every block of the text was drawn once; from then on those out of view are skipped (textBlocks).
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!ready) return
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => root.current?.setAttribute('data-drawn', ''))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [ready])
+
   if (isError) return <p className="p-4.5 text-destructive select-text">Couldn&apos;t load this file.</p>
   if (text === undefined || !drawn) return <p className="p-4.5 text-muted-foreground">Loading…</p>
   const place = tab.steps[tab.step]?.place ?? null
   return (
     // The space around the file is here, not on what scrolls: a header or line numbers that stay would stop short of it.
     <div
+      ref={root}
       style={{ zoom: tab.zoom }}
-      className={cn('p-3', came === 'during' && 'animate-[fresh-in_200ms_var(--panel-ease)]')}
+      className={cn('group/file p-3', came === 'during' && 'animate-[fresh-in_200ms_var(--panel-ease)]')}
     >
       <View name={file.name} text={text} place={place} asked={asked} zoom={tab.zoom} />
     </div>
