@@ -3,6 +3,7 @@ import { cn } from '@app/lib/utils'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
+import { endGlide, startGlide } from './chatGlide'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
 import {
@@ -32,9 +33,9 @@ function onWindowResize(onChange: () => void): () => void {
 }
 
 /**
- * The column to the right of the chat, there while the chat's panel is open and until it has slid away. It stands in a
- * positioned row with <main>: its sheet lies over that row, expanded over all of it, while the column keeps its place, so
- * the chat under it keeps its width. How both move is in styles/globals.css.
+ * The column to the right of the chat. Closed, it stays with its tab, hidden and inert, until another chat is shown:
+ * opening it again needn't lay its file out anew. It stands in a positioned row with <main>: its sheet lies over that
+ * row, expanded over all of it, while the column keeps its place, so the chat under it keeps its width. How both move is in styles/globals.css.
  */
 export function SidePanel({
   chat,
@@ -103,26 +104,45 @@ export function SidePanel({
     if (typeof content?.animate === 'function') content.animate({ opacity: [0, 1] }, 200)
   }, [chat, open, expanded, reduced])
 
-  // While it leaves, what it showed at the end.
+  // As it starts to slide, the chat goes with it.
+  const section = useRef<HTMLElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+  const away = open === motion.waiting
+  const slid = useRef({ chat, away })
+  const roomWidth = (open ? view : motion.last)?.width ?? 0
+  useLayoutEffect(() => {
+    const was = slid.current
+    slid.current = { chat, away }
+    if (!section.current || !sheet.current) return
+    if (was.chat !== chat || !motion.moving) endGlide(section.current)
+    else if (was.away !== away) startGlide(section.current, sheet.current, !away, roomWidth)
+  }, [chat, away, motion.moving, roomWidth])
+
+  // Closed, what it showed at the end.
   const shown = open ? view : motion.last
   const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
   if (!shown || tab === undefined) return null
+  const resting = !open && !motion.moving
+  // Its tab was closed too: nothing to come back to.
+  if (resting && !panel.tabs.some(({ id }) => id === tab.id)) return null
   const wide = shown.panel.expanded
   // The sheet's width at rest without its edge (1px). While it opens or closes, what is in it keeps this and is cut off.
   const inner = (wide ? shown.room : shown.width) - 1
+  const widthStyle = { '--panel-width': `${shown.width}px` } as React.CSSProperties
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
+      ref={section}
       id={panelId}
       aria-label="Side panel"
       inert={!open}
       aria-hidden={!open || undefined}
       data-expanded={wide || undefined}
-      data-entering={motion.entering || undefined}
-      data-leaving={!open || undefined}
+      data-away={away || undefined}
+      data-rest={resting || undefined}
       data-easing={motion.easing || undefined}
-      style={{ '--panel-width': `${shown.width}px` } as React.CSSProperties}
+      style={widthStyle}
       className="side-panel z-[17] shrink-0"
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -136,6 +156,8 @@ export function SidePanel({
       }}
     >
       <div
+        ref={sheet}
+        style={widthStyle}
         className={cn(
           'side-panel-sheet absolute inset-y-0 flex flex-col border-l bg-background',
           wide && 'border-transparent'
@@ -157,7 +179,8 @@ export function SidePanel({
         </div>
         {tab.file && (
           <div className="side-panel-fit shrink-0" style={{ minWidth: inner }}>
-            <Toolbar chat={chat} tab={tab} file={tab.file} />
+            {/* Keyed by tab: what it says about an action is that tab's. */}
+            <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
           </div>
         )}
         {/* Keyed by tab, so each scrolls on its own. A file's text gets its final width at once, so it wraps once; the
@@ -168,16 +191,18 @@ export function SidePanel({
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
-          style={{ width: inner }}
+          // Out of view its blocks are skipped, and the browser would move the text a pixel or two for that.
+          style={{ width: inner, overflowAnchor: motion.moving || resting ? 'none' : undefined }}
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
-          className={cn(
-            'relative min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring',
-            !tab.file && 'side-panel-fit'
-          )}
+          className={cn('relative min-h-0 flex-1 overflow-auto', !tab.file && 'side-panel-fit p-3')}
         >
-          {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}
+          {tab.file ? (
+            <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+          ) : (
+            <StartPage chat={chat} />
+          )}
         </div>
       </div>
     </section>

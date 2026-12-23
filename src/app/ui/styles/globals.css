@@ -188,6 +188,14 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
   }
+  /*
+   * Only controls show the keyboard's focus. The browser also focuses what scrolls (the chat, the sidebar's list, a file,
+   * a wide code block), and any key, Shift included, would then outline all of it. Transparent, not none: Windows' high
+   * contrast still draws it.
+   */
+  :focus-visible:not(a, button, input, select, textarea, summary) {
+    outline-color: transparent;
+  }
   /* Tells Chromium which scheme the page uses, so native parts (scrollbars, form controls) match the theme. */
   :root {
     color-scheme: light;
@@ -325,36 +333,41 @@
  * alike, together with the sidebar, so the chat resizes between them (useLightSlide keeps that light). Transitions, so a
  * change halfway goes on from there. Dragging the edge and resizing the window don't ease (no data-easing).
  */
+/* Set on the column and on its sheet, not inherited: a change would restyle every word of the file in the panel. */
+@property --panel-width {
+  syntax: '*';
+  inherits: false;
+}
+
 @layer components {
   .side-panel {
     width: var(--panel-width);
   }
+  /* It opens and closes by a transform, which goes on at the screen's own rate while the page is busy. */
   .side-panel-sheet {
+    will-change: transform;
     right: 0;
     left: calc(100% - var(--panel-width));
   }
   .side-panel[data-expanded] > .side-panel-sheet {
     left: 0;
   }
-  .side-panel[data-leaving] {
+  /* Closed, or about to open: it is drawn there first, then slides in. */
+  .side-panel[data-away] {
     width: 0;
   }
-  .side-panel[data-leaving] > .side-panel-sheet {
-    left: 100%;
+  .side-panel[data-away] > .side-panel-sheet {
+    transform: translateX(100%);
   }
-  @starting-style {
-    .side-panel[data-entering] {
-      width: 0;
-    }
-    .side-panel[data-entering] > .side-panel-sheet {
-      left: 100%;
-    }
+  /* Closed and at rest: not drawn, but it keeps its layout. Laying a long file out again would hold up the next opening. */
+  .side-panel[data-rest] > .side-panel-sheet {
+    content-visibility: hidden;
   }
 
   .side-panel[data-easing],
   .side-panel[data-easing] :is(.side-panel-sheet, .side-panel-strip, .side-panel-fit) {
     transition: 200ms var(--panel-ease);
-    transition-property: width, left, min-width, padding-left, border-color;
+    transition-property: width, left, transform, min-width, padding-left, border-color;
   }
 }
 

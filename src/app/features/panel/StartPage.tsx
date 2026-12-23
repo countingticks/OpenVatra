@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { flushSync } from 'react-dom'
 import { FileText } from 'lucide-react'
 import type { Attachment } from '@app/core/generated'
@@ -7,7 +8,7 @@ import { focusContent } from './panelFocus'
 import { fileShown, newChatKey, panelFile } from './panelSlice'
 
 /** What a new tab shows: the chat's text files, to open one. */
-export function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
+export const StartPage = memo(function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const { view } = useRunView(chat === newChatKey ? undefined : chat)
   const files = chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')
@@ -37,4 +38,4 @@ export function StartPage({ chat }: { chat: string }): React.JSX.Element | null 
       ))}
     </div>
   )
-}
+})

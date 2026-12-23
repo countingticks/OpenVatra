@@ -17,6 +17,7 @@ import {
   tabAdded,
   tabClosed,
   tabSelected,
+  zoomed,
   type ChatPanel,
   type PanelFile,
   type PanelPlace,
@@ -172,6 +173,17 @@ describe('the panel', () => {
     expect(after(...start, stepped({ chat, by: -1 }), stepped({ chat, by: -1 }))).toEqual(back)
     expect(after(...start, stepped({ chat, by: 1 }))).toEqual(after(...start))
     expect(active(after(...start, stepped({ chat, by: -1 }), stepped({ chat, by: 1 })))?.step).toBe(1)
+  })
+
+  it("zooms one tab, between 50% and 300%, and keeps it when the tab's file is shown again", () => {
+    const zoom = (key: string, to: number): UnknownAction => zoomed({ chat, key, zoom: to })
+    const zooms = (...actions: UnknownAction[]): number[] =>
+      after(show('a'), show('b'), ...actions).tabs.map((tab) => tab.zoom)
+
+    expect(zooms()).toEqual([1, 1])
+    expect(zooms(zoom('a', 1.25), show('a', place(3)))).toEqual([1.25, 1])
+    expect(zooms(zoom('a', 0.25), zoom('b', 3.25))).toEqual([0.5, 3])
+    expect(zooms(zoom('gone', 2))).toEqual([1, 1])
   })
 
   it('keeps one width for all chats', () => {

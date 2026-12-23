@@ -149,6 +149,23 @@ describe('Markdown marks', () => {
     expect(pieces(text, [{ from: 0, to: text.length }])).toEqual([['Look here.', 'The end.']])
   })
 
+  it('marks a heading and a cell with marksEverywhere, and not without it, whichever was drawn first', () => {
+    const text = '## The title\n\n| A | B |\n| --- | --- |\n| one | two |\n\n```\ncode\n```\n\n$$\nx\n$$'
+    const marks = [...marksOf(text, ['The title', 'two']), { from: text.indexOf('```'), to: text.length }]
+    const draw = (everywhere: boolean): string[] => {
+      const { container, unmount } = render(
+        <Markdown text={text} marks={marks} Mark={Mark} marksEverywhere={everywhere} />
+      )
+      const marked = Array.from(container.querySelectorAll('[data-testid]'), (el) => el.textContent ?? '')
+      unmount()
+      return marked
+    }
+
+    expect(draw(true)).toEqual(['The title', 'two'])
+    expect(draw(false)).toEqual([])
+    expect(draw(true)).toEqual(['The title', 'two'])
+  })
+
   it('gives no piece to a mark over white space, over nothing or outside the text', () => {
     const text = 'One. Two.'
 

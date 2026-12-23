@@ -74,6 +74,7 @@ export function OverlayScroll({
       </ScrollArea.Viewport>
       <ScrollArea.Scrollbar
         orientation="vertical"
+        data-glide=""
         style={{ top: insetTop, bottom: insetBottom }}
         className="group/bar absolute right-[3px] flex w-3 justify-center opacity-0 transition-opacity duration-150 group-data-visible/scroll:opacity-100"
       >

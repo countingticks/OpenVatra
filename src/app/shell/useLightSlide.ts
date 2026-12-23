@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
+import { keepingPlace } from '@app/ui/keepingPlace'
 
-/** The slides in styles/globals.css take 200ms; a little more, as they start a frame later. */
-const slideMs = 230
+/** The slides in styles/globals.css take 200ms; more, as the side panel is drawn before it starts. */
+const slideMs = 300
 /** Blocks this far outside the view, as a share of its height, still take part: re-wrapped lines move others into view. */
 const around = 0.5
 /** How deep to look for blocks that are out of view inside one that is partly in it (a long answer). */
@@ -73,8 +74,11 @@ export function useLightSlide(row: React.RefObject<HTMLElement | null>, place: s
 }
 
 function release(elements: HTMLElement[]): void {
-  for (const element of elements) {
-    element.style.contentVisibility = ''
-    element.style.containIntrinsicHeight = ''
-  }
+  // They get the heights of the chat's new width now, those above the view too.
+  keepingPlace(elements[0]?.closest<HTMLElement>('[role="log"]') ?? null, () => {
+    for (const element of elements) {
+      element.style.contentVisibility = ''
+      element.style.containIntrinsicHeight = ''
+    }
+  })
 }

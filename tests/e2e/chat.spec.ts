@@ -289,6 +289,61 @@ test('messages can be selected, the text around them cannot', async () => {
   expect(await selected()).toBe('')
 })
 
+test("a message's actions fade in under the pointer, and a key press outlines nothing that scrolls", async () => {
+  const cdp = await mainWindow.context().newCDPSession(mainWindow)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+
+  for (const name of ['Copy message', 'Copy answer']) {
+    const copy = conversation.getByRole('button', { name }).last()
+    const row = copy.locator('..')
+    const message = conversation
+      .locator('[data-entry]')
+      .filter({ has: mainWindow.getByRole('button', { name }) })
+      .last()
+    await mainWindow.mouse.move(0, 0)
+    await expect(row).toHaveCSS('opacity', '0')
+    const before = await message.boundingBox()
+    await message.hover()
+    await expect(row).toHaveCSS('opacity', '1')
+    expect(await message.boundingBox()).toEqual(before)
+    // By keyboard they show without the pointer.
+    await mainWindow.mouse.move(0, 0)
+    await expect(row).toHaveCSS('opacity', '0')
+    await mainWindow.keyboard.press('Shift')
+    await copy.focus()
+    await expect(row).toHaveCSS('opacity', '1')
+    await copy.blur()
+  }
+
+  const outlined = (): Promise<string[]> =>
+    mainWindow.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('div, ul, nav, pre'), (element) => ({
+        element,
+        overflow: getComputedStyle(element).overflowY
+      }))
+        .filter(({ overflow }) => overflow === 'auto' || overflow === 'scroll')
+        .map(({ element: scroller }) => {
+          scroller.tabIndex = 0
+          scroller.focus()
+          const { outlineColor, outlineStyle } = getComputedStyle(scroller)
+          const seen = outlineStyle !== 'none' && outlineColor !== 'rgba(0, 0, 0, 0)'
+          return `${scroller.matches(':focus-visible')} ${seen}`
+        })
+    )
+  await mainWindow.keyboard.press('Shift')
+  const inChat = await outlined()
+  expect(inChat.length).toBeGreaterThan(1)
+  expect(new Set(inChat)).toEqual(new Set(['true false']))
+  await mainWindow.keyboard.press('Control+,')
+  await expect(mainWindow.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  expect(new Set(await outlined())).not.toContain('true true')
+  await mainWindow.keyboard.press('Escape')
+  // Faded out: the next test compares pixels.
+  await expect(mainWindow.getByRole('dialog')).toHaveCount(0)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+})
+
 test('Ctrl+A outside a text box selects the messages and nothing else', async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
   // Chromium paints a selected text box without its text being part of the selection, so compare its pixels too.

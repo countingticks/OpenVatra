@@ -33,6 +33,8 @@ interface MarkOptions {
   marks: readonly TextMark[]
   /** The text as it was parsed. */
   source: string
+  /** Headings and tables are entered like paragraphs. */
+  everywhere?: boolean
 }
 
 /** A child, or a part of a text node, with the marks its two ends lie in. */
@@ -47,8 +49,10 @@ interface Item {
   enter?: boolean
 }
 
-/** Nothing inside these is marked. */
-const plain = new Set(['pre', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+/** Nothing inside this is marked. */
+const plain = 'pre'
+/** Pieces go inside these only with `everywhere`. */
+const special = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td'])
 /** Pieces go inside these. */
 const blocks = new Set(['p', 'ul', 'ol', 'li', 'blockquote', 'section', 'div', 'hr'])
 
@@ -133,7 +137,7 @@ function markOf(items: readonly Item[], index: number): number {
 }
 
 /** Wraps the marked stretches. Goes last, so formulas and highlighted code are there to be left alone. */
-export function rehypeMarks({ marks, source }: MarkOptions): (tree: Node) => void {
+export function rehypeMarks({ marks, source, everywhere = false }: MarkOptions): (tree: Node) => void {
   const markAt = (offset: number): number =>
     marks.findIndex((mark) => mark.from <= offset && offset < mark.to)
 
@@ -166,10 +170,16 @@ export function rehypeMarks({ marks, source }: MarkOptions): (tree: Node) => voi
         : cut(node, node.value, place.from, place.to, inCode || node.type !== 'text')
     }
     const tag = node.tagName ?? ''
-    if (plain.has(tag) || hasClass(node, (name) => name === 'katex-display')) return [{ node, block: true }]
+    if (
+      tag === plain ||
+      (special.has(tag) && !everywhere) ||
+      hasClass(node, (name) => name === 'katex-display')
+    ) {
+      return [{ node, block: true }]
+    }
     // Before its position is read: KaTeX may give its nodes positions of their own, in the formula's HTML.
     if (hasClass(node, (name) => name.startsWith('katex'))) return [{ node }]
-    if (blocks.has(tag)) return [{ node, block: true, enter: true }]
+    if (blocks.has(tag) || special.has(tag)) return [{ node, block: true, enter: true }]
     if (place === null) return [{ node, start: none, end: none }]
     // By its text, not its signs: a mark that starts at the first word of "**bold** text" holds all of the bold.
     const inside = (node.children ?? [])

@@ -2,15 +2,19 @@
 import { useEffect, useState } from 'react'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 
-/** The slide in styles/globals.css (200ms), and a little more: it starts a frame after the panel is told to leave. */
-const leaveMs = 250
+/** The slide in styles/globals.css (200ms), and a little more: it starts a frame after the panel is told to move. */
+const slideMs = 250
+/** A window that isn't drawn has no frames to wait for. */
+const noFrameMs = 100
 
 interface PanelMotion<View> {
-  /** It opened, rather than coming with its chat or tab. */
-  entering: boolean
+  /** It was opened or closed and is still where it was: it is drawn first, or the slide would skip ahead. */
+  waiting: boolean
+  /** From being opened or closed until it is in its new place. */
+  moving: boolean
   /** It eases to its new place: it opens, closes, expands, shrinks or makes room for the sidebar. */
   easing: boolean
-  /** What it showed when it was closed, until it has slid away; null when nothing leaves. */
+  /** What it showed when it was closed; null when it wasn't open since the chat came up. */
   last: View | null
 }
 
@@ -40,11 +44,13 @@ export function usePanelMotion<View>({
     expanded,
     width,
     sidebarOpen,
-    entering: false,
+    waiting: false,
+    moving: false,
     easing: false,
     last: open ? view : null
   })
   const same = shown.chat === chat
+  const slides = same && shown.open !== open && !reduced && (open || known)
   const toggled = shown.open !== open || shown.expanded !== expanded || shown.sidebarOpen !== sidebarOpen
   const resized = shown.width !== width
   if (
@@ -60,19 +66,35 @@ export function usePanelMotion<View>({
       expanded,
       width,
       sidebarOpen,
-      entering: same && open && (shown.entering || !shown.open),
+      // Turned back halfway, it goes on from there at once.
+      waiting: slides ? !shown.moving : same && shown.waiting,
+      moving: slides || (same && shown.moving && !reduced),
       // Dragging the edge or resizing the window ends it: those follow the mouse. Another chat's panel is simply there.
       easing: same && (toggled || (shown.easing && !resized)),
       last: open ? view : same && known && !reduced ? shown.last : null
     })
   }
 
-  const leaving = !open && shown.last !== null
+  const { waiting, moving } = shown
   useEffect(() => {
-    if (!leaving) return
-    const timer = setTimeout(() => setShown((now) => ({ ...now, last: null })), leaveMs)
-    return () => clearTimeout(timer)
-  }, [leaving])
+    if (!waiting) return
+    const go = (): void => setShown((now) => ({ ...now, waiting: false }))
+    // The second frame comes after the first was drawn.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(go)
+    })
+    const timer = setTimeout(go, noFrameMs)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [waiting])
 
-  return { entering: shown.entering, easing: shown.easing, last: shown.last }
+  useEffect(() => {
+    if (!moving || waiting) return
+    const timer = setTimeout(() => setShown((now) => ({ ...now, moving: false })), slideMs)
+    return () => clearTimeout(timer)
+  }, [moving, waiting, open])
+
+  return { waiting, moving, easing: shown.easing, last: shown.last }
 }

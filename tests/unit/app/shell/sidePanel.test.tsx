@@ -215,7 +215,7 @@ describe('side panel', () => {
     // It is still drawn, but is no region any more.
     const leaving = (): HTMLElement | null => document.getElementById('side-panel')
 
-    it('is out of use and shows what it showed, then is gone', async () => {
+    it('is out of use and shows what it showed, then rests until it is opened again', async () => {
       await show()
       fireEvent.click(toggle())
       const text = panel()!.textContent
@@ -230,15 +230,22 @@ describe('side panel', () => {
         expect(toggle()).toHaveFocus()
 
         act(() => void vi.advanceTimersByTime(199))
-        expect(leaving()).toBeInTheDocument()
+        expect(leaving()).not.toHaveAttribute('data-rest')
         act(() => void vi.advanceTimersByTime(100))
-        expect(leaving()).toBeNull()
+        expect(leaving()).toHaveAttribute('data-rest')
+        expect(leaving()).toHaveAttribute('inert')
+
+        const same = leaving()
+        fireEvent.click(toggle())
+        expect(panel()).toBe(same)
+        expect(panel()).not.toHaveAttribute('data-rest')
+        expect(panel()).not.toHaveAttribute('inert')
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('shows its last tab also when that was closed', async () => {
+    it('shows its last tab also when that was closed, then is gone', async () => {
       await show()
       fireEvent.click(toggle())
       const text = panel()!.textContent
@@ -465,6 +472,41 @@ describe('side panel', () => {
       expect(chip).toHaveFocus()
       // The chat stays where it was read, also far from the chip.
       expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    })
+
+    it('a text that comes while the panel slides in is drawn when it is there', async () => {
+      await showChat({ body })
+      const away = (): boolean => document.getElementById('side-panel')!.hasAttribute('data-away')
+
+      fireEvent.click(button('Preview tower.txt'))
+      // First drawn where it starts, out of sight.
+      expect(away()).toBe(true)
+      expect(content()).toHaveTextContent('Loading…')
+      await waitFor(() => expect(away()).toBe(false))
+      const started = performance.now()
+
+      await waitFor(() => expect(content().textContent).toBe(body))
+      expect(performance.now() - started).toBeGreaterThan(150)
+
+      // Closed, it keeps the file as it was drawn.
+      const drawn = content().firstElementChild
+      await waitFor(() => expect(content().style.overflowAnchor).toBe(''))
+      fireEvent.click(toggle())
+      // Its text must not shift while it slides.
+      expect(document.getElementById('side-panel-content')!.style.overflowAnchor).toBe('none')
+      await waitFor(() => expect(document.getElementById('side-panel')).toHaveAttribute('data-rest'))
+      fireEvent.click(toggle())
+      expect(content().textContent).toBe(body)
+      expect(content().firstElementChild).toBe(drawn)
+    })
+
+    it('has its text at once with reduced motion', async () => {
+      const { coreHttp } = await show({ lastRoute: 'chat/c1', motion: 'off' }, withFile)
+      coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ body }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Preview tower.txt' }))
+
+      expect(document.getElementById('side-panel')).not.toHaveAttribute('data-away')
+      await waitFor(() => expect(content().textContent).toBe(body))
     })
 
     it("says so when it can't be loaded", async () => {

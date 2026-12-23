@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Menu } from 'lucide-react'
 import {
   DropdownMenu,
@@ -59,7 +59,7 @@ function AccessKey({ label }: { label: string }): React.JSX.Element {
 }
 
 /** The ≡ app menu in the title bar: File, Edit, View, Go and Help, each a submenu. */
-export function AppMenu(): React.JSX.Element {
+export const AppMenu = memo(function AppMenu(): React.JSX.Element {
   const dispatch = useAppDispatch()
   const platform = usePlatform()
   // The Edit commands go to the window, so a host without one has no Edit menu.
@@ -219,4 +219,4 @@ export function AppMenu(): React.JSX.Element {
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
+})

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useMaximized } from './useMaximized'
 import { cn } from '@app/lib/utils'
@@ -13,11 +14,11 @@ function run(action: () => Promise<void>): void {
   action().catch((error) => console.error('Window action failed', error))
 }
 
-export function WindowControls(): React.JSX.Element | null {
+export const WindowControls = memo(function WindowControls(): React.JSX.Element | null {
   const { window: appWindow } = usePlatform()
   if (!appWindow) return null
   return <Controls appWindow={appWindow} />
-}
+})
 
 function Controls({ appWindow }: { appWindow: AppWindowApi }): React.JSX.Element {
   const maximized = useMaximized(appWindow)
