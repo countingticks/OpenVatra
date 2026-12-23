@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeMath } from '@app/ui/normalizeMath'
+import { mapMath, normalizeMath } from '@app/ui/normalizeMath'
 
 describe('normalizeMath', () => {
   it.each<[string, string, string]>([
@@ -27,5 +27,29 @@ describe('normalizeMath', () => {
     ['plain text', 'just text', 'just text']
   ])('%s', (_name, input, output) => {
     expect(normalizeMath(input)).toBe(output)
+
+    const { source, toSource } = mapMath(input)
+    expect(source).toBe(output)
+    // An input without a formula stays as it is, so all its letters count; in the others no formula has a word.
+    const outside =
+      input === output && !input.includes('$$') ? /[a-z]/g : /(?<=[a-z]{2})[a-z]|[a-z](?=[a-z]{2})/g
+    for (const { index } of input.matchAll(outside)) expect(source[toSource(index)]).toBe(input[index])
+  })
+
+  it('maps the places around and inside rewritten pairs', () => {
+    const input = 'If $x$ then \\( y \\), so\n\\[ z \\]\n\nbut $$ here.'
+    const { source, toSource } = mapMath(input)
+    const at = (part: string): string => source.slice(toSource(input.indexOf(part)))
+
+    expect(source).toBe('If $$x$$ then $$y$$, so\n$$\nz\n$$\n\nbut \\$\\$ here.')
+    expect(at('then')).toMatch(/^then /)
+    expect(at(', so')).toMatch(/^, so/)
+    expect(at('but')).toMatch(/^but /)
+    expect(at('here.')).toBe('here.')
+    // Inside a pair: its start.
+    expect(at('x$')).toMatch(/^\$\$x\$\$ then/)
+    expect(at('y \\)')).toMatch(/^\$\$y\$\$, so/)
+    expect(at('z')).toMatch(/^\$\$\nz/)
+    expect(toSource(input.length)).toBe(source.length)
   })
 })
