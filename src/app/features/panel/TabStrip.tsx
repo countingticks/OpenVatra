@@ -10,7 +10,16 @@ import { tabId, tabName } from './tabNames'
 import { useStripScroll } from './useStripScroll'
 
 /** The panel's tabs, on the title bar's row. The free space beside them still drags the window. */
-export function TabStrip({ chat, panel }: { chat: string; panel: ChatPanel }): React.JSX.Element {
+export function TabStrip({
+  chat,
+  panel,
+  besideButtons
+}: {
+  chat: string
+  panel: ChatPanel
+  /** It starts at the window's left edge, where the title bar's buttons are. */
+  besideButtons: boolean
+}): React.JSX.Element {
   const dispatch = useAppDispatch()
   const { tabs, active } = panel
   const { list, thumb, onScroll, drag } = useStripScroll(active, tabs)
@@ -41,7 +50,10 @@ export function TabStrip({ chat, panel }: { chat: string; panel: ChatPanel }): R
 
   return (
     // On the right: the title bar's buttons.
-    <div className="flex h-10 shrink-0 items-center gap-0.5 pr-[212px] pl-2">
+    <div
+      data-beside-buttons={besideButtons || undefined}
+      className="flex h-10 shrink-0 items-center gap-0.5 pr-[212px] pl-2 data-beside-buttons:pl-[150px]"
+    >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div
           ref={list}

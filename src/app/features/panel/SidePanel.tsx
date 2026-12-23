@@ -117,7 +117,7 @@ export function SidePanel({
             onResize={(next) => dispatch(panelResized(next))}
           />
         )}
-        <TabStrip chat={chat} panel={panel} />
+        <TabStrip chat={chat} panel={panel} besideButtons={expanded && !sidebarOpen} />
         {tab.file && <Toolbar chat={chat} tab={tab} file={tab.file} />}
         {/* Keyed by tab, so each scrolls on its own. */}
         <div

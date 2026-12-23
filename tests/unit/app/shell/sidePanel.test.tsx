@@ -190,6 +190,26 @@ describe('side panel', () => {
     expect(store.getState().panel?.chats.new.tabs).toEqual(tabs)
   })
 
+  it('expanded, its tabs make room for the buttons on the left whenever the sidebar is not there', async () => {
+    await show()
+    const makesRoom = (): boolean => panel()?.querySelector('[data-beside-buttons]') != null
+    fireEvent.click(toggle())
+    fireEvent.click(button('Expand side panel'))
+    expect(makesRoom()).toBe(false)
+
+    // Too narrow for the sidebar.
+    setWidth(900)
+    expect(makesRoom()).toBe(true)
+    setWidth(1200)
+    expect(makesRoom()).toBe(false)
+
+    // Closed by the user.
+    press('b', { ctrlKey: true })
+    expect(makesRoom()).toBe(true)
+    fireEvent.click(button('Shrink side panel'))
+    expect(makesRoom()).toBe(false)
+  })
+
   it('in a window of 1200px shows beside the sidebar', async () => {
     await show()
 

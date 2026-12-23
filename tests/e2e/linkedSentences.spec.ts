@@ -113,6 +113,21 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
 
+  // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 700))
+  await mainWindow.keyboard.press('Enter')
+  await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
+  // The sidebar slides out and the panel in.
+  await expect.poll(async () => (await mainWindow.locator('main').boundingBox())?.x).toBe(0)
+  await panel.evaluate((element) =>
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished))
+  )
+  const forward = await mainWindow.getByRole('button', { name: 'Forward', exact: true }).first().boundingBox()
+  const tab = await panel.getByRole('tab', { name: 'tower.txt' }).boundingBox()
+  expect(tab!.x).toBeGreaterThan(forward!.x + forward!.width)
+  await mainWindow.getByRole('button', { name: 'Side panel', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+
   // The title the model gave it.
   const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''
   await mainWindow.getByRole('button', { name: 'New chat' }).click()
