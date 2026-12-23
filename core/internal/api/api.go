@@ -106,6 +106,7 @@ func routes(d Deps, t *tokens) []Route {
 	routes = append(routes, configRoutes(d.Config)...)
 	routes = append(routes, runRoutes(d.Chats, d.Runs)...)
 	routes = append(routes, attachmentRoutes(d.Attachments)...)
+	routes = append(routes, sourceRoutes(d.Attachments)...)
 	routes = append(routes, hfRoutes(d.HF, d.HFToken)...)
 	routes = append(routes, searchRoutes(d.Search)...)
 	routes = append(routes, localAPIRoutes(d.LocalAPI)...)

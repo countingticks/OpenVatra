@@ -2655,6 +2655,18 @@
         ],
         "type": "object"
       },
+      "OpenSourceInput": {
+        "properties": {
+          "path": {
+            "description": "the file the user picked, 1 to 32,767 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "PromptProgress": {
         "properties": {
           "chatId": {
@@ -3725,6 +3737,36 @@
         ],
         "type": "object"
       },
+      "Source": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "where the file is; empty when that isn't known",
+            "type": "string"
+          },
+          "state": {
+            "description": "by path and size only; the content is checked in full when it is read",
+            "enum": [
+              "ok",
+              "moved",
+              "changed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "state"
+        ],
+        "type": "object"
+      },
       "StartDownload": {
         "properties": {
           "catalogId": {
@@ -4142,6 +4184,17 @@
         },
         "required": [
           "file"
+        ],
+        "type": "object"
+      },
+      "VerifiedSource": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
         ],
         "type": "object"
       },
@@ -6892,6 +6945,231 @@
           "search"
         ],
         "x-scope": "ui"
+      }
+    },
+    "/api/sources": {
+      "post": {
+        "operationId": "openSource",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSourceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_request, attachment_type, source_missing, attachment_too_large, chat_unavailable."
+          }
+        },
+        "summary": "Register a file the user picked; its id lasts until core stops",
+        "tags": [
+          "sources"
+        ],
+        "x-scope": "shell"
+      }
+    },
+    "/api/sources/{id}": {
+      "get": {
+        "operationId": "getSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: attachment_not_found, chat_unavailable."
+          }
+        },
+        "summary": "Where a file is and whether it is still the same",
+        "tags": [
+          "sources"
+        ],
+        "x-scope": "ui"
+      },
+      "put": {
+        "operationId": "linkSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "path": {
+                    "description": "where the attached file is, 1 to 32,767 characters",
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "description": "of the file as the window read it, 64 lower-case hex digits",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "sha256"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_request, attachment_not_found, source_missing, source_changed, attachment_too_large, chat_unavailable."
+          }
+        },
+        "summary": "Remember where an attached file is on disk",
+        "tags": [
+          "sources"
+        ],
+        "x-scope": "shell"
+      }
+    },
+    "/api/sources/{id}/content": {
+      "get": {
+        "operationId": "getSourceContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: attachment_not_found, source_missing, source_changed, attachment_too_large, attachment_type, attachment_empty, attachment_unreadable, chat_unavailable."
+          }
+        },
+        "summary": "A PDF's bytes, or any other file's text, read from disk; an attached file only while it is the same",
+        "tags": [
+          "sources"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/sources/{id}/verified": {
+      "get": {
+        "operationId": "getVerifiedSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: attachment_not_found, source_missing, source_changed, attachment_too_large, chat_unavailable."
+          }
+        },
+        "summary": "A file's path, after the checks of its content",
+        "tags": [
+          "sources"
+        ],
+        "x-scope": "shell"
       }
     },
     "/api/tokens": {
