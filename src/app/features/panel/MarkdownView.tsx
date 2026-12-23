@@ -23,6 +23,7 @@ function Formatted({ text, place, asked, zoom }: FileViewProps): React.JSX.Eleme
         marks={passage ? [passage] : undefined}
         Mark={Mark}
         marksEverywhere
+        blocks
       />
     </div>
   )

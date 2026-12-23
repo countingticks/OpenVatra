@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 
 export interface Stretch {
   from: number
@@ -7,6 +7,8 @@ export interface Stretch {
 
 /** How many lines a block of a long text has: few enough to lay out quickly, enough that there aren't thousands. */
 const blockLines = 50
+/** How many blocks a group has. */
+const groupBlocks = 15
 
 /**
  * On each block, inside an element with `group/file`. One block out of view is not laid out or painted, which for a long
@@ -28,6 +30,19 @@ export function textBlocks(text: string): Stretch[] {
   }
   if (from < text.length || blocks.length === 0) blocks.push({ from, to: text.length })
   return blocks
+}
+
+/**
+ * The drawn blocks in groups that are skipped as one. The browser goes over every block it skips on each frame of a slide,
+ * and with hundreds of them that alone takes longer than a frame.
+ */
+export function blockGroups(blocks: readonly ReactElement[], Group: 'div' | 'span'): ReactNode {
+  if (blocks.length <= groupBlocks) return blocks
+  return Array.from({ length: Math.ceil(blocks.length / groupBlocks) }, (_, at) => (
+    <Group key={at} className={blockClass}>
+      {blocks.slice(at * groupBlocks, (at + 1) * groupBlocks)}
+    </Group>
+  ))
 }
 
 /** A part of a text with the marked stretch of it in a `<mark>`; `at` is the part's place in the whole text. */

@@ -26,6 +26,8 @@ import { freshTag, rehypeFresh } from '@app/ui/rehypeFresh'
 import { markTag, rehypeMarks, type MarkPiece, type TextMark } from '@app/ui/rehypeMarks'
 import { isWebUrl } from '@app/ui/webUrl'
 import { endsInOpenFence, splitLive } from '@app/ui/splitLive'
+import { blockClass, blockGroups } from '@app/ui/textBlocks'
+import { cn } from '@app/lib/utils'
 
 /** Language name from the `language-xyz` class that react-markdown puts on a fenced block's <code>. */
 function languageOf(children: ReactNode): string {
@@ -241,6 +243,45 @@ export function drawsMarks(text: string, marks: readonly TextMark[]): boolean {
 
 const noMarks: readonly TextMark[] = []
 
+/** How many paragraphs, headings, lists and so on a block of a long file has. */
+const blockParts = 50
+/** Whose space below is never larger than that above what follows, nor comes from something inside, as a list's can. */
+const cutAfter = new Set<unknown>([components.p, components.h1, components.h2, components.h3, components.h4])
+
+/**
+ * A parsed file in blocks (textBlocks), so that those out of view can be skipped. A block holds its margins (flow-root), as
+ * a skipped one does, or its height would change then. So they don't collapse over its edge: it gives up its last one, and
+ * the first of the next makes the space between them.
+ */
+function inBlocks(answer: ReactElement): ReactNode {
+  const { children } = answer.props as { children?: ReactNode }
+  if (!Array.isArray(children) || children.length <= blockParts) return answer
+  const blocks: ReactNode[][] = [[]]
+  let parts = 0
+  let cut = false
+  for (const child of children as ReactNode[]) {
+    if (isValidElement(child)) {
+      if (parts >= blockParts && cut) {
+        blocks.push([])
+        parts = 0
+      }
+      parts++
+      cut = cutAfter.has(child.type)
+    }
+    blocks[blocks.length - 1].push(child)
+  }
+  return blockGroups(
+    blocks.map((block, at) => (
+      <div key={at} className={cn(blockClass, 'flow-root', at < blocks.length - 1 && '[&>:last-child]:mb-0')}>
+        {/* A paragraph that comes first has no space above it; here it isn't the text's first. */}
+        {at > 0 && <span hidden />}
+        {block}
+      </div>
+    )),
+    'div'
+  )
+}
+
 /** One live chunk: finished chunks keep their props, so memo skips them. */
 const Chunk = memo(function Chunk({
   text,
@@ -289,7 +330,8 @@ export const Markdown = memo(function Markdown({
   links,
   marks = noMarks,
   Mark,
-  marksEverywhere = false
+  marksEverywhere = false,
+  blocks = false
 }: {
   text: string
   live?: boolean
@@ -302,16 +344,19 @@ export const Markdown = memo(function Markdown({
   Mark?: MarkComponent
   /** Also in headings and tables, for a file; read only without `live`. */
   marksEverywhere?: boolean
+  /** For a file in the side panel: what is out of view is skipped (inBlocks); read only without `live`. */
+  blocks?: boolean
 }): React.JSX.Element {
   const key = links?.join(' ')
   // Keyed on the joined addresses, not the array, which callers build anew on each render; a URL has no spaces.
   const allowed = useMemo(() => (key === undefined ? null : new Set(key.split(' ').map(pageKey))), [key])
   const places = placesOf(marks)
   // Kept here too: a chat with more answers than the cache holds would parse them all again on every event.
-  const answer = useMemo(
-    () => (live ? null : parsedAnswer(text, places, marksEverywhere)),
-    [live, text, places, marksEverywhere]
-  )
+  const answer = useMemo(() => {
+    if (live) return null
+    const whole = parsedAnswer(text, places, marksEverywhere)
+    return blocks ? inBlocks(whole) : whole
+  }, [live, text, places, marksEverywhere, blocks])
   if (!live) {
     return (
       <AllowedLinks.Provider value={allowed}>

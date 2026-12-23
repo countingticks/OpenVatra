@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import rehypeHighlight from 'rehype-highlight'
-import { blockClass, marked, textBlocks, type Stretch } from './textBlocks'
+import { blockClass, blockGroups, marked, textBlocks, type Stretch } from './textBlocks'
 
 /**
  * A file longer than this, in characters, is shown plain: code without colours, Markdown unformatted. Reading it for
@@ -64,7 +64,7 @@ function piecesOf(nodes: readonly Node[]): Piece[] {
 export function highlightCode(text: string, language: string | null, mark: Stretch | null): ReactNode {
   const pieces = piecesOf(coloured(text, language))
   let next = 0
-  return textBlocks(text).map((block) => {
+  const blocks = textBlocks(text).map((block) => {
     const drawn: ReactNode[] = []
     // A piece can go on in the next block: a long comment, or a text without colours.
     for (; next < pieces.length && pieces[next].from < block.to; next++) {
@@ -90,4 +90,5 @@ export function highlightCode(text: string, language: string | null, mark: Stret
       </span>
     )
   })
+  return blockGroups(blocks, 'span')
 }
