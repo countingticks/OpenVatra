@@ -147,8 +147,8 @@ export const PdfPage = memo(function PdfPage({
       onSize(index, ratio)
       const pixels = job.width * canvasScale(job.width, job.width * ratio, window.devicePixelRatio)
       const viewport = read.getViewport({ scale: pixels / size.width })
-      canvas.width = Math.max(1, Math.floor(viewport.width))
-      canvas.height = Math.max(1, Math.floor(viewport.height))
+      canvas.width = Math.max(1, Math.round(viewport.width))
+      canvas.height = Math.max(1, Math.round(viewport.height))
       const drawing = read.render({ canvas, viewport })
       cancel = () => drawing.cancel()
       await drawing.promise
