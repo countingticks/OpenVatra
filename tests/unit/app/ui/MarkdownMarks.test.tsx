@@ -154,6 +154,29 @@ describe('Markdown marks', () => {
     expect(parses).toHaveLength(3)
   })
 
+  it('keeps a drawn answer parsed when the cache has dropped it, until its marks move', () => {
+    const text = 'Kept one. Kept two.'
+    const plain = 'Kept without marks.'
+    const parses = vi.mocked(ReactMarkdown).mock.calls
+    const answers = (stretch: string): React.JSX.Element => (
+      <>
+        <Markdown text={text} marks={marksOf(text, [stretch])} Mark={Mark} />
+        <Markdown text={plain} marks={[]} Mark={Mark} />
+      </>
+    )
+    const { rerender } = render(answers('Kept one.'))
+    for (let i = 0; i < 40; i++) render(<Markdown text={`Another answer, ${i}.`} />).unmount()
+    expect(parses).toHaveLength(42)
+
+    rerender(answers('Kept one.'))
+    expect(parses).toHaveLength(42)
+    expect(screen.getByTestId('mark-0')).toHaveTextContent('Kept one.')
+
+    rerender(answers('Kept two.'))
+    expect(parses).toHaveLength(43)
+    expect(screen.getByTestId('mark-0')).toHaveTextContent('Kept two.')
+  })
+
   it('shows plain text without a Mark, and while live', () => {
     const text = 'One. Two.'
     const marks = marksOf(text, ['Two.'])

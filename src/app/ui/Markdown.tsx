@@ -190,8 +190,11 @@ const mathOnly: NonNullable<Options['rehypePlugins']> = [[rehypeKatex, katexOpti
 const parsedLimit = 32
 const parsed = new Map<string, ReactElement>()
 
-function parsedAnswer(text: string, marks: readonly TextMark[]): ReactElement {
-  const places = marks.map(({ from, to }) => `${from}-${to}`).join(' ')
+/** Marks as one string, "from-to" by a space: equal for equal marks, whatever array they come in. */
+const placesOf = (marks: readonly TextMark[]): string =>
+  marks.map(({ from, to }) => `${from}-${to}`).join(' ')
+
+function parsedAnswer(text: string, places: string): ReactElement {
   const key = places === '' ? text : `${places}\0${text}`
   const hit = parsed.get(key)
   if (hit) {
@@ -201,7 +204,10 @@ function parsedAnswer(text: string, marks: readonly TextMark[]): ReactElement {
     return hit
   }
   const { source, toSource } = mapMath(text)
-  const placed = marks.map(({ from, to }) => ({ from: toSource(from), to: toSource(to) }))
+  const placed = (places === '' ? [] : places.split(' ')).map((place) => {
+    const [from, to] = place.split('-').map(Number)
+    return { from: toSource(from), to: toSource(to) }
+  })
   // react-markdown's sync Markdown is a plain function (no hooks), so its element tree can be kept and reused.
   const element = ReactMarkdown({
     children: source,
@@ -280,11 +286,14 @@ export const Markdown = memo(function Markdown({
   const key = links?.join(' ')
   // Keyed on the joined addresses, not the array, which callers build anew on each render; a URL has no spaces.
   const allowed = useMemo(() => (key === undefined ? null : new Set(key.split(' ').map(pageKey))), [key])
+  const places = placesOf(marks)
+  // Kept here too: a chat with more answers than the cache holds would parse them all again on every event.
+  const answer = useMemo(() => (live ? null : parsedAnswer(text, places)), [live, text, places])
   if (!live) {
     return (
       <AllowedLinks.Provider value={allowed}>
         <MarkContext.Provider value={Mark}>
-          <div className="break-words select-text">{parsedAnswer(text, marks)}</div>
+          <div className="break-words select-text">{answer}</div>
         </MarkContext.Provider>
       </AllowedLinks.Provider>
     )
