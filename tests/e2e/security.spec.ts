@@ -117,7 +117,18 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     settingsFrozen: true,
     // Added in T25 (approved 2026-11-02): read-only locations, and opening one of two named folders. (T56's bundledLlama/useBundledLlama went in 040: core answers them.)
     // 071 (decision 24, approved 2026-11-21) adds exportChat: the window names a chat id, main picks the path.
-    files: ['exportChat', 'locations', 'openFolder', 'pick'],
+    // 241 (audit slice 27b, approved 2026-12-22) adds linkSource (takes the picked File, never a path), openFile (main
+    // shows Windows' dialog), openInOwnApp and showInFolder (an id; core checks the file before main uses its path).
+    files: [
+      'exportChat',
+      'linkSource',
+      'locations',
+      'openFile',
+      'openFolder',
+      'openInOwnApp',
+      'pick',
+      'showInFolder'
+    ],
     filesFrozen: true,
     // Added in T27 (approved 2026-11-02): the window buttons, acting only on the sender's own window.
     // T28 adds edit: one of six named Edit commands, checked against an allow-list in main.

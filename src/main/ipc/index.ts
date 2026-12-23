@@ -3,6 +3,7 @@ import type { FileLocations } from '../../shared/ipc'
 import type { ChatExport } from '../core/chatExport'
 import type { ConfigClient } from '../core/configClient'
 import type { LocalApiKey } from '../core/localApiKey'
+import type { Sources } from '../core/sources'
 import type { SettingsService } from '../settingsService'
 import { registerAppIpc } from './app'
 import { registerCoreIpc, type CoreControl } from './core'
@@ -21,6 +22,7 @@ export interface IpcDeps {
   core: CoreControl
   chats: ChatExport
   apiKey: LocalApiKey
+  sources: Sources
 }
 
 export function registerIpc(deps: IpcDeps): void {

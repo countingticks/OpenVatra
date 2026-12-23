@@ -58,6 +58,10 @@ export interface FakePlatform {
     openFolder: Mock<FilesApi['openFolder']>
     pick: Mock<FilesApi['pick']>
     exportChat: Mock<FilesApi['exportChat']>
+    linkSource: Mock<FilesApi['linkSource']>
+    openFile: Mock<FilesApi['openFile']>
+    openInOwnApp: Mock<FilesApi['openInOwnApp']>
+    showInFolder: Mock<FilesApi['showInFolder']>
   }
   quit: Mock<() => Promise<void>>
   apiKey: Mock<NonNullable<Platform['apiKey']>>
@@ -128,7 +132,11 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     locations: vi.fn<FilesApi['locations']>().mockResolvedValue(exampleLocations),
     openFolder: vi.fn<FilesApi['openFolder']>().mockResolvedValue(undefined),
     pick: vi.fn<FilesApi['pick']>().mockResolvedValue(false),
-    exportChat: vi.fn<FilesApi['exportChat']>().mockResolvedValue(false)
+    exportChat: vi.fn<FilesApi['exportChat']>().mockResolvedValue(false),
+    linkSource: vi.fn<FilesApi['linkSource']>().mockResolvedValue(true),
+    openFile: vi.fn<FilesApi['openFile']>().mockResolvedValue(null),
+    openInOwnApp: vi.fn<FilesApi['openInOwnApp']>().mockResolvedValue(undefined),
+    showInFolder: vi.fn<FilesApi['showInFolder']>().mockResolvedValue(undefined)
   }
   const quit = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   const apiKey = vi.fn<NonNullable<Platform['apiKey']>>().mockResolvedValue('ov-' + 'a'.repeat(64))

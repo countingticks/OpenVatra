@@ -9,6 +9,7 @@ import { createChatExport } from './core/chatExport'
 import { createLocalApiKey } from './core/localApiKey'
 import { createConfigClient } from './core/configClient'
 import { createHost, type Host } from './core/host'
+import { createSources } from './core/sources'
 import { registerIpc } from './ipc'
 import { log, logsFolder, setUpLogging } from './logger'
 import { startPerfLog } from './perfLog'
@@ -193,7 +194,8 @@ function start(): void {
       config: configClient,
       core: { state: core.state, restart: core.restart },
       chats: createChatExport(request),
-      apiKey: createLocalApiKey(request)
+      apiKey: createLocalApiKey(request),
+      sources: createSources(request)
     })
 
     // At startup too, so the Run entry points at this install even if the app moved since it was written.

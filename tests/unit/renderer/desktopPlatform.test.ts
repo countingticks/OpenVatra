@@ -31,7 +31,11 @@ function buildApi(): Api {
       locations: vi.fn().mockResolvedValue('locations'),
       openFolder: vi.fn().mockResolvedValue('opened'),
       pick: vi.fn().mockResolvedValue(true),
-      exportChat: vi.fn().mockResolvedValue(true)
+      exportChat: vi.fn().mockResolvedValue(true),
+      linkSource: vi.fn().mockResolvedValue(true),
+      openFile: vi.fn().mockResolvedValue('file'),
+      openInOwnApp: vi.fn().mockResolvedValue('own-app'),
+      showInFolder: vi.fn().mockResolvedValue('shown')
     }
   } as unknown as Api
 }
@@ -76,6 +80,14 @@ describe('desktopPlatform', () => {
     expect(api.files.pick).toHaveBeenCalledWith('modelsDir')
     expect(await platform.files?.exportChat('c1')).toBe(true)
     expect(api.files.exportChat).toHaveBeenCalledWith('c1')
+    const picked = new File(['a'], 'a.txt')
+    expect(await platform.files?.linkSource('a1', picked, 'hash')).toBe(true)
+    expect(api.files.linkSource).toHaveBeenCalledWith('a1', picked, 'hash')
+    expect(await platform.files?.openFile()).toBe('file')
+    expect(await platform.files?.openInOwnApp('a1')).toBe('own-app')
+    expect(api.files.openInOwnApp).toHaveBeenCalledWith('a1')
+    expect(await platform.files?.showInFolder('a1')).toBe('shown')
+    expect(api.files.showInFolder).toHaveBeenCalledWith('a1')
 
     expect(await platform.quit?.()).toBe('quit')
 
