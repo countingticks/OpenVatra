@@ -8,13 +8,22 @@ const titleBar = (): HTMLElement => screen.getByRole('banner')
 const windowButton = (name: string): HTMLElement => within(titleBar()).getByRole('button', { name })
 
 describe('title bar', () => {
-  it('has the menu, the sidebar toggle, back, forward and the three window buttons', () => {
+  it('has the menu, the sidebar toggle, back, forward, the side panel and the three window buttons', () => {
     renderWithStore(<Shell />)
 
     const names = within(titleBar())
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label'))
-    expect(names).toEqual(['Menu', 'Sidebar', 'Back', 'Forward', 'Minimize', 'Maximize', 'Close'])
+    expect(names).toEqual([
+      'Menu',
+      'Sidebar',
+      'Back',
+      'Forward',
+      'Side panel',
+      'Minimize',
+      'Maximize',
+      'Close'
+    ])
   })
 
   it('shows styled hints, not native titles', async () => {

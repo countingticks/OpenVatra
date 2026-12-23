@@ -320,6 +320,19 @@
   }
 }
 
+/* The side panel opens to its width; its content has the final width from the start, so nothing reflows. */
+@layer components {
+  .side-panel[data-entering] {
+    animation: side-panel-in 200ms var(--panel-ease);
+  }
+}
+
+@keyframes side-panel-in {
+  from {
+    width: 0;
+  }
+}
+
 /* Words that just came out in a growing answer (Markdown's `fresh`). The time is fadeMs in freshText.ts. */
 @layer components {
   [data-fresh] {

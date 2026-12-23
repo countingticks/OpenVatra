@@ -1,5 +1,7 @@
-import { ArrowLeft, ArrowRight, PanelLeft } from 'lucide-react'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { AppMenu } from './AppMenu'
+import { iconButton } from './iconButton'
+import { SidePanelButtons } from './SidePanelButtons'
 import { WindowControls } from './WindowControls'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
@@ -12,30 +14,37 @@ import {
 import type { FloatingSidebar } from './useFloatingSidebar'
 import { sidebarId, sidebarShortcut } from './tabs'
 import { Hint } from '@app/ui/Hint'
-
-/** The bar's square icon buttons: same size and highlight as a selected chat (design decision). */
-const iconButton =
-  'grid size-8 place-items-center rounded-sm text-muted-foreground [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-40'
+import { PanelIcon } from '@app/ui/PanelIcon'
 
 interface TitleBarProps {
   /** Lets the app move focus to the toggle when Ctrl+B hides the sidebar that had it. */
   toggleRef?: React.Ref<HTMLButtonElement>
   sidebar: FloatingSidebar
+  /** Whose side panel the buttons are for; null: there are none. */
+  panelChat: string | null
+  /** The side panel's button, which gets the focus when the panel closes. */
+  panelToggleRef: React.Ref<HTMLButtonElement>
 }
 
 /**
  * The app's own title bar (the native one is hidden). "Fused": no background, laid over the top of the sidebar and
  * the content so each shows through. The empty space drags the window (and double-click maximizes, natively);
- * every control opts out of dragging, or it couldn't be clicked.
+ * every control opts out of dragging, or it couldn't be clicked. Only its controls take the mouse: the side panel's
+ * tabs lie under it, on the same row.
  */
-export function TitleBar({ toggleRef, sidebar }: TitleBarProps): React.JSX.Element {
+export function TitleBar({
+  toggleRef,
+  sidebar,
+  panelChat,
+  panelToggleRef
+}: TitleBarProps): React.JSX.Element {
   const dispatch = useAppDispatch()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const canGoBack = useAppSelector(selectCanGoBack)
   const canGoForward = useAppSelector(selectCanGoForward)
 
   return (
-    <header className="absolute inset-x-0 top-0 z-20 flex h-10 items-center gap-0.5 pl-1.5 [-webkit-app-region:drag]">
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-10 items-center gap-0.5 pl-1.5 [-webkit-app-region:drag] *:pointer-events-auto">
       {/* Windows takes the mouse over a drag region and tells the page it left; this strip keeps the way from the
           button into the floating panel unbroken. Under the buttons (-z-10), or it would take their clicks. */}
       {sidebar.state === 'floating' && (
@@ -59,7 +68,7 @@ export function TitleBar({ toggleRef, sidebar }: TitleBarProps): React.JSX.Eleme
           onMouseLeave={sidebar.onMouseLeave}
           className={iconButton}
         >
-          <PanelLeft aria-hidden className="size-[18px]" />
+          <PanelIcon side="left" className="size-[18px]" />
         </button>
       </Hint>
       {/* Dimmed (disabled) when there's nowhere to go; a disabled button gets no pointer events, so no hint. */}
@@ -87,8 +96,10 @@ export function TitleBar({ toggleRef, sidebar }: TitleBarProps): React.JSX.Eleme
           <ArrowRight aria-hidden className="size-[18px]" />
         </button>
       </Hint>
-      <div className="flex-1" />
-      <WindowControls />
+      <div className="ml-auto flex items-center gap-0.5">
+        {panelChat !== null && <SidePanelButtons chat={panelChat} toggleRef={panelToggleRef} />}
+        <WindowControls />
+      </div>
     </header>
   )
 }

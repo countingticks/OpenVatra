@@ -15,6 +15,7 @@ import {
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
+import { newChatKey, selectChatPanel } from '@app/features/panel'
 import {
   FindBar,
   lastAnswerSeq,
@@ -107,6 +108,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
+  const panelOpen = useAppSelector((state) => selectChatPanel(state, chatId ?? newChatKey).open)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick: pickModel } = useChatModel(chatId)
@@ -415,7 +417,11 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
         {/* A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region. */}
         <div
           data-sidebar={sidebarOpen ? 'open' : 'closed'}
-          className="flex h-10 shrink-0 items-center pr-40 pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]"
+          className={cn(
+            'flex h-10 shrink-0 items-center pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]',
+            // The title bar's buttons on the right are over the side panel while it is open.
+            panelOpen ? 'pr-5' : 'pr-40'
+          )}
         >
           {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
           {chatId !== undefined && <h1 className="truncate text-sm font-medium">{chat?.chat.title ?? ''}</h1>}

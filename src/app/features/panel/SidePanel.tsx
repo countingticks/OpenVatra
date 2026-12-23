@@ -1,0 +1,108 @@
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { cn } from '@app/lib/utils'
+import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
+import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
+import { panelClosed, panelExpanded, panelResized, selectChatPanel, selectPanelWidth } from './panelSlice'
+import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
+import { ResizeEdge } from './ResizeEdge'
+
+function onWindowResize(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange)
+  return () => window.removeEventListener('resize', onChange)
+}
+
+/**
+ * The column to the right of the chat, there while the chat's panel is open. It stands in a positioned row with <main>:
+ * expanded, its content lies over that whole row while the column keeps its place, so the chat under it keeps its width.
+ */
+export function SidePanel({
+  chat,
+  toggle
+}: {
+  /** The chat's id or newChatKey. */
+  chat: string
+  /** The title bar's button, which gets the focus when what opened the panel is gone. */
+  toggle: React.RefObject<HTMLButtonElement | null>
+}): React.JSX.Element | null {
+  const dispatch = useAppDispatch()
+  const { open, expanded } = useAppSelector((state) => selectChatPanel(state, chat))
+  const wanted = useAppSelector(selectPanelWidth)
+  const sidebarOpen = useAppSelector(selectSidebarOpen)
+  const windowWidth = useSyncExternalStore(onWindowResize, () => window.innerWidth)
+  const room = windowWidth - (sidebarOpen ? sidebarWidth : 0)
+  const width = panelWidth(room, wanted)
+
+  // It slides in only where it opens: not when another chat comes with its panel open.
+  const [shown, setShown] = useState({ chat, open, entering: false })
+  if (shown.chat !== chat || shown.open !== open) {
+    setShown({ chat, open, entering: open && shown.chat === chat })
+  }
+
+  // Before the paint, so no frame has three columns.
+  const yields = open && yieldsSidebar(windowWidth)
+  useLayoutEffect(() => {
+    if (!yields) return
+    dispatch(sidebarYieldsSet(true))
+    return () => {
+      dispatch(sidebarYieldsSet(false))
+    }
+  }, [yields, dispatch])
+
+  const before = useRef({ chat, open })
+  useLayoutEffect(() => {
+    const was = before.current
+    before.current = { chat, open }
+    if (was.chat !== chat || was.open === open) return
+    if (open) focusContent()
+    // Focus that is elsewhere (in the message box, on a button that closed it) stays there.
+    else if (focusLost()) returnFocus(toggle.current)
+  }, [chat, open, toggle])
+
+  if (!open) return null
+  return (
+    // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <section
+      id="side-panel"
+      aria-label="Side panel"
+      data-entering={shown.entering || undefined}
+      style={{ width }}
+      className={cn('side-panel z-[17] shrink-0', !expanded && 'relative overflow-hidden')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        // A menu opened from here is drawn elsewhere, and its Esc is its own.
+        if (!event.currentTarget.contains(event.target as Node)) return
+        event.preventDefault()
+        if (expanded) {
+          dispatch(panelExpanded({ chat, expanded: false }))
+          document.getElementById(expandButtonId)?.focus()
+        } else dispatch(panelClosed({ chat }))
+      }}
+    >
+      <div
+        style={expanded ? undefined : { width }}
+        className={cn(
+          'absolute inset-y-0 left-0 flex flex-col bg-background',
+          expanded ? 'right-0' : 'border-l'
+        )}
+      >
+        {!expanded && (
+          <ResizeEdge
+            value={width}
+            min={panelWidth(room, 0)}
+            max={panelWidth(room, Infinity)}
+            onResize={(next) => dispatch(panelResized(next))}
+          />
+        )}
+        <div className="h-10 shrink-0" />
+        <div
+          id={contentId}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so the keyboard must reach it
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-auto p-3 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        />
+      </div>
+    </section>
+  )
+}

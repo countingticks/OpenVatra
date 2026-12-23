@@ -1,6 +1,6 @@
+export { expandButtonId, rememberOpener } from './panelFocus'
 export {
   newChatKey,
-  panelClosed,
   panelExpanded,
   panelMoved,
   panelToggled,
@@ -8,3 +8,4 @@ export {
   selectChatPanel,
   selectShownChat
 } from './panelSlice'
+export { SidePanel } from './SidePanel'
