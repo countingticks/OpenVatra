@@ -22,7 +22,10 @@ export interface SettingsTarget {
 export interface UiState {
   /** Where the window is: a tab and what is open in it. */
   route: Route
+  /** Whether the user wants the sidebar; saved. */
   sidebarOpen: boolean
+  /** The side panel needs the sidebar's room: it is hidden, and `sidebarOpen` keeps what the user chose. */
+  sidebarYields: boolean
   /** Where Back goes, most recent last (a stack). Lives here, not in its own slice, because every move changes
    * the history and the route together. Not saved across restarts. */
   back: Route[]
@@ -46,6 +49,7 @@ export const historyLimit = 50
 export const initialUiState: UiState = {
   route: { tab: 'chat' },
   sidebarOpen: true,
+  sidebarYields: false,
   back: [],
   forward: [],
   tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
@@ -97,8 +101,13 @@ export const uiSlice = createSlice({
       state.route = next
       state.tabRoutes[next.tab] = next
     },
+    /** Shows or hides it. Hidden for the side panel it comes back, and the panel closes (registerPanel). */
     sidebarToggled(state) {
-      state.sidebarOpen = !state.sidebarOpen
+      state.sidebarOpen = state.sidebarYields || !state.sidebarOpen
+      state.sidebarYields = false
+    },
+    sidebarYieldsSet(state, action: PayloadAction<boolean>) {
+      state.sidebarYields = action.payload
     },
     /** Opens on General and the Models list unless a target says otherwise. */
     settingsOpened(state, action: PayloadAction<SettingsTarget | undefined>) {
@@ -126,7 +135,8 @@ export const uiSlice = createSlice({
   selectors: {
     selectRoute: (state) => state.route,
     selectActiveTab: (state) => state.route.tab,
-    selectSidebarOpen: (state) => state.sidebarOpen,
+    /** Whether it is shown. */
+    selectSidebarOpen: (state) => state.sidebarOpen && !state.sidebarYields,
     selectCanGoBack: (state) => state.back.length > 0,
     selectCanGoForward: (state) => state.forward.length > 0,
     selectSettingsOpen: (state) => state.settingsOpen,
@@ -143,6 +153,7 @@ export const {
   wentBack,
   wentForward,
   sidebarToggled,
+  sidebarYieldsSet,
   settingsOpened,
   settingsSectionSelected,
   settingsClosed,

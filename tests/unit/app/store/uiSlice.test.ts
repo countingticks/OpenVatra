@@ -16,6 +16,7 @@ import {
   paletteClosed,
   paletteToggled,
   sidebarToggled,
+  sidebarYieldsSet,
   tabSelected,
   uiSlice,
   wentBack,
@@ -43,6 +44,7 @@ describe('ui slice', () => {
     expect(reduce(undefined, { type: 'unknown' })).toEqual({
       route: { tab: 'chat' },
       sidebarOpen: true,
+      sidebarYields: false,
       back: [],
       forward: [],
       tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
@@ -111,6 +113,16 @@ describe('ui slice', () => {
     const closed = reduce(initialUiState, sidebarToggled())
     expect(closed.sidebarOpen).toBe(false)
     expect(reduce(closed, sidebarToggled()).sidebarOpen).toBe(true)
+  })
+
+  it.each([true, false])('hides a yielding sidebar, and a toggle brings it back (it was open: %s)', (was) => {
+    const yielding = reduce({ ...initialUiState, sidebarOpen: was }, sidebarYieldsSet(true))
+    expect(yielding.sidebarOpen).toBe(was)
+    expect(selectSidebarOpen({ ui: yielding })).toBe(false)
+
+    const back = reduce(yielding, sidebarToggled())
+    expect(back).toMatchObject({ sidebarOpen: true, sidebarYields: false })
+    expect(selectSidebarOpen({ ui: back })).toBe(true)
   })
 
   it('never changes the state it was given', () => {

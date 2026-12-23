@@ -80,7 +80,7 @@ src/app/         the UI, host-independent; imported as @app/* (and @shared/* for
   platform/      the Platform type (what the UI needs from its host) and its provider
   core/          generated core client (RTK Query), base query and the event stream
   store/         the Redux store and its slices
-  features/<name>/  one folder per feature (models, settings, chat, runs, code, automations), flat, imported only
+  features/<name>/  one folder per feature (models, settings, chat, runs, panel, code, automations), flat, imported only
                  through its index.ts
   shell/         title bar, sidebar, tab routing, dialog host and shortcuts
 core/api/        openapi.json, the committed contract of core's HTTP API

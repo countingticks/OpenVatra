@@ -1,0 +1,269 @@
+import type { UnknownAction } from '@reduxjs/toolkit'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '@app/createApp'
+import { coreEvent } from '@app/core/events'
+import type { Event } from '@app/core/generated'
+import {
+  fileShown,
+  newChatKey,
+  panelClosed,
+  panelExpanded,
+  panelMoved,
+  panelResized,
+  panelSlice,
+  panelToggled,
+  selectChatPanel,
+  stepped,
+  tabAdded,
+  tabClosed,
+  tabSelected,
+  type ChatPanel,
+  type PanelFile,
+  type PanelPlace,
+  type PanelTab
+} from '@app/features/panel/panelSlice'
+import type { AppStore } from '@app/store/store'
+import { navigated, selectSidebarOpen, sidebarToggled, sidebarYieldsSet } from '@app/store/uiSlice'
+import { fakePlatform, type FakePlatform } from '../../../fakePlatform'
+
+const chat = 'c1'
+const file = (id: string): PanelFile => ({ id, name: `${id}.txt`, pdf: false, opened: false })
+const show = (id: string, place: PanelPlace | null = null): UnknownAction =>
+  fileShown({ chat, file: file(id), place })
+const place = (at: number): PanelPlace => ({ at, len: 5 })
+
+/** The chat's panel after these actions. */
+const after = (...actions: UnknownAction[]): ChatPanel =>
+  actions.reduce(panelSlice.reducer, panelSlice.getInitialState()).chats[chat]
+const names = (panel: ChatPanel): string[] => panel.tabs.map((tab) => tab.file?.name ?? 'start page')
+const active = (panel: ChatPanel): PanelTab | undefined => panel.tabs.find((tab) => tab.key === panel.active)
+const activeName = (panel: ChatPanel): string | undefined => active(panel)?.file?.name
+const places = (panel: ChatPanel): unknown[] => active(panel)?.steps.map((step) => step.place?.at) ?? []
+
+describe('showing a file', () => {
+  it('opens the panel with a tab for it', () => {
+    const panel = after(show('a', place(1)))
+
+    expect(panel).toMatchObject({ open: true, expanded: false })
+    expect(names(panel)).toEqual(['a.txt'])
+    expect(active(panel)).toMatchObject({ file: file('a'), steps: [{ place: place(1) }], step: 0 })
+  })
+
+  it('reuses the tab of a file that is open', () => {
+    const panel = after(show('a'), show('b'), show('a'))
+
+    expect(names(panel)).toEqual(['a.txt', 'b.txt'])
+    expect(activeName(panel)).toBe('a.txt')
+  })
+
+  it('takes the place of an active start page', () => {
+    const panel = after(show('a'), tabAdded({ chat }), show('b'))
+
+    expect(names(panel)).toEqual(['a.txt', 'b.txt'])
+    expect(activeName(panel)).toBe('b.txt')
+  })
+
+  it('adds a last tab when the start page is not the active one', () => {
+    const first = after(show('a'))
+    const panel = after(
+      show('a'),
+      tabAdded({ chat }),
+      tabSelected({ chat, key: first.tabs[0].key }),
+      show('b')
+    )
+
+    expect(names(panel)).toEqual(['a.txt', 'start page', 'b.txt'])
+  })
+
+  it('at another place drops the later steps and adds one', () => {
+    const steps = [show('a', place(1)), show('a', place(2)), show('a', place(3))]
+    const panel = after(...steps, stepped({ chat, by: -1 }), stepped({ chat, by: -1 }), show('a', place(4)))
+
+    expect(places(panel)).toEqual([1, 4])
+    expect(active(panel)?.step).toBe(1)
+  })
+
+  it('at the shown place adds no step, but asks again', () => {
+    const once = after(show('a', place(1)))
+    const twice = after(show('a', place(1)), show('a', place(1)))
+
+    expect(places(twice)).toEqual([1])
+    expect(active(twice)!.asked).toBe(active(once)!.asked + 1)
+  })
+
+  it('without a place keeps the step of a tab that is there, and asks again', () => {
+    const before = after(show('a', place(1)), show('a', place(2)))
+    const panel = after(show('a', place(1)), show('a', place(2)), show('a'))
+
+    expect(places(panel)).toEqual([1, 2])
+    expect(active(panel)?.step).toBe(1)
+    expect(active(panel)!.asked).toBe(active(before)!.asked + 1)
+  })
+})
+
+describe('tabs', () => {
+  it('adds a start page at the end, selects it and opens the panel', () => {
+    const panel = after(show('a'), panelClosed({ chat }), tabAdded({ chat }))
+
+    expect(names(panel)).toEqual(['a.txt', 'start page'])
+    expect(active(panel)?.file).toBeNull()
+    expect(panel.open).toBe(true)
+  })
+
+  it('selects a start page that exists instead of adding another', () => {
+    const panel = after(tabAdded({ chat }), show('a'), tabAdded({ chat }), show('b'), tabAdded({ chat }))
+    const again = after(tabAdded({ chat }), tabAdded({ chat }))
+
+    expect(names(panel)).toEqual(['a.txt', 'b.txt', 'start page'])
+    expect(names(again)).toEqual(['start page'])
+    expect(active(again)?.file).toBeNull()
+  })
+
+  it.each([
+    ['the one that takes its position', 'b', 'c.txt'],
+    ['the last one when it was the last', 'c', 'b.txt']
+  ])('closing the active tab selects %s', (_name, closed, next) => {
+    const panel = after(show('a'), show('b'), show('c'), show(closed), tabClosed({ chat, key: closed }))
+
+    expect(panel.tabs).toHaveLength(2)
+    expect(activeName(panel)).toBe(next)
+    expect(panel.open).toBe(true)
+  })
+
+  it('closing another tab keeps the active one', () => {
+    const panel = after(show('a'), show('b'), tabClosed({ chat, key: 'a' }))
+
+    expect(names(panel)).toEqual(['b.txt'])
+    expect(activeName(panel)).toBe('b.txt')
+  })
+
+  it('closing the last tab closes the panel and ends expanded', () => {
+    const panel = after(show('a'), panelExpanded({ chat, expanded: true }), tabClosed({ chat, key: 'a' }))
+
+    expect(panel).toEqual({ tabs: [], active: null, open: false, expanded: false })
+  })
+})
+
+describe('the panel', () => {
+  it('opens with a start page in a chat without tabs', () => {
+    const panel = after(panelToggled({ chat }))
+
+    expect(panel.open).toBe(true)
+    expect(names(panel)).toEqual(['start page'])
+  })
+
+  it.each([
+    ['closing', panelClosed({ chat })],
+    ['toggling', panelToggled({ chat })]
+  ])('%s keeps the tabs and ends expanded', (_name, action) => {
+    const actions = [show('a'), show('b'), panelExpanded({ chat, expanded: true }), action]
+
+    expect(after(...actions)).toMatchObject({ open: false, expanded: false, active: 'b' })
+    const again = after(...actions, panelToggled({ chat }))
+    expect(names(again)).toEqual(['a.txt', 'b.txt'])
+    expect(again).toMatchObject({ open: true, expanded: false })
+  })
+
+  it('steps through the places, stays inside them, and asks each time', () => {
+    const start = [show('a', place(1)), show('a', place(2))]
+    const back = after(...start, stepped({ chat, by: -1 }))
+    expect(active(back)).toMatchObject({ step: 0, asked: active(after(...start))!.asked + 1 })
+
+    expect(after(...start, stepped({ chat, by: -1 }), stepped({ chat, by: -1 }))).toEqual(back)
+    expect(after(...start, stepped({ chat, by: 1 }))).toEqual(after(...start))
+    expect(active(after(...start, stepped({ chat, by: -1 }), stepped({ chat, by: 1 })))?.step).toBe(1)
+  })
+
+  it('keeps one width for all chats', () => {
+    expect(panelSlice.getInitialState().width).toBeNull()
+    expect(panelSlice.reducer(undefined, panelResized(500)).width).toBe(500)
+  })
+
+  it("hands a new chat's panel to the chat it became", () => {
+    const before = [fileShown({ chat: newChatKey, file: file('a'), place: null })]
+    const state = [...before, panelMoved({ to: chat })].reduce(
+      panelSlice.reducer,
+      panelSlice.getInitialState()
+    )
+
+    expect(Object.keys(state.chats)).toEqual([chat])
+    expect(names(state.chats[chat])).toEqual(['a.txt'])
+    expect(state.chats[chat].open).toBe(true)
+  })
+
+  it('moving nothing changes nothing', () => {
+    const state = panelSlice.reducer(undefined, show('a'))
+
+    expect(panelSlice.reducer(state, panelMoved({ to: 'c2' }))).toBe(state)
+  })
+})
+
+describe('in the app', () => {
+  const app = (): { store: AppStore; fake: FakePlatform } => {
+    const fake = fakePlatform()
+    const store = createApp({ platform: fake.platform })
+    store.dispatch(navigated({ tab: 'chat', chatId: chat }))
+    store.dispatch(show('a'))
+    return { store, fake }
+  }
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it('a chat without a panel always reads the same empty one', () => {
+    const { store } = app()
+
+    expect(selectChatPanel(store.getState(), 'c2')).toEqual({
+      tabs: [],
+      active: null,
+      open: false,
+      expanded: false
+    })
+    expect(selectChatPanel(store.getState(), 'c2')).toBe(selectChatPanel(store.getState(), 'c3'))
+  })
+
+  it("drops a deleted chat's panel, and only that one", () => {
+    const { store } = app()
+    store.dispatch(fileShown({ chat: 'c2', file: file('b'), place: null }))
+
+    store.dispatch(
+      coreEvent({ type: 'chat.deleted', stream: 'chat:c1', v: 1, time: 0, data: { chatId: chat } } as Event)
+    )
+
+    expect(selectChatPanel(store.getState(), chat).tabs).toEqual([])
+    expect(selectChatPanel(store.getState(), 'c2').tabs).toHaveLength(1)
+  })
+
+  it('bringing back a sidebar that yields closes the panel on screen at once', () => {
+    const { store } = app()
+    store.dispatch(fileShown({ chat: 'c2', file: file('b'), place: null }))
+    store.dispatch(sidebarYieldsSet(true))
+
+    store.dispatch(sidebarToggled())
+
+    expect(selectSidebarOpen(store.getState())).toBe(true)
+    expect(selectChatPanel(store.getState(), chat)).toMatchObject({ open: false, active: 'a' })
+    expect(selectChatPanel(store.getState(), 'c2').open).toBe(true)
+  })
+
+  it('a normal toggle of the sidebar leaves the panel open', () => {
+    const { store } = app()
+
+    store.dispatch(sidebarToggled())
+
+    expect(selectChatPanel(store.getState(), chat).open).toBe(true)
+  })
+
+  it('hiding the sidebar for the panel saves nothing; toggling saves what the user chose', async () => {
+    const { store, fake } = app()
+    await settle()
+    fake.prefs.update.mockClear()
+
+    store.dispatch(sidebarYieldsSet(true))
+    await settle()
+    expect(selectSidebarOpen(store.getState())).toBe(false)
+    expect(fake.prefs.update).not.toHaveBeenCalled()
+
+    store.dispatch(sidebarToggled())
+    await settle()
+    expect(fake.prefs.update.mock.calls).toEqual([[{ sidebarOpen: true }]])
+  })
+})
