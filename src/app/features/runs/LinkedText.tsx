@@ -54,10 +54,12 @@ const PiecesContext = createContext<Pieces | null>(null)
 function Piece({
   index,
   first,
+  last,
   children
 }: {
   index: number
   first: boolean
+  last: boolean
   children: ReactNode
 }): ReactNode {
   const pieces = useContext(PiecesContext)
@@ -68,7 +70,10 @@ function Piece({
   const looks = {
     'data-linked': index,
     className: cn(
-      '-mx-[2px] rounded-[4px] box-decoration-clone px-[2px] py-[1.5px] outline-hidden transition-[background-color] duration-120',
+      'box-decoration-clone py-[1.5px] outline-hidden transition-[background-color] duration-120',
+      // Only at the stretch's ends: where two pieces meet, the see-through greys would overlap in a darker line.
+      first && '-ml-[2px] rounded-l-[4px] pl-[2px]',
+      last && '-mr-[2px] rounded-r-[4px] pr-[2px]',
       pieces.isOn(index) ? 'bg-linked-on' : 'bg-linked'
     ),
     'data-fade': pieces.fade || undefined,

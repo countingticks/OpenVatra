@@ -142,8 +142,8 @@ function FreshNode({ node }: { node?: { data?: { parts?: TextPart[] } } }): Reac
   return parts ? <FreshParts parts={parts} /> : null
 }
 
-/** Draws a marked stretch. One mark can come in several pieces; `first` is true for the first only. */
-type MarkComponent = ComponentType<{ index: number; first: boolean; children: ReactNode }>
+/** Draws a marked stretch. One mark can come in several pieces; `first` and `last` are true for its ends only. */
+type MarkComponent = ComponentType<MarkPiece & { children: ReactNode }>
 
 // Read at render time, like AllowedLinks: the cached tree holds only which mark a piece belongs to.
 const MarkContext = createContext<MarkComponent | undefined>(undefined)

@@ -13,6 +13,8 @@ export interface MarkPiece {
   index: number
   /** The mark's first piece. */
   first: boolean
+  /** The mark's last piece. */
+  last: boolean
 }
 
 /** The little of hast this plugin touches. */
@@ -169,13 +171,18 @@ export function rehypeMarks({ marks, source }: MarkOptions): (tree: Node) => voi
     if (hasClass(node, (name) => name.startsWith('katex'))) return [{ node }]
     if (blocks.has(tag)) return [{ node, block: true, enter: true }]
     if (place === null) return [{ node, start: none, end: none }]
-    const start = markAt(place.from)
-    const end = markAt(place.to - 1)
+    // By its text, not its signs: a mark that starts at the first word of "**bold** text" holds all of the bold.
+    const inside = (node.children ?? [])
+      .flatMap((child) => itemsOf(child, tag === 'code'))
+      .filter((item) => isSeen(item.node))
+    const start = inside[0]?.start ?? markAt(place.from)
+    const end = inside.at(-1)?.end ?? markAt(place.to - 1)
     return [{ node, start, end, enter: start === none || start !== end }]
   }
 
   return (tree) => {
-    const seen = new Set<number>()
+    /** Each mark's latest piece. */
+    const latest = new Map<number, MarkPiece>()
 
     /** Neighbours inside one mark, as one piece; a line's end at its edges stays outside. */
     const piece = (run: readonly Item[], index: number): Node[] => {
@@ -185,8 +192,10 @@ export function rehypeMarks({ marks, source }: MarkOptions): (tree: Node) => voi
       const nodes = run.map((item) => item.node)
       const children = nodes.slice(Math.max(0, from), to)
       if (!children.some(isSeen)) return nodes
-      const data: MarkPiece = { index, first: !seen.has(index) }
-      seen.add(index)
+      const before = latest.get(index)
+      if (before) before.last = false
+      const data: MarkPiece = { index, first: before === undefined, last: true }
+      latest.set(index, data)
       return [
         ...nodes.slice(0, from),
         { type: 'element', tagName: markTag, properties: {}, children, data },
