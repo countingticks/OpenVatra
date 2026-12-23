@@ -18,6 +18,9 @@ import { useNodeUploads } from '../../../nodeUploads'
 const pdfjs = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof fakePdfjs> }))
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: {},
+  get PDFWorker() {
+    return pdfjs.current.module.PDFWorker
+  },
   getDocument: (params: unknown) => pdfjs.current.module.getDocument(params)
 }))
 

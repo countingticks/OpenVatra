@@ -100,7 +100,8 @@ tests/e2e/       Playwright; each run gets a temporary user-data folder (testPro
                  holds that run's own engines folder
 tests/perf/      perf scenarios run by `npm run perf` (Playwright, own config); they measure and print, never assert
 resources/llama/ pinned llama.cpp release (llama.json, licence); the Vulkan build is fetched into bin/ (git-ignored)
-scripts/         Node helpers behind the npm scripts (check, inspect, perf, build:core, fetch:llama, gen:api)
+scripts/         Node helpers behind the npm scripts (check, inspect, perf, build:core, fetch:llama, gen:api), and the
+                 Vite plugin that puts pdf.js's fonts, character maps and image readers under pdfjs/ in the build
 ```
 
 ## Code style
