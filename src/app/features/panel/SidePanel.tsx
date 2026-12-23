@@ -32,9 +32,9 @@ function onWindowResize(onChange: () => void): () => void {
 }
 
 /**
- * The column to the right of the chat, there while the chat's panel is open and until it has slid away. It stands in a
- * positioned row with <main>: its sheet lies over that row, expanded over all of it, while the column keeps its place, so
- * the chat under it keeps its width. How both move is in styles/globals.css.
+ * The column to the right of the chat. Closed, it stays with its tab, hidden and inert, until another chat is shown:
+ * opening it again needn't lay its file out anew. It stands in a positioned row with <main>: its sheet lies over that
+ * row, expanded over all of it, while the column keeps its place, so the chat under it keeps its width. How both move is in styles/globals.css.
  */
 export function SidePanel({
   chat,
@@ -103,10 +103,13 @@ export function SidePanel({
     if (typeof content?.animate === 'function') content.animate({ opacity: [0, 1] }, 200)
   }, [chat, open, expanded, reduced])
 
-  // While it leaves, what it showed at the end.
+  // Closed, what it showed at the end.
   const shown = open ? view : motion.last
   const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
   if (!shown || tab === undefined) return null
+  const resting = !open && !motion.moving
+  // Its tab was closed too: nothing to come back to.
+  if (resting && !panel.tabs.some(({ id }) => id === tab.id)) return null
   const wide = shown.panel.expanded
   // The sheet's width at rest without its edge (1px). While it opens or closes, what is in it keeps this and is cut off.
   const inner = (wide ? shown.room : shown.width) - 1
@@ -121,6 +124,7 @@ export function SidePanel({
       aria-hidden={!open || undefined}
       data-expanded={wide || undefined}
       data-away={open === motion.waiting || undefined}
+      data-rest={resting || undefined}
       data-easing={motion.easing || undefined}
       style={widthStyle}
       className="side-panel z-[17] shrink-0"

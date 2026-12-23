@@ -14,7 +14,7 @@ interface PanelMotion<View> {
   moving: boolean
   /** It eases to its new place: it opens, closes, expands, shrinks or makes room for the sidebar. */
   easing: boolean
-  /** What it showed when it was closed, until it has slid away; null when nothing leaves. */
+  /** What it showed when it was closed; null when it wasn't open since the chat came up. */
   last: View | null
 }
 
@@ -92,10 +92,7 @@ export function usePanelMotion<View>({
 
   useEffect(() => {
     if (!moving || waiting) return
-    const timer = setTimeout(
-      () => setShown((now) => ({ ...now, moving: false, last: now.open ? now.last : null })),
-      slideMs
-    )
+    const timer = setTimeout(() => setShown((now) => ({ ...now, moving: false })), slideMs)
     return () => clearTimeout(timer)
   }, [moving, waiting, open])
 

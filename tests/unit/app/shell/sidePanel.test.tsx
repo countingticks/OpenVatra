@@ -215,7 +215,7 @@ describe('side panel', () => {
     // It is still drawn, but is no region any more.
     const leaving = (): HTMLElement | null => document.getElementById('side-panel')
 
-    it('is out of use and shows what it showed, then is gone', async () => {
+    it('is out of use and shows what it showed, then rests until it is opened again', async () => {
       await show()
       fireEvent.click(toggle())
       const text = panel()!.textContent
@@ -230,15 +230,22 @@ describe('side panel', () => {
         expect(toggle()).toHaveFocus()
 
         act(() => void vi.advanceTimersByTime(199))
-        expect(leaving()).toBeInTheDocument()
+        expect(leaving()).not.toHaveAttribute('data-rest')
         act(() => void vi.advanceTimersByTime(100))
-        expect(leaving()).toBeNull()
+        expect(leaving()).toHaveAttribute('data-rest')
+        expect(leaving()).toHaveAttribute('inert')
+
+        const same = leaving()
+        fireEvent.click(toggle())
+        expect(panel()).toBe(same)
+        expect(panel()).not.toHaveAttribute('data-rest')
+        expect(panel()).not.toHaveAttribute('inert')
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('shows its last tab also when that was closed', async () => {
+    it('shows its last tab also when that was closed, then is gone', async () => {
       await show()
       fireEvent.click(toggle())
       const text = panel()!.textContent
@@ -481,11 +488,13 @@ describe('side panel', () => {
       await waitFor(() => expect(content().textContent).toBe(body))
       expect(performance.now() - started).toBeGreaterThan(150)
 
-      // Known by now, it is there at once.
+      // Closed, it keeps the file as it was drawn.
+      const drawn = content().firstElementChild
       fireEvent.click(toggle())
-      await waitFor(() => expect(document.getElementById('side-panel')).toBeNull())
+      await waitFor(() => expect(document.getElementById('side-panel')).toHaveAttribute('data-rest'))
       fireEvent.click(toggle())
       expect(content().textContent).toBe(body)
+      expect(content().firstElementChild).toBe(drawn)
     })
 
     it('has its text at once with reduced motion', async () => {

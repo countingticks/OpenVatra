@@ -357,6 +357,10 @@
   .side-panel[data-away] > .side-panel-sheet {
     left: 100%;
   }
+  /* Closed and at rest: not drawn, but it keeps its layout. Laying a long file out again would hold up the next opening. */
+  .side-panel[data-rest] > .side-panel-sheet {
+    content-visibility: hidden;
+  }
 
   .side-panel[data-easing],
   .side-panel[data-easing] :is(.side-panel-sheet, .side-panel-strip, .side-panel-fit) {
