@@ -325,6 +325,12 @@
  * alike, together with the sidebar, so the chat resizes between them (useLightSlide keeps that light). Transitions, so a
  * change halfway goes on from there. Dragging the edge and resizing the window don't ease (no data-easing).
  */
+/* Set on the column and on its sheet, not inherited: a change would restyle every word of the file in the panel. */
+@property --panel-width {
+  syntax: '*';
+  inherits: false;
+}
+
 @layer components {
   .side-panel {
     width: var(--panel-width);
@@ -336,19 +342,12 @@
   .side-panel[data-expanded] > .side-panel-sheet {
     left: 0;
   }
-  .side-panel[data-leaving] {
+  /* Closed, or about to open: it is drawn there first, then slides in. */
+  .side-panel[data-away] {
     width: 0;
   }
-  .side-panel[data-leaving] > .side-panel-sheet {
+  .side-panel[data-away] > .side-panel-sheet {
     left: 100%;
-  }
-  @starting-style {
-    .side-panel[data-entering] {
-      width: 0;
-    }
-    .side-panel[data-entering] > .side-panel-sheet {
-      left: 100%;
-    }
   }
 
   .side-panel[data-easing],

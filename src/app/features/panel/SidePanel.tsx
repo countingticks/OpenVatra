@@ -110,6 +110,7 @@ export function SidePanel({
   const wide = shown.panel.expanded
   // The sheet's width at rest without its edge (1px). While it opens or closes, what is in it keeps this and is cut off.
   const inner = (wide ? shown.room : shown.width) - 1
+  const widthStyle = { '--panel-width': `${shown.width}px` } as React.CSSProperties
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -119,10 +120,9 @@ export function SidePanel({
       inert={!open}
       aria-hidden={!open || undefined}
       data-expanded={wide || undefined}
-      data-entering={motion.entering || undefined}
-      data-leaving={!open || undefined}
+      data-away={open === motion.waiting || undefined}
       data-easing={motion.easing || undefined}
-      style={{ '--panel-width': `${shown.width}px` } as React.CSSProperties}
+      style={widthStyle}
       className="side-panel z-[17] shrink-0"
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -136,6 +136,7 @@ export function SidePanel({
       }}
     >
       <div
+        style={widthStyle}
         className={cn(
           'side-panel-sheet absolute inset-y-0 flex flex-col border-l bg-background',
           wide && 'border-transparent'
@@ -173,12 +174,13 @@ export function SidePanel({
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
-          className={cn(
-            'relative min-h-0 flex-1 overflow-auto outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring',
-            !tab.file && 'side-panel-fit p-3'
-          )}
+          className={cn('relative min-h-0 flex-1 overflow-auto', !tab.file && 'side-panel-fit p-3')}
         >
-          {tab.file ? <FileView tab={tab} file={tab.file} scrolls={scrolls} /> : <StartPage chat={chat} />}
+          {tab.file ? (
+            <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+          ) : (
+            <StartPage chat={chat} />
+          )}
         </div>
       </div>
     </section>

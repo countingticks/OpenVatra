@@ -24,12 +24,21 @@ function columnWidths({ header, rows }: CsvTable): number[] {
   return widths
 }
 
-/** About how high a row is: what the scroll bar counts with until the row is laid out. */
+/** About how high a row is: what the scroll bar counts with until its group is laid out. */
 function guessedHeight(row: readonly CsvCell[]): number {
   const lines = row.map(({ text }) =>
     text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / widest)), 0)
   )
   return lines.reduce((most, count) => Math.max(most, count), 1) * lineHeight + rowPadding
+}
+
+/** Rows are skipped by the group: checking thousands of them one by one took most of each frame of a slide. */
+const groupSize = 50
+
+function grouped(rows: CsvCell[][]): CsvCell[][][] {
+  return Array.from({ length: Math.ceil(rows.length / groupSize) }, (_, index) =>
+    rows.slice(index * groupSize, (index + 1) * groupSize)
+  )
 }
 
 const cellClass = 'px-3 py-1.5 text-left font-normal wrap-anywhere whitespace-pre-wrap'
@@ -66,21 +75,25 @@ function Table({ table, text, place, asked, zoom }: FileViewProps & { table: Csv
             ))}
           </tr>
         </thead>
-        <tbody className="block">
-          {table.rows.map((row, index) => (
-            <tr
-              key={index}
-              style={{ containIntrinsicBlockSize: `auto ${guessedHeight(row)}px` }}
-              className={`${rowClass} [content-visibility:auto]`}
-            >
-              {row.map((cell, column) => (
-                <td key={column} className={cellClass}>
-                  {shown(cell)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
+        {grouped(table.rows).map((rows, group) => (
+          <tbody
+            key={group}
+            style={{
+              containIntrinsicBlockSize: `auto ${rows.reduce((sum, row) => sum + guessedHeight(row), 0)}px`
+            }}
+            className="block [content-visibility:auto]"
+          >
+            {rows.map((row, index) => (
+              <tr key={index} className={rowClass}>
+                {row.map((cell, column) => (
+                  <td key={column} className={cellClass}>
+                    {shown(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     )
   }, [table, text, place])

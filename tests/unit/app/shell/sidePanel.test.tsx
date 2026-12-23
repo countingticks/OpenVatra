@@ -467,6 +467,36 @@ describe('side panel', () => {
       expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })
 
+    it('a text that comes while the panel slides in is drawn when it is there', async () => {
+      await showChat({ body })
+      const away = (): boolean => document.getElementById('side-panel')!.hasAttribute('data-away')
+
+      fireEvent.click(button('Preview tower.txt'))
+      // First drawn where it starts, out of sight.
+      expect(away()).toBe(true)
+      expect(content()).toHaveTextContent('Loading…')
+      await waitFor(() => expect(away()).toBe(false))
+      const started = performance.now()
+
+      await waitFor(() => expect(content().textContent).toBe(body))
+      expect(performance.now() - started).toBeGreaterThan(150)
+
+      // Known by now, it is there at once.
+      fireEvent.click(toggle())
+      await waitFor(() => expect(document.getElementById('side-panel')).toBeNull())
+      fireEvent.click(toggle())
+      expect(content().textContent).toBe(body)
+    })
+
+    it('has its text at once with reduced motion', async () => {
+      const { coreHttp } = await show({ lastRoute: 'chat/c1', motion: 'off' }, withFile)
+      coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ body }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Preview tower.txt' }))
+
+      expect(document.getElementById('side-panel')).not.toHaveAttribute('data-away')
+      await waitFor(() => expect(content().textContent).toBe(body))
+    })
+
     it("says so when it can't be loaded", async () => {
       await showChat({ status: 404, body: { error: 'not_found', message: 'gone' } })
 
