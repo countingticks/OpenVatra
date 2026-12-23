@@ -27,7 +27,7 @@ owned by its package (`core/internal/engine/llamaserver`, `core/internal/provide
 ## Stack
 
 Electron · React 19 · TypeScript (strict) · Redux Toolkit + RTK Query · zod · Tailwind CSS + shadcn/ui · Base UI · lucide-react ·
-Fontsource (Geist, Geist Mono, Source Serif 4; bundled, never loaded from the web) · pdfjs-dist (PDF text, in the renderer) · react-markdown + remark-gfm/remark-math + rehype-katex/rehype-highlight (KaTeX) ·
+Fontsource (Geist, Geist Mono, Source Serif 4; bundled, never loaded from the web) · pdfjs-dist (PDF text and pages, in the renderer) · react-markdown + remark-gfm/remark-math + rehype-katex/rehype-highlight (KaTeX) ·
 electron-vite · electron-builder · electron-log · Vitest + React Testing Library · Playwright (Electron) · GitHub Actions ·
 Go (standard library plus `golang.org/x/sys`, `golang.org/x/net/html` and the SQLite driver `modernc.org/sqlite`) for `core/`, the local program that will own the services.
 Do not add dependencies outside this list without asking.

@@ -194,12 +194,17 @@ export function SidePanel({
           // Out of view its blocks are skipped, and the browser would move the text a pixel or two for that.
           style={{ width: inner, overflowAnchor: motion.moving || resting ? 'none' : undefined }}
           onScroll={(event) => {
+            // Only a PDF that was taken away scrolls it then.
+            if (resting) return
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
           className={cn('relative min-h-0 flex-1 overflow-auto', !tab.file && 'side-panel-fit p-3')}
         >
           {tab.file ? (
-            <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+            // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
+            !(tab.file.pdf && resting) && (
+              <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+            )
           ) : (
             <StartPage chat={chat} />
           )}

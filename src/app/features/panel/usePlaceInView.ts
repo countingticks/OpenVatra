@@ -21,7 +21,7 @@ export function stretchOf(text: string, place: PanelPlace | null): { from: numbe
 }
 
 /** The tab's content, which the views scroll in. */
-const scrollerOf = (element: Element | null): HTMLElement | null =>
+export const scrollerOf = (element: Element | null): HTMLElement | null =>
   element?.closest<HTMLElement>('[role="tabpanel"]') ?? null
 
 /**

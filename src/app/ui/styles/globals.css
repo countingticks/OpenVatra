@@ -371,6 +371,60 @@
   }
 }
 
+/*
+ * The text over a PDF page's canvas, to select and copy: pdf.js's TextLayer places it, by the rules of its own
+ * web/pdf_viewer.css. --total-scale-factor, px per unit of the page, is set on the page (PdfPage), so it follows the
+ * zoom; the other names are the ones TextLayer writes.
+ */
+@layer components {
+  .pdf-text {
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    line-height: 1;
+    text-align: initial;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+    color-scheme: only light;
+    forced-color-adjust: none;
+  }
+  .pdf-text[data-main-rotation='90'] {
+    transform: rotate(90deg) translateY(-100%);
+  }
+  .pdf-text[data-main-rotation='180'] {
+    transform: rotate(180deg) translate(-100%, -100%);
+  }
+  .pdf-text[data-main-rotation='270'] {
+    transform: rotate(270deg) translateX(-100%);
+  }
+  .pdf-text :is(span, br) {
+    position: absolute;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0 0;
+    user-select: text;
+  }
+  .pdf-text > span {
+    --font-height: 0;
+    --scale-x: 1;
+    --rotate: 0deg;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .pdf-text ::selection {
+    color: transparent;
+    background: color-mix(in srgb, AccentColor, transparent 50%);
+  }
+  .pdf-text br::selection {
+    background: transparent;
+  }
+}
+
 /* Words that just came out in a growing answer (Markdown's `fresh`). The time is fadeMs in freshText.ts. */
 @layer components {
   [data-fresh] {

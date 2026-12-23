@@ -5,7 +5,7 @@ import { useGetSourceQuery } from '@app/core/generated'
 import { useAppDispatch } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
 import { FileMenu } from './FileMenu'
-import { stepped, type PanelFile, type PanelTab } from './panelSlice'
+import { reloaded, stepped, type PanelFile, type PanelTab } from './panelSlice'
 
 function ToolButton({
   label,
@@ -70,6 +70,7 @@ export const Toolbar = memo(function Toolbar({
   const reload = (): void => {
     setFailedAt(null)
     void refetch()
+    dispatch(reloaded({ chat, key: tab.key }))
     void dispatch(
       attachmentsApi.endpoints.attachmentText.initiate(
         { id: file.id },
