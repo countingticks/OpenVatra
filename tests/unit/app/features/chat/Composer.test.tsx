@@ -1,4 +1,5 @@
 import { Blob as NodeBlob } from 'node:buffer'
+import { createHash, webcrypto } from 'node:crypto'
 import { createRef } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +9,7 @@ import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { Composer, type ComposerHandle } from '@app/features/chat/Composer'
 import type { SlashCommand } from '@app/features/chat/slashCommands'
+import type { OptionalMember } from '../../../fakePlatform'
 import { renderWithStore } from '../../../renderWithStore'
 import { showHint } from '../../../showHint'
 import { fakePdfjs } from '../../../fakePdfjs'
@@ -30,7 +32,8 @@ type OnSend = React.ComponentProps<typeof Composer>['onSend']
 function show(
   storage: Record<string, string> = {},
   onSend: OnSend = vi.fn().mockResolvedValue(undefined),
-  imageWarning?: ChipWarning
+  imageWarning?: ChipWarning,
+  omit?: readonly OptionalMember[]
 ): ReturnType<typeof renderWithStore> & {
   handle: React.RefObject<ComposerHandle | null>
 } {
@@ -46,7 +49,7 @@ function show(
       ref={handle}
     />,
     {},
-    { storage }
+    { storage, omit }
   )
   return { ...rendered, handle }
 }
@@ -479,14 +482,20 @@ describe('Composer attachments', () => {
     }))
 
   // An upload needs the connection to core, which the window gets a moment after it renders.
-  async function showReady(onSend?: OnSend): Promise<ReturnType<typeof show>> {
-    const rendered = show({}, onSend)
+  async function showReady(
+    onSend?: OnSend,
+    omit?: readonly OptionalMember[]
+  ): Promise<ReturnType<typeof show>> {
+    const rendered = show({}, onSend, undefined, omit)
     await waitFor(() => expect(rendered.store.getState().coreConnection).not.toBeNull())
     return rendered
   }
 
-  async function showUploading(onSend?: OnSend): Promise<ReturnType<typeof show>> {
-    const rendered = await showReady(onSend)
+  async function showUploading(
+    onSend?: OnSend,
+    omit?: readonly OptionalMember[]
+  ): Promise<ReturnType<typeof show>> {
+    const rendered = await showReady(onSend, omit)
     rendered.coreHttp.respond('POST', '/api/attachments', () => ({ status: 201, body: attachment() }))
     return rendered
   }
@@ -795,6 +804,103 @@ describe('Composer attachments', () => {
 
       expect(pdfjs.current.calls).toHaveLength(1)
       expect(uploads(coreHttp)).toEqual([{ source: 'pdf', chatId: 'c1' }])
+    })
+  })
+
+  describe('linking a file to its place on disk', () => {
+    const idle = (): Promise<void> =>
+      waitFor(() => expect(screen.queryAllByRole('status', { name: /Uploading/ })).toHaveLength(0))
+    const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex')
+    const pdfFile = (): File => new File(['%PDF-1.4'], 'paper.pdf', { type: 'application/pdf' })
+
+    useNodeUploads()
+    beforeEach(() => {
+      // jsdom's crypto has no subtle.
+      vi.stubGlobal('crypto', webcrypto)
+      pdfjs.current = fakePdfjs()
+      pdfjs.current.next([[{ str: 'first page of the paper, long enough', hasEOL: false }]])
+    })
+
+    it('links a text file and a PDF with the picked file and the hash of its bytes', async () => {
+      const { platform } = await showUploading()
+      const { getDocument } = pdfjs.current.module
+      let emptied: ArrayBuffer | undefined
+      pdfjs.current.module.getDocument = (params) => {
+        // As pdf.js does: the buffer moves to the worker and nothing is left of it here.
+        emptied = (params as { data: Uint8Array<ArrayBuffer> }).data.buffer
+        structuredClone(emptied, { transfer: [emptied] })
+        return getDocument(params)
+      }
+      const text = file()
+      const pdf = pdfFile()
+
+      pick(text)
+      await waitFor(() => expect(platform.files.linkSource).toHaveBeenCalledTimes(1))
+      pick(pdf)
+      await waitFor(() => expect(platform.files.linkSource).toHaveBeenCalledTimes(2))
+
+      expect(emptied?.byteLength).toBe(0)
+      const [first, second] = platform.files.linkSource.mock.calls
+      expect(first).toEqual(['a1', expect.anything(), hashOf('hello')])
+      expect(first[1]).toBe(text)
+      expect(second).toEqual(['a1', expect.anything(), hashOf('%PDF-1.4')])
+      expect(second[1]).toBe(pdf)
+    })
+
+    it("doesn't link an image", async () => {
+      const { platform } = await showUploading()
+      pick(file('shot.png'))
+      await idle()
+
+      // A text file after it: once that one is linked, the image would have been too.
+      const text = file()
+      pick(text)
+
+      await waitFor(() => expect(platform.files.linkSource).toHaveBeenCalled())
+      expect(platform.files.linkSource.mock.calls.map((call) => call[1])).toEqual([text])
+    })
+
+    it("doesn't link a file whose chip was removed while it uploaded", async () => {
+      const { coreHttp, platform } = await showUploading()
+      coreHttp.respond('DELETE', '/api/attachments/a1', () => ({ status: 204 }))
+      pick(file('gone.txt'))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove gone.txt' }))
+      await waitFor(() => expect(coreHttp.requests.some((r) => r.method === 'DELETE')).toBe(true))
+
+      const kept = file()
+      pick(kept)
+
+      await waitFor(() => expect(platform.files.linkSource).toHaveBeenCalled())
+      expect(platform.files.linkSource.mock.calls.map((call) => call[1])).toEqual([kept])
+    })
+
+    it('a rejected link leaves the chip done, without an error on screen', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { platform } = await showUploading()
+      platform.files.linkSource.mockRejectedValue(new Error('no link'))
+
+      pick(file())
+
+      await waitFor(() => expect(logged).toHaveBeenCalledWith(expect.any(String), new Error('no link')))
+      logged.mockRestore()
+      await idle()
+      expect(chips()).toHaveLength(1)
+      expect(screen.getByText('notes.txt')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByText(/no link/)).toBeNull()
+      expect(platform.storage.values.get('chat.attachments:c1')).toContain('"a1"')
+    })
+
+    it('a host without files still attaches', async () => {
+      const { coreHttp, platform } = await showUploading(undefined, ['files'])
+
+      pick(file(), pdfFile())
+      await idle()
+
+      expect(uploads(coreHttp)).toHaveLength(2)
+      expect(chips()).toHaveLength(2)
+      expect(platform.storage.values.get('chat.attachments:c1')).toContain('"a1"')
+      expect(platform.files.linkSource).not.toHaveBeenCalled()
     })
   })
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useUploadAttachmentMutation } from '@app/core/attachments'
 import { useDeleteAttachmentMutation, type Attachment } from '@app/core/generated'
+import { sha256 } from '@app/lib/sha256'
 import { usePlatform } from '@app/platform/usePlatform'
 import { sendErrorMessage } from './composerMachine'
 import { isImageFile, prepareImage } from './imageFile'
@@ -62,6 +63,12 @@ const doneChip = (attachment: Attachment): ComposerFile => ({
   attachment
 })
 
+interface Uploaded {
+  attachment: Attachment
+  /** The SHA-256 of the picked file's bytes; none for an image, which isn't linked to its place on disk. */
+  hash?: () => Promise<string>
+}
+
 interface Shown {
   /** The storage key of the chat the chips belong to. */
   key: string
@@ -80,7 +87,7 @@ export function useComposerFiles(chatId: string | undefined): {
   settled(): Promise<Attachment[]>
   clear(forChatId: string | undefined): void
 } {
-  const { storage } = usePlatform()
+  const { storage, files: platformFiles } = usePlatform()
   const [upload] = useUploadAttachmentMutation()
   const [deleteAttachment] = useDeleteAttachmentMutation()
   // Chips removed while still uploading: their upload is deleted once it answers.
@@ -120,37 +127,55 @@ export function useComposerFiles(chatId: string | undefined): {
     commit(latest.current.files.map((file) => (file.key === fileKey ? { ...file, ...change } : file)))
   }
 
+  /** Tells core where the file is on disk, so it can be opened again later. Without it the file still attaches. */
+  async function link(id: string, file: File, hash: () => Promise<string>): Promise<void> {
+    if (!platformFiles) return
+    try {
+      await platformFiles.linkSource(id, file, await hash())
+    } catch (error) {
+      console.error('Could not link an attached file to its place on disk', error)
+    }
+  }
+
   function start(file: File, fileKey: string): void {
     const forKey = latest.current.key
-    const send = async (): Promise<Attachment | string> => {
+    const send = async (): Promise<Uploaded | string> => {
       const chat = chatId ? { chatId } : {}
       if (isImageFile(file.name)) {
         const image = await prepareImage(file)
         if (!image.ok) return image.error
-        return upload({ file: image.blob, name: file.name, ...chat }).unwrap()
+        return { attachment: await upload({ file: image.blob, name: file.name, ...chat }).unwrap() }
       }
-      if (!isPdf(file)) return upload({ file, name: file.name, ...chat }).unwrap()
-      const pdf = await readPdfText(await file.arrayBuffer())
+      if (!isPdf(file)) {
+        const attachment = await upload({ file, name: file.name, ...chat }).unwrap()
+        return { attachment, hash: async () => sha256(await file.arrayBuffer()) }
+      }
+      const data = await file.arrayBuffer()
+      // Before the read: pdf.js moves the buffer to its worker and leaves it empty. A failure waits for `link`.
+      const hash = platformFiles ? sha256(data) : undefined
+      await hash?.catch(() => undefined)
+      const pdf = await readPdfText(data)
       if (!pdf.ok) return pdf.error
       const text = new Blob([pdf.text], { type: 'text/plain;charset=utf-8' })
-      return upload({ file: text, name: file.name, source: 'pdf', ...chat }).unwrap()
+      const attachment = await upload({ file: text, name: file.name, source: 'pdf', ...chat }).unwrap()
+      return { attachment, hash: hash && (() => hash) }
     }
     const run = send().then(
       (result) => {
-        if (typeof result !== 'string' && removed.current.delete(fileKey)) {
-          // Fire and forget: a refused or failed delete leaves the file to the 24 h cleanup.
-          void deleteAttachment({ id: result.id })
+        if (typeof result === 'string') {
+          removed.current.delete(fileKey)
+          patch(fileKey, forKey, { status: 'error', error: result })
           return
         }
-        removed.current.delete(fileKey)
-        return typeof result === 'string'
-          ? patch(fileKey, forKey, { status: 'error', error: result })
-          : patch(fileKey, forKey, {
-              status: 'done',
-              attachment: result,
-              size: result.size,
-              error: undefined
-            })
+        const { attachment, hash } = result
+        if (removed.current.delete(fileKey)) {
+          // Fire and forget: a refused or failed delete leaves the file to the 24 h cleanup.
+          void deleteAttachment({ id: attachment.id })
+          return
+        }
+        patch(fileKey, forKey, { status: 'done', attachment, size: attachment.size, error: undefined })
+        // Not awaited: neither the chip nor a send waits for it.
+        if (hash) void link(attachment.id, file, hash)
       },
       (error: unknown) => {
         removed.current.delete(fileKey)
