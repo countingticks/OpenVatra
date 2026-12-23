@@ -80,7 +80,12 @@ export function Transcript({
 }: TranscriptProps): React.JSX.Element {
   const { core } = usePlatform()
   const [editing, setEditing] = useState<string | null>(null)
-  const [previewing, setPreviewing] = useState<Attachment | null>(null)
+  // Once closed only the attachment goes: the focus is returned after that.
+  const [previewing, setPreviewing] = useState<{
+    attachment: Attachment | null
+    place?: { at: number; len: number }
+    returnTo?: HTMLElement
+  }>({ attachment: null })
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
@@ -138,7 +143,7 @@ export function Transcript({
                       attachment={file}
                       name={file.name}
                       status="done"
-                      onOpen={() => setPreviewing(file)}
+                      onOpen={() => setPreviewing({ attachment: file })}
                     />
                   </li>
                 ))}
@@ -209,8 +214,12 @@ export function Transcript({
               files,
               fade: !drawnLinks.has(entry.key),
               scroller,
-              onOpen: (link) =>
-                setPreviewing(files.find((candidate) => candidate.id === link.attachmentId) ?? null)
+              onOpen: (link, from) =>
+                setPreviewing({
+                  attachment: files.find((candidate) => candidate.id === link.attachmentId) ?? null,
+                  place: { at: link.at ?? 0, len: link.len ?? 0 },
+                  returnTo: from
+                })
             }}
           >
             {entry.search && (entry.search.failed || entry.stats?.contextFull !== true) && (
@@ -305,7 +314,10 @@ export function Transcript({
 
   return (
     <>
-      <AttachmentPreview attachment={previewing} onClose={() => setPreviewing(null)} />
+      <AttachmentPreview
+        {...previewing}
+        onClose={() => setPreviewing((shown) => ({ ...shown, attachment: null }))}
+      />
       {start > 0 && <div ref={sentinel} aria-hidden />}
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
         {start === 0 && header}

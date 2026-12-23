@@ -98,6 +98,7 @@ describe('linked sentences', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('are described by their file, with the page when it has one', () => {
@@ -161,6 +162,68 @@ describe('linked sentences', () => {
     fireEvent.keyDown(sentences()[0], { key: 'Enter' })
 
     expect(await screen.findByRole('dialog', { name: 'report.pdf' })).toBeInTheDocument()
+  })
+
+  describe('open the file at the passage', () => {
+    const passage = 'The tower opened in 1889.'
+    const body = `Start \u{1F600}\n${passage}\nThe end.`
+    const at = body.indexOf(passage)
+
+    /** A chat whose one link leads to `place` of the file, once core can be asked for its text. */
+    const showFile = async (place: Partial<AnswerLink>): Promise<void> => {
+      const shown = show(chat([link(tower, place)]))
+      shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ status: 200, body }))
+      await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
+    }
+    const openByEnter = async (): Promise<HTMLElement> => {
+      tabTo(sentences()[0])
+      fireEvent.keyDown(sentences()[0], { key: 'Enter' })
+      const dialog = await screen.findByRole('dialog', { name: 'report.pdf' })
+      await waitFor(() => expect(dialog.querySelector('pre')?.textContent).toBe(body))
+      return dialog
+    }
+
+    it('marks exactly the passage and scrolls its start to a third of the box', async () => {
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
+      await showFile({ at, len: passage.length })
+
+      const dialog = await openByEnter()
+
+      expect(Array.from(dialog.querySelectorAll('mark'), (el) => el.textContent)).toEqual([passage])
+      expect(dialog.querySelector('pre')?.scrollTop).toBe(800)
+    })
+
+    it('gives the focus back to the sentence, without its pop-up', async () => {
+      await showFile({ at, len: passage.length })
+      const dialog = await openByEnter()
+      await waitFor(() => expect(sentences()).toEqual([]))
+
+      fireEvent.keyDown(dialog, { key: 'Escape' })
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() => expect(sentences()[0]).toHaveFocus())
+      expect(popUp(/The tower/)).toBeNull()
+    })
+
+    it.each([
+      ['a place past the end', { at: 5000, len: 10 }],
+      ['a place that ends past the end', { at, len: 5000 }]
+    ])('marks nothing for %s', async (_name, place) => {
+      await showFile(place)
+
+      expect((await openByEnter()).querySelector('mark')).toBeNull()
+    })
+
+    it("marks nothing in the preview of the file's chip", async () => {
+      await showFile({ at, len: passage.length })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Preview report.pdf' }))
+
+      const dialog = await screen.findByRole('dialog', { name: 'report.pdf' })
+      await waitFor(() => expect(dialog.querySelector('pre')?.textContent).toBe(body))
+      expect(dialog.querySelector('mark')).toBeNull()
+    })
   })
 
   it('open the file on a click on the pop-up', async () => {

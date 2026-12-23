@@ -42,7 +42,8 @@ interface Pieces {
   fade: boolean
   onPoint(index: number, event: React.MouseEvent): void
   onLeave(): void
-  onFocus(index: number, piece: HTMLElement): void
+  /** `visible`: it came by keyboard, not by a click. */
+  onFocus(index: number, visible: boolean): void
   onBlur(): void
   onOpen(index: number): void
 }
@@ -89,9 +90,8 @@ function Piece({
       onFocus={(event) => {
         const returned = windowLeft.current
         windowLeft.current = false
-        const { currentTarget } = event
-        if (returned || event.target !== currentTarget || !currentTarget.matches(':focus-visible')) return
-        pieces.onFocus(index, currentTarget)
+        if (returned || event.target !== event.currentTarget) return
+        pieces.onFocus(index, event.currentTarget.matches(':focus-visible'))
       }}
       onBlur={(event) => {
         if (event.target !== event.currentTarget) return
@@ -218,9 +218,10 @@ export function LinkedText({
       resting.current = setTimeout(() => show(index, clientX), restMs)
     },
     onLeave: leave,
-    onFocus: (index) => {
+    onFocus: (index, visible) => {
       const back = opened.current === index
       opened.current = null
+      if (!visible) return
       setFocused(index)
       if (!back) show(index)
     },
