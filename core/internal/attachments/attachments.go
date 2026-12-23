@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -76,11 +77,15 @@ type Service struct {
 	now   func() time.Time
 	log   *slog.Logger
 	index Index
+
+	openedMu sync.Mutex
+	opened   map[string]string // id → final path of the files opened from the panel
 }
 
 // New returns a Service over c.
 func New(c Config) *Service {
-	s := &Service{dir: c.Dir, store: c.Store, now: c.Now, log: c.Logger, index: c.Index}
+	s := &Service{dir: c.Dir, store: c.Store, now: c.Now, log: c.Logger, index: c.Index,
+		opened: map[string]string{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -330,6 +335,9 @@ func (s *Service) CopyToChat(ctx context.Context, ids []string, chatID string) (
 			return undo(err)
 		}
 		rows = append(rows, copied.ID)
+		if err := s.copySource(ctx, id, copied.ID); err != nil {
+			return undo(err)
+		}
 		out[id] = copied.ID
 	}
 	if s.index != nil && len(out) > 0 {

@@ -85,9 +85,10 @@ func checkResponse(doc map[string]any, rt Route, rec *httptest.ResponseRecorder)
 			if lookup(op, "responses", strconv.Itoa(rt.Status), "content", rt.ContentType) == nil {
 				return fmt.Errorf("%s is not documented", rt.ContentType)
 			}
-			// an attachment's content is documented as text; an image answers its own type
+			// an attachment's content is documented as text; an image answers its own type, and so does a PDF on disk
 			got := rec.Header().Get("Content-Type")
-			if !strings.HasPrefix(got, rt.ContentType) && !(rt.OperationID == "getAttachmentContent" && strings.HasPrefix(got, "image/")) {
+			if !strings.HasPrefix(got, rt.ContentType) && !(rt.OperationID == "getAttachmentContent" && strings.HasPrefix(got, "image/")) &&
+				!(rt.OperationID == "getSourceContent" && got == "application/pdf") {
 				return fmt.Errorf("content type %q, documented %q", got, rt.ContentType)
 			}
 			return nil

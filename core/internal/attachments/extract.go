@@ -79,7 +79,7 @@ func Extract(name string, data []byte, source string) (Extracted, error) {
 	var err error
 	switch {
 	case source == "pdf":
-		if !strings.HasSuffix(lower, ".pdf") {
+		if !isPDF(lower) {
 			return Extracted{}, ErrType
 		}
 		text, err = utf8Text(data)
@@ -108,6 +108,14 @@ func Extract(name string, data []byte, source string) (Extracted, error) {
 	}
 	return Extracted{Kind: "text", Mime: mime, Text: text}, nil
 }
+
+// Attachable reports whether a file with this name can be attached for its text, a PDF included; images are not.
+func Attachable(name string) bool {
+	lower := strings.ToLower(name)
+	return isPDF(lower) || strings.HasSuffix(lower, ".docx") || acceptedTextName(lower)
+}
+
+func isPDF(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".pdf") }
 
 func isImageName(lower string) bool {
 	i := strings.LastIndexByte(lower, '.')

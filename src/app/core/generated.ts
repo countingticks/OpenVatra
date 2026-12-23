@@ -13,6 +13,7 @@ export const addTagTypes = [
   'models',
   'runs',
   'search',
+  'sources',
   'version',
   'core'
 ] as const
@@ -350,6 +351,10 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/search/test`, method: 'POST' }),
         invalidatesTags: ['search']
       }),
+      getSource: build.query<GetSourceApiResponse, GetSourceApiArg>({
+        query: (queryArg) => ({ url: `/api/sources/${encodeURIComponent(String(queryArg.id))}` }),
+        providesTags: ['sources']
+      }),
       getVersion: build.query<GetVersionApiResponse, GetVersionApiArg>({
         query: () => ({ url: `/api/version` }),
         providesTags: ['version']
@@ -638,6 +643,10 @@ export type SetSearchKeyApiArg = {
 }
 export type TestSearchApiResponse = /** status 200 OK */ SearchTestResult
 export type TestSearchApiArg = void
+export type GetSourceApiResponse = /** status 200 OK */ Source
+export type GetSourceApiArg = {
+  id: string
+}
 export type GetVersionApiResponse = /** status 200 OK */ VersionBody
 export type GetVersionApiArg = void
 export type HealthApiResponse = /** status 200 OK */ StatusBody
@@ -1708,6 +1717,14 @@ export type SearchTestResult = {
   message: string
   ok: boolean
 }
+export type Source = {
+  id: string
+  name: string
+  /** where the file is; empty when that isn't known */
+  path: string
+  /** by path and size only; the content is checked in full when it is read */
+  state: 'ok' | 'moved' | 'changed'
+}
 export type VersionBody = {
   api: number
   version: string
@@ -1771,6 +1788,7 @@ export const {
   useDeleteSearchKeyMutation,
   useSetSearchKeyMutation,
   useTestSearchMutation,
+  useGetSourceQuery,
   useGetVersionQuery,
   useHealthQuery
 } = injectedRtkApi
