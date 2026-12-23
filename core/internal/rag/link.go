@@ -1,6 +1,7 @@
 package rag
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -138,46 +139,68 @@ func Best(cs []Candidate, l Limits) (Passage, bool) {
 	return cs[best].Passage, true
 }
 
-// Links is the stretches of answer, given each sentence's passage (nil = none).
-func Links(answer string, ss []sentences.Sentence, docs []Doc, best []*Passage) []Link {
+// Links is the stretches of answer, given each sentence's passage (nil = none): the parts of a sentence that say what
+// the passage says and question doesn't, or all of a sentence that has no such part.
+func Links(question, answer string, ss []sentences.Sentence, docs []Doc, best []*Passage) []Link {
+	ss = ss[:min(len(ss), len(best))]
+	asked := wordSet(question)
+	found := make([][]span, len(ss))
+	for i, s := range ss {
+		if best[i] != nil {
+			_, _, near := closest(*best[i], termSet(s.Text))
+			found[i] = parts(s, near, asked)
+		}
+	}
+
 	var out []Link
-	for i := 0; i < len(ss) && i < len(best); i++ {
+	for i := 0; i < len(ss); i++ {
 		p := best[i]
 		if p == nil {
 			continue
 		}
-		from, terms := ss[i].From, termSet(ss[i].Text)
-		for ; i+1 < len(ss) && i+1 < len(best); i++ {
-			next, q := ss[i+1], best[i+1]
-			if q == nil || q.Doc != p.Doc || q.Ord != p.Ord || next.Block != ss[i].Block ||
-				strings.TrimSpace(answer[ss[i].To:next.From]) != "" {
-				break
+		stretches, terms := found[i], termSet(ss[i].Text)
+		if stretches == nil {
+			from := ss[i].From
+			for ; i+1 < len(ss); i++ {
+				next, q := ss[i+1], best[i+1]
+				if q == nil || q.Doc != p.Doc || q.Ord != p.Ord || found[i+1] != nil || next.Block != ss[i].Block ||
+					strings.TrimSpace(answer[ss[i].To:next.From]) != "" {
+					break
+				}
+				for t := range termSet(next.Text) {
+					terms[t] = true
+				}
 			}
-			for t := range termSet(next.Text) {
-				terms[t] = true
-			}
+			stretches = []span{{from, ss[i].To}}
 		}
-		text, page := closest(*p, terms)
+		text, page, _ := closest(*p, terms)
 		file := docs[p.Doc].Text
-		out = append(out, Link{
-			From: units(answer[:from]), To: units(answer[:ss[i].To]),
-			DocID: p.DocID, Page: page,
-			At: units(file[:p.From]), Len: units(file[p.From:p.To]),
-			Text: text,
-		})
+		for _, s := range stretches {
+			out = append(out, Link{
+				From: units(answer[:s.from]), To: units(answer[:s.to]),
+				DocID: p.DocID, Page: page,
+				At: units(file[:p.From]), Len: units(file[p.From:p.To]),
+				Text: text,
+			})
+		}
 	}
 	return out
 }
 
-// closest is p's text from the line that shares the most of terms on, and the page of that line.
-func closest(p Passage, terms map[string]bool) (string, int) {
+// closest is p's text from the line that shares the most of terms on, the page of that line, and in near the line alone
+// with the ones before and after it.
+func closest(p Passage, terms map[string]bool) (text string, page int, near string) {
 	text, pages := withoutPages(p)
+	lines := strings.Split(text, "\n")
 	start, page, most := 0, p.Page, -1
 	at := 0
-	for i, line := range strings.Split(text, "\n") {
+	for i, line := range lines {
 		for _, piece := range pieces(line) {
 			if n := shared(terms, termSet(piece)); n > most {
 				start, page, most = at, pages[i], n
+				beside := slices.Clone(lines[max(i-1, 0):min(i+2, len(lines))])
+				beside[min(i, 1)] = piece
+				near = strings.Join(beside, "\n")
 			}
 			at += len(piece)
 		}
@@ -192,7 +215,7 @@ func closest(p Passage, terms map[string]bool) (string, int) {
 		}
 		n++
 	}
-	return strings.TrimSpace(text), page
+	return strings.TrimSpace(text), page, near
 }
 
 // withoutPages is p's text without its page lines, and the page each line left is on.

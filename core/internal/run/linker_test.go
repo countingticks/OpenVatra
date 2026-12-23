@@ -29,13 +29,13 @@ type fakeLinker struct {
 }
 
 type linkCall struct {
-	docs   []rag.Doc
-	answer string
+	docs             []rag.Doc
+	question, answer string
 }
 
-func (l *fakeLinker) Link(ctx context.Context, docs []rag.Doc, answer string) ([]rag.Link, error) {
+func (l *fakeLinker) Link(ctx context.Context, docs []rag.Doc, question, answer string) ([]rag.Link, error) {
 	l.mu.Lock()
-	l.calls = append(l.calls, linkCall{docs, answer})
+	l.calls = append(l.calls, linkCall{docs, question, answer})
 	l.overlaps = l.overlaps || l.busy
 	l.busy = true
 	l.mu.Unlock()
@@ -159,6 +159,39 @@ func TestLinkAnAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLinkGetsTheQuestionOfTheAnswer(t *testing.T) {
+	f := newFixture(t)
+	links, _ := f.useLinker(false, nil, answer("a1"), answer("a2"),
+		providertest.Turn{Text: []string{"stopped"}, Hang: true}, answer("a4"), answer("a5"))
+	want := func(n int, question, answer string) {
+		t.Helper()
+		f.untilAsked(n)
+		links.mu.Lock()
+		defer links.mu.Unlock()
+		if got := links.calls[n-1]; got.question != question || got.answer != answer {
+			t.Fatalf("call %d is for %q and %q, want %q and %q", n, got.question, got.answer, question, answer)
+		}
+	}
+	ref, _ := f.sayWithFile("", "first?")
+	want(1, "first?", "a1")
+	f.say(ref.ChatID, "second?")
+	want(2, "second?", "a2")
+
+	// The last input before the stopped answer is not the one it answers.
+	f.reqN++
+	third := f.start(Spec{ChatID: ref.ChatID, Model: "m1", Text: "third?", RequestID: fmt.Sprintf("req-%d", f.reqN)})
+	f.waitFor("message.delta", third.RunID)
+	f.reqN++
+	f.start(Spec{ChatID: ref.ChatID, Model: "m1", Text: "queued?", RequestID: fmt.Sprintf("req-%d", f.reqN)})
+	if err := f.eng.Stop(bg, third.RunID); err != nil {
+		t.Fatal(err)
+	}
+	want(3, "third?", "stopped")
+
+	f.sayWithFile("", "")
+	want(4, "", "a4")
 }
 
 func TestLinkOneAnswerAtATimeAfterTheRun(t *testing.T) {

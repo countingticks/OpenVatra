@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/sentences"
@@ -126,6 +127,37 @@ func TestCut(t *testing.T) {
 	}
 }
 
+// wantPlaces checks that each byte of a sentence's text is the Markdown's at its place, or a space for white space.
+func wantPlaces(t *testing.T, markdown string, s sentences.Sentence) {
+	t.Helper()
+	if len(s.Places) != len(s.Text) {
+		t.Fatalf("%d places for the %d bytes of %q", len(s.Places), len(s.Text), s.Text)
+	}
+	before := s.From - 1
+	for i, at := range s.Places {
+		if at <= before || at >= s.To {
+			t.Fatalf("byte %d of %q is at %d, after %d in [%d:%d]", i, s.Text, at, before, s.From, s.To)
+		}
+		before = at
+		r, _ := utf8.DecodeRuneInString(markdown[at:])
+		if markdown[at] != s.Text[i] && (s.Text[i] != ' ' || !unicode.IsSpace(r)) {
+			t.Fatalf("byte %d of %q is %q in the text and %q in the Markdown", i, s.Text, s.Text[i], markdown[at])
+		}
+	}
+}
+
+func TestCutPlaces(t *testing.T) {
+	cases := append(slices.Clone(cutCases), cutCase{name: "signs, a link, code, an emoji and a no-break space",
+		markdown: "Ea.  \r\n> **Pompa** [nouă 😀](https://a.ro/x_y) e\n> \\*bună\\*,\u00a0 zice `npm  ci`."})
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, s := range sentences.Cut(c.markdown) {
+				wantPlaces(t, c.markdown, s)
+			}
+		})
+	}
+}
+
 // Each text repeats what makes a scan look ahead. Linear, 400 kB takes milliseconds; quadratic, minutes.
 func TestCutIsLinear(t *testing.T) {
 	for _, piece := range []string{
@@ -159,6 +191,7 @@ func FuzzCut(f *testing.F) {
 			if utf8.ValidString(markdown) && !utf8.ValidString(markdown[s.From:s.To]) {
 				t.Fatalf("[%d:%d] cuts a letter", s.From, s.To)
 			}
+			wantPlaces(t, markdown, s)
 			end, block = s.To, s.Block
 		}
 	})

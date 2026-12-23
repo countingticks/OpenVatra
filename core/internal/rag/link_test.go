@@ -14,7 +14,7 @@ import (
 var limits = rag.Limits{Words: 0.5, Meaning: 0.75, Keywords: 0.75}
 
 // link is what the app does with an answer: its sentences, each one's best passage, the stretches.
-func link(answer string, docs []rag.Doc, v rag.LinkVectors) []rag.Link {
+func link(question, answer string, docs []rag.Doc, v rag.LinkVectors) []rag.Link {
 	ss := rag.LinkSentences(answer)
 	best := make([]*rag.Passage, len(ss))
 	for i, cs := range rag.Candidates(ss, docs, v) {
@@ -22,7 +22,7 @@ func link(answer string, docs []rag.Doc, v rag.LinkVectors) []rag.Link {
 			best[i] = &p
 		}
 	}
-	return rag.Links(answer, ss, docs, best)
+	return rag.Links(question, answer, ss, docs, best)
 }
 
 // stretch cuts s by UTF-16 places.
@@ -150,6 +150,7 @@ func TestBest(t *testing.T) {
 func TestLinksJoin(t *testing.T) {
 	docs := []rag.Doc{doc("a", "The old boiler leaks water at night.", "The new pump hums loudly all day.")}
 	const boiler, pump = "The old boiler leaks water.", "The new pump hums loudly."
+	const question = boiler + pump // so no sentence says more than the question, and each is linked whole
 	for _, c := range []struct {
 		name, answer string
 		want         []string
@@ -163,7 +164,7 @@ func TestLinksJoin(t *testing.T) {
 		{"no prose", "# " + boiler, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := linked(c.answer, link(c.answer, docs, rag.LinkVectors{})); !slices.Equal(got, c.want) {
+			if got := linked(c.answer, link(question, c.answer, docs, rag.LinkVectors{})); !slices.Equal(got, c.want) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
@@ -174,12 +175,12 @@ func TestLinksJoin(t *testing.T) {
 		at := strings.Index(answer, pump)
 		ss := []sentences.Sentence{{To: len(boiler), Text: boiler}, {From: at, To: len(answer), Text: pump}}
 		p := rag.Rank(docs, "boiler")[0]
-		if got := linked(answer, rag.Links(answer, ss, docs, []*rag.Passage{&p, &p})); !slices.Equal(got, []string{boiler, pump}) {
+		if got := linked(answer, rag.Links(question, answer, ss, docs, []*rag.Passage{&p, &p})); !slices.Equal(got, []string{boiler, pump}) {
 			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("no docs", func(t *testing.T) {
-		if got := link(boiler, nil, rag.LinkVectors{}); len(got) != 0 {
+		if got := link(question, boiler, nil, rag.LinkVectors{}); len(got) != 0 {
 			t.Fatalf("got %+v", got)
 		}
 	})
@@ -189,11 +190,11 @@ func TestLinksPlaces(t *testing.T) {
 	const line = "Centrala veche 😀 curge în șopron."
 	docs := []rag.Doc{doc("x", para("other")), doc("a", para("😀 șură"), line+strings.Repeat(" umple", 180), para("last"))}
 	answer := "Da, așa 😀 e. " + line + " Atât."
-	got := link(answer, docs, rag.LinkVectors{})
+	got := link("", answer, docs, rag.LinkVectors{})
 	if len(got) != 1 || got[0].DocID != "a" || got[0].Page != 0 {
 		t.Fatalf("got %+v", got)
 	}
-	if s := stretch(answer, got[0].From, got[0].To); s != line {
+	if s := stretch(answer, got[0].From, got[0].To); s != strings.TrimSuffix(line, ".") {
 		t.Errorf("in the answer: %q", s)
 	}
 	if s, want := stretch(docs[1].Text, got[0].At, got[0].At+got[0].Len), strings.Split(docs[1].Text, "\n")[1]; s != want {
@@ -219,7 +220,7 @@ func TestLinksText(t *testing.T) {
 		{"a line of 900 characters", filler + wanted + " " + strings.TrimSpace(filler+filler), 0, wanted + " " + strings.TrimSpace(filler+filler)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := link(wanted, []rag.Doc{doc("a", c.file)}, rag.LinkVectors{})
+			got := link("", wanted, []rag.Doc{doc("a", c.file)}, rag.LinkVectors{})
 			if len(got) != 1 || got[0].Page != c.page || got[0].Text != c.text {
 				t.Fatalf("got %+v", got)
 			}
@@ -227,7 +228,7 @@ func TestLinksText(t *testing.T) {
 	}
 	t.Run("a passage of over 1,500 characters", func(t *testing.T) {
 		file := "Short.\n" + wanted + strings.Repeat(" ș😀", 100) + "\n" + strings.Repeat("ș", 1390)
-		got := link(wanted, []rag.Doc{doc("a", file)}, rag.LinkVectors{})
+		got := link("", wanted, []rag.Doc{doc("a", file)}, rag.LinkVectors{})
 		if len(got) != 1 || got[0].Text != string([]rune(strings.TrimPrefix(file, "Short.\n"))[:1500]) {
 			t.Fatalf("got %+v", got)
 		}

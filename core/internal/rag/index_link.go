@@ -11,8 +11,9 @@ import (
 // defaultLinkWait is IndexConfig.LinkWait when it is 0.
 const defaultLinkWait = 60 * time.Second
 
-// Link is the links of answer to docs, by meaning where there are vectors and by keywords elsewhere. The error is ctx's.
-func (x *Index) Link(ctx context.Context, docs []Doc, answer string) ([]Link, error) {
+// Link is the links of answer, which answers question, to docs: by meaning where there are vectors and by keywords
+// elsewhere. The error is ctx's.
+func (x *Index) Link(ctx context.Context, docs []Doc, question, answer string) ([]Link, error) {
 	ss := LinkSentences(answer)
 	if len(ss) == 0 || len(docs) == 0 {
 		return nil, ctx.Err()
@@ -27,7 +28,7 @@ func (x *Index) Link(ctx context.Context, docs []Doc, answer string) ([]Link, er
 			best[i] = &p
 		}
 	}
-	links := Links(answer, ss, docs, best)
+	links := Links(question, answer, ss, docs, best)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

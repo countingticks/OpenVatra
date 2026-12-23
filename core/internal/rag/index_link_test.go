@@ -19,6 +19,8 @@ const (
 	reworded = "The heating loses water daily."
 	// verbatim is in the boiler file word by word: linked by keywords too.
 	verbatim = "The garden shed needs fresh paint."
+	// painted is the part of verbatim that is linked.
+	painted = "garden shed needs fresh paint"
 )
 
 func (f *indexFixture) boiler(t *testing.T) Doc {
@@ -50,7 +52,7 @@ type linkResult struct {
 func linking(ctx context.Context, x *Index, answer string, docs ...Doc) <-chan linkResult {
 	out := make(chan linkResult, 1)
 	go func() {
-		links, err := x.Link(ctx, docs, answer)
+		links, err := x.Link(ctx, docs, "", answer)
 		out <- linkResult{links, err}
 	}()
 	return out
@@ -81,22 +83,22 @@ func TestIndexLinkByMeaning(t *testing.T) {
 		x := f.start(t, 0)
 		a := f.boiler(t)
 		f.indexed(t, x, a)
-		links, err := x.Link(ctx, []Doc{a}, answer)
+		links, err := x.Link(ctx, []Doc{a}, "", answer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantLinked(t, answer, links, reworded, verbatim)
+		wantLinked(t, answer, links, reworded, painted)
 	})
 	t.Run("without a model it is not, and nothing is embedded or queued", func(t *testing.T) {
 		f := newIndexFixture(t)
 		f.model.Store("")
 		x := f.start(t, 0)
 		a := f.boiler(t)
-		links, err := x.Link(ctx, []Doc{a}, answer)
+		links, err := x.Link(ctx, []Doc{a}, "", answer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantLinked(t, answer, links, verbatim)
+		wantLinked(t, answer, links, painted)
 		f.wantUnused(t, x)
 	})
 	t.Run("nothing to link: nothing is embedded or queued", func(t *testing.T) {
@@ -107,7 +109,7 @@ func TestIndexLinkByMeaning(t *testing.T) {
 			docs   []Doc
 			answer string
 		}{{[]Doc{a}, "Yes."}, {nil, answer}} {
-			if links, err := x.Link(ctx, c.docs, c.answer); err != nil || len(links) != 0 {
+			if links, err := x.Link(ctx, c.docs, "", c.answer); err != nil || len(links) != 0 {
 				t.Fatalf("Link(%q) = %v, %v", c.answer, links, err)
 			}
 		}
@@ -135,7 +137,7 @@ func TestIndexLinkIndexesFirst(t *testing.T) {
 		texts[i] = fmt.Sprintf("The heating loses water on day%c.", 'a'+i)
 	}
 	answer := strings.Join(texts, "\n\n")
-	links, err := x.Link(ctx, []Doc{a}, answer)
+	links, err := x.Link(ctx, []Doc{a}, "", answer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +173,7 @@ func TestIndexLinkStopsWaiting(t *testing.T) {
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	wantLinked(t, answer, got.links, verbatim)
+	wantLinked(t, answer, got.links, painted)
 	if n := f.callCount(); n != 1 {
 		t.Fatalf("%d Embed calls, want only the file's", n)
 	}
@@ -189,7 +191,7 @@ func TestIndexLinkRefusedSentence(t *testing.T) {
 	}
 	x := f.start(t, 0)
 	a := f.boiler(t)
-	links, err := x.Link(ctx, []Doc{a}, answer)
+	links, err := x.Link(ctx, []Doc{a}, "", answer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,11 +216,11 @@ func TestIndexLinkFallsBackToKeywords(t *testing.T) {
 				return threeFour(texts), fail(f)
 			}
 			f.embed.mu.Unlock()
-			links, err := x.Link(ctx, []Doc{a}, answer)
+			links, err := x.Link(ctx, []Doc{a}, "", answer)
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantLinked(t, answer, links, verbatim)
+			wantLinked(t, answer, links, painted)
 			if got := log.String(); strings.Count(got, "level=WARN") != 1 || strings.Contains(got, "heating") {
 				t.Fatalf("logged %q, want one warning without the answer's text", got)
 			}
