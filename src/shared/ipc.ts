@@ -14,6 +14,11 @@ export const ipcChannels = {
   filesOpenFolder: 'files:open-folder',
   filesPick: 'files:pick',
   filesExportChat: 'files:export-chat',
+  /** Carries (attachmentId, path, sha256): the preload reads the path, the UI never sends one. */
+  filesLinkSource: 'files:link-source',
+  filesOpenFile: 'files:open-file',
+  filesOpenInOwnApp: 'files:open-in-own-app',
+  filesShowInFolder: 'files:show-in-folder',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',
@@ -74,6 +79,13 @@ export interface FileLocations {
 export const pickTargets = ['llamaServer', 'modelsDir'] as const
 export type PickTarget = (typeof pickTargets)[number]
 
+/** A file the user picked with *Open file…*; its id lasts until core stops. */
+export interface OpenedFile {
+  id: string
+  name: string
+  path: string
+}
+
 export interface FilesApi {
   /** Where the app keeps its files, to show in Settings. */
   locations(): Promise<FileLocations>
@@ -90,6 +102,14 @@ export interface FilesApi {
    * only the chat. true: saved; false: the user cancelled.
    */
   exportChat(chatId: string): Promise<boolean>
+  /** Tells core where an attached file is. The preload reads the path from the File itself. true: core stored it. */
+  linkSource(attachmentId: string, file: File, sha256: string): Promise<boolean>
+  /** Windows' Open dialog for one file that can be attached, images left out. null: cancelled. */
+  openFile(): Promise<OpenedFile | null>
+  /** Opens a PDF, Word or plain text file in the app Windows uses for it, if it is still the same file; rejects if not. */
+  openInOwnApp(id: string): Promise<void>
+  /** Shows the file in File Explorer, if it is still the same file; rejects if not. */
+  showInFolder(id: string): Promise<void>
 }
 
 export interface RuntimeInfo {

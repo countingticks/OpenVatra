@@ -2,17 +2,41 @@ import { app, dialog, ipcMain, shell } from 'electron'
 import { writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { z } from 'zod'
-import { appFolders, ipcChannels, pickTargets, type AppFolder, type FileLocations } from '../../shared/ipc'
+import { attachableExtensions, opensInOwnApp } from '../../shared/fileTypes'
+import {
+  appFolders,
+  ipcChannels,
+  pickTargets,
+  type AppFolder,
+  type FileLocations,
+  type OpenedFile
+} from '../../shared/ipc'
 import { log } from '../logger'
+import { isE2eRun } from '../window'
 import type { IpcDeps } from './index'
 import type { SenderCheck } from './sender'
 
 const appFolderSchema = z.enum(appFolders)
 const pickTargetSchema = z.enum(pickTargets)
 const chatIdSchema = z.string().regex(/^[0-9a-f-]{36}$/)
+const fileIdSchema = z.string().regex(/^[0-9a-f-]{36}$/)
+const linkSchema = z.tuple([
+  fileIdSchema,
+  // The longest path Windows takes, as in core.
+  z.string().min(1).max(32_767),
+  z.string().regex(/^[0-9a-f]{64}$/)
+])
+
+/** What the UI sent, or a refusal. The value stays out of the log: it may hold a path. */
+function checked<T>(schema: z.ZodType<T>, value: unknown, action: string): T {
+  const parsed = schema.safeParse(value)
+  if (parsed.success) return parsed.data
+  log.warn(`Refused to ${action} an unknown file`)
+  throw new Error('Unknown file')
+}
 
 export function registerFilesIpc(
-  { locations, config, chats }: Pick<IpcDeps, 'locations' | 'config' | 'chats'>,
+  { locations, config, chats, sources }: Pick<IpcDeps, 'locations' | 'config' | 'chats' | 'sources'>,
   sender: SenderCheck
 ): void {
   const folders: Record<AppFolder, string> = {
@@ -87,6 +111,62 @@ export function registerFilesIpc(
       log.warn('Could not save the chat export', error)
       throw new Error('The file could not be saved', { cause: error })
     }
+  })
+
+  // No path is logged by the handlers below: where the user's files are is nobody else's business.
+  ipcMain.handle(
+    ipcChannels.filesLinkSource,
+    async (event, attachmentId: unknown, path: unknown, sha256: unknown): Promise<boolean> => {
+      sender.assertFromApp(event)
+      const link = checked(linkSchema, [attachmentId, path, sha256], 'link')
+      try {
+        await sources.link(...link)
+        return true
+      } catch (error) {
+        log.warn(`Could not link an attached file: ${error instanceof Error ? error.message : String(error)}`)
+        return false
+      }
+    }
+  )
+
+  // The path comes from Windows' own dialog, so it is always the user's choice.
+  ipcMain.handle(ipcChannels.filesOpenFile, async (event): Promise<OpenedFile | null> => {
+    const window = sender.senderWindow(event)
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Open file',
+      filters: [{ name: 'Documents and text', extensions: [...attachableExtensions] }],
+      properties: ['openFile']
+    })
+    const [path] = result.filePaths
+    if (result.canceled || !path) return null
+    return sources.open(path)
+  })
+
+  // Core checks the file again before it gives the path, so what Windows opens is the file the user attached.
+  ipcMain.handle(ipcChannels.filesOpenInOwnApp, async (event, id: unknown): Promise<void> => {
+    sender.assertFromApp(event)
+    const path = await sources.verified(checked(fileIdSchema, id, 'open'))
+    if (!opensInOwnApp(path)) throw new Error("This file can't be opened from here.")
+    if (isE2eRun()) {
+      log.info('skipped in tests: open')
+      return
+    }
+    // openPath resolves with an error message instead of rejecting.
+    const failure = await shell.openPath(path)
+    if (failure) {
+      log.warn(`Could not open a file in its own app: ${failure.replaceAll(path, '<path>')}`)
+      throw new Error('The file could not be opened')
+    }
+  })
+
+  ipcMain.handle(ipcChannels.filesShowInFolder, async (event, id: unknown): Promise<void> => {
+    sender.assertFromApp(event)
+    const path = await sources.verified(checked(fileIdSchema, id, 'show'))
+    if (isE2eRun()) {
+      log.info('skipped in tests: show')
+      return
+    }
+    shell.showItemInFolder(path)
   })
 
   // The UI names one of our folders; it can never make Explorer open (or run) a path of its choosing.

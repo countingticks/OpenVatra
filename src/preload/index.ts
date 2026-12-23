@@ -1,8 +1,17 @@
 // Runs in a sandbox before the UI loads. Its only job: hand the UI the API defined in src/shared/ipc.ts.
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { isCoreState } from '../shared/core'
 import { type Api, ipcChannels } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
+
+/** Where a file the user picked is; '' for a File made by script, and for anything that is no File. */
+function pathOf(file: File): string {
+  try {
+    return webUtils.getPathForFile(file)
+  } catch {
+    return ''
+  }
+}
 
 const api: Api = {
   runtime: Object.freeze({
@@ -33,7 +42,15 @@ const api: Api = {
     locations: () => ipcRenderer.invoke(ipcChannels.filesLocations),
     openFolder: (folder) => ipcRenderer.invoke(ipcChannels.filesOpenFolder, folder),
     pick: (target) => ipcRenderer.invoke(ipcChannels.filesPick, target),
-    exportChat: (chatId) => ipcRenderer.invoke(ipcChannels.filesExportChat, chatId)
+    exportChat: (chatId) => ipcRenderer.invoke(ipcChannels.filesExportChat, chatId),
+    // The page hands over the File, never a path, so it can only name a file the user gave it.
+    linkSource: async (attachmentId, file, sha256) => {
+      const path = pathOf(file)
+      return path !== '' && ipcRenderer.invoke(ipcChannels.filesLinkSource, attachmentId, path, sha256)
+    },
+    openFile: () => ipcRenderer.invoke(ipcChannels.filesOpenFile),
+    openInOwnApp: (id) => ipcRenderer.invoke(ipcChannels.filesOpenInOwnApp, id),
+    showInFolder: (id) => ipcRenderer.invoke(ipcChannels.filesShowInFolder, id)
   }),
   appWindow: Object.freeze({
     minimize: () => ipcRenderer.invoke(ipcChannels.windowMinimize),
