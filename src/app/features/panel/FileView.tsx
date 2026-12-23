@@ -4,13 +4,14 @@ import { fileKind, type FileKind } from './fileKind'
 import { MarkdownView } from './MarkdownView'
 import { contentId } from './panelFocus'
 import type { PanelFile, PanelTab } from './panelSlice'
+import { TableView } from './TableView'
 import { TextView } from './TextView'
 import type { FileViewProps } from './usePlaceInView'
 
-const views: Record<FileKind, React.ComponentType<FileViewProps>> = {
+const views: Record<FileKind, React.ComponentType<FileViewProps & { name: string }>> = {
   pdf: TextView,
   markdown: MarkdownView,
-  table: TextView,
+  table: TableView,
   code: TextView,
   text: TextView
 }
@@ -46,5 +47,5 @@ export function FileView({
 
   if (isError) return <p className="p-1.5 text-destructive select-text">Couldn&apos;t load this file.</p>
   if (text === undefined) return <p className="p-1.5 text-muted-foreground">Loading…</p>
-  return <View text={text} place={tab.steps[tab.step]?.place ?? null} asked={asked} />
+  return <View name={file.name} text={text} place={tab.steps[tab.step]?.place ?? null} asked={asked} />
 }
