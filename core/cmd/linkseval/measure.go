@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/countingticks/openvatra/core/internal/rag"
+	"github.com/countingticks/openvatra/core/internal/sentences"
 )
 
 // linkCase is one marked sentence with what it can be linked with.
@@ -14,6 +15,9 @@ type linkCase struct {
 	fits     []string
 	meaning  []rag.Candidate // with vectors
 	keywords []rag.Candidate // without
+	answer   string          // that sentence is in
+	sentence sentences.Sentence
+	docs     []rag.Doc
 }
 
 // cases is every marked sentence, or what keeps the set from being measured.
@@ -68,7 +72,7 @@ func (s *set) cases(embedModel string) (out []linkCase, problems []string) {
 		}
 		meaning, keywords := rag.Candidates(ss, docs, v), rag.Candidates(ss, docs, rag.LinkVectors{})
 		for i, m := range a.Sentences {
-			out = append(out, linkCase{q, m.Text, m.Fits, meaning[i], keywords[i]})
+			out = append(out, linkCase{q, m.Text, m.Fits, meaning[i], keywords[i], a.Answer, ss[i], docs})
 		}
 	}
 	return out, problems

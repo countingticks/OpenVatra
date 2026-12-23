@@ -21,6 +21,7 @@ const usage = `usage: linkseval [--set dir] [--embed-model name]
        linkseval --record --llm <url> --model <name> --embed <url> --embed-model <name>
        linkseval --mark
        linkseval --sample <n> [--seed <n>]
+       linkseval --parts <n> [--seed <n>] [--embed-model name]
 the servers have to be on http://127.0.0.1 or http://localhost`
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -34,6 +35,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	embedModel := fs.String("embed-model", "", "the embedding model's name; to measure, only needed when the set has several")
 	mark := fs.Bool("mark", false, "print the sentences that still have to be marked, with the files' passages")
 	sample := fs.Int("sample", 0, "print this many marked sentences drawn at random")
+	parts := fs.Int("parts", 0, "print how much of the linked sentences turns grey, and this many of them drawn at random")
 	seed := fs.Int64("seed", 1, "another seed draws other sentences")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -41,15 +43,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	sampling := false
-	fs.Visit(func(f *flag.Flag) { sampling = sampling || f.Name == "sample" })
+	sampling, parting := false, false
+	fs.Visit(func(f *flag.Flag) {
+		sampling, parting = sampling || f.Name == "sample", parting || f.Name == "parts"
+	})
 	modes := 0
-	for _, on := range []bool{*record, *mark, sampling} {
+	for _, on := range []bool{*record, *mark, sampling, parting} {
 		if on {
 			modes++
 		}
 	}
-	if modes > 1 || fs.NArg() > 0 || sampling && *sample < 1 ||
+	if modes > 1 || fs.NArg() > 0 || sampling && *sample < 1 || parting && *parts < 1 ||
 		*record && (*model == "" || *embedModel == "" || !local(*llm) || !local(*embed)) {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -77,7 +81,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "the set can't be measured:\n%s\n", strings.Join(problems, "\n"))
 			return 1
 		}
-		writeReport(stdout, cases)
+		if parting {
+			writeParts(stdout, cases, *parts, *seed)
+		} else {
+			writeReport(stdout, cases)
+		}
 	}
 	return 0
 }
