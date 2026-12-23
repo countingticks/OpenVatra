@@ -460,8 +460,11 @@ describe('side panel', () => {
       await waitFor(() => expect(content().textContent).toBe(body))
       expect(content().querySelector('mark')).toBeNull()
 
+      const focus = vi.spyOn(chip, 'focus')
       press('Escape', {}, content())
       expect(chip).toHaveFocus()
+      // The chat stays where it was read, also far from the chip.
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })
 
     it("says so when it can't be loaded", async () => {

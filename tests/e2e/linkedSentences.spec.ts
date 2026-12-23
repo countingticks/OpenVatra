@@ -154,11 +154,11 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   expect(await box(sheet)).toEqual(half)
   expect(await box(panel)).toEqual(column)
 
-  /** Clicks a title bar button; where the panel's left side and the chat's middle are, and the chat's width, per frame. */
-  const watch = (name: string): Promise<{ edge: number; middle: number; width: number }[]> =>
+  /** Clicks a title bar button; where the panel's left side is, and the chat's right side and width, per frame. */
+  const watch = (name: string): Promise<{ edge: number; right: number; width: number }[]> =>
     mainWindow.evaluate(async (label) => {
       const [main, sheet] = [document.querySelector('main'), document.querySelector('#side-panel > div')]
-      const seen: { edge: number; middle: number; width: number }[] = []
+      const seen: { edge: number; right: number; width: number }[] = []
       document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
       for (const start = performance.now(); performance.now() - start < 400;) {
         // First: right after the click React hasn't drawn the change yet.
@@ -167,8 +167,8 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
         if (sheet!.isConnected) {
           seen.push({
             edge: sheet!.getBoundingClientRect().left,
-            middle: chat.left + chat.width / 2,
-            width: main!.offsetWidth
+            right: chat.right,
+            width: chat.width
           })
         }
       }
@@ -180,11 +180,11 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
     return places.some((place) => place > low + 1 && place < high - 1)
   }
 
-  // The sidebar goes: panel and chat glide to their new places, and the chat's text wraps once, not on every frame.
+  // The sidebar goes and comes: the chat resizes on the way, side by side with the panel.
   for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
     expect(glides(seen.map(({ edge }) => edge))).toBe(true)
-    expect(glides(seen.map(({ middle }) => middle))).toBe(true)
-    expect([...new Set(seen.map(({ width }) => width))]).toHaveLength(1)
+    expect(glides(seen.map(({ width }) => width))).toBe(true)
+    for (const { edge, right } of seen) expect(edge).toBeCloseTo(right, 0)
   }
   await settled()
   expect(await box(sheet)).toEqual(half)
@@ -192,7 +192,7 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   // Closing, it slides out.
   const closing = await watch('Side panel')
   expect(glides(closing.map(({ edge }) => edge))).toBe(true)
-  expect([...new Set(closing.map(({ width }) => width))]).toHaveLength(1)
+  expect(glides(closing.map(({ width }) => width))).toBe(true)
   await expect(linked).toBeFocused()
 
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.

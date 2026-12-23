@@ -23,14 +23,14 @@ export function Sidebar({
 
   return (
     // The panel slides closed (styles/globals.css). Closed, it's inert: out of the Tab order and hidden from
-    // screen readers, not just invisible. Only its room goes at once: the column keeps its width and slides over the
-    // content, as in the floating states (styles/globals.css).
+    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves. The
+    // floating states keep the panel at width 0 and draw the column over the content (styles/globals.css).
     <div
       id={sidebarId}
       data-state={state}
       inert={state === 'closed' || state === 'leaving'}
       className={cn(
-        'sidebar-panel relative w-56 shrink-0 text-sidebar-foreground data-[state=closed]:w-0 data-[state=floating]:w-0 data-[state=leaving]:w-0',
+        'sidebar-panel relative w-56 shrink-0 bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border',
         overPanel ? 'z-[18]' : 'z-[15]'
       )}
     >

@@ -15,7 +15,7 @@ import {
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
-import { newChatKey, panelMoved, selectChatPanel, useShowFile } from '@app/features/panel'
+import { newChatKey, panelMoved, useShowFile } from '@app/features/panel'
 import {
   FindBar,
   lastAnswerSeq,
@@ -27,7 +27,7 @@ import {
 } from '@app/features/runs'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import { navigated, routeReplaced, selectRoute, selectSidebarOpen, settingsOpened } from '@app/store/uiSlice'
+import { navigated, routeReplaced, selectRoute, settingsOpened } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Hint } from '@app/ui/Hint'
@@ -38,6 +38,7 @@ import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
+import { ChatTitle } from './ChatTitle'
 import { Composer, type ComposerHandle } from './Composer'
 import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
@@ -105,10 +106,8 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
 function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
   const route = useAppSelector(selectRoute)
-  const sidebarOpen = useAppSelector(selectSidebarOpen)
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
-  const panelOpen = useAppSelector((state) => selectChatPanel(state, chatId ?? newChatKey).open)
   const showFile = useShowFile(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
@@ -416,22 +415,12 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
-        {/* A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region. */}
-        <div
-          data-sidebar={sidebarOpen ? 'open' : 'closed'}
-          className={cn(
-            'flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px]',
-            // The title bar's buttons on the right are over the side panel while it is open.
-            panelOpen ? 'pr-5' : 'pr-40'
-          )}
-        >
-          {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
-          {chatId !== undefined && (
-            <h1 data-slide="left" className="truncate text-sm font-medium">
-              {chat?.chat.title ?? ''}
-            </h1>
-          )}
-        </div>
+        {/* Keyed: another chat's title is simply there, only the slides ease its sides. */}
+        <ChatTitle
+          key={`title ${chatId ?? newChatKey}`}
+          panel={chatId ?? newChatKey}
+          title={chatId === undefined ? null : (chat?.chat.title ?? '')}
+        />
         <OverlayScroll
           // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and
           // gives way when the box grows.

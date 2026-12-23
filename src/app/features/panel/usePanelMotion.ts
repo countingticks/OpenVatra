@@ -8,9 +8,7 @@ const leaveMs = 250
 interface PanelMotion<View> {
   /** It opened, rather than coming with its chat or tab. */
   entering: boolean
-  /** It jumps to its place: another chat's panel took over. */
-  still: boolean
-  /** Its left side glides to its new place: it expands, shrinks or makes room for the sidebar. */
+  /** It eases to its new place: it opens, closes, expands, shrinks or makes room for the sidebar. */
   easing: boolean
   /** What it showed when it was closed, until it has slid away; null when nothing leaves. */
   last: View | null
@@ -43,17 +41,15 @@ export function usePanelMotion<View>({
     width,
     sidebarOpen,
     entering: false,
-    still: true,
     easing: false,
     last: open ? view : null
   })
   const same = shown.chat === chat
-  const toggled = shown.expanded !== expanded || shown.sidebarOpen !== sidebarOpen
-  const changed = shown.open !== open || toggled
+  const toggled = shown.open !== open || shown.expanded !== expanded || shown.sidebarOpen !== sidebarOpen
   const resized = shown.width !== width
   if (
     !same ||
-    changed ||
+    toggled ||
     resized ||
     (open && shown.last !== view) ||
     (!open && shown.last && (reduced || !known))
@@ -65,8 +61,7 @@ export function usePanelMotion<View>({
       width,
       sidebarOpen,
       entering: same && open && (shown.entering || !shown.open),
-      still: same ? shown.still && !changed : true,
-      // Dragging the edge or resizing the window ends it: those follow the mouse.
+      // Dragging the edge or resizing the window ends it: those follow the mouse. Another chat's panel is simply there.
       easing: same && (toggled || (shown.easing && !resized)),
       last: open ? view : same && known && !reduced ? shown.last : null
     })
@@ -79,5 +74,5 @@ export function usePanelMotion<View>({
     return () => clearTimeout(timer)
   }, [leaving])
 
-  return { entering: shown.entering, still: shown.still, easing: shown.easing, last: shown.last }
+  return { entering: shown.entering, easing: shown.easing, last: shown.last }
 }

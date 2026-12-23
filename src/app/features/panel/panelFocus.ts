@@ -12,11 +12,11 @@ export function rememberOpener(element: HTMLElement | null): void {
   opener = element === document.body ? null : element
 }
 
-/** Gives the focus back to what opened the panel, or to `fallback` when that is gone. */
+/** Gives the focus back to what opened the panel, or to `fallback` when that is gone. The chat stays where it was read. */
 export function returnFocus(fallback: HTMLElement | null): void {
   const target = opener?.isConnected ? opener : fallback
   opener = null
-  target?.focus()
+  target?.focus({ preventScroll: true })
   // It is there but takes no focus, as a chat in the hidden sidebar.
   if (document.activeElement !== target) fallback?.focus()
 }

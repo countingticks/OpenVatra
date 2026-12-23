@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
+import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
@@ -21,6 +22,9 @@ import { Toolbar } from './Toolbar'
 import { usePanelMotion } from './usePanelMotion'
 
 const panelId = 'side-panel'
+
+/** The title bar's Side panel button and the window's three, with their gaps. */
+const buttonsWidth = 174
 
 function onWindowResize(onChange: () => void): () => void {
   window.addEventListener('resize', onChange)
@@ -87,11 +91,24 @@ export function SidePanel({
     }
   }, [chat, open, toggle])
 
+  // Expanding and shrinking wrap the text anew in one step; it fades in, so that doesn't show as a jump.
+  const reduced = useReducedMotion()
+  const wrapped = useRef({ chat, open, expanded })
+  useLayoutEffect(() => {
+    const was = wrapped.current
+    wrapped.current = { chat, open, expanded }
+    if (reduced || !open || !was.open || was.chat !== chat || was.expanded === expanded) return
+    const content = document.getElementById(contentId)
+    if (typeof content?.animate === 'function') content.animate({ opacity: [0, 1] }, 200)
+  }, [chat, open, expanded, reduced])
+
   // While it leaves, what it showed at the end.
   const shown = open ? view : motion.last
   const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
   if (!shown || tab === undefined) return null
   const wide = shown.panel.expanded
+  // The sheet's width at rest without its edge (1px). While it opens or closes, what is in it keeps this and is cut off.
+  const inner = (wide ? shown.room : shown.width) - 1
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -103,7 +120,6 @@ export function SidePanel({
       data-expanded={wide || undefined}
       data-entering={motion.entering || undefined}
       data-leaving={!open || undefined}
-      data-still={motion.still || undefined}
       data-easing={motion.easing || undefined}
       style={{ '--panel-width': `${shown.width}px` } as React.CSSProperties}
       className="side-panel z-[17] shrink-0"
@@ -132,17 +148,26 @@ export function SidePanel({
             onResize={(next) => dispatch(panelResized(next))}
           />
         )}
-        <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
-        {tab.file && <Toolbar chat={chat} tab={tab} file={tab.file} />}
-        {/* Keyed by tab, so each scrolls on its own. Its width is the final one also while the sheet moves (1px is the
-            sheet's edge), so the text wraps once. */}
+        {/* It ends where the title bar's Side panel button and the window's begin, and slides out from behind them. */}
+        <div className="shrink-0 overflow-clip" style={{ marginRight: buttonsWidth }}>
+          <div className="side-panel-fit" style={{ minWidth: inner - buttonsWidth }}>
+            <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
+          </div>
+        </div>
+        {tab.file && (
+          <div className="side-panel-fit shrink-0" style={{ minWidth: inner }}>
+            <Toolbar chat={chat} tab={tab} file={tab.file} />
+          </div>
+        )}
+        {/* Keyed by tab, so each scrolls on its own. Its width is the final one also while the sheet moves, so the
+            text wraps once. */}
         <div
           key={tab.id}
           id={contentId}
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
-          style={{ width: (wide ? shown.room : shown.width) - 1 }}
+          style={{ width: inner }}
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
