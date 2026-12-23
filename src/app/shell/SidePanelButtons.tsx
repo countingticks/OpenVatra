@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { panelToggled, rememberOpener, selectChatPanel } from '@app/features/panel'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
@@ -6,7 +7,7 @@ import { PanelIcon } from '@app/ui/PanelIcon'
 import { sidePanelShortcut } from './tabs'
 
 /** The title bar's button that opens and closes the chat's side panel. */
-export function SidePanelButtons({
+export const SidePanelButtons = memo(function SidePanelButtons({
   chat,
   toggleRef
 }: {
@@ -35,4 +36,4 @@ export function SidePanelButtons({
       </button>
     </Hint>
   )
-}
+})

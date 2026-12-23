@@ -1,15 +1,9 @@
-import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { AppMenu } from './AppMenu'
+import { HistoryButtons } from './HistoryButtons'
 import { SidePanelButtons } from './SidePanelButtons'
 import { WindowControls } from './WindowControls'
-import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import {
-  selectCanGoBack,
-  selectCanGoForward,
-  selectSidebarOpen,
-  wentBack,
-  wentForward
-} from '@app/store/uiSlice'
+import { useAppSelector } from '@app/store/hooks'
+import { selectSidebarOpen } from '@app/store/uiSlice'
 import type { FloatingSidebar } from './useFloatingSidebar'
 import { sidebarId, sidebarShortcut } from './tabs'
 import { Hint } from '@app/ui/Hint'
@@ -38,10 +32,7 @@ export function TitleBar({
   panelChat,
   panelToggleRef
 }: TitleBarProps): React.JSX.Element {
-  const dispatch = useAppDispatch()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
-  const canGoBack = useAppSelector(selectCanGoBack)
-  const canGoForward = useAppSelector(selectCanGoForward)
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-10 items-center gap-0.5 pl-1.5 [-webkit-app-region:drag] *:pointer-events-auto">
@@ -71,31 +62,7 @@ export function TitleBar({
           <PanelIcon side="left" className="size-[18px]" />
         </button>
       </Hint>
-      {/* Dimmed (disabled) when there's nowhere to go; a disabled button gets no pointer events, so no hint. */}
-      <Hint label="Back" shortcut="Alt+ArrowLeft" side="bottom">
-        <button
-          type="button"
-          aria-label="Back"
-          aria-keyshortcuts="Alt+ArrowLeft"
-          disabled={!canGoBack}
-          onClick={() => dispatch(wentBack())}
-          className={iconButton}
-        >
-          <ArrowLeft aria-hidden className="size-[18px]" />
-        </button>
-      </Hint>
-      <Hint label="Forward" shortcut="Alt+ArrowRight" side="bottom">
-        <button
-          type="button"
-          aria-label="Forward"
-          aria-keyshortcuts="Alt+ArrowRight"
-          disabled={!canGoForward}
-          onClick={() => dispatch(wentForward())}
-          className={iconButton}
-        >
-          <ArrowRight aria-hidden className="size-[18px]" />
-        </button>
-      </Hint>
+      <HistoryButtons />
       <div className="ml-auto flex items-center gap-0.5">
         {panelChat !== null && <SidePanelButtons chat={panelChat} toggleRef={panelToggleRef} />}
         <WindowControls />

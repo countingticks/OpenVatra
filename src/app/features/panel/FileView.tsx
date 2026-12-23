@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAttachmentTextQuery } from '@app/core/attachments'
 import { cn } from '@app/lib/utils'
 import { CodeView } from './CodeView'
@@ -25,7 +25,7 @@ export interface KeptScroll {
 }
 
 /** An attached file, from the text the model read (decision 207). */
-export function FileView({
+export const FileView = memo(function FileView({
   tab,
   file,
   scrolls,
@@ -78,4 +78,4 @@ export function FileView({
       <View name={file.name} text={text} place={place} asked={asked} zoom={tab.zoom} />
     </div>
   )
-}
+})

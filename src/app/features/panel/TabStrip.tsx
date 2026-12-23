@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { cn } from '@app/lib/utils'
@@ -11,7 +11,7 @@ import { tabId, tabName } from './tabNames'
 import { useStripScroll } from './useStripScroll'
 
 /** The panel's tabs, on the title bar's row. The free space beside them still drags the window. */
-export function TabStrip({
+export const TabStrip = memo(function TabStrip({
   chat,
   panel,
   besideButtons
@@ -163,4 +163,4 @@ export function TabStrip({
       </Hint>
     </div>
   )
-}
+})

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { ArrowLeft, ArrowRight, RotateCw, type LucideIcon } from 'lucide-react'
 import { attachmentsApi } from '@app/core/attachments'
 import { useGetSourceQuery } from '@app/core/generated'
@@ -37,7 +37,7 @@ function ToolButton({
 }
 
 /** The row under the tabs for a file: the places it was opened at, reading it again, and where it is. */
-export function Toolbar({
+export const Toolbar = memo(function Toolbar({
   chat,
   tab,
   file
@@ -127,4 +127,4 @@ export function Toolbar({
       )}
     </>
   )
-}
+})
