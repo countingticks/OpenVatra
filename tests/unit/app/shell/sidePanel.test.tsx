@@ -490,7 +490,10 @@ describe('side panel', () => {
 
       // Closed, it keeps the file as it was drawn.
       const drawn = content().firstElementChild
+      await waitFor(() => expect(content().style.overflowAnchor).toBe(''))
       fireEvent.click(toggle())
+      // Its text must not shift while it slides.
+      expect(document.getElementById('side-panel-content')!.style.overflowAnchor).toBe('none')
       await waitFor(() => expect(document.getElementById('side-panel')).toHaveAttribute('data-rest'))
       fireEvent.click(toggle())
       expect(content().textContent).toBe(body)

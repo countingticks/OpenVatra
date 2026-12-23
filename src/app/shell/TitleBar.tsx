@@ -63,7 +63,8 @@ export function TitleBar({
         </button>
       </Hint>
       <HistoryButtons />
-      <div className="ml-auto flex items-center gap-0.5">
+      {/* Filled: the side panel's tabs slide in and out behind it. */}
+      <div className="ml-auto flex items-center gap-0.5 bg-background">
         {panelChat !== null && <SidePanelButtons chat={panelChat} toggleRef={panelToggleRef} />}
         <WindowControls />
       </div>

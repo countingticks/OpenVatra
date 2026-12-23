@@ -343,7 +343,9 @@
   .side-panel {
     width: var(--panel-width);
   }
+  /* It opens and closes by a transform, which goes on at the screen's own rate while the page is busy. */
   .side-panel-sheet {
+    will-change: transform;
     right: 0;
     left: calc(100% - var(--panel-width));
   }
@@ -355,7 +357,7 @@
     width: 0;
   }
   .side-panel[data-away] > .side-panel-sheet {
-    left: 100%;
+    transform: translateX(100%);
   }
   /* Closed and at rest: not drawn, but it keeps its layout. Laying a long file out again would hold up the next opening. */
   .side-panel[data-rest] > .side-panel-sheet {
@@ -365,7 +367,7 @@
   .side-panel[data-easing],
   .side-panel[data-easing] :is(.side-panel-sheet, .side-panel-strip, .side-panel-fit) {
     transition: 200ms var(--panel-ease);
-    transition-property: width, left, min-width, padding-left, border-color;
+    transition-property: width, left, transform, min-width, padding-left, border-color;
   }
 }
 

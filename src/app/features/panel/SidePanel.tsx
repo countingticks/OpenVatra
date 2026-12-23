@@ -174,7 +174,8 @@ export function SidePanel({
           role="tabpanel"
           aria-labelledby={tabId(tab.key)}
           tabIndex={0}
-          style={{ width: inner }}
+          // Out of view its blocks are skipped, and the browser would move the text a pixel or two for that.
+          style={{ width: inner, overflowAnchor: motion.moving || resting ? 'none' : undefined }}
           onScroll={(event) => {
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
