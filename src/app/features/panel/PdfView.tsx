@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAttachmentTextQuery } from '@app/core/attachments'
 import { isPasswordError, openPdf, type OpenPdf } from '@app/lib/pdf'
 import { cn } from '@app/lib/utils'
 import type { KeptScroll } from './FileView'
@@ -88,6 +89,8 @@ export function PdfView({
 }): React.JSX.Element {
   const bytes = useSourceBytes(file.id, tab.reloads)
   const opened = useOpenPdf(bytes)
+  // The passage's place is in this text; the pages don't wait for it.
+  const { data: text, isError } = useAttachmentTextQuery({ id: file.id }, { skip: file.opened })
 
   let problem: Problem | null = null
   if (bytes.status === 'lost') problem = file.opened ? 'failed' : 'lost'
@@ -117,6 +120,8 @@ export function PdfView({
       ratio={opened.ratio}
       paused={sliding || opened.bytes !== bytes}
       zoom={tab.zoom}
+      text={isError || file.opened ? null : text}
+      place={tab.steps[tab.step]?.place ?? null}
       asked={tab.asked}
       tabId={tab.id}
       scrolls={scrolls}

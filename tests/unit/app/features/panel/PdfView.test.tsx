@@ -2,7 +2,14 @@ import { act, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SidePanel } from '@app/features/panel'
-import { fileShown, panelClosed, panelToggled, reloaded, zoomed } from '@app/features/panel/panelSlice'
+import {
+  fileShown,
+  panelClosed,
+  panelToggled,
+  reloaded,
+  zoomed,
+  type PanelPlace
+} from '@app/features/panel/panelSlice'
 import { fakePdfjs, type FakePdfItem } from '../../../fakePdfjs'
 import { renderWithStore } from '../../../renderWithStore'
 
@@ -34,17 +41,20 @@ async function pass(ms = 100): Promise<void> {
 }
 
 /** The panel with a PDF, once it is in its place. The view is 1000px high; a page is 600px wide and 900 high. */
-async function show({
-  opened = false,
-  place = null as { at: number; len: number } | null
-} = {}): Promise<Shown> {
+async function show(
+  text: { status?: number; body: unknown } = { body: 'The text it read' },
+  place: PanelPlace | null = null
+): Promise<Shown> {
   const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
   shown.coreHttp.respond('GET', content, () => ({ body: 'the bytes' }))
-  shown.coreHttp.respond('GET', `/api/attachments/${key}/content`, () => ({ body: 'The text it read' }))
+  shown.coreHttp.respond('GET', `/api/attachments/${key}/content`, () => text)
   await pass()
-  const file = { id: key, name: 'manual.pdf', pdf: true, opened }
-  act(() => void shown.store.dispatch(fileShown({ chat, file, place })))
+  ask(shown, place)
   return shown
+}
+const ask = ({ store }: Shown, place: PanelPlace | null, opened = false): void => {
+  const file = { id: key, name: 'manual.pdf', pdf: true, opened }
+  act(() => void store.dispatch(fileShown({ chat, file, place })))
 }
 
 const view = (): HTMLElement => screen.getByRole('tabpanel')
@@ -205,8 +215,7 @@ describe('a PDF in the panel', () => {
     shown.coreHttp.respond('GET', content, () => ({ status: +status, body: { error, message: 'no' } }))
     shown.coreHttp.respond('GET', `/api/attachments/${key}/content`, () => ({ body: 'The text it read' }))
     await pass()
-    const file = { id: key, name: 'manual.pdf', pdf: true, opened }
-    act(() => void shown.store.dispatch(fileShown({ chat, file, place: null })))
+    ask(shown, null, opened)
     await pass(500)
 
     expect(screen.getByText(line)).toBeInTheDocument()
@@ -255,5 +264,80 @@ describe('a PDF in the panel', () => {
     expect(pdf.current.calls).toHaveLength(2)
     expect(view().scrollTop).toBe(12 + 9 * 910)
     expect(drawn()).toEqual([8, 9, 10, 11, 12])
+  })
+})
+
+describe('a passage of a PDF', () => {
+  const stored = pagesOf(40)
+    .map(([{ str }], i) => `--- Page ${i + 1} ---\n${str}`)
+    .join('\n\n')
+  const passage = 'Text of page 30.'
+  const place = { at: stored.indexOf(passage), len: passage.length }
+  /** Page 30's top, half of its height down, a third of the view above that. */
+  const there = 12 + 29 * 910 + 450 - 1000 / 3
+  const marks = (): NodeListOf<HTMLElement> => view().querySelectorAll('mark')
+
+  beforeEach(() => {
+    // jsdom has no layout: every page is at 0/0, and every stretch of text in the middle of its page.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 900))
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => [new DOMRect(60, 450, 120, 18)]
+    })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(Range.prototype, 'getClientRects')
+  })
+
+  it('is grey on its page, a third down the view, and again each time it is asked for', async () => {
+    const shown = await show({ body: stored }, place)
+    await pass(500)
+
+    expect(view().scrollTop).toBeCloseTo(there)
+    expect(marks()).toHaveLength(1)
+    expect(page(30)).toContainElement(marks()[0])
+    expect(marks()[0]).toHaveStyle({ left: '10%', top: '50%', width: '20%', height: '2%' })
+
+    await scrollBy(0)
+    await pass(500)
+    expect(marks()).toHaveLength(0)
+    ask(shown, place)
+    await pass(500)
+    expect(view().scrollTop).toBeCloseTo(there)
+    expect(marks()).toHaveLength(1)
+  })
+
+  it('leaves a reader alone who scrolls before its page is drawn', async () => {
+    pdf.current.byHand = true
+    await show({ body: stored }, place)
+    await pass(500)
+    expect(view().scrollTop).toBe(12 + 29 * 910)
+
+    await scrollBy(12 + 29 * 910 + 100)
+    pdf.current.byHand = false
+    pdf.current.drawings.at(-1)?.finish()
+    await pass(500)
+
+    expect(marks()).toHaveLength(1)
+    expect(view().scrollTop).toBe(12 + 29 * 910 + 100)
+  })
+
+  it('goes to the top of a page that no longer has it', async () => {
+    pdf.current.next([...pagesOf(29), [{ str: 'Something else.', hasEOL: false }], ...pagesOf(10)])
+    await show({ body: stored }, place)
+    await pass(500)
+
+    expect(view().scrollTop).toBe(12 + 29 * 910)
+    expect(marks()).toHaveLength(0)
+  })
+
+  it('is not marked without the stored text, but the pages are there', async () => {
+    await show({ status: 500, body: { error: 'internal', message: 'no' } }, place)
+    await pass(500)
+
+    expect(drawn()).toEqual([1, 2, 3])
+    expect(view().scrollTop).toBe(0)
+    expect(marks()).toHaveLength(0)
   })
 })

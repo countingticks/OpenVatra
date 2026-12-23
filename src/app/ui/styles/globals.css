@@ -423,6 +423,17 @@
   .pdf-text br::selection {
     background: transparent;
   }
+  /* The passage. The page is white in both themes, so its grey is no token. The group as a whole goes into the page:
+     rectangles that overlap are no darker there. */
+  .pdf-marks {
+    position: absolute;
+    inset: 0;
+    mix-blend-mode: multiply;
+  }
+  .pdf-marks > mark {
+    position: absolute;
+    background: #e2e2e2;
+  }
 }
 
 /* Words that just came out in a growing answer (Markdown's `fresh`). The time is fadeMs in freshText.ts. */

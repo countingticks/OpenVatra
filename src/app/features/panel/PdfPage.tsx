@@ -1,6 +1,8 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import { pageText } from '@app/lib/pdf'
 import { canvasScale, drawTimeout } from './pdfLayout'
+import { placeOnPage, type PagePassage } from './pdfPassage'
 
 /** How a page is to be drawn. */
 export interface PageJob {
@@ -11,10 +13,45 @@ export interface PageJob {
 }
 
 interface PageText {
-  doc: PDFDocumentProxy
   /** What pdf.js calls the scale (px per unit of the page), for a page 1px wide. */
   scale: number
+  /** The page's text as it is stored, and an element for each of its items. */
+  page: ReturnType<typeof pageText>
+  elements: readonly HTMLElement[]
 }
+
+/** A rectangle on the page, in parts of its size, so it follows the zoom. */
+interface Mark {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** Where a stretch of the page's text is. */
+function marksOf(
+  frame: HTMLElement,
+  { page, elements }: PageText,
+  { from, to }: { from: number; to: number }
+): Mark[] {
+  const box = frame.getBoundingClientRect()
+  const range = document.createRange()
+  return page.itemsIn(from, to).flatMap((part) => {
+    // TextLayer stops at 100,000 items.
+    const text = elements[part.item]?.firstChild
+    if (!text) return []
+    range.setStart(text, part.from)
+    range.setEnd(text, part.to)
+    return Array.from(range.getClientRects(), (rect) => ({
+      left: (rect.left - box.left) / box.width,
+      top: (rect.top - box.top) / box.height,
+      width: rect.width / box.width,
+      height: rect.height / box.height
+    }))
+  })
+}
+
+const percent = (part: number): string => `${part * 100}%`
 
 function free(canvas: HTMLCanvasElement | null | undefined): void {
   if (!canvas) return
@@ -34,8 +71,10 @@ export const PdfPage = memo(function PdfPage({
   height,
   job,
   failed,
+  passage,
   onSize,
-  onEnd
+  onEnd,
+  onFound
 }: {
   /** From 0. */
   index: number
@@ -46,15 +85,21 @@ export const PdfPage = memo(function PdfPage({
   job: PageJob | null
   /** The last job couldn't be done. */
   failed: boolean
+  /** The part of the passage on this page, to mark. */
+  passage: PagePassage | null
   /** The page was read; its height by its width. */
   onSize(index: number, ratio: number): void
   onEnd(index: number, job: PageJob, ok: boolean): void
+  /** The passage was looked for: where it starts, as a part of the page's height, or null. */
+  onFound(passage: PagePassage, top: number | null): void
 }): React.JSX.Element {
+  const frame = useRef<HTMLDivElement>(null)
   const canvases = useRef<HTMLDivElement>(null)
   const texts = useRef<HTMLDivElement>(null)
   const page = useRef<PDFPageProxy | null>(null)
   const texted = useRef<PDFDocumentProxy | null>(null)
   const [text, setText] = useState<PageText | null>(null)
+  const [marks, setMarks] = useState<Mark[]>([])
 
   useEffect(() => {
     const host = canvases.current
@@ -127,7 +172,11 @@ export const PdfPage = memo(function PdfPage({
       cancel = undefined
       texts.current?.replaceChildren(container)
       texted.current = doc
-      setText({ doc, scale: read.userUnit / size.width })
+      setText({
+        scale: read.userUnit / size.width,
+        page: pageText(content.items),
+        elements: layer.textDivs
+      })
     }
 
     timer = setTimeout(late, drawTimeout)
@@ -141,14 +190,39 @@ export const PdfPage = memo(function PdfPage({
     }
   }, [job, index, onSize, onEnd])
 
+  // Once the text lies on the page, before it is painted.
+  useLayoutEffect(() => {
+    if (!frame.current || !text) return
+    const place = passage && placeOnPage(text.page.text, passage)
+    const next = place ? marksOf(frame.current, text, place) : []
+    setMarks(next)
+    if (passage) onFound(passage, next[0]?.top ?? null)
+  }, [text, passage, onFound])
+
   return (
     <div
+      ref={frame}
       role="group"
       aria-label={label}
       style={{ width, height, '--total-scale-factor': text ? text.scale * width : 1 } as React.CSSProperties}
       className="relative shrink-0 overflow-hidden bg-white"
     >
       <div ref={canvases} aria-hidden className="absolute inset-0" />
+      {marks.length > 0 && (
+        <div aria-hidden className="pdf-marks">
+          {marks.map((mark, i) => (
+            <mark
+              key={i}
+              style={{
+                left: percent(mark.left),
+                top: percent(mark.top),
+                width: percent(mark.width),
+                height: percent(mark.height)
+              }}
+            />
+          ))}
+        </div>
+      )}
       <div ref={texts} />
       {failed && (
         <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-neutral-600">

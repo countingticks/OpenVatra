@@ -12,7 +12,9 @@ import {
   type PagesLayout,
   type PageSpot
 } from './pdfLayout'
+import type { PanelPlace } from './panelSlice'
 import { PdfPage, type PageJob } from './PdfPage'
+import { pagePassages, type PagePassage } from './pdfPassage'
 import { scrollerOf } from './usePlaceInView'
 
 /** After the last change of the zoom or the width. */
@@ -45,6 +47,8 @@ export function PdfPages({
   ratio,
   paused,
   zoom,
+  text,
+  place,
   asked,
   tabId,
   scrolls
@@ -55,6 +59,11 @@ export function PdfPages({
   /** Nothing is drawn: the panel slides, or another document is about to come. */
   paused: boolean
   zoom: number
+  /** The text the model read; undefined while it loads, null when there is none. */
+  text: string | undefined | null
+  /** The passage to mark and go to, in that text. */
+  place: PanelPlace | null
+  /** Changes each time the place is asked for. */
   asked: number
   tabId: number
   scrolls: React.RefObject<Map<number, KeptScroll>>
@@ -67,6 +76,13 @@ export function PdfPages({
   const [turn, setTurn] = useState<number | null>(null)
   /** The size pages are drawn at; it follows the shown one. */
   const [drawAs, setDrawAs] = useState<{ width: number; zoom: number } | null>(null)
+  /** Where a passage starts on its page, as a part of the height; null when the page hasn't got it. */
+  const [found, setFound] = useState<{ passage: PagePassage; top: number | null } | null>(null)
+  /** Undefined while the text loads. */
+  const passages = useMemo(() => {
+    if (place === null || text === null) return []
+    return text === undefined ? undefined : pagePassages(text, place)
+  }, [text, place])
 
   const count = Math.min(doc.numPages, pagesMax)
   const width = Math.floor(Math.max(0, Math.min(pageMax, box.width - 2 * pagePad)) * zoom)
@@ -75,13 +91,16 @@ export function PdfPages({
     [count, width, ratios, ratio]
   )
 
-  /** What the view shows, by the layout on screen; `top` is the last scroll position that was set or seen. */
-  const view = useRef<{ layout: PagesLayout | null; spot: PageSpot | null; top: number; asked: number }>({
-    layout: null,
-    spot: null,
-    top: 0,
-    asked: 0
-  })
+  /** What the view shows, by the layout on screen. */
+  const view = useRef<{
+    layout: PagesLayout | null
+    spot: PageSpot | null
+    /** The last scroll position that was set or seen. */
+    top: number
+    asked: number
+    /** It isn't at the passage that was asked for yet; a reader who scrolls ends that. */
+    going: boolean
+  }>({ layout: null, spot: null, top: 0, asked: 0, going: false })
 
   const look = useCallback((): void => {
     const scroller = scrollerOf(root.current)
@@ -144,6 +163,7 @@ export function PdfPages({
       if (Math.abs(scroller.scrollTop - now.top) > 1) {
         now.top = scroller.scrollTop
         now.spot = spotAt(now.layout, now.top, scroller.clientHeight)
+        now.going = false
       }
       look()
     }
@@ -156,7 +176,8 @@ export function PdfPages({
     const now = view.current
     const kept = scrolls.current
     return () => {
-      if (now.spot) kept.set(tabId, { asked: now.asked, top: now.top, spot: now.spot })
+      // One that was still on its way to the passage starts again.
+      if (now.spot && !now.going) kept.set(tabId, { asked: now.asked, top: now.top, spot: now.spot })
     }
   }, [tabId, scrolls])
 
@@ -182,10 +203,32 @@ export function PdfPages({
 
   const ready = layout !== null
   useLayoutEffect(() => {
-    if (!ready || view.current.asked === asked) return
-    view.current.asked = asked
-    settle(0)
-  }, [ready, asked, settle])
+    const now = view.current
+    const scroller = scrollerOf(root.current)
+    if (!ready || !now.layout || !scroller) return
+    if (now.asked !== asked) {
+      now.asked = asked
+      now.going = true
+      scroller.scrollLeft = 0
+    }
+    if (!now.going) return
+    const first = passages?.[0]
+    const top = first && now.layout.tops[first.page - 1]
+    if (!first || top === undefined) {
+      now.going = passages === undefined
+      settle(0)
+    } else if (!found || found.passage !== first) {
+      // The page first: where the passage is on it is known once it is drawn.
+      settle(top)
+    } else {
+      now.going = false
+      settle(
+        found.top === null
+          ? top
+          : top + found.top * now.layout.heights[first.page - 1] - scroller.clientHeight / 3
+      )
+    }
+  }, [ready, asked, passages, found, settle])
 
   // Another height of the view shows other pages.
   useLayoutEffect(look, [look, box])
@@ -219,6 +262,13 @@ export function PdfPages({
     (page: number, ended: PageJob, ok: boolean) => setDone((was) => ({ ...was, [page]: { ...ended, ok } })),
     []
   )
+  const onFound = useCallback(
+    (passage: PagePassage, top: number | null) => {
+      // The view goes to the first page of a passage only.
+      if (passage === passages?.[0]) setFound({ passage, top })
+    },
+    [passages]
+  )
 
   return (
     // The browser's own scroll anchoring would move the view as well.
@@ -238,8 +288,10 @@ export function PdfPages({
             height={height}
             job={page === next ? job : null}
             failed={done[page]?.ok === false}
+            passage={passages?.find((passage) => passage.page === page + 1) ?? null}
             onSize={onSize}
             onEnd={onEnd}
+            onFound={onFound}
           />
         ) : (
           <div
