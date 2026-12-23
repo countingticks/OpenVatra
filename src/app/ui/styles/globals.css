@@ -188,6 +188,14 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
   }
+  /*
+   * Only controls show the keyboard's focus. The browser also focuses what scrolls (the chat, the sidebar's list, a file,
+   * a wide code block), and any key, Shift included, would then outline all of it. Transparent, not none: Windows' high
+   * contrast still draws it.
+   */
+  :focus-visible:not(a, button, input, select, textarea, summary) {
+    outline-color: transparent;
+  }
   /* Tells Chromium which scheme the page uses, so native parts (scrollbars, form controls) match the theme. */
   :root {
     color-scheme: light;
