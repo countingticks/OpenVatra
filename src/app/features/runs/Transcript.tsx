@@ -311,7 +311,8 @@ export function Transcript({
     <>
       <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
       {start > 0 && <div ref={sentinel} aria-hidden />}
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
+      {/* A layer of its own: a slide that only moves the column needn't draw its text again at each step. */}
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 will-change-transform">
         {start === 0 && header}
         {entries.slice(start).map((entry) => (
           // Off-screen turns skip layout and paint: the sidebar's slide and window resizes change the column's

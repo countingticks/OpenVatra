@@ -49,14 +49,11 @@ import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
 import { effortLabels, newChatOptionsKey, parseChatOptions, shownEffort } from './chatOptions'
 import { useChatOptions } from './useChatOptions'
+import { ChatFades } from './ChatFades'
 import { Greeting } from './Greeting'
 import { LiveEmber } from './LiveEmber'
 import { useFollowEnd } from './useFollowEnd'
 import { useSendSlide } from './useSendSlide'
-
-// Text fades in under the title row and out above the composer, where Ember sits.
-const fade =
-  'linear-gradient(to bottom, transparent 0, #000 44px, #000 calc(100% - 65px), rgba(0,0,0,.35) calc(100% - 42px), rgba(0,0,0,.08) calc(100% - 22px), transparent calc(100% - 10px))'
 
 /** The polite status region: one sentence when an answer finishes or fails, never word by word. */
 function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
@@ -435,23 +432,25 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
             role: 'log',
             'aria-label': 'Conversation',
             'aria-live': 'off',
-            className: 'h-full px-7 pt-9 pb-[65px]',
-            style: { maskImage: fade, WebkitMaskImage: fade }
+            className: 'h-full px-7 pt-9 pb-[65px]'
           }}
           overlay={
-            showLatest && (
-              <Hint label="Scroll to latest">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Scroll to latest"
-                  onClick={jumpToLatest}
-                  className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-160 fade-in slide-in-from-bottom-1"
-                >
-                  <ArrowDown aria-hidden className="size-4" />
-                </Button>
-              </Hint>
-            )
+            <>
+              <ChatFades />
+              {showLatest && (
+                <Hint label="Scroll to latest">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Scroll to latest"
+                    onClick={jumpToLatest}
+                    className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-160 fade-in slide-in-from-bottom-1"
+                  >
+                    <ArrowDown aria-hidden className="size-4" />
+                  </Button>
+                </Hint>
+              )}
+            </>
           }
         >
           {/* Always there: useFollowEnd watches this one element grow. */}
