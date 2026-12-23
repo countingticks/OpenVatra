@@ -239,6 +239,16 @@ export function runView(transcript: Transcript, compacting = false): RunView {
   return { seq: transcript.seq, entries, activeRun }
 }
 
+/** The files sent in a chat, each once, in the order they were sent; images too. */
+export function chatFiles(entries: readonly TranscriptEntry[]): Attachment[] {
+  const files = new Map<string, Attachment>()
+  for (const entry of entries) {
+    if (entry.kind !== 'input') continue
+    for (const file of entry.attachments) if (!files.has(file.id)) files.set(file.id, file)
+  }
+  return [...files.values()]
+}
+
 type RunState = RunSnapshot['state']
 
 /** The transcript with one run's state (and error) changed, in its list and as the active run. */

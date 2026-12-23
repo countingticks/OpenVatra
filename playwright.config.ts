@@ -8,7 +8,10 @@ process.env.OPENVATRA_E2E = '1'
 // (`npm run test:e2e` does both).
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 30_000,
+  // GitHub's runners are now and then four to five times slower than usual; there a wait only fails a test once something
+  // is really stuck. A passing test takes no longer.
+  timeout: process.env.CI ? 120_000 : 30_000,
+  expect: { timeout: process.env.CI ? 20_000 : 5_000 },
   // Each spec file launches its own app with its own temporary profile and core, and the windows are invisible and
   // never take focus, so files run side by side (the tests within a file share one app and run in order). CI runners have 4
   // cores; an app plus its core needs about two.

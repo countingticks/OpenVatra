@@ -15,6 +15,7 @@ import {
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
+import { newChatKey, panelMoved, useShowFile } from '@app/features/panel'
 import {
   FindBar,
   lastAnswerSeq,
@@ -26,7 +27,7 @@ import {
 } from '@app/features/runs'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import { navigated, routeReplaced, selectRoute, selectSidebarOpen, settingsOpened } from '@app/store/uiSlice'
+import { navigated, routeReplaced, selectRoute, settingsOpened } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Hint } from '@app/ui/Hint'
@@ -37,6 +38,7 @@ import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
+import { ChatTitle } from './ChatTitle'
 import { Composer, type ComposerHandle } from './Composer'
 import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
@@ -104,9 +106,9 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
 function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
   const route = useAppSelector(selectRoute)
-  const sidebarOpen = useAppSelector(selectSidebarOpen)
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
+  const showFile = useShowFile(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick: pickModel } = useChatModel(chatId)
@@ -224,9 +226,10 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     if (!chatId) storage.set(newChatOptionsKey, null)
     if (chatId === undefined) {
       startSlide()
-      // Together, so no render sees the new chat with the old mark (which would clear it).
+      // Together, so no render sees the new chat with the old mark (which would clear it) or without its side panel.
       flushSync(() => {
         setSent({ chatId: ref.chatId, after: 0 })
+        dispatch(panelMoved({ to: ref.chatId }))
         dispatch(routeReplaced({ tab: 'chat', chatId: ref.chatId }))
       })
     }
@@ -412,14 +415,12 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
-        {/* A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region. */}
-        <div
-          data-sidebar={sidebarOpen ? 'open' : 'closed'}
-          className="flex h-10 shrink-0 items-center pr-40 pl-5 transition-[padding-left] duration-240 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]"
-        >
-          {/* On a new chat the greeting is the page's h1, so this row stays empty. */}
-          {chatId !== undefined && <h1 className="truncate text-sm font-medium">{chat?.chat.title ?? ''}</h1>}
-        </div>
+        {/* Keyed: another chat's title is simply there, only the slides ease its sides. */}
+        <ChatTitle
+          key={`title ${chatId ?? newChatKey}`}
+          panel={chatId ?? newChatKey}
+          title={chatId === undefined ? null : (chat?.chat.title ?? '')}
+        />
         <OverlayScroll
           // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and
           // gives way when the box grows.
@@ -471,6 +472,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 onEdit={edit}
                 onRewind={rewind}
                 onBranch={(seq) => void branch(seq)}
+                onOpenFile={showFile}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }
@@ -491,8 +493,8 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
               ref={ember}
               className={cn(
                 'absolute left-[18px]',
-                // Over the sidebar (z-[15]) while it is away, under the title bar (z-20).
-                away ? 'z-[16]' : 'z-[6]',
+                // While it is away, over everything of the page: the sidebar, the side panel, the title bar (z-20).
+                away ? 'z-[21]' : 'z-[6]',
                 chatId === undefined ? '-top-[45px]' : '-top-[30px]'
               )}
             >

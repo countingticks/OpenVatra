@@ -1,0 +1,124 @@
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { createRef } from 'react'
+import { describe, expect, it } from 'vitest'
+import { SidePanel } from '@app/features/panel'
+import { fileShown, tabAdded } from '@app/features/panel/panelSlice'
+import { renderWithStore } from '../../../renderWithStore'
+
+const chat = 'c1'
+
+/** The panel with a tab per name, the last one shown. */
+function show(...names: string[]): ReturnType<typeof renderWithStore> {
+  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
+  act(() => {
+    for (const name of names) {
+      shown.store.dispatch(
+        fileShown({ chat, file: { id: name, name, pdf: false, opened: false }, place: null })
+      )
+    }
+  })
+  return shown
+}
+
+const strip = (): HTMLElement => screen.getByRole('tablist', { name: 'Open in the side panel' })
+const tabNames = (): (string | null)[] =>
+  within(strip())
+    .getAllByRole('tab')
+    .map((tab) => tab.textContent)
+const tab = (name: string): HTMLElement => screen.getByRole('tab', { name })
+const selected = (): string | null => screen.getByRole('tab', { selected: true }).textContent
+const press = (key: string): void => {
+  fireEvent.keyDown(document.activeElement!, { key })
+}
+
+describe('the panel’s tabs', () => {
+  it('are named by their file, with a close button that Tab skips', () => {
+    show('a.txt', 'b.txt')
+
+    expect(tabNames()).toEqual(['a.txt', 'b.txt'])
+    expect(selected()).toBe('b.txt')
+    expect(tab('a.txt')).toHaveAttribute('title', 'a.txt')
+    expect([tab('a.txt').tabIndex, tab('b.txt').tabIndex]).toEqual([-1, 0])
+    const close = screen.getByRole('button', { name: 'Close a.txt' })
+    expect(close.tabIndex).toBe(-1)
+    expect(tab('a.txt')).not.toContainElement(close)
+    expect(screen.getByRole('tabpanel', { name: 'b.txt' })).toBeInTheDocument()
+  })
+
+  it('+ adds a start page, once', () => {
+    show('a.txt')
+
+    fireEvent.click(screen.getByRole('button', { name: 'New tab' }))
+    expect(tabNames()).toEqual(['a.txt', 'New tab'])
+    expect(selected()).toBe('New tab')
+    expect(screen.getByRole('button', { name: 'Close New tab' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New tab' }))
+    expect(tabNames()).toEqual(['a.txt', 'New tab'])
+  })
+
+  it('a click selects a tab', () => {
+    show('a.txt', 'b.txt')
+
+    fireEvent.click(tab('a.txt'))
+
+    expect(selected()).toBe('a.txt')
+    expect(screen.getByRole('tabpanel', { name: 'a.txt' })).toBeInTheDocument()
+  })
+
+  it('Left and Right select the next one, round the ends, and take the focus along', () => {
+    show('a.txt', 'b.txt', 'c.txt')
+    act(() => tab('c.txt').focus())
+
+    press('ArrowRight')
+    expect(selected()).toBe('a.txt')
+    expect(tab('a.txt')).toHaveFocus()
+
+    press('ArrowLeft')
+    expect(selected()).toBe('c.txt')
+    press('ArrowLeft')
+    expect(selected()).toBe('b.txt')
+    expect(tab('b.txt')).toHaveFocus()
+  })
+
+  it('Delete closes a tab and focuses the one that takes over', () => {
+    show('a.txt', 'b.txt', 'c.txt')
+    fireEvent.click(tab('b.txt'))
+    act(() => tab('b.txt').focus())
+
+    press('Delete')
+    expect(tabNames()).toEqual(['a.txt', 'c.txt'])
+    expect(tab('c.txt')).toHaveFocus()
+
+    press('Delete')
+    expect(tab('a.txt')).toHaveFocus()
+  })
+
+  it('a middle click closes a tab, another button does not', () => {
+    show('a.txt', 'b.txt')
+
+    fireEvent(tab('a.txt'), new MouseEvent('auxclick', { bubbles: true, button: 2 }))
+    expect(tabNames()).toEqual(['a.txt', 'b.txt'])
+
+    fireEvent(tab('a.txt'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    expect(tabNames()).toEqual(['b.txt'])
+    expect(selected()).toBe('b.txt')
+  })
+
+  it('closing the last one closes the panel', () => {
+    show('a.txt')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close a.txt' }))
+
+    expect(screen.queryByRole('region', { name: 'Side panel' })).toBeNull()
+  })
+
+  it('a start page has no toolbar', () => {
+    const { store } = show('a.txt')
+    expect(screen.getByRole('toolbar', { name: 'a.txt' })).toBeInTheDocument()
+
+    act(() => void store.dispatch(tabAdded({ chat })))
+
+    expect(screen.queryByRole('toolbar')).toBeNull()
+  })
+})

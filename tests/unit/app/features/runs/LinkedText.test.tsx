@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Provider } from 'react-redux'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AnswerLink, Attachment, Transcript as Wire, TranscriptItem } from '@app/core/generated'
 import { runView, Transcript } from '@app/features/runs'
 import { textRanges } from '@app/features/runs/findText'
@@ -49,7 +49,9 @@ const chat = (links?: AnswerLink[]): Wire => {
   }
 }
 
-const drawn = (wire: Wire): React.JSX.Element => (
+type OpenFile = React.ComponentProps<typeof Transcript>['onOpenFile']
+
+const drawn = (wire: Wire, onOpenFile: OpenFile): React.JSX.Element => (
   <Transcript
     view={runView(wire)}
     model="tiny"
@@ -60,17 +62,22 @@ const drawn = (wire: Wire): React.JSX.Element => (
     onEdit={vi.fn()}
     onRewind={vi.fn()}
     onBranch={vi.fn()}
+    onOpenFile={onOpenFile}
   />
 )
 
-function show(wire: Wire): ReturnType<typeof renderWithStore> & { update(wire: Wire): void } {
-  const shown = renderWithStore(drawn(wire))
+function show(
+  wire: Wire
+): ReturnType<typeof renderWithStore> & { update(wire: Wire): void; onOpenFile: Mock<OpenFile> } {
+  const onOpenFile = vi.fn<OpenFile>()
+  const shown = renderWithStore(drawn(wire, onOpenFile))
   return {
     ...shown,
+    onOpenFile,
     update: (next) =>
       shown.rerender(
         <PlatformProvider platform={shown.platform.platform}>
-          <Provider store={shown.store}>{drawn(next)}</Provider>
+          <Provider store={shown.store}>{drawn(next, onOpenFile)}</Provider>
         </PlatformProvider>
       )
   }
@@ -155,89 +162,56 @@ describe('linked sentences', () => {
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())
   })
 
-  it('open the file on Enter', async () => {
-    show(chat(both))
-    tabTo(sentences()[0])
+  it.each([
+    ['at its passage', { at: 9, len: 25 }],
+    ['past the end of the file', { at: 5000, len: 10 }],
+    ['that ends past the end of the file', { at: 9, len: 5000 }]
+  ])('open the file on Enter: a place %s', async (_name, place) => {
+    const { onOpenFile } = show(chat([link(tower, place)]))
+    const [sentence] = sentences()
+    tabTo(sentence)
 
-    fireEvent.keyDown(sentences()[0], { key: 'Enter' })
+    fireEvent.keyDown(sentence, { key: 'Enter' })
 
-    expect(await screen.findByRole('dialog', { name: 'report.pdf' })).toBeInTheDocument()
+    expect(onOpenFile.mock.calls).toEqual([[report, place, sentence]])
+    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
   })
 
-  describe('open the file at the passage', () => {
-    const passage = 'The tower opened in 1889.'
-    const body = `Start \u{1F600}\n${passage}\nThe end.`
-    const at = body.indexOf(passage)
+  it('show no pop-up when the focus comes back to them from the file', async () => {
+    show(chat(both))
+    const [sentence] = sentences()
+    tabTo(sentence)
+    fireEvent.keyDown(sentence, { key: 'Enter' })
+    act(() => sentence.blur())
+    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
 
-    /** A chat whose one link leads to `place` of the file, once core can be asked for its text. */
-    const showFile = async (place: Partial<AnswerLink>): Promise<void> => {
-      const shown = show(chat([link(tower, place)]))
-      shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ status: 200, body }))
-      await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
-    }
-    const openByEnter = async (): Promise<HTMLElement> => {
-      tabTo(sentences()[0])
-      fireEvent.keyDown(sentences()[0], { key: 'Enter' })
-      const dialog = await screen.findByRole('dialog', { name: 'report.pdf' })
-      await waitFor(() => expect(dialog.querySelector('pre')?.textContent).toBe(body))
-      return dialog
-    }
+    tabTo(sentence)
 
-    it('marks exactly the passage and scrolls its start to a third of the box', async () => {
-      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
-      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
-      await showFile({ at, len: passage.length })
-
-      const dialog = await openByEnter()
-
-      expect(Array.from(dialog.querySelectorAll('mark'), (el) => el.textContent)).toEqual([passage])
-      expect(dialog.querySelector('pre')?.scrollTop).toBe(800)
-    })
-
-    it('gives the focus back to the sentence, without its pop-up', async () => {
-      await showFile({ at, len: passage.length })
-      const dialog = await openByEnter()
-      await waitFor(() => expect(sentences()).toEqual([]))
-
-      fireEvent.keyDown(dialog, { key: 'Escape' })
-
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await waitFor(() => expect(sentences()[0]).toHaveFocus())
-      expect(popUp(/The tower/)).toBeNull()
-    })
-
-    it.each([
-      ['a place past the end', { at: 5000, len: 10 }],
-      ['a place that ends past the end', { at, len: 5000 }]
-    ])('marks nothing for %s', async (_name, place) => {
-      await showFile(place)
-
-      expect((await openByEnter()).querySelector('mark')).toBeNull()
-    })
-
-    it("marks nothing in the preview of the file's chip", async () => {
-      await showFile({ at, len: passage.length })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Preview report.pdf' }))
-
-      const dialog = await screen.findByRole('dialog', { name: 'report.pdf' })
-      await waitFor(() => expect(dialog.querySelector('pre')?.textContent).toBe(body))
-      expect(dialog.querySelector('mark')).toBeNull()
-    })
+    expect(sentence).toHaveFocus()
+    expect(popUp(/The tower/)).toBeNull()
   })
 
-  it('open the file on a click on the pop-up', async () => {
-    show(chat(both))
+  it("the file's chip opens it without a place", () => {
+    const { onOpenFile } = show(chat(both))
+    const chip = screen.getByRole('button', { name: 'Preview report.pdf' })
+
+    fireEvent.click(chip)
+
+    expect(onOpenFile.mock.calls).toEqual([[report, null, chip]])
+  })
+
+  it('open the file on a click on the pop-up', () => {
+    const { onOpenFile } = show(chat(both))
     tabTo(sentences()[1])
 
     fireEvent.click(popUp(/Three floors/)!)
 
-    expect(await screen.findByRole('dialog', { name: 'notes.txt' })).toBeInTheDocument()
+    expect(onOpenFile.mock.calls).toEqual([[notes, { at: 0, len: 5 }, sentences()[1]]])
   })
 
   it('open nothing on a click', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    show(chat(both))
+    const { onOpenFile } = show(chat(both))
 
     fireEvent.mouseDown(sentences()[0])
     fireEvent.mouseUp(sentences()[0])
@@ -245,7 +219,7 @@ describe('linked sentences', () => {
     act(() => vi.advanceTimersByTime(1000))
 
     expect(popUp(/The tower/)).toBeNull()
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onOpenFile).not.toHaveBeenCalled()
   })
 
   it('show the passage 300 ms after the pointer came to rest, and while it is on the pop-up', () => {

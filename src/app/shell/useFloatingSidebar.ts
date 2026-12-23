@@ -16,7 +16,7 @@ export interface FloatingSidebar {
   onClick(): void
 }
 
-export const floatDelays = { open: 300, close: 220, slide: 200, pin: 240 } // ms
+export const floatDelays = { open: 300, close: 220, slide: 200, pin: 200 } // ms
 
 /** The panel is 224px wide; a little more counts as still on it. */
 const panelEdge = 232

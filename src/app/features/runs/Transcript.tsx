@@ -17,7 +17,7 @@ import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
-import { firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
+import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
 import { SourceList } from './SourceList'
 import { SummaryLine } from './SummaryLine'
 import { batchStart } from './transcriptWindow'
@@ -44,6 +44,8 @@ interface TranscriptProps {
   onRewind(runId: string): Promise<void>
   /** Makes a new chat with the conversation up to this answer and opens it. */
   onBranch(seq: number): void
+  /** Shows an attached text file, at a passage (UTF-16 units of its text) or as it is; `from` is what was clicked. */
+  onOpenFile(file: Attachment, place: { at: number; len: number } | null, from: HTMLElement): void
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -73,6 +75,7 @@ export function Transcript({
   onEdit,
   onRewind,
   onBranch,
+  onOpenFile,
   header,
   scroller,
   reveal,
@@ -80,19 +83,11 @@ export function Transcript({
 }: TranscriptProps): React.JSX.Element {
   const { core } = usePlatform()
   const [editing, setEditing] = useState<string | null>(null)
-  // Once closed only the attachment goes: the focus is returned after that.
-  const [previewing, setPreviewing] = useState<{
-    attachment: Attachment | null
-    place?: { at: number; len: number }
-    returnTo?: HTMLElement
-  }>({ attachment: null })
+  const [previewing, setPreviewing] = useState<Attachment | null>(null)
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
-  const files = useMemo(
-    () => view.entries.flatMap((entry) => (entry.kind === 'input' ? entry.attachments : [])),
-    [view.entries]
-  )
+  const files = useMemo(() => chatFiles(view.entries), [view.entries])
   // The answers whose links need no fade: those that had them when the chat opened, then those drawn since.
   const [drawnLinks] = useState(() => new Set(linkedKeys(entries)))
   useEffect(() => {
@@ -143,7 +138,9 @@ export function Transcript({
                       attachment={file}
                       name={file.name}
                       status="done"
-                      onOpen={() => setPreviewing({ attachment: file })}
+                      onOpen={(chip) =>
+                        file.kind === 'image' ? setPreviewing(file) : onOpenFile(file, null, chip)
+                      }
                     />
                   </li>
                 ))}
@@ -214,12 +211,10 @@ export function Transcript({
               files,
               fade: !drawnLinks.has(entry.key),
               scroller,
-              onOpen: (link, from) =>
-                setPreviewing({
-                  attachment: files.find((candidate) => candidate.id === link.attachmentId) ?? null,
-                  place: { at: link.at ?? 0, len: link.len ?? 0 },
-                  returnTo: from
-                })
+              onOpen: (link, from) => {
+                const file = files.find((candidate) => candidate.id === link.attachmentId)
+                if (file) onOpenFile(file, { at: link.at ?? 0, len: link.len ?? 0 }, from)
+              }
             }}
           >
             {entry.search && (entry.search.failed || entry.stats?.contextFull !== true) && (
@@ -314,10 +309,7 @@ export function Transcript({
 
   return (
     <>
-      <AttachmentPreview
-        {...previewing}
-        onClose={() => setPreviewing((shown) => ({ ...shown, attachment: null }))}
-      />
+      <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
       {start > 0 && <div ref={sentinel} aria-hidden />}
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
         {start === 0 && header}

@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
@@ -23,6 +30,7 @@ let mainWindow: Page
 let userDataDir: string
 let workDir: string
 
+type Box = { x: number; y: number; width: number; height: number }
 type PageWithApi = { api: { core: { getState(): Promise<{ status: string }> } } }
 
 test.beforeAll(async () => {
@@ -99,12 +107,119 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
     .toBe(true)
 
   await mainWindow.keyboard.press('Enter')
-  const dialog = mainWindow.getByRole('dialog', { name: 'tower.txt' })
-  await expect(dialog.locator('mark')).toContainText(copied)
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
+  await expect(panel.locator('mark')).toContainText(copied)
+  // The view scrolls to the passage by its offsetTop, which has to count from what scrolls.
+  expect(
+    await panel
+      .locator('mark')
+      .evaluate((mark) => (mark as HTMLElement).offsetParent === mark.closest('[role="tabpanel"]'))
+  ).toBe(true)
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
+  await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
+
+  // Expanded it covers the row and its button stays where it is; shrunk, all is as before.
+  const box = (target: Locator): Promise<Box> => target.boundingBox() as Promise<Box>
+  const settled = async (): Promise<void> => {
+    // The sidebar may slide too.
+    await mainWindow.evaluate(async () => {
+      const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
+      await Promise.allSettled(moving.map((animation) => animation.finished))
+    })
+  }
+  const toggle = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
+  const sheet = panel.locator('> div')
+  await mainWindow.keyboard.press('Enter')
+  await expect(panel).toBeVisible()
+  await settled()
+  const [column, half, expand] = [
+    await box(panel),
+    await box(sheet),
+    await box(mainWindow.getByRole('button', { name: 'Expand side panel' }))
+  ]
+  expect(half).toEqual(column)
+  expect(expand.x + expand.width).toBeLessThanOrEqual((await box(toggle)).x)
+  await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
+  await settled()
+  const shrink = mainWindow.getByRole('button', { name: 'Shrink side panel' })
+  expect(await box(shrink)).toEqual(expand)
+  const full = await box(sheet)
+  expect(full.x).toBe((await box(mainWindow.locator('main'))).x)
+  expect(full.x + full.width).toBe(half.x + half.width)
+  await shrink.click()
+  await settled()
+  expect(await box(sheet)).toEqual(half)
+  expect(await box(panel)).toEqual(column)
+
+  /** Clicks a title bar button; where the panel's and its content's sides are, and the chat's right side and width, per frame. */
+  const watch = (
+    name: string
+  ): Promise<{ edge: number; end: number; contentEnd: number; right: number; width: number }[]> =>
+    mainWindow.evaluate(async (label) => {
+      const [main, sheet] = [document.querySelector('main'), document.querySelector('#side-panel > div')]
+      const seen: { edge: number; end: number; contentEnd: number; right: number; width: number }[] = []
+      document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
+      for (const start = performance.now(); performance.now() - start < 400;) {
+        // First: right after the click React hasn't drawn the change yet.
+        await new Promise(requestAnimationFrame)
+        const chat = main!.getBoundingClientRect()
+        if (sheet!.isConnected) {
+          seen.push({
+            edge: sheet!.getBoundingClientRect().left,
+            end: sheet!.getBoundingClientRect().right,
+            contentEnd: sheet!.querySelector('[role="tabpanel"]')!.getBoundingClientRect().right,
+            right: chat.right,
+            width: chat.width
+          })
+        }
+      }
+      return seen
+    }, name)
+  /** It was seen on its way, not only at both ends. */
+  const glides = (places: number[]): boolean => {
+    const [low, high] = [Math.min(...places), Math.max(...places)]
+    return places.some((place) => place > low + 1 && place < high - 1)
+  }
+
+  // The sidebar goes and comes: the chat resizes on the way, side by side with the panel.
+  for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
+    expect(glides(seen.map(({ edge }) => edge))).toBe(true)
+    expect(glides(seen.map(({ width }) => width))).toBe(true)
+    for (const { edge, right } of seen) expect(edge).toBeCloseTo(right, 0)
+  }
+  await settled()
+  expect(await box(sheet)).toEqual(half)
+
+  // A new tab's list is centred in the panel: its room changes with the panel, not at once.
+  await panel.getByRole('button', { name: 'New tab', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'In this chat' })).toBeVisible()
+  for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
+    expect(glides(seen.map(({ edge }) => edge))).toBe(true)
+    for (const { end, contentEnd } of seen) expect(Math.abs(contentEnd - end)).toBeLessThanOrEqual(1)
+  }
+  await panel.getByRole('tab', { name: 'New tab' }).press('Delete')
+  await settled()
+
+  // Closing, it slides out.
+  const closing = await watch('Side panel')
+  expect(glides(closing.map(({ edge }) => edge))).toBe(true)
+  expect(glides(closing.map(({ width }) => width))).toBe(true)
+  await expect(linked).toBeFocused()
+
+  // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 700))
+  await mainWindow.keyboard.press('Enter')
+  await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
+  await expect.poll(async () => (await box(mainWindow.locator('main'))).x).toBe(0)
+  await settled()
+  const forward = await mainWindow.getByRole('button', { name: 'Forward', exact: true }).first().boundingBox()
+  const tab = await panel.getByRole('tab', { name: 'tower.txt' }).boundingBox()
+  expect(tab!.x).toBeGreaterThan(forward!.x + forward!.width)
+  await mainWindow.getByRole('button', { name: 'Side panel', exact: true }).click()
+  await expect(panel).toHaveCount(0)
 
   // The title the model gave it.
   const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''

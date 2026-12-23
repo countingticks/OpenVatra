@@ -7,13 +7,18 @@ import { TitleBar } from './TitleBar'
 import { useAppShortcuts } from './useAppShortcuts'
 import { useApplyMotion } from './useApplyMotion'
 import { useFloatingSidebar } from './useFloatingSidebar'
+import { useLightSlide } from './useLightSlide'
+import { usePanelChat } from './usePanelChat'
 import { useSidebarShortcut } from './useSidebarShortcut'
+import { useSidePanelShortcut } from './useSidePanelShortcut'
 import { useTabShortcuts } from './useTabShortcuts'
+import { selectChatPanel, SidePanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
 import { selectActiveTab, selectSidebarOpen } from '@app/store/uiSlice'
 import { sidebarId } from './tabs'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
+import { useReducedMotion } from '@app/ui/useReducedMotion'
 
 export function Shell(): React.JSX.Element {
   useTabShortcuts()
@@ -24,6 +29,13 @@ export function Shell(): React.JSX.Element {
   const activeTab = useAppSelector(selectActiveTab)
   const sidebarToggle = useRef<HTMLButtonElement>(null)
   const sidebar = useFloatingSidebar(sidebarToggle)
+  const panelChat = usePanelChat()
+  useSidePanelShortcut(panelChat)
+  const panelToggle = useRef<HTMLButtonElement>(null)
+  const expanded = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).expanded)
+  const panelOpen = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).open)
+  const row = useRef<HTMLDivElement>(null)
+  useLightSlide(row, `${sidebarOpen} ${panelOpen}`, useReducedMotion())
 
   // Ctrl+B can hide the sidebar while focus is on one of its tabs; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
@@ -47,15 +59,25 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        <div className="relative flex h-full overflow-hidden">
-          <TitleBar toggleRef={sidebarToggle} sidebar={sidebar} />
-          <Sidebar state={sidebar.state} />
-          <main className="relative min-w-0 flex-1">
-            {/* Keyed by tab: switching tabs starts a fresh boundary, so a broken page doesn't follow you around. */}
-            <ErrorBoundary key={activeTab}>
-              <Routes />
-            </ErrorBoundary>
-          </main>
+        {/* Clipped, not hidden: a tab scrolled into view while its panel slides in must not scroll the whole app. */}
+        <div className="relative flex h-full overflow-clip">
+          <TitleBar
+            toggleRef={sidebarToggle}
+            sidebar={sidebar}
+            panelChat={panelChat}
+            panelToggleRef={panelToggle}
+          />
+          <Sidebar state={sidebar.state} overPanel={expanded} />
+          {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
+          <div ref={row} className="relative flex min-w-0 flex-1">
+            <main inert={expanded} className="relative min-w-0 flex-1">
+              {/* Keyed by tab: switching tabs starts a fresh boundary, so a broken page doesn't follow you around. */}
+              <ErrorBoundary key={activeTab}>
+                <Routes />
+              </ErrorBoundary>
+            </main>
+            {panelChat !== null && <SidePanel chat={panelChat} toggle={panelToggle} />}
+          </div>
           <DialogHost />
         </div>
       </FloatingPanelProvider>

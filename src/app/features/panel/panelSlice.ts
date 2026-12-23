@@ -1,0 +1,228 @@
+// The side panel of each chat: its tabs, the one shown, and whether it is open. Not kept over a restart (decision 175).
+import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit'
+import { coreEvent } from '@app/core/events'
+import type { Attachment } from '@app/core/generated'
+import { rootReducer, type AppStartListening, type RootState } from '@app/store/store'
+import { sidebarToggled, type UiState } from '@app/store/uiSlice'
+
+export interface PanelFile {
+  id: string
+  name: string
+  pdf: boolean
+  /** Opened from the disk, not attached to the chat. */
+  opened: boolean
+}
+
+/** A passage of a file's text, in UTF-16 units. */
+export interface PanelPlace {
+  at: number
+  len: number
+}
+
+export interface PanelStep {
+  place: PanelPlace | null
+}
+
+export interface PanelTab {
+  /** Its own in every chat, and never used again: the same file opened anew has another. */
+  id: number
+  /** Which tab of its chat. */
+  key: string
+  /** Null: the start page. */
+  file: PanelFile | null
+  /** The places it was opened at, for Back and Forward; none on the start page. */
+  steps: PanelStep[]
+  /** The step shown. */
+  step: number
+  /** Grows each time a place is asked for, so the view scrolls to it again. */
+  asked: number
+}
+
+export interface ChatPanel {
+  tabs: PanelTab[]
+  /** The shown tab's key; null without tabs. */
+  active: string | null
+  open: boolean
+  /** It covers the chat. */
+  expanded: boolean
+}
+
+interface PanelState {
+  /** By chat id, or newChatKey. */
+  chats: Record<string, ChatPanel>
+  /** The width the user gave it, in px; null: half of the room. */
+  width: number | null
+  /** The next tab's id. */
+  nextId: number
+}
+
+/** Stands for the chat that has no id yet. */
+export const newChatKey = 'new'
+/** The start page's key; a file's tab has the file's id. */
+const startKey = 'start'
+
+const initialState: PanelState = { chats: {}, width: null, nextId: 1 }
+const noChats: PanelState['chats'] = {}
+const noPanel: ChatPanel = { tabs: [], active: null, open: false, expanded: false }
+
+/** An attached file as the panel keeps it. */
+export const panelFile = ({ id, name, mime }: Attachment): PanelFile => ({
+  id,
+  name,
+  pdf: mime === 'application/pdf',
+  opened: false
+})
+
+const samePlace = (a: PanelPlace | null, b: PanelPlace | null): boolean =>
+  a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len)
+
+function panelOf(state: PanelState, chat: string): ChatPanel {
+  state.chats[chat] ??= { tabs: [], active: null, open: false, expanded: false }
+  return state.chats[chat]
+}
+
+function activeTab(panel: ChatPanel | undefined): PanelTab | undefined {
+  return panel?.tabs.find((tab) => tab.key === panel.active)
+}
+
+function showStart(state: PanelState, panel: ChatPanel): void {
+  if (!panel.tabs.some((tab) => tab.key === startKey)) {
+    panel.tabs.push({ id: state.nextId++, key: startKey, file: null, steps: [], step: 0, asked: 0 })
+  }
+  panel.active = startKey
+  panel.open = true
+}
+
+function close(panel: ChatPanel | undefined): void {
+  if (panel === undefined) return
+  panel.open = false
+  panel.expanded = false
+}
+
+export const panelSlice = createSlice({
+  name: 'panel',
+  initialState,
+  reducers: {
+    /** One tab per file: a file that is open already goes to the new place. */
+    fileShown(state, action: PayloadAction<{ chat: string; file: PanelFile; place: PanelPlace | null }>) {
+      const { chat, file, place } = action.payload
+      const panel = panelOf(state, chat)
+      const tab = panel.tabs.find((candidate) => candidate.key === file.id)
+      if (tab === undefined) {
+        const added: PanelTab = {
+          id: state.nextId++,
+          key: file.id,
+          file,
+          steps: [{ place }],
+          step: 0,
+          asked: 1
+        }
+        const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
+        if (panel.tabs[at]?.file === null) panel.tabs[at] = added
+        else panel.tabs.push(added)
+      } else {
+        if (place !== null && !samePlace(place, tab.steps[tab.step].place)) {
+          tab.steps = [...tab.steps.slice(0, tab.step + 1), { place }]
+          tab.step += 1
+        }
+        tab.asked += 1
+      }
+      panel.active = file.id
+      panel.open = true
+    },
+    tabAdded(state, action: PayloadAction<{ chat: string }>) {
+      showStart(state, panelOf(state, action.payload.chat))
+    },
+    tabSelected(state, action: PayloadAction<{ chat: string; key: string }>) {
+      const panel = state.chats[action.payload.chat]
+      if (panel?.tabs.some((tab) => tab.key === action.payload.key)) panel.active = action.payload.key
+    },
+    tabClosed(state, action: PayloadAction<{ chat: string; key: string }>) {
+      const panel = state.chats[action.payload.chat]
+      const at = panel?.tabs.findIndex((tab) => tab.key === action.payload.key) ?? -1
+      if (panel === undefined || at < 0) return
+      panel.tabs.splice(at, 1)
+      if (panel.active === action.payload.key) {
+        panel.active = panel.tabs[Math.min(at, panel.tabs.length - 1)]?.key ?? null
+      }
+      if (panel.tabs.length === 0) close(panel)
+    },
+    stepped(state, action: PayloadAction<{ chat: string; by: 1 | -1 }>) {
+      const tab = activeTab(state.chats[action.payload.chat])
+      if (tab?.steps[tab.step + action.payload.by] === undefined) return
+      tab.step += action.payload.by
+      tab.asked += 1
+    },
+    panelToggled(state, action: PayloadAction<{ chat: string }>) {
+      const panel = panelOf(state, action.payload.chat)
+      if (panel.open) close(panel)
+      else if (panel.tabs.length === 0) showStart(state, panel)
+      else panel.open = true
+    },
+    /** The tabs stay for the next time. */
+    panelClosed(state, action: PayloadAction<{ chat: string }>) {
+      close(state.chats[action.payload.chat])
+    },
+    panelExpanded(state, action: PayloadAction<{ chat: string; expanded: boolean }>) {
+      const panel = state.chats[action.payload.chat]
+      if (panel?.open) panel.expanded = action.payload.expanded
+    },
+    panelResized(state, action: PayloadAction<number>) {
+      state.width = action.payload
+    },
+    /** A new chat got its id. */
+    panelMoved(state, action: PayloadAction<{ to: string }>) {
+      const panel = state.chats[newChatKey]
+      if (panel === undefined) return
+      state.chats[action.payload.to] = panel
+      delete state.chats[newChatKey]
+    }
+  },
+  extraReducers: (builder) => {
+    builder.addCase(coreEvent, (state, action) => {
+      if (action.payload.type === 'chat.deleted') delete state.chats[action.payload.data.chatId]
+    })
+  }
+})
+
+declare module '@app/store/store' {
+  interface LazySlices extends WithSlice<typeof panelSlice> {}
+}
+
+export const {
+  fileShown,
+  tabAdded,
+  tabSelected,
+  tabClosed,
+  stepped,
+  panelToggled,
+  panelClosed,
+  panelExpanded,
+  panelResized,
+  panelMoved
+} = panelSlice.actions
+
+export const selectChatPanel = (state: RootState, chat: string): ChatPanel =>
+  state.panel?.chats[chat] ?? noPanel
+
+export const selectChatPanels = (state: RootState): PanelState['chats'] => state.panel?.chats ?? noChats
+
+export const selectPanelWidth = (state: RootState): number | null => state.panel?.width ?? null
+
+/** The chat on screen, as the panel's key for it; null outside the Chat tab. */
+export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null =>
+  route.tab === 'chat' ? route.chatId || newChatKey : null
+
+export function registerPanel(startListening: AppStartListening): void {
+  panelSlice.injectInto(rootReducer)
+
+  startListening({
+    actionCreator: sidebarToggled,
+    // Not async: the sidebar and the panel change in one frame.
+    effect: (_action, api) => {
+      if (!api.getOriginalState().ui.sidebarYields) return
+      const chat = selectShownChat(api.getState())
+      if (chat !== null) api.dispatch(panelClosed({ chat }))
+    }
+  })
+}

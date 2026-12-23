@@ -25,7 +25,7 @@ test.afterAll(async () => {
 })
 
 /**
- * Presses Ctrl+B and returns the sidebar's width 60 ms later, a quarter into the 240 ms slide: mid-way if it
+ * Presses Ctrl+B and returns the sidebar's width 60 ms later, into the 200 ms slide: mid-way if it
  * animates, already final if not. (One frame is too early: a transition's first frame only records its start.)
  */
 const widthSoonAfterToggle = (): Promise<number> =>

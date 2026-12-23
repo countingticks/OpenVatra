@@ -97,6 +97,7 @@ interface Shown extends ReturnType<typeof renderWithStore> {
   onEdit: Mock<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>
   onRewind: Mock<(runId: string) => Promise<void>>
   onBranch: Mock<(seq: number) => void>
+  onOpenFile: Mock<React.ComponentProps<typeof Transcript>['onOpenFile']>
   /** Dispatches a core event and lets the next animation frame render it. */
   push(event: Event): void
 }
@@ -124,6 +125,7 @@ function show(
       .fn<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>()
       .mockResolvedValue(undefined)
   const onBranch = vi.fn<(seq: number) => void>()
+  const onOpenFile = vi.fn<React.ComponentProps<typeof Transcript>['onOpenFile']>()
   const onRewind = options.onRewind ?? vi.fn<(runId: string) => Promise<void>>().mockResolvedValue(undefined)
   const rendered = renderWithStore(
     <Transcript
@@ -136,6 +138,7 @@ function show(
       onEdit={onEdit}
       onRewind={onRewind}
       onBranch={onBranch}
+      onOpenFile={onOpenFile}
       header={options.header}
       scroller={options.scroller}
       reveal={options.reveal}
@@ -150,7 +153,17 @@ function show(
     })
     act(() => vi.advanceTimersToNextFrame())
   }
-  return { ...rendered, onContinue, onOpenModelSettings, onRegenerate, onEdit, onRewind, onBranch, push }
+  return {
+    ...rendered,
+    onContinue,
+    onOpenModelSettings,
+    onRegenerate,
+    onEdit,
+    onRewind,
+    onBranch,
+    onOpenFile,
+    push
+  }
 }
 
 describe('Transcript', () => {
@@ -1035,28 +1048,12 @@ describe('Transcript', () => {
       expect(screen.getByRole('list', { name: 'Attached files' })).toBeInTheDocument()
     })
 
-    it('opens a preview with the text, and Esc closes it', async () => {
-      const shown = show(withFiles('Read this'))
-      shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ status: 200, body: '# Notes' }))
-      await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
-      fireEvent.click(screen.getByRole('button', { name: 'Preview notes.md' }))
-      const dialog = await screen.findByRole('dialog', { name: 'notes.md' })
-      expect(within(dialog).getByText('2 KB')).toBeInTheDocument()
-      expect(within(dialog).queryByText(/tokens/)).toBeNull()
-      expect(await within(dialog).findByText('# Notes')).toBeInTheDocument()
-      fireEvent.keyDown(dialog, { key: 'Escape' })
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    })
-
-    it("says so when the file can't be loaded", async () => {
-      const shown = show(withFiles('Read this'))
-      shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({
-        status: 404,
-        body: { error: 'not_found', message: 'gone' }
-      }))
-      await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
-      fireEvent.click(screen.getByRole('button', { name: 'Preview notes.md' }))
-      expect(await screen.findByText("Couldn't load this file.")).toBeInTheDocument()
+    it("a text file's chip hands the file over, and opens no dialog", () => {
+      const { onOpenFile } = show(withFiles('Read this'))
+      const chip = screen.getByRole('button', { name: 'Preview notes.md' })
+      fireEvent.click(chip)
+      expect(onOpenFile.mock.calls).toEqual([[notes, null, chip]])
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
 
     describe('editing it', () => {
@@ -1136,6 +1133,7 @@ describe('Transcript', () => {
         }))
         await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
         fireEvent.click(screen.getByRole('button', { name: 'Preview photo.png' }))
+        expect(shown.onOpenFile).not.toHaveBeenCalled()
         const dialog = await screen.findByRole('dialog', { name: 'photo.png' })
         expect(within(dialog).getByText('4 KB')).toBeInTheDocument()
         const picture = await within(dialog).findByRole('img', { name: 'photo.png' })

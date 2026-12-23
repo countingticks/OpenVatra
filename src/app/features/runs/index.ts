@@ -2,6 +2,7 @@ export {
   answerEnd,
   answerState,
   applyRunEvent,
+  chatFiles,
   chatIdOf,
   compactable,
   emptyTranscript,

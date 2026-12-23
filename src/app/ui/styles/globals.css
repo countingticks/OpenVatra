@@ -268,7 +268,7 @@
 }
 
 /*
- * Collapsible sidebar (design decision: 240ms, fast start, gentle stop). Only the width animates; the content
+ * Collapsible sidebar (design decision: 200ms, fast start, gentle stop). Only the width animates; the content
  * keeps its own width, so nothing reflows mid-slide. `visibility` waits for the slide to finish before hiding,
  * and flips back at once when opening. The closed width and border are Tailwind utilities on the element (data-[state=closed]:w-0): this layer
  * loses to utilities, so a width set here would be overridden by w-56.
@@ -276,14 +276,14 @@
 @layer components {
   .sidebar-panel {
     transition:
-      width 240ms var(--panel-ease),
+      width 200ms var(--panel-ease),
       visibility 0s linear 0s;
   }
   .sidebar-panel[data-state='closed'] {
     visibility: hidden;
     transition:
-      width 240ms var(--panel-ease),
-      visibility 0s linear 240ms;
+      width 200ms var(--panel-ease),
+      visibility 0s linear 200ms;
   }
 }
 
@@ -317,6 +317,44 @@
 @keyframes sidebar-out {
   to {
     transform: translateX(-104%);
+  }
+}
+
+/*
+ * The side panel. Its column makes room beside the chat and its sheet lies over it, expanded over the whole row; both ease
+ * alike, together with the sidebar, so the chat resizes between them (useLightSlide keeps that light). Transitions, so a
+ * change halfway goes on from there. Dragging the edge and resizing the window don't ease (no data-easing).
+ */
+@layer components {
+  .side-panel {
+    width: var(--panel-width);
+  }
+  .side-panel-sheet {
+    right: 0;
+    left: calc(100% - var(--panel-width));
+  }
+  .side-panel[data-expanded] > .side-panel-sheet {
+    left: 0;
+  }
+  .side-panel[data-leaving] {
+    width: 0;
+  }
+  .side-panel[data-leaving] > .side-panel-sheet {
+    left: 100%;
+  }
+  @starting-style {
+    .side-panel[data-entering] {
+      width: 0;
+    }
+    .side-panel[data-entering] > .side-panel-sheet {
+      left: 100%;
+    }
+  }
+
+  .side-panel[data-easing],
+  .side-panel[data-easing] :is(.side-panel-sheet, .side-panel-strip, .side-panel-fit) {
+    transition: 200ms var(--panel-ease);
+    transition-property: width, left, min-width, padding-left, border-color;
   }
 }
 
