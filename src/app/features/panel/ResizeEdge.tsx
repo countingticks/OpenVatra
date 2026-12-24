@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@app/lib/utils'
 
 const step = 16 // px an arrow key moves it
@@ -8,16 +8,25 @@ export function ResizeEdge({
   value,
   min,
   max,
-  onResize
+  onResize,
+  onDragging
 }: {
   value: number
   min: number
   max: number
   /** Only with widths from `min` to `max`. */
   onResize(width: number): void
+  /** The same function on every render. */
+  onDragging(dragging: boolean): void
 }): React.JSX.Element {
   const start = useRef({ x: 0, width: 0 })
   const [dragging, setDragging] = useState(false)
+  // Also over when the edge goes in the middle of a drag.
+  useLayoutEffect(() => {
+    if (!dragging) return
+    onDragging(true)
+    return () => onDragging(false)
+  }, [dragging, onDragging])
   const resize = (width: number): void => onResize(Math.max(min, Math.min(max, Math.round(width))))
 
   return (

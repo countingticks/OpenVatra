@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -16,6 +16,7 @@ import { ChatScreen } from '@app/features/chat'
 import { newChatKey, panelToggled, selectChatPanel } from '@app/features/panel'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { applyMotion } from '@app/ui/motion'
+import { useOverPanel } from '@app/ui/overPanel'
 import { navigated, selectCanGoBack, selectRoute, sidebarToggled } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -783,6 +784,18 @@ describe('ChatScreen', () => {
 
       expect(art.parentElement?.style.transform).toContain('translate(')
       expect(art.parentElement?.parentElement?.parentElement).toHaveClass('z-[21]')
+    })
+
+    it('says that Ember may lie over the side panel while it is away, and not after the chat goes', async () => {
+      const { unmount } = show()
+      const { result } = renderHook(() => useOverPanel())
+      expect(result.current).toBe(false)
+
+      await drag()
+      expect(result.current).toBe(true)
+
+      act(() => unmount())
+      expect(result.current).toBe(false)
     })
 
     it('does not move Ember in an open chat', async () => {

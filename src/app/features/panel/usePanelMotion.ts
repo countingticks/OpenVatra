@@ -14,6 +14,11 @@ interface PanelMotion<View> {
   moving: boolean
   /** It eases to its new place: it opens, closes, expands, shrinks or makes room for the sidebar. */
   easing: boolean
+  /**
+   * Nothing moves: 250 ms after it was last opened, closed, expanded, shrunk or made room for the sidebar; at once with
+   * reduced motion.
+   */
+  settled: boolean
   /** What it showed when it was closed; null when it wasn't open since the chat came up. */
   last: View | null
 }
@@ -47,6 +52,9 @@ export function usePanelMotion<View>({
     waiting: false,
     moving: false,
     easing: false,
+    /** How often it was set in motion, and up to which of those it has come to rest. */
+    moves: 0,
+    rested: 0,
     last: open ? view : null
   })
   const same = shown.chat === chat
@@ -71,6 +79,8 @@ export function usePanelMotion<View>({
       moving: slides || (same && shown.moving && !reduced),
       // Dragging the edge or resizing the window ends it: those follow the mouse. Another chat's panel is simply there.
       easing: same && (toggled || (shown.easing && !resized)),
+      moves: shown.moves + (same && toggled ? 1 : 0),
+      rested: same ? shown.rested : shown.moves,
       last: open ? view : same && known && !reduced ? shown.last : null
     })
   }
@@ -96,5 +106,12 @@ export function usePanelMotion<View>({
     return () => clearTimeout(timer)
   }, [moving, waiting, open])
 
-  return { waiting, moving, easing: shown.easing, last: shown.last }
+  const { moves, rested } = shown
+  useEffect(() => {
+    if (moves === rested || waiting) return
+    const timer = setTimeout(() => setShown((now) => ({ ...now, rested: moves })), slideMs)
+    return () => clearTimeout(timer)
+  }, [moves, rested, waiting])
+
+  return { waiting, moving, easing: shown.easing, settled: reduced || moves === rested, last: shown.last }
 }

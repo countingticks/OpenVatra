@@ -373,6 +373,25 @@
   }
 }
 
+/*
+ * A web page is in its place in the side panel (PageView). While something lies over it main draws it under the app, so
+ * nothing may be drawn there: what is around the place has its own background. Expanded, the chat lies behind the place;
+ * Ember, dragged away, is the one part of it that shows. Outside any layer, to beat the utilities on these elements.
+ */
+:root[data-page] body,
+:root[data-page] .side-panel-sheet {
+  background: transparent;
+}
+:root[data-page] main {
+  background: var(--background);
+}
+:root[data-page='expanded'] main {
+  visibility: hidden;
+}
+:root[data-page='expanded'] main [data-over-panel] {
+  visibility: visible;
+}
+
 /* The line under the side panel's toolbar while a web page loads. Without motion it is there all along the row. */
 @layer components {
   .page-loading {
