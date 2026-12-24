@@ -4,6 +4,7 @@ import { coreEvent } from '@app/core/events'
 import type { Attachment } from '@app/core/generated'
 import { rootReducer, type AppStartListening, type RootState } from '@app/store/store'
 import { sidebarToggled, type UiState } from '@app/store/uiSlice'
+import type { PageFailure, PageState } from '@shared/browser'
 
 export interface PanelFile {
   id: string
@@ -25,13 +26,27 @@ export interface PanelStep {
   place: PanelPlace | null
 }
 
+/** A web page's tab. All but `opened` is what main last said. */
+export interface PanelPage {
+  /** The address last asked for here; '' in a new tab. */
+  opened: string
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  failure: PageFailure | null
+}
+
 export interface PanelTab {
   /** Its own in every chat, and never used again: the same file opened anew has another. */
   id: number
   /** Which tab of its chat. */
   key: string
-  /** Null: the start page. */
+  /** Null for a web page and for the start page. */
   file: PanelFile | null
+  /** Null for a file and for the start page. */
+  page: PanelPage | null
   /** The places it was opened at, for Back and Forward; none on the start page. */
   steps: PanelStep[]
   /** The step shown. */
@@ -93,19 +108,19 @@ function activeTab(panel: ChatPanel | undefined): PanelTab | undefined {
   return panel?.tabs.find((tab) => tab.key === panel.active)
 }
 
+function newTab(id: number, key: string): PanelTab {
+  return { id, key, file: null, page: null, steps: [], step: 0, asked: 0, zoom: 1, reloads: 0 }
+}
+
+/** Adds the tab in the place of an active start page, else at the end. */
+function addTab(panel: ChatPanel, tab: PanelTab): void {
+  const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
+  if (panel.tabs[at]?.key === startKey) panel.tabs[at] = tab
+  else panel.tabs.push(tab)
+}
+
 function showStart(state: PanelState, panel: ChatPanel): void {
-  if (!panel.tabs.some((tab) => tab.key === startKey)) {
-    panel.tabs.push({
-      id: state.nextId++,
-      key: startKey,
-      file: null,
-      steps: [],
-      step: 0,
-      asked: 0,
-      zoom: 1,
-      reloads: 0
-    })
-  }
+  if (!panel.tabs.some((tab) => tab.key === startKey)) panel.tabs.push(newTab(state.nextId++, startKey))
   panel.active = startKey
   panel.open = true
 }
@@ -126,19 +141,7 @@ export const panelSlice = createSlice({
       const panel = panelOf(state, chat)
       const tab = panel.tabs.find((candidate) => candidate.key === file.id)
       if (tab === undefined) {
-        const added: PanelTab = {
-          id: state.nextId++,
-          key: file.id,
-          file,
-          steps: [{ place }],
-          step: 0,
-          asked: 1,
-          zoom: 1,
-          reloads: 0
-        }
-        const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
-        if (panel.tabs[at]?.file === null) panel.tabs[at] = added
-        else panel.tabs.push(added)
+        addTab(panel, { ...newTab(state.nextId++, file.id), file, steps: [{ place }], asked: 1 })
       } else {
         if (place !== null && !samePlace(place, tab.steps[tab.step].place)) {
           tab.steps = [...tab.steps.slice(0, tab.step + 1), { place }]
@@ -148,6 +151,44 @@ export const panelSlice = createSlice({
       }
       panel.active = file.id
       panel.open = true
+    },
+    /** Opens an address in the page tab with this key, or in a new tab; null: an empty tab. */
+    pageOpened(state, action: PayloadAction<{ chat: string; url: string | null; key?: string }>) {
+      const { chat, url, key } = action.payload
+      const opened = url ?? ''
+      if (key !== undefined) {
+        const panel = state.chats[chat]
+        const page = panel?.tabs.find((tab) => tab.key === key)?.page
+        if (!panel || !page) return
+        page.opened = opened
+        page.failure = null
+        panel.active = key
+        panel.open = true
+        return
+      }
+      const panel = panelOf(state, chat)
+      const id = state.nextId++
+      const page: PanelPage = {
+        opened,
+        url: '',
+        title: '',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        failure: null
+      }
+      const added = { ...newTab(id, `page-${id}`), page }
+      addTab(panel, added)
+      panel.active = added.key
+      panel.open = true
+    },
+    /** What main says about a page, whichever chat has it. */
+    pageChanged(state, action: PayloadAction<PageState>) {
+      const { tab: id, ...said } = action.payload
+      for (const { tabs } of Object.values(state.chats)) {
+        const page = tabs.find((tab) => tab.id === id)?.page
+        if (page) Object.assign(page, said)
+      }
     },
     tabAdded(state, action: PayloadAction<{ chat: string }>) {
       showStart(state, panelOf(state, action.payload.chat))
@@ -220,6 +261,8 @@ declare module '@app/store/store' {
 
 export const {
   fileShown,
+  pageOpened,
+  pageChanged,
   tabAdded,
   tabSelected,
   tabClosed,
@@ -244,6 +287,15 @@ export const selectPanelWidth = (state: RootState): number | null => state.panel
 export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null =>
   route.tab === 'chat' ? route.chatId || newChatKey : null
 
+const pageIds = (chats: PanelState['chats']): number[] =>
+  Object.values(chats).flatMap(({ tabs }) => tabs.filter(({ page }) => page).map(({ id }) => id))
+
+/** The web pages of the chat on screen: those that may be heard. */
+function shownPageIds(state: RootState): number[] {
+  const chat = selectShownChat(state)
+  return chat === null ? [] : pageIds({ [chat]: selectChatPanel(state, chat) })
+}
+
 export function registerPanel(startListening: AppStartListening): void {
   panelSlice.injectInto(rootReducer)
 
@@ -254,6 +306,51 @@ export function registerPanel(startListening: AppStartListening): void {
       if (!api.getOriginalState().ui.sidebarYields) return
       const chat = selectShownChat(api.getState())
       if (chat !== null) api.dispatch(panelClosed({ chat }))
+    }
+  })
+
+  // Main's web pages follow the tabs. What main says about a refused call holds no address.
+  startListening({
+    actionCreator: pageOpened,
+    effect: async ({ payload: { chat, url, key } }, api) => {
+      const { browser } = api.extra.platform
+      const panel = selectChatPanel(api.getState(), chat)
+      const tab = panel.tabs.find((candidate) => candidate.key === (key ?? panel.active))
+      if (!browser || !url || !tab?.page) return
+      await browser.open(tab.id, url).catch((error: unknown) => console.error('Could not open a page', error))
+    }
+  })
+
+  startListening({
+    predicate: (_action, current, before) => selectChatPanels(current) !== selectChatPanels(before),
+    effect: async (_action, api) => {
+      const { browser } = api.extra.platform
+      if (!browser) return
+      const left = new Set(pageIds(selectChatPanels(api.getState())))
+      const gone = pageIds(selectChatPanels(api.getOriginalState())).filter((id) => !left.has(id))
+      const closed = gone.map((id) =>
+        browser.close(id).catch((error: unknown) => console.error('Could not close a page', error))
+      )
+      await Promise.all(closed)
+    }
+  })
+
+  let heard: number[] = []
+  startListening({
+    predicate: (_action, current, before) =>
+      selectShownChat(current) !== selectShownChat(before) ||
+      selectChatPanels(current) !== selectChatPanels(before),
+    effect: async (_action, api) => {
+      const { browser } = api.extra.platform
+      if (!browser) return
+      // A new chat gets its id in two actions; between them its pages would fall silent.
+      await Promise.resolve()
+      const ids = shownPageIds(api.getState())
+      if (ids.length === heard.length && ids.every((id, index) => id === heard[index])) return
+      heard = ids
+      await browser
+        .audible(ids)
+        .catch((error: unknown) => console.error('Could not choose the pages to be heard', error))
     }
   })
 }

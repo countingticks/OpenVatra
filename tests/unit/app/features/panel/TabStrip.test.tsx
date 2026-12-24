@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { SidePanel } from '@app/features/panel'
-import { fileShown, tabAdded } from '@app/features/panel/panelSlice'
+import { fileShown, pageOpened, tabAdded } from '@app/features/panel/panelSlice'
 import { renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
@@ -43,6 +43,34 @@ describe('the panel’s tabs', () => {
     expect(close.tabIndex).toBe(-1)
     expect(tab('a.txt')).not.toContainElement(close)
     expect(screen.getByRole('tabpanel', { name: 'b.txt' })).toBeInTheDocument()
+  })
+
+  it.each<[string, { opened: string | null; url?: string; title?: string }, string]>([
+    ['its title', { opened: 'https://a.test/x', url: 'https://a.test/x', title: 'Towers' }, 'Towers'],
+    [
+      'its host when the title is only its address',
+      { opened: 'http://a.test/', url: 'http://a.test/x?q=1', title: 'a.test/x?q=1' },
+      'a.test'
+    ],
+    ['the host asked for while there is no page', { opened: 'https://b.test:8443/x' }, 'b.test:8443'],
+    ['New tab without an address', { opened: null }, 'New tab']
+  ])('a web page is named by %s', (_case, { opened, url = '', title = '' }, name) => {
+    const { store, platform } = show()
+    act(() => {
+      store.dispatch(pageOpened({ chat, url: opened }))
+      platform.browser.emitState({
+        tab: 1,
+        url,
+        title,
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        failure: null
+      })
+    })
+
+    expect(tabNames()).toEqual([name])
+    expect(screen.getByRole('button', { name: `Close ${name}` })).toBeInTheDocument()
   })
 
   it('+ adds a start page, once', () => {

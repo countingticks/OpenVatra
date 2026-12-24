@@ -6,6 +6,8 @@ import type { Event } from '@app/core/generated'
 import {
   fileShown,
   newChatKey,
+  pageChanged,
+  pageOpened,
   panelClosed,
   panelExpanded,
   panelMoved,
@@ -25,6 +27,7 @@ import {
 } from '@app/features/panel/panelSlice'
 import type { AppStore } from '@app/store/store'
 import { navigated, selectSidebarOpen, sidebarToggled, sidebarYieldsSet } from '@app/store/uiSlice'
+import type { PageState } from '@shared/browser'
 import { fakePlatform, type FakePlatform } from '../../../fakePlatform'
 
 const chat = 'c1'
@@ -99,6 +102,90 @@ describe('showing a file', () => {
     expect(places(panel)).toEqual([1, 2])
     expect(active(panel)?.step).toBe(1)
     expect(active(panel)!.asked).toBe(active(before)!.asked + 1)
+  })
+})
+
+describe('web pages', () => {
+  const page = (url: string | null, key?: string): UnknownAction => pageOpened({ chat, url, key })
+  const said = (tab: number, change: Partial<PageState> = {}): UnknownAction =>
+    pageChanged({
+      tab,
+      url: 'https://a.test/',
+      title: 'A',
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      failure: null,
+      ...change
+    })
+  const addresses = (panel: ChatPanel): unknown[] => panel.tabs.map((tab) => tab.page?.opened ?? tab.key)
+
+  it('an address opens in a new tab at the end, shown, in an open panel', () => {
+    const panel = after(show('a'), show('b'), show('a'), panelClosed({ chat }), page('https://a.test/'))
+
+    expect(addresses(panel)).toEqual(['a', 'b', 'https://a.test/'])
+    expect(panel.open).toBe(true)
+    const tab = active(panel)!
+    expect(tab.key).toBe(`page-${tab.id}`)
+    expect(tab).toMatchObject({ file: null, page: { opened: 'https://a.test/', url: '', failure: null } })
+  })
+
+  it('takes the place of an active start page, and only of an active one', () => {
+    expect(addresses(after(tabAdded({ chat }), show('a'), tabAdded({ chat }), page(null)))).toEqual(['a', ''])
+    expect(addresses(after(show('a'), tabAdded({ chat }), show('a'), page(null)))).toEqual(['a', 'start', ''])
+  })
+
+  it('with the key of a page tab opens the address there and forgets the failure', () => {
+    const before = [page('https://a.test/'), said(1, { failure: 'unreachable' }), show('b')]
+    const panel = after(...before, panelClosed({ chat }), page('https://b.test/', 'page-1'))
+
+    expect(addresses(panel)).toEqual(['https://b.test/', 'b'])
+    expect(panel).toMatchObject({ active: 'page-1', open: true })
+    expect(active(panel)?.page).toMatchObject({ url: 'https://a.test/', failure: null })
+  })
+
+  it.each(['page-9', 'b'])('with the key %s, which no page has, does nothing', (key) => {
+    const before = [page('https://a.test/'), show('b'), panelClosed({ chat })]
+
+    expect(after(...before, page('https://b.test/', key))).toEqual(after(...before))
+  })
+
+  it('what main says reaches the tab in whichever chat has it', () => {
+    const actions = [
+      page('https://a.test/'),
+      pageOpened({ chat: 'c2', url: 'https://b.test/' }),
+      said(2, { url: 'https://b.test/', title: 'B', loading: true, canGoBack: true })
+    ]
+    const { chats } = actions.reduce(panelSlice.reducer, panelSlice.getInitialState())
+
+    expect(chats[chat].tabs[0].page).toMatchObject({ url: '', title: '' })
+    expect(chats.c2.tabs[0].page).toEqual({
+      opened: 'https://b.test/',
+      url: 'https://b.test/',
+      title: 'B',
+      loading: true,
+      canGoBack: true,
+      canGoForward: false,
+      failure: null
+    })
+  })
+
+  it('what main says about a tab that is gone, or is no page, changes nothing', () => {
+    const state = [show('a'), page(null)].reduce(panelSlice.reducer, panelSlice.getInitialState())
+
+    expect(panelSlice.reducer(state, said(9))).toBe(state)
+    expect(panelSlice.reducer(state, said(1))).toBe(state)
+  })
+
+  it('a file never takes the place of a page', () => {
+    expect(addresses(after(page(null), show('a')))).toEqual(['', 'a'])
+  })
+
+  it("a new chat's pages keep their tabs when it gets its id", () => {
+    const opened = pageOpened({ chat: newChatKey, url: 'https://a.test/' })
+    const before = panelSlice.reducer(undefined, opened)
+
+    expect(panelSlice.reducer(before, panelMoved({ to: chat })).chats[chat]).toEqual(before.chats[newChatKey])
   })
 })
 
