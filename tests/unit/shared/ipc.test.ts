@@ -2,10 +2,24 @@ import { describe, expect, it } from 'vitest'
 import { ipcChannels } from '../../../src/shared/ipc'
 
 describe('ipcChannels', () => {
-  it('holds exactly the 24 reviewed channels', () => {
+  it('holds exactly the 38 reviewed channels', () => {
     expect(Object.values(ipcChannels).sort()).toEqual([
       'app:api-key',
       'app:quit',
+      'browser:audible',
+      'browser:back',
+      'browser:close',
+      'browser:cover',
+      'browser:forward',
+      'browser:hide',
+      'browser:new-tab',
+      'browser:open',
+      'browser:open-in-browser',
+      'browser:place',
+      'browser:reload',
+      'browser:shortcut',
+      'browser:state',
+      'browser:stop',
       'core:get-state',
       'core:open-core-log',
       'core:open-log',

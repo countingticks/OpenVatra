@@ -3,6 +3,7 @@
 // Nothing here logs an address or a title.
 import type {
   Event,
+  Input,
   NavigationEntry,
   Rectangle,
   Session,
@@ -10,10 +11,11 @@ import type {
   WebContentsView,
   WebPreferences
 } from 'electron'
-import type { PageFailure, PageRect, PageState } from '../../shared/browser'
+import type { AppShortcut, NewTab, PageFailure, PageRect, PageState } from '../../shared/browser'
 import { isPageUrl, looksLocal, shownAddress } from '../../shared/webAddress'
 import { clearLayer } from '../theme'
 import type { AppWindow } from '../window'
+import { pageKey } from './pageKeys'
 import { createPopupTurn } from './popupTurn'
 import type { BrowserSession } from './session'
 
@@ -50,8 +52,10 @@ interface PagesDeps {
   session: BrowserSession
   makeView(): WebContentsView
   onState(state: PageState): void
-  onNewTab(opened: { tab: number; url: string }): void
-  /** e2e runs: a page never takes the focus. */
+  onNewTab(opened: NewTab): void
+  /** One of the app's shortcuts was pressed in a page; the app has the focus by then. */
+  onShortcut(keys: AppShortcut): void
+  /** e2e runs: neither a page nor the app ever takes the focus. */
   quiet: boolean
   now?: () => number
 }
@@ -228,6 +232,21 @@ export function createPages(deps: PagesDeps): Pages {
         fail(page, { kind: 'crashed', url: page.wanted ?? contents.getURL(), keptPage: false })
       })
     )
+    contents.on(
+      'before-input-event',
+      whileOpen((event: Event, input: Input) => {
+        const keys = pageKey(input)
+        if (!keys) return
+        event.preventDefault()
+        if ('page' in keys) {
+          pageCalls[keys.page](page.tab)
+          return
+        }
+        // What the shortcut opens is for typing in.
+        if (!deps.quiet) appWindow.contents.focus()
+        deps.onShortcut(keys.app)
+      })
+    )
     // A page can close itself (`window.close()`), and any call to its contents would throw from then on.
     contents.on(
       'destroyed',
@@ -340,7 +359,7 @@ export function createPages(deps: PagesDeps): Pages {
 
   const disconnect = (): void => void session.disconnect().catch(ignore)
 
-  return {
+  const pageCalls: Pages = {
     async open(tab, url) {
       if (!isPageUrl(url)) return
       let page = pages.get(tab)
@@ -388,6 +407,9 @@ export function createPages(deps: PagesDeps): Pages {
     },
 
     closeAll() {
+      // Said by the window that is gone or starts over: the next one covers nothing, and its tab numbers are others.
+      covered = false
+      heard = new Set()
       if (pages.size === 0) return
       for (const page of [...pages.values()]) drop(page)
       disconnect()
@@ -446,6 +468,7 @@ export function createPages(deps: PagesDeps): Pages {
       if (page) fail(page, { kind: 'file', url, keptPage: true })
     }
   }
+  return pageCalls
 }
 
 /** Chromium's error for a load that was stopped or replaced by another. */

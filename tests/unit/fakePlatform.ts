@@ -1,7 +1,8 @@
 // A desktop-shaped Platform made of mocks: what the UI gets from its host, with a way to play the host's pushes.
 import { vi, type Mock } from 'vitest'
 import type { CoreState } from '../../src/shared/core'
-import type { AppWindowApi, FileLocations, FilesApi, SettingsApi } from '../../src/shared/ipc'
+import type { AppShortcut, NewTab, PageState } from '../../src/shared/browser'
+import type { AppWindowApi, BrowserApi, FileLocations, FilesApi, SettingsApi } from '../../src/shared/ipc'
 import { applyPatch, defaultSettings, type Settings } from '../../src/shared/settings'
 import type { Platform } from '@app/platform/platform'
 
@@ -10,7 +11,8 @@ export const exampleLocations: FileLocations = {
   logsFolder: 'C:\\Users\\ana\\AppData\\Roaming\\OpenVatra\\logs'
 }
 
-export type OptionalMember = 'window' | 'files' | 'quit' | 'apiKey' | 'restart' | 'openLog' | 'openCoreLog'
+export type OptionalMember =
+  'window' | 'files' | 'browser' | 'quit' | 'apiKey' | 'restart' | 'openLog' | 'openCoreLog'
 
 export interface FakePlatformOptions {
   /** What core.state() answers; omitted: it never answers until core.answer() (store-only tests stay offline). */
@@ -62,6 +64,23 @@ export interface FakePlatform {
     openFile: Mock<FilesApi['openFile']>
     openInOwnApp: Mock<FilesApi['openInOwnApp']>
     showInFolder: Mock<FilesApi['showInFolder']>
+  }
+  browser: {
+    open: Mock<BrowserApi['open']>
+    place: Mock<BrowserApi['place']>
+    hide: Mock<BrowserApi['hide']>
+    cover: Mock<BrowserApi['cover']>
+    audible: Mock<BrowserApi['audible']>
+    close: Mock<BrowserApi['close']>
+    back: Mock<BrowserApi['back']>
+    forward: Mock<BrowserApi['forward']>
+    reload: Mock<BrowserApi['reload']>
+    stop: Mock<BrowserApi['stop']>
+    openInBrowser: Mock<BrowserApi['openInBrowser']>
+    /** These play main's pushes. */
+    emitState(state: PageState): void
+    emitNewTab(opened: NewTab): void
+    emitShortcut(keys: AppShortcut): void
   }
   quit: Mock<() => Promise<void>>
   apiKey: Mock<NonNullable<Platform['apiKey']>>
@@ -138,6 +157,30 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     openInOwnApp: vi.fn<FilesApi['openInOwnApp']>().mockResolvedValue(undefined),
     showInFolder: vi.fn<FilesApi['showInFolder']>().mockResolvedValue(undefined)
   }
+
+  const pageStates = subscribers<PageState>()
+  const newTabs = subscribers<NewTab>()
+  const shortcuts = subscribers<AppShortcut>()
+  const pageCalls = {
+    open: vi.fn<BrowserApi['open']>().mockResolvedValue(undefined),
+    place: vi.fn<BrowserApi['place']>().mockResolvedValue(undefined),
+    hide: vi.fn<BrowserApi['hide']>().mockResolvedValue(undefined),
+    cover: vi.fn<BrowserApi['cover']>().mockResolvedValue(undefined),
+    audible: vi.fn<BrowserApi['audible']>().mockResolvedValue(undefined),
+    close: vi.fn<BrowserApi['close']>().mockResolvedValue(undefined),
+    back: vi.fn<BrowserApi['back']>().mockResolvedValue(undefined),
+    forward: vi.fn<BrowserApi['forward']>().mockResolvedValue(undefined),
+    reload: vi.fn<BrowserApi['reload']>().mockResolvedValue(undefined),
+    stop: vi.fn<BrowserApi['stop']>().mockResolvedValue(undefined),
+    openInBrowser: vi.fn<BrowserApi['openInBrowser']>().mockResolvedValue(undefined)
+  }
+  const browser: FakePlatform['browser'] = {
+    ...pageCalls,
+    emitState: pageStates.emit,
+    emitNewTab: newTabs.emit,
+    emitShortcut: shortcuts.emit
+  }
+
   const quit = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   const apiKey = vi.fn<NonNullable<Platform['apiKey']>>().mockResolvedValue('ov-' + 'a'.repeat(64))
 
@@ -175,9 +218,19 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
           }
         }),
     ...(omit.has('files') ? {} : { files }),
+    ...(omit.has('browser')
+      ? {}
+      : {
+          browser: {
+            ...pageCalls,
+            onState: pageStates.add,
+            onNewTab: newTabs.add,
+            onShortcut: shortcuts.add
+          }
+        }),
     ...(omit.has('quit') ? {} : { quit }),
     ...(omit.has('apiKey') ? {} : { apiKey })
   }
 
-  return { platform, prefs, core, window: windowFake, files, quit, apiKey, storage }
+  return { platform, prefs, core, window: windowFake, files, browser, quit, apiKey, storage }
 }

@@ -72,6 +72,7 @@ they land in `src/app/ui/` and are ours to edit.
 ```
 src/main/        Electron main process: windows, tray, settings, starting services, IPC handlers; the main window is a
                  `BaseWindow` with the app as a layer (`WebContentsView`) in it
+  browser/       the side panel's web pages: a view for each, their session and what guards both
 src/preload/     the only bridge between UI and main; exposes a typed window.api
 src/shared/      types shared by main and the UI (IPC contract, settings schema)
 src/renderer/    the desktop host: main.tsx and desktopPlatform.ts (the only code that reads window.api)
@@ -126,7 +127,11 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - IPC is answered only for the main frame of the app's own view, compared by object, while it is at the app's URL.
 - The window may write to the clipboard (`clipboard-sanitized-write`, from the app's own URL only); every other
   permission, reading the clipboard included, is denied.
-- Never load remote web pages inside the app; open external links in the default browser (http/https only).
+- Never load remote web pages inside the app; open external links in the default browser (http/https only). The one
+  exception is the side panel's browser (`src/main/browser`): its own session in memory, sandboxed, no preload, no Node,
+  no permissions, no downloads, http and https only. Every page and frame gets a CSP `sandbox` without dialogs; service
+  workers and Chromium's PDF viewer are refused.
+- That session's only way out is core's relay on `127.0.0.1`, never a direct connection.
 - Services listen on `127.0.0.1` only. `core` also requires its token on every request; never log the token.
 - Core may open a third listener on `127.0.0.1`, the relay of the side panel's browser, only while main asks for it,
   with a password per start. It reaches public addresses only (never this PC or the networks it is on) and logs nothing.

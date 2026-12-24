@@ -1,5 +1,6 @@
 // Runs in a sandbox before the UI loads. Its only job: hand the UI the API defined in src/shared/ipc.ts.
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import { isAppShortcut, isNewTab, isPageState } from '../shared/browser'
 import { isCoreState } from '../shared/core'
 import { type Api, ipcChannels } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
@@ -10,6 +11,21 @@ function pathOf(file: File): string {
     return webUtils.getPathForFile(file)
   } catch {
     return ''
+  }
+}
+
+/** Subscribes to a push from main: no IPC event reaches the UI, and a malformed value is dropped. */
+function onPush<T>(
+  channel: string,
+  isValid: (value: unknown) => value is T,
+  callback: (value: T) => void
+): () => void {
+  const listener = (_event: IpcRendererEvent, value: unknown): void => {
+    if (isValid(value)) callback(value)
+  }
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
   }
 }
 
@@ -88,6 +104,22 @@ const api: Api = {
     restart: () => ipcRenderer.invoke(ipcChannels.coreRestart),
     openLog: () => ipcRenderer.invoke(ipcChannels.coreOpenLog),
     openCoreLog: () => ipcRenderer.invoke(ipcChannels.coreOpenCoreLog)
+  }),
+  browser: Object.freeze({
+    open: (tab, url) => ipcRenderer.invoke(ipcChannels.browserOpen, tab, url),
+    place: (tab, rect) => ipcRenderer.invoke(ipcChannels.browserPlace, tab, rect),
+    hide: () => ipcRenderer.invoke(ipcChannels.browserHide),
+    cover: (on) => ipcRenderer.invoke(ipcChannels.browserCover, on),
+    audible: (tabs) => ipcRenderer.invoke(ipcChannels.browserAudible, tabs),
+    close: (tab) => ipcRenderer.invoke(ipcChannels.browserClose, tab),
+    back: (tab) => ipcRenderer.invoke(ipcChannels.browserBack, tab),
+    forward: (tab) => ipcRenderer.invoke(ipcChannels.browserForward, tab),
+    reload: (tab) => ipcRenderer.invoke(ipcChannels.browserReload, tab),
+    stop: (tab) => ipcRenderer.invoke(ipcChannels.browserStop, tab),
+    openInBrowser: (tab) => ipcRenderer.invoke(ipcChannels.browserOpenInBrowser, tab),
+    onState: (callback) => onPush(ipcChannels.browserState, isPageState, callback),
+    onNewTab: (callback) => onPush(ipcChannels.browserNewTab, isNewTab, callback),
+    onShortcut: (callback) => onPush(ipcChannels.browserShortcut, isAppShortcut, callback)
   })
 }
 

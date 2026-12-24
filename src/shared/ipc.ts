@@ -1,6 +1,7 @@
 // The complete API the renderer may use, exposed by the preload as `window.api`.
 // This file is the trust boundary: the UI can do exactly what is listed here and nothing else.
 // Keep it small; every addition must be reviewed (see AGENTS.md, "Ask first").
+import type { AppShortcut, NewTab, PageRect, PageState } from './browser'
 import type { CoreState } from './core'
 import type { Settings, SettingsPatch } from './settings'
 
@@ -33,7 +34,24 @@ export const ipcChannels = {
   coreStateChanged: 'core:state-changed',
   coreRestart: 'core:restart',
   coreOpenLog: 'core:open-log',
-  coreOpenCoreLog: 'core:open-core-log'
+  coreOpenCoreLog: 'core:open-core-log',
+  browserOpen: 'browser:open',
+  browserPlace: 'browser:place',
+  browserHide: 'browser:hide',
+  browserCover: 'browser:cover',
+  browserAudible: 'browser:audible',
+  browserClose: 'browser:close',
+  browserBack: 'browser:back',
+  browserForward: 'browser:forward',
+  browserReload: 'browser:reload',
+  browserStop: 'browser:stop',
+  browserOpenInBrowser: 'browser:open-in-browser',
+  /** Main → UI: sent with a tab's PageState whenever it is another. */
+  browserState: 'browser:state',
+  /** Main → UI: a page asked for a window. */
+  browserNewTab: 'browser:new-tab',
+  /** Main → UI: one of the app's shortcuts was pressed in a page. */
+  browserShortcut: 'browser:shortcut'
 } as const
 
 /** The Edit menu's commands, run by Chromium on whatever is focused in the page. */
@@ -143,6 +161,30 @@ export interface CoreApi {
   openCoreLog(): Promise<void>
 }
 
+/** The web pages of the side panel. `tab` is the window's own number for a tab; every call rejects a malformed argument. */
+export interface BrowserApi {
+  /** Loads an http or https address in the tab's page; how it goes arrives through onState. */
+  open(tab: number, url: string): Promise<void>
+  /** Shows this tab's page, and only this one, at this place of the window. */
+  place(tab: number, rect: PageRect): Promise<void>
+  hide(): Promise<void>
+  /** Something of the app lies over the page. */
+  cover(on: boolean): Promise<void>
+  /** The tabs whose pages may be heard; all others are silent. */
+  audible(tabs: readonly number[]): Promise<void>
+  close(tab: number): Promise<void>
+  back(tab: number): Promise<void>
+  forward(tab: number): Promise<void>
+  reload(tab: number): Promise<void>
+  stop(tab: number): Promise<void>
+  /** Opens the page's address in the default browser; rejects for a tab without a page. */
+  openInBrowser(tab: number): Promise<void>
+  /** Each of these calls back with every push from main and returns unsubscribe. */
+  onState(callback: (state: PageState) => void): () => void
+  onNewTab(callback: (opened: NewTab) => void): () => void
+  onShortcut(callback: (keys: AppShortcut) => void): () => void
+}
+
 export interface Api {
   /** Static facts about the running app; safe to read, nothing to change. */
   readonly runtime: RuntimeInfo
@@ -151,4 +193,5 @@ export interface Api {
   readonly appWindow: AppWindowApi
   readonly app: AppApi
   readonly core: CoreApi
+  readonly browser: BrowserApi
 }

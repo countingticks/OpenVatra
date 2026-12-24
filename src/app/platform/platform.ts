@@ -1,5 +1,5 @@
 import type { CoreState } from '@shared/core'
-import type { ApiKeyAction, AppWindowApi, FilesApi, SettingsApi } from '@shared/ipc'
+import type { ApiKeyAction, AppWindowApi, BrowserApi, FilesApi, SettingsApi } from '@shared/ipc'
 
 /** A small string store; `set(key, null)` removes the key. */
 export interface PlatformStorage {
@@ -26,6 +26,8 @@ export interface Platform {
   window?: AppWindowApi
   /** Desktop only: pickers and opening folders. */
   files?: FilesApi
+  /** Desktop only: web pages in the window. */
+  browser?: BrowserApi
   /** Desktop only. */
   quit?(): Promise<void>
   /** Desktop only. */
