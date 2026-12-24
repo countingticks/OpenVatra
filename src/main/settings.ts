@@ -47,7 +47,9 @@ const migrations: Readonly<Record<number, Migration>> = {
     const rest = { ...old }
     delete rest['cudaOfferDismissed']
     return rest
-  }
+  },
+  // 9 → 10: `browser` is new; the schema fills in its default.
+  9: (old) => old
 }
 
 /** What happened while loading, so the caller can log it. */

@@ -1,7 +1,7 @@
 // The complete API the renderer may use, exposed by the preload as `window.api`.
 // This file is the trust boundary: the UI can do exactly what is listed here and nothing else.
 // Keep it small; every addition must be reviewed (see AGENTS.md, "Ask first").
-import type { AppShortcut, NewTab, PageRect, PageState } from './browser'
+import type { AppShortcut, NewTab, PageRect, PageState, Viewport } from './browser'
 import type { CoreState } from './core'
 import type { Settings, SettingsPatch } from './settings'
 
@@ -46,6 +46,11 @@ export const ipcChannels = {
   browserReload: 'browser:reload',
   browserStop: 'browser:stop',
   browserOpenInBrowser: 'browser:open-in-browser',
+  browserSaveScreenshot: 'browser:save-screenshot',
+  browserSetMuted: 'browser:set-muted',
+  browserSetZoom: 'browser:set-zoom',
+  browserSetViewport: 'browser:set-viewport',
+  browserClearData: 'browser:clear-data',
   /** Main → UI: sent with a tab's PageState whenever it is another. */
   browserState: 'browser:state',
   /** Main → UI: a page asked for a window. */
@@ -179,6 +184,14 @@ export interface BrowserApi {
   stop(tab: number): Promise<void>
   /** Opens the page's address in the default browser; rejects for a tab without a page. */
   openInBrowser(tab: number): Promise<void>
+  /** Saves what is visible of the page on screen where the user picks in Windows' Save dialog. true: saved; false: cancelled. */
+  saveScreenshot(tab: number): Promise<boolean>
+  setMuted(tab: number, muted: boolean): Promise<void>
+  /** 1 is the page's own size. */
+  setZoom(tab: number, factor: number): Promise<void>
+  setViewport(tab: number, viewport: Viewport): Promise<void>
+  /** Deletes what the pages of every tab stored; open pages load again. */
+  clearData(): Promise<void>
   /** Each of these calls back with every push from main and returns unsubscribe. */
   onState(callback: (state: PageState) => void): () => void
   onNewTab(callback: (opened: NewTab) => void): () => void

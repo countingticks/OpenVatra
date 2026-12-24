@@ -15,6 +15,7 @@ export type FilePatch = Partial<
     | 'closeAction'
     | 'sidebarOpen'
     | 'motion'
+    | 'browser'
     | 'showAdvancedModels'
   >
 >

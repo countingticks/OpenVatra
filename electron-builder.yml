@@ -29,6 +29,9 @@ extraResources:
     filter:
       - LICENSE-llama.cpp.txt
       - llama.json
+# The cookies web pages keep on disk are encrypted for the Windows user.
+electronFuses:
+  enableCookieEncryption: true
 win:
   executableName: OpenVatra
 nsis:

@@ -2,6 +2,8 @@
 import { EventEmitter } from 'node:events'
 import type {
   CallbackResponse,
+  Cookie,
+  CookiesSetDetails,
   HeadersReceivedResponse,
   OnBeforeRequestListenerDetails,
   OnBeforeSendHeadersListenerDetails,
@@ -30,8 +32,31 @@ function requestEvent<Details, Answer>(): {
   }
 }
 
+/** The calls about stored data. */
+type DataCall =
+  | 'clearData'
+  | 'clearAuthCache'
+  | 'clearHostResolverCache'
+  | 'clearCodeCaches'
+  | 'closeAllConnections'
+  | 'flushStorageData'
+  | 'cookies.get'
+  | 'cookies.flushStore'
+
 export interface FakeSession {
   session: Session
+  /** Set by a test; `clearData` takes them all. */
+  cookies: Cookie[]
+  /** The name of a cookie that can't be set. */
+  refusedCookie: string | null
+  /** Every call about stored data, in order. */
+  calls: DataCall[]
+  /** The calls that fail, with an address in the error. */
+  failing: Set<DataCall>
+  /** What `clearData` waits for. */
+  held: Promise<void> | null
+  /** Runs at each of these calls. */
+  onCall: ((call: DataCall) => void) | null
   /** Every setProxy(), in order. */
   proxies: ProxyConfig[]
   /** Set by a test to make setProxy() fail. */
@@ -52,6 +77,24 @@ export interface FakeSession {
   download(url: string, contentsId: number | null): boolean
 }
 
+/** The cookie Chromium keeps for these details: without a domain it belongs to the address's host alone. */
+function cookieFrom(details: CookiesSetDetails): Cookie {
+  const { hostname, protocol } = new URL(details.url)
+  if (details.secure && protocol !== 'https:') throw new Error('Failed to set cookie')
+  return {
+    name: details.name ?? '',
+    value: details.value ?? '',
+    domain: details.domain ?? hostname,
+    hostOnly: details.domain === undefined,
+    path: details.path,
+    secure: details.secure,
+    httpOnly: details.httpOnly,
+    sameSite: details.sameSite ?? 'unspecified',
+    session: details.expirationDate === undefined,
+    ...(details.expirationDate === undefined ? {} : { expirationDate: details.expirationDate })
+  }
+}
+
 export function createFakeSession(): FakeSession {
   const handlers = new Map<string, Handler>()
   const handler = (name: string): Handler => {
@@ -68,7 +111,33 @@ export function createFakeSession(): FakeSession {
   const beforeSendHeaders = requestEvent<OnBeforeSendHeadersListenerDetails, CallbackResponse>()
   const headersReceived = requestEvent<OnHeadersReceivedListenerDetails, HeadersReceivedResponse>()
 
+  const called = (call: DataCall): void => {
+    fake.calls.push(call)
+    fake.onCall?.(call)
+    if (fake.failing.has(call)) throw new Error(`${call} failed at https://secret.example/`)
+  }
+
   const session = Object.assign(new EventEmitter(), {
+    cookies: {
+      get: async () => {
+        called('cookies.get')
+        return [...fake.cookies]
+      },
+      set: async (details: CookiesSetDetails) => {
+        if (details.name === fake.refusedCookie) throw new Error('Failed to set cookie')
+        fake.cookies.push(cookieFrom(details))
+      },
+      flushStore: async () => called('cookies.flushStore')
+    },
+    clearData: async () => {
+      called('clearData')
+      await fake.held
+      fake.cookies = []
+    },
+    clearAuthCache: async () => called('clearAuthCache'),
+    clearHostResolverCache: async () => called('clearHostResolverCache'),
+    clearCodeCaches: async () => called('clearCodeCaches'),
+    flushStorageData: () => called('flushStorageData'),
     setPermissionRequestHandler: (set: Handler) => handlers.set('request', set),
     setPermissionCheckHandler: (set: Handler) => handlers.set('check', set),
     setDevicePermissionHandler: (set: Handler) => handlers.set('device', set),
@@ -77,7 +146,10 @@ export function createFakeSession(): FakeSession {
       if (fake.proxyError) throw fake.proxyError
       fake.proxies.push(config)
     },
-    closeAllConnections: async () => void fake.closedConnections++,
+    closeAllConnections: async () => {
+      fake.closedConnections++
+      called('closeAllConnections')
+    },
     setUserAgent: (userAgent: string) => void (fake.userAgent = userAgent),
     setSpellCheckerEnabled: (on: boolean) => void (fake.spellChecker = on),
     webRequest: {
@@ -89,6 +161,12 @@ export function createFakeSession(): FakeSession {
 
   const fake: FakeSession = {
     session: session as unknown as Session,
+    cookies: [],
+    refusedCookie: null,
+    calls: [],
+    failing: new Set(),
+    held: null,
+    onCall: null,
     proxies: [],
     proxyError: null,
     closedConnections: 0,

@@ -2,6 +2,7 @@
 // zod checks data at runtime (a file on disk or an IPC message can hold anything), and `z.infer` derives the
 // TypeScript type from the same schema, so the check and the type can never disagree.
 import { z } from 'zod'
+import { cookieKeeping } from './browser'
 
 // Settings is a dialog, not a tab (since schema version 2).
 export const tabIds = ['chat', 'code', 'automations'] as const
@@ -16,8 +17,9 @@ export type TabId = (typeof tabIds)[number]
  * 7: model settings moved to core; the two view preferences moved to the top level.
  * 8: `lastTab` became `lastRoute`, a route path.
  * 9: `cudaOfferDismissed` was removed (the GPU card has no offer to dismiss).
+ * 10: added `browser`.
  */
-export const settingsSchemaVersion = 9
+export const settingsSchemaVersion = 10
 
 /** The smallest the window may be. Shared so the schema, the window and the bounds math agree. */
 export const windowMinSize = { width: 800, height: 560 } as const
@@ -38,6 +40,7 @@ const lastRoute = z
 const closeAction = z.enum(closeActions)
 const sidebarOpen = z.boolean()
 const motion = z.enum(motions)
+const keepCookies = z.enum(cookieKeeping)
 
 /** Which llama.cpp build runs the models: automatic (CUDA on an NVIDIA card once downloaded), or always the one shipped with the app, or always CUDA. */
 export const engines = ['auto', 'bundled', 'cuda'] as const
@@ -59,6 +62,8 @@ const topLevelShape = {
   closeAction: closeAction.default('tray'),
   sidebarOpen: sidebarOpen.default(true),
   motion: motion.default('system'),
+  /** The web pages of the side panel. */
+  browser: z.object({ keepCookies }).default({ keepCookies: 'quit' }),
   window: windowBoundsSchema.optional(),
   /** The "still running in the tray" notice is shown once, the first time the window is closed. */
   closeToTrayNoticeShown: z.boolean().default(false)
@@ -72,7 +77,7 @@ export const settingsSchema = z.object({
 })
 
 /**
- * settings.json (v8): the file holds exactly the window's Settings. zod strips any other key, so a leftover
+ * settings.json: the file holds exactly the window's Settings. zod strips any other key, so a leftover
  * `legacyModels` is dropped on load.
  */
 export const settingsFileSchema = settingsSchema
@@ -102,6 +107,7 @@ export const settingsPatchSchema = z.strictObject({
   closeAction: closeAction.optional(),
   sidebarOpen: sidebarOpen.optional(),
   motion: motion.optional(),
+  browser: z.strictObject({ keepCookies }).optional(),
   showAdvancedModels: z.boolean().optional()
 })
 

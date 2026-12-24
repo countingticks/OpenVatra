@@ -1,14 +1,21 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
-import { nativeTheme, type NavigationEntry, type Rectangle, type WebContentsView } from 'electron'
+import {
+  nativeTheme,
+  type NavigationEntry,
+  type Parameters,
+  type Rectangle,
+  type Session,
+  type WebContentsView
+} from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPages, maxPages, pagePreferences, type Pages } from '../../../src/main/browser/pages'
 import { createBrowserSession } from '../../../src/main/browser/session'
 import type { RelayClient } from '../../../src/main/core/relayClient'
 import { followThemeBackground } from '../../../src/main/theme'
 import type { AppWindow } from '../../../src/main/window'
-import type { AppShortcut, PageState } from '../../../src/shared/browser'
-import { createFakeSession } from '../fakeSession'
+import type { AppShortcut, KeepCookies, PageState } from '../../../src/shared/browser'
+import { createFakeSession, type FakeSession } from '../fakeSession'
 
 // Electron isn't there in a unit test; the theme's background needs this much of it.
 vi.mock('electron', async () => {
@@ -43,6 +50,11 @@ class FakeContents extends EventEmitter {
   stopped = 0
   css: string[] = []
   webRtc = ''
+  /** Every zoom set, and the mode before the first. */
+  zooms: (string | number)[] = []
+  /** Every emulation asked for: the page's size and its scale, or `off`. */
+  emulated: ({ width: number; height: number; scale: number } | 'off')[] = []
+  capturePage = vi.fn(async () => ({ isEmpty: (): boolean => false, toPNG: () => Buffer.from('png') }))
   windowOpen: (details: { url: string }) => { action: string } = () => ({ action: 'allow' })
 
   navigationHistory = {
@@ -73,8 +85,29 @@ class FakeContents extends EventEmitter {
   getTitle = (): string => this.entries[this.index]?.title ?? ''
   isLoading = (): boolean => this.loading
   setAudioMuted = (muted: boolean): void => void (this.muted = muted)
+  setZoomMode = (mode: string): void => void this.zooms.push(mode)
+  setZoomFactor = (factor: number): void => void this.zooms.push(factor)
+  /** Whether a page runs in it. */
+  running = false
+  private emulate(what: FakeContents['emulated'][number]): void {
+    // Electron itself would end here, and the app with it.
+    if (!this.running) throw new Error('No page runs in this view')
+    this.emulated.push(what)
+  }
+  enableDeviceEmulation = ({ viewSize, scale }: Parameters): void => this.emulate({ ...viewSize, scale })
+  disableDeviceEmulation = (): void => this.emulate('off')
   focus = (): void => void this.focused++
-  close = (): void => void (this.closed = true)
+  /** Set by a test: the view never says that it is gone. */
+  hangs = false
+  gone = false
+  close = (): void => {
+    this.closed = true
+    if (this.hangs) return
+    setImmediate(() => {
+      this.gone = true
+      this.emit('destroyed')
+    })
+  }
   insertCSS = async (css: string): Promise<string> => {
     this.css.push(css)
     return 'key'
@@ -95,6 +128,7 @@ class FakeContents extends EventEmitter {
   /** The page asked for replaces the one that was there. */
   arrive(url: string, title = 'A page'): void {
     this.commit(url, title)
+    this.running = true
     this.emit('did-navigate', {}, url)
     this.emit('dom-ready')
     this.settle()
@@ -125,12 +159,15 @@ interface Setup {
   pages: Pages
   /** The views made so far, in order. */
   views: FakeView[]
+  sessions: Record<KeepCookies, FakeSession>
   /** The contents of the view made as the nth, from 0. */
   contents(nth?: number): FakeContents
   /** The app's view (`app`) and the pages' (their place in `views`), from the lowest. */
   layers(): (number | 'app')[]
   background(): string | undefined
   states: PageState[]
+  /** The session in use when each view was made. */
+  madeIn: Session[]
   onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
   onShortcut: ReturnType<typeof vi.fn<(keys: AppShortcut) => void>>
   /** The app's own page. */
@@ -144,9 +181,10 @@ interface Setup {
   opened(tab: number, url: string, title?: string): Promise<FakeContents>
 }
 
-function setup({ quiet = false } = {}): Setup {
+function setup({ quiet = false, height = 700 } = {}): Setup {
   const views: FakeView[] = []
   const states: PageState[] = []
+  const madeIn: Session[] = []
   const appView = {
     background: white,
     setBackgroundColor: (color: string) => void (appView.background = color)
@@ -157,7 +195,7 @@ function setup({ quiet = false } = {}): Setup {
     isDestroyed: () => destroyed,
     setBackgroundColor: () => undefined,
     contentView: {
-      getBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }),
+      getBounds: () => ({ x: 0, y: 0, width: 1000, height }),
       // As Electron: a view that is there already moves.
       addChildView: (view: unknown, index?: number) => {
         if (children.includes(view)) children.splice(children.indexOf(view), 1)
@@ -172,8 +210,10 @@ function setup({ quiet = false } = {}): Setup {
 
   const start = vi.fn<RelayClient['start']>(async () => ({ port: 5001, password: 'pw' }))
   const stop = vi.fn<RelayClient['stop']>(async () => undefined)
+  const sessions = { quit: createFakeSession(), clear: createFakeSession() }
   const session = createBrowserSession({
-    session: createFakeSession().session,
+    keep: 'quit',
+    makeSession: (keep) => sessions[keep].session,
     relay: { start, stop },
     userAgent: 'Mozilla/5.0',
     onFile: () => undefined
@@ -185,6 +225,7 @@ function setup({ quiet = false } = {}): Setup {
     appWindow,
     session,
     makeView: () => {
+      madeIn.push(session.session)
       const view = new FakeView()
       views.push(view)
       return view as unknown as WebContentsView
@@ -203,10 +244,12 @@ function setup({ quiet = false } = {}): Setup {
   return {
     pages,
     views,
+    sessions,
     contents,
     layers: () => children.map((view) => (view === appView ? 'app' : views.indexOf(view as FakeView))),
     background: () => appView.background,
     states,
+    madeIn,
     onNewTab,
     onShortcut,
     app,
@@ -801,6 +844,28 @@ describe('at most 10 pages', () => {
     await settled()
     expect(contents(11).asked).toEqual([a])
   })
+
+  it('gives the page that comes back its sound, zoom and viewport', async () => {
+    const { pages, contents, opened } = await full()
+    pages.audible([1])
+    pages.setMuted(1, true)
+    pages.setZoom(1, 1.5)
+    pages.setViewport(1, 'phone')
+    await opened(11, address(11))
+    expect(contents(0).closed).toBe(true)
+
+    // No page runs in the new view yet.
+    pages.place(1, rect)
+    const back = contents(11)
+    expect(back.emulated).toEqual([])
+    expect(back.zooms).toEqual(['isolated', 1.5])
+    expect(back.muted).toBe(true)
+
+    await settled()
+    back.arrive(address(1))
+    expect(back.emulated).toEqual([{ width: 375, height: 812, scale: 0.8 }])
+    expect(back.zooms.at(-1)).toBe(1.5)
+  })
 })
 
 it('mutes every page that was not named', async () => {
@@ -815,6 +880,154 @@ it('mutes every page that was not named', async () => {
 
   pages.audible([2])
   expect([contents(0).muted, contents(1).muted]).toEqual([true, false])
+})
+
+it('keeps a muted page silent, and lets an unmuted one be heard only when it is named', async () => {
+  const { pages, opened } = setup()
+  const page = await opened(1, a)
+
+  pages.setMuted(1, true)
+  pages.audible([1])
+  expect(page.muted).toBe(true)
+  pages.setMuted(1, false)
+  expect(page.muted).toBe(false)
+  pages.audible([])
+  pages.setMuted(1, false)
+  expect(page.muted).toBe(true)
+})
+
+it('does nothing with the sound, zoom and viewport of a tab without a page', () => {
+  const { pages, views, states } = setup()
+  pages.setMuted(1, true)
+  pages.setZoom(1, 2)
+  pages.setViewport(1, 'phone')
+  expect([views, states]).toEqual([[], []])
+})
+
+it('zooms each page by itself', async () => {
+  const { pages, opened } = setup()
+  const first = await opened(1, a)
+  const second = await opened(2, a)
+  expect(first.zooms.slice(0, 2)).toEqual(['isolated', 1])
+
+  pages.setZoom(1, 0.5)
+  pages.setZoom(2, 2)
+  expect([first.zooms.at(-1), second.zooms.at(-1)]).toEqual([0.5, 2])
+
+  first.zooms = []
+  first.arrive(b)
+  expect(first.zooms).toEqual([0.5, 0.5])
+})
+
+describe('viewport', () => {
+  const place = { x: 600, y: 90, width: 300, height: 600 }
+
+  it('has the size of the device, scaled to its place, at every load and at another place', async () => {
+    const { pages, opened } = setup({ height: 800 })
+    const page = await opened(1, a)
+    pages.place(1, { ...place, height: 650 })
+    pages.setViewport(1, 'phone')
+    // The larger of 300 / 375 and 650 / 812.
+    const phone = { width: 375, height: 812, scale: 650 / 812 }
+    expect(page.emulated).toEqual([phone])
+
+    page.arrive(b)
+    expect(page.emulated).toEqual([phone, phone])
+    pages.place(1, { ...place, width: 150, height: 325 })
+    expect(page.emulated).toEqual([phone, phone, { ...phone, scale: 325 / 812 }])
+  })
+
+  it('waits for the place of a page that has none', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.setViewport(1, 'desktop')
+    page.arrive(b)
+    expect(page.emulated).toEqual([])
+
+    pages.place(1, place)
+    expect(page.emulated).toEqual([{ width: 1280, height: 800, scale: 0.75 }])
+  })
+
+  it('stays off once it is the size of its place again', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, place)
+    pages.setViewport(1, 'tablet')
+    pages.setViewport(1, 'responsive')
+    page.arrive(b)
+    expect(page.emulated).toEqual([{ width: 768, height: 1024, scale: 600 / 1024 }, 'off'])
+  })
+
+  // Electron ends the whole app when it is asked for a view without a running page.
+  it('leaves a page alone that has not arrived or has crashed, until it is there', async () => {
+    const { pages, contents } = setup()
+    await pages.open(1, a)
+    pages.place(1, place)
+    pages.setViewport(1, 'desktop')
+    pages.setViewport(1, 'responsive')
+    pages.setViewport(1, 'desktop')
+    const page = contents()
+    expect(page.emulated).toEqual([])
+    page.arrive(a)
+    expect(page.emulated).toHaveLength(1)
+
+    page.running = false
+    page.emit('render-process-gone', {}, { reason: 'crashed' })
+    pages.place(1, { ...place, width: 200 })
+    pages.setViewport(1, 'responsive')
+    pages.setViewport(1, 'desktop')
+    expect(page.emulated).toHaveLength(1)
+    page.arrive(a)
+    expect(page.emulated).toHaveLength(2)
+  })
+})
+
+describe('capture', () => {
+  it('gives the picture of the placed page, also while it is covered', async () => {
+    const { pages, opened } = setup()
+    await opened(1, a)
+    pages.place(1, rect)
+    expect(await pages.capture(1)).toEqual(Buffer.from('png'))
+    pages.cover(true)
+    expect(await pages.capture(1)).toEqual(Buffer.from('png'))
+  })
+
+  it('refuses every other tab without asking Electron', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    await opened(2, b)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    pages.place(2, rect)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    await expect(pages.capture(3)).rejects.toThrow('not on screen')
+    expect(page.capturePage).not.toHaveBeenCalled()
+  })
+
+  it('refuses an empty picture', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    page.capturePage.mockResolvedValue({ isEmpty: () => true, toPNG: () => Buffer.alloc(0) })
+    await expect(pages.capture(1)).rejects.toThrow('empty')
+  })
+
+  it('gives up after 5 s', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    page.capturePage.mockReturnValue(new Promise(() => undefined))
+    vi.useFakeTimers()
+    try {
+      const failed = vi.fn()
+      pages.capture(1).catch(failed)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(failed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(failed).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('closing', () => {
@@ -954,5 +1167,208 @@ describe('focus', () => {
     pages.place(1, rect)
     await pages.open(1, b)
     expect(page.focused).toBe(0)
+  })
+})
+
+describe('the data of the pages', () => {
+  const c = 'https://example.com/c'
+  const lastState = ({ states }: Setup, tab: number): PageState | undefined =>
+    states.filter((state) => state.tab === tab).at(-1)
+
+  /** Tab 1 is placed and has a page before and one after, tab 2 has one before, tab 3 never arrived. */
+  async function three(): Promise<Setup> {
+    const all = setup()
+    const first = await all.opened(1, a, 'A')
+    first.entries = [
+      { url: b, title: 'B', pageState: 'typed' },
+      { url: a, title: 'A', pageState: 'typed' },
+      { url: c, title: 'C', pageState: 'typed' }
+    ]
+    first.index = 1
+    const second = await all.opened(2, a, 'A')
+    second.arrive(b, 'B')
+    await all.pages.open(3, c)
+    all.pages.place(1, rect)
+    return all
+  }
+
+  /** `three()`, in the middle of a clearData() that ends with `release`. */
+  async function paused(): Promise<Setup & { release: () => Promise<void> }> {
+    const all = await three()
+    const { quit } = all.sessions
+    let letGo = (): void => undefined
+    quit.held = new Promise((resolve) => (letGo = resolve))
+    const done = all.pages.clearData()
+    await vi.waitFor(() => expect(quit.calls).toContain('clearData'))
+    return {
+      ...all,
+      async release() {
+        letGo()
+        await done
+        await settled()
+      }
+    }
+  }
+
+  it('is deleted only when every view is gone; then the placed page loads again, without its history', async () => {
+    const all = await three()
+    const { pages, sessions, views, contents, layers } = all
+    let gone: boolean[] = []
+    sessions.quit.onCall = (call) => {
+      if (call === 'clearData') gone = views.map((view) => view.webContents.gone)
+    }
+
+    await pages.clearData()
+    await settled()
+    expect(gone).toEqual([true, true, true])
+    expect(views).toHaveLength(4)
+    expect(views[3]?.bounds).toEqual(rect)
+    expect(layers()).toEqual(['app', 3])
+    expect(contents(3).asked).toEqual(['restore 0'])
+    expect(contents(3).entries).toEqual([{ url: a, title: 'A' }])
+    expect(lastState(all, 1)).toMatchObject({ url: a, canGoBack: false, canGoForward: false })
+    expect(lastState(all, 2)).toMatchObject({ url: b, title: 'B', canGoBack: false })
+
+    pages.place(2, rect)
+    await settled()
+    expect(contents(4).entries).toEqual([{ url: b, title: 'B' }])
+    pages.place(3, rect)
+    await settled()
+    expect(contents(5).asked).toEqual([c])
+  })
+
+  it('leaves a page that failed only its address, and forgets the history of one put away before', async () => {
+    const all = setup()
+    const { pages, contents, opened } = all
+    const failed = await opened(1, a)
+    await pages.open(1, b)
+    failed.fail(-105, b)
+    const early = await opened(2, a)
+    early.arrive(b, 'B')
+    for (let tab = 3; tab <= maxPages + 2; tab++) await opened(tab, c)
+    expect([failed.closed, early.closed]).toEqual([true, true])
+
+    await pages.clearData()
+    expect(lastState(all, 1)).toMatchObject({ url: b, failure: 'unreachable', canGoBack: false })
+    expect(lastState(all, 2)).toMatchObject({ url: b, title: 'B', canGoBack: false })
+    pages.place(1, rect)
+    await settled()
+    expect(contents(maxPages + 2).asked).toEqual([b])
+    pages.place(2, rect)
+    await settled()
+    expect(contents(maxPages + 3).entries).toEqual([{ url: b, title: 'B' }])
+  })
+
+  it('goes to the other session with the pages and their history', async () => {
+    const all = await three()
+    const { pages, contents, madeIn, sessions } = all
+    const { entries } = contents(0)
+
+    await pages.keepCookies('clear')
+    await settled()
+    expect(madeIn).toEqual([...Array(3).fill(sessions.quit.session), sessions.clear.session])
+    expect(contents(3).asked).toEqual(['restore 1'])
+    expect(contents(3).entries).toEqual(entries)
+    expect(lastState(all, 1)).toMatchObject({ canGoBack: true, canGoForward: true })
+    expect(lastState(all, 2)).toMatchObject({ canGoBack: true })
+  })
+
+  it('waits also for a page that was closed just before', async () => {
+    const { pages, opened, sessions } = setup()
+    const page = await opened(1, a)
+    let gone = false
+    sessions.quit.onCall = () => void (gone = page.gone)
+    pages.close(1)
+    await pages.clearData()
+    expect(gone).toBe(true)
+  })
+
+  it.each<{ name: string; act: (pages: Pages) => unknown; shown: number | null; asked?: string[] }>([
+    { name: 'open of a new tab', act: (pages) => pages.open(4, b), shown: 1, asked: ['restore 0'] },
+    { name: 'open of the placed tab', act: (pages) => pages.open(1, b), shown: 1, asked: ['restore 0', b] },
+    { name: 'place of another tab', act: (pages) => pages.place(2, rect), shown: 2, asked: ['restore 0'] },
+    { name: 'hide', act: (pages) => pages.hide(), shown: null },
+    { name: 'close of the placed tab', act: (pages) => pages.close(1), shown: null },
+    { name: 'close of another tab', act: (pages) => pages.close(2), shown: 1, asked: ['restore 0'] },
+    { name: 'closeAll', act: (pages) => pages.closeAll(), shown: null },
+    { name: 'reload', act: (pages) => pages.reload(1), shown: 1, asked: ['restore 0'] },
+    { name: 'back', act: (pages) => pages.back(1), shown: 1, asked: ['restore 0'] },
+    { name: 'forward', act: (pages) => pages.forward(1), shown: 1, asked: ['restore 0'] }
+  ])('makes no view for $name until it is done', async ({ act, shown, asked }) => {
+    const all = await paused()
+    const { pages, views, contents, layers, release } = all
+    act(pages)
+    await settled()
+    expect(views).toHaveLength(3)
+    expect(layers()).toEqual(['app'])
+
+    await release()
+    if (shown === null) {
+      expect(views).toHaveLength(3)
+      expect(layers()).toEqual(['app'])
+      return
+    }
+    expect(views).toHaveLength(4)
+    expect(layers()).toEqual(['app', 3])
+    expect(contents(3).asked).toEqual(asked)
+    contents(3).arrive(c)
+    expect(lastState(all, shown)?.url).toBe(c)
+  })
+
+  it('loads an address opened meanwhile when its tab is placed, with the focus', async () => {
+    const { pages, contents, release } = await paused()
+    await pages.open(4, b)
+    pages.place(4, rect)
+    await release()
+    expect(contents(3).asked).toEqual([b])
+    expect(contents(3).focused).toBe(1)
+  })
+
+  it('forgets an address opened meanwhile that is stopped, and gives no picture', async () => {
+    const { pages, contents, release } = await paused()
+    await pages.open(1, c)
+    pages.stop(1)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    await release()
+    expect(contents(3).asked).toEqual(['restore 0'])
+  })
+
+  it('does not wait longer than 2 s for a view that never goes', async () => {
+    const { pages, contents, sessions } = await three()
+    contents(1).hangs = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const done = pages.clearData()
+      await settled()
+      await settled()
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(sessions.quit.calls).not.toContain('clearData')
+      await vi.advanceTimersByTimeAsync(1)
+      await done
+      expect(sessions.quit.calls).toContain('clearData')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('brings the page back also when it cannot be deleted', async () => {
+    const { pages, contents, sessions, layers } = await three()
+    sessions.quit.failing.add('clearData')
+    await expect(pages.clearData()).rejects.toThrow(/^The browsing data could not be cleared$/)
+    await settled()
+    expect(contents(3).asked).toEqual(['restore 0'])
+    expect(layers()).toEqual(['app', 3])
+  })
+
+  it('is moved and deleted one after the other', async () => {
+    const { pages, sessions, views, layers, contents } = await three()
+    await Promise.all([pages.keepCookies('clear'), pages.clearData()])
+    await settled()
+    // The memory session was emptied by the move, the disk one by the deletion.
+    expect(sessions.quit.calls.filter((call) => call === 'clearData')).toHaveLength(1)
+    expect(sessions.clear.calls.filter((call) => call === 'clearData')).toHaveLength(1)
+    expect(views.filter((view) => !view.webContents.closed)).toHaveLength(1)
+    expect(layers()).toEqual(['app', views.length - 1])
+    expect(contents(views.length - 1).asked.at(-1)).toBe(a)
   })
 })

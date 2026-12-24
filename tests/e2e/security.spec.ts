@@ -147,9 +147,11 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     coreFrozen: true,
     // 250 (audit slice 27d, approved 2026-12-22, cover and audible on 2026-12-24): the side panel's web pages, by the
     // window's own tab numbers. Main checks every argument, and only http and https addresses are loaded.
+    // 253 (27e, approved 2026-12-22): the rest of the page menu. The UI never names a path or gets a picture.
     browser: [
       'audible',
       'back',
+      'clearData',
       'close',
       'cover',
       'forward',
@@ -161,6 +163,10 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
       'openInBrowser',
       'place',
       'reload',
+      'saveScreenshot',
+      'setMuted',
+      'setViewport',
+      'setZoom',
       'stop'
     ],
     browserFrozen: true

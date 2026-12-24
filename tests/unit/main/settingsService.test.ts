@@ -35,6 +35,18 @@ describe('settings service', () => {
     })
   })
 
+  it('saves how long web pages keep cookies, and tells it', async () => {
+    const { service, save } = setUp()
+    const listener = vi.fn()
+    service.onChange(listener)
+
+    await service.update({ browser: { keepCookies: 'clear' } })
+
+    const browser = { keepCookies: 'clear' }
+    expect(save).toHaveBeenCalledWith('D:/data/settings.json', { ...defaultSettingsFile, browser })
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ ...defaultSettings, browser })
+  })
+
   it('an empty patch saves nothing', async () => {
     const { service, save } = setUp()
 

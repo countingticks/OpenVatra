@@ -1,4 +1,5 @@
 import { app, Menu, session, WebContentsView } from 'electron'
+import { rm } from 'fs/promises'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, is } from '@electron-toolkit/utils'
@@ -6,7 +7,7 @@ import { ipcChannels } from '../shared/ipc'
 import { defaultSettingsFile, type SettingsFile } from '../shared/settings'
 import { applyStartWithWindows, wasStartedAtLogin } from './autostart'
 import { createPages, pagePreferences, type Pages } from './browser/pages'
-import { createBrowserSession } from './browser/session'
+import { type BrowserSession, createBrowserSession } from './browser/session'
 import { createChatExport } from './core/chatExport'
 import { createLocalApiKey } from './core/localApiKey'
 import { createConfigClient } from './core/configClient'
@@ -148,6 +149,18 @@ async function loadSettingsAtStartup(filePath: string): Promise<SettingsFile> {
   }
 }
 
+/**
+ * What web pages kept on disk, while it isn't to be kept: Electron leaves files behind when it clears a session, and
+ * a crash can leave cookies. Only before that session is made.
+ */
+async function deleteKeptPageData(): Promise<void> {
+  try {
+    await rm(join(app.getPath('userData'), 'Partitions', 'browser'), { recursive: true, force: true })
+  } catch {
+    log.warn('What web pages had stored could not be deleted')
+  }
+}
+
 function start(): void {
   setUpLogging()
   // Core's default models folder is under the home folder: an e2e run must start without the developer's own models.
@@ -160,8 +173,7 @@ function start(): void {
   app.whenReady().then(async () => {
     electronApp.setAppUserModelId('com.countingticks.openvatra')
 
-    // No `persist:`, so it lives in memory and is gone at quit.
-    const pageSession = session.fromPartition('browser')
+    let browserSession: BrowserSession | null = null
     // Before any window exists, so every window and web view is guarded from its first moment.
     applySecurityPolicy(
       appUrl,
@@ -170,7 +182,7 @@ function start(): void {
         return state?.status === 'ready' ? state.port : undefined
       },
       // A view's session is set before it is announced, so a page is known from its first moment too.
-      (contents) => contents.session === pageSession
+      (contents) => browserSession?.owns(contents.session) ?? false
     )
 
     // No Electron menu: the app draws its own (≡ in the title bar), and Alt must reach it instead of revealing a
@@ -190,16 +202,21 @@ function start(): void {
     }
     // Every change, wherever it came from, reaches the window.
     settings.onChange((value) => sendToWindow(ipcChannels.settingsChanged, value))
-    const browserSession = createBrowserSession({
-      session: pageSession,
+    const { keepCookies } = store.get().browser
+    if (keepCookies === 'quit') await deleteKeptPageData()
+    const pageSession = createBrowserSession({
+      keep: keepCookies,
+      // Without `persist:` it lives in memory and is gone at quit.
+      makeSession: (keep) => session.fromPartition(keep === 'clear' ? 'persist:browser' : 'browser'),
       relay: createRelayClient(request),
-      userAgent: pageSession.getUserAgent(),
+      userAgent: session.defaultSession.getUserAgent(),
       onFile: (contentsId, url) => pages?.fileAnswered(contentsId, url)
     })
+    browserSession = pageSession
     // The relay asks for its password this way. A site that asks for one gets an empty answer, which cancels.
     app.on('login', (event, _contents, { firstAuthAttempt }, info, callback) => {
       event.preventDefault()
-      const answer = browserSession.signIn(info, firstAuthAttempt)
+      const answer = pageSession.signIn(info, firstAuthAttempt)
       if (answer) callback(answer.user, answer.password)
       else callback()
     })
@@ -211,7 +228,7 @@ function start(): void {
       logsDir: logsFolder(),
       onState: (state) => {
         // The relay went with the core that had it.
-        if (state.status !== 'ready') browserSession.forget()
+        if (state.status !== 'ready') pageSession.forget()
         sendToWindow(ipcChannels.coreStateChanged, state)
       },
       log
@@ -238,14 +255,19 @@ function start(): void {
       if (settings.startWithWindows !== previous.startWithWindows)
         applyStartWithWindows(settings.startWithWindows)
       if (settings.theme !== previous.theme) applyTheme(settings.theme)
+      const { keepCookies } = settings.browser
+      if (keepCookies !== previous.browser.keepCookies) {
+        const changed = pages?.keepCookies(keepCookies) ?? pageSession.use(keepCookies)
+        changed.catch(() => log.warn('The cookies of web pages could not all be moved'))
+      }
     })
 
     mainWindow = createMainWindow(appUrl, store, !wasStartedAtLogin(process.argv))
     const { window, contents } = mainWindow
     pages = createPages({
       appWindow: mainWindow,
-      session: browserSession,
-      makeView: () => new WebContentsView({ webPreferences: pagePreferences(pageSession) }),
+      session: pageSession,
+      makeView: () => new WebContentsView({ webPreferences: pagePreferences(pageSession.session) }),
       onState: (state) => sendToWindow(ipcChannels.browserState, state),
       onNewTab: (opened) => sendToWindow(ipcChannels.browserNewTab, opened),
       onShortcut: (keys) => sendToWindow(ipcChannels.browserShortcut, keys),
@@ -298,7 +320,9 @@ function start(): void {
     app.once('will-quit', (event) => {
       event.preventDefault()
       // core gets up to 8 s to shut down; the pending saves finish in the meantime.
-      void Promise.all([store.whenIdle(), core?.stop()]).finally(() => app.exit())
+      // exit() doesn't promise to write the kept cookies either.
+      const saved = pageSession.save().catch(() => log.warn('The cookies of web pages could not be saved'))
+      void Promise.all([store.whenIdle(), core?.stop(), saved]).finally(() => app.exit())
     })
   })
 }
