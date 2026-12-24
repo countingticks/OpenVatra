@@ -7,7 +7,7 @@ import type { SenderCheck } from './sender'
 const editCommandSchema = z.enum(editCommands)
 
 export function registerWindowIpc(sender: SenderCheck): void {
-  const { senderWindow } = sender
+  const { assertFromApp, senderWindow } = sender
 
   ipcMain.handle(ipcChannels.windowMinimize, (event) => senderWindow(event).minimize())
   ipcMain.handle(ipcChannels.windowToggleMaximize, (event) => {
@@ -21,12 +21,12 @@ export function registerWindowIpc(sender: SenderCheck): void {
 
   // Only the six listed commands can be run: the name is looked up in an allow-list, never used as a raw method name.
   ipcMain.handle(ipcChannels.windowEdit, (event, command: unknown) => {
-    const { webContents } = senderWindow(event)
+    assertFromApp(event)
     const parsed = editCommandSchema.safeParse(command)
     if (!parsed.success) {
       log.warn('Refused an unknown edit command', command)
       throw new Error('Unknown edit command')
     }
-    webContents[parsed.data]()
+    event.sender[parsed.data]()
   })
 }

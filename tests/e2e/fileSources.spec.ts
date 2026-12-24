@@ -233,8 +233,8 @@ test('a PDF opens as its pages, or as its text once it changed, and a hostile on
     expect(failures).toEqual([])
     // A little too low for that page, and high enough for the one a scroll bar leaves room for.
     const extra = -6 - (await room())
-    await app.evaluate(({ BrowserWindow }, by) => {
-      const [window] = BrowserWindow.getAllWindows()
+    await app.evaluate(({ BaseWindow }, by) => {
+      const [window] = BaseWindow.getAllWindows()
       const [width, height] = window.getContentSize()
       window.setContentSize(width, height + by)
     }, extra)

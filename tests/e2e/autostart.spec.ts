@@ -30,7 +30,7 @@ test.afterAll(async () => {
 })
 
 test('started at login, the window loads but stays hidden in the tray', async () => {
-  const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())
+  const visible = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible())
   expect(visible).toBe(false)
 })
 

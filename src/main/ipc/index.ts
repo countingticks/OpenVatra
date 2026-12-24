@@ -5,6 +5,7 @@ import type { ConfigClient } from '../core/configClient'
 import type { LocalApiKey } from '../core/localApiKey'
 import type { Sources } from '../core/sources'
 import type { SettingsService } from '../settingsService'
+import type { AppWindow } from '../window'
 import { registerAppIpc } from './app'
 import { registerCoreIpc, type CoreControl } from './core'
 import { registerFilesIpc } from './files'
@@ -17,6 +18,8 @@ export type { CoreControl } from './core'
 export interface IpcDeps {
   settings: SettingsService
   appUrl: string
+  /** A function, because the handlers are registered before the window exists. */
+  appWindow: () => AppWindow | null
   locations: FileLocations
   config: Pick<ConfigClient, 'getEngine' | 'getLlamacpp' | 'setModelPath'>
   core: CoreControl
@@ -26,7 +29,7 @@ export interface IpcDeps {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const sender = createSenderCheck(deps.appUrl)
+  const sender = createSenderCheck(deps.appUrl, deps.appWindow)
   registerSettingsIpc(deps, sender)
   registerFilesIpc(deps, sender)
   registerWindowIpc(sender)

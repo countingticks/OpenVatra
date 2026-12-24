@@ -62,7 +62,7 @@ test('only what is worth copying can be selected in Settings', async () => {
 
 test('Settings fits the smallest window, and so does what is in it', async () => {
   await app.evaluate(
-    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height),
+    ({ BaseWindow }, size) => BaseWindow.getAllWindows()[0].setSize(size.width, size.height),
     windowMinSize
   )
   await expect.poll(() => mainWindow.evaluate(() => innerWidth)).toBeLessThanOrEqual(windowMinSize.width)
@@ -86,7 +86,7 @@ test('with "Keep running when closed" off, closing the window quits the app', as
   await mainWindow.getByRole('switch', { name: 'Keep running when closed' }).click()
   await expect.poll(settingsOnDisk).toMatchObject({ closeAction: 'quit' })
 
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close())
 
   // The whole app goes away, not just the window.
   await expect.poll(() => exited, { timeout: 15_000 }).toBe(true)

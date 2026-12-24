@@ -1,7 +1,7 @@
-import { app, Menu, type BrowserWindow } from 'electron'
+import { app, Menu } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { electronApp, is } from '@electron-toolkit/utils'
 import { ipcChannels } from '../shared/ipc'
 import { defaultSettingsFile, type SettingsFile } from '../shared/settings'
 import { applyStartWithWindows, wasStartedAtLogin } from './autostart'
@@ -20,7 +20,7 @@ import { createSettingsStore } from './settingsStore'
 import { applyTheme } from './theme'
 import { type AppTray, createTray } from './tray'
 import { devServerOrigin } from './urlPolicy'
-import { createMainWindow, hideOnClose, isE2eRun, showWindow } from './window'
+import { type AppWindow, createMainWindow, hideOnClose, isE2eRun, showWindow } from './window'
 
 // The only URL the app window may show: the dev server while developing, the bundled index.html otherwise.
 const appUrl =
@@ -108,7 +108,7 @@ function coreLaunchOnlyArgs(): string[] {
   return ['--parent-pid', String(process.pid)]
 }
 
-let mainWindow: BrowserWindow | null = null
+let mainWindow: AppWindow | null = null
 let tray: AppTray | null = null
 let core: Host | null = null
 
@@ -118,9 +118,13 @@ let quitting = false
 /** Brings the window back: from the tray, or when OpenVatra is started a second time. */
 function focusMainWindow(): void {
   if (!mainWindow) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  showWindow(mainWindow)
-  if (!isE2eRun()) mainWindow.focus()
+  const { window, contents } = mainWindow
+  if (window.isMinimized()) window.restore()
+  showWindow(window)
+  if (isE2eRun()) return
+  window.focus()
+  // The window's focus alone doesn't reach the page, and typing would go nowhere.
+  contents.focus()
 }
 
 /** Settings are read before the first window, which will need them (theme, size). */
@@ -158,12 +162,6 @@ function start(): void {
     // hidden native menu bar. Editing shortcuts (Ctrl+C/V/Z…) are handled by Chromium itself, menu or not.
     Menu.setApplicationMenu(null)
 
-    // Development: F12 toggles DevTools. Production: blocks Ctrl+R reloads.
-    // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
-    app.on('browser-window-created', (_, window) => {
-      optimizer.watchWindowShortcuts(window)
-    })
-
     const settingsPath = join(app.getPath('userData'), 'settings.json')
     const store = createSettingsStore(settingsPath, await loadSettingsAtStartup(settingsPath))
     // Created (not started) before the IPC handlers, which need it; started after the window, which never waits for
@@ -173,7 +171,7 @@ function start(): void {
     const configClient = createConfigClient(request)
     const settings = createSettingsService(store)
     const sendToWindow = (channel: string, value: unknown): void => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value)
+      if (mainWindow && !mainWindow.contents.isDestroyed()) mainWindow.contents.send(channel, value)
     }
     // Every change, wherever it came from, reaches the window.
     settings.onChange((value) => sendToWindow(ipcChannels.settingsChanged, value))
@@ -190,6 +188,7 @@ function start(): void {
     registerIpc({
       settings,
       appUrl,
+      appWindow: () => mainWindow,
       locations: { settingsFile: settingsPath, logsFolder: logsFolder() },
       config: configClient,
       core: { state: core.state, restart: core.restart },
@@ -209,19 +208,19 @@ function start(): void {
     })
 
     mainWindow = createMainWindow(appUrl, store, !wasStartedAtLogin(process.argv))
-    const webContents = mainWindow.webContents
+    const { window, contents } = mainWindow
     // Before core.start(): the listener must exist before the first load finishes.
     const stopPerfLog = startPerfLog({
       env: process.env,
       page: {
-        run: (code) => webContents.executeJavaScript(code),
-        onLoad: (listener) => webContents.on('did-finish-load', listener),
-        isDestroyed: () => webContents.isDestroyed()
+        run: (code) => contents.executeJavaScript(code),
+        onLoad: (listener) => contents.on('did-finish-load', listener),
+        isDestroyed: () => contents.isDestroyed()
       },
       appMetrics: () => app.getAppMetrics(),
       log
     })
-    mainWindow.on('closed', () => {
+    window.on('closed', () => {
       mainWindow = null
       stopPerfLog()
     })
@@ -230,7 +229,7 @@ function start(): void {
 
     tray = createTray({ open: focusMainWindow, quit: () => app.quit() })
     hideOnClose(
-      mainWindow,
+      window,
       () => !quitting && store.get().closeAction === 'tray',
       () => {
         if (store.get().closeToTrayNoticeShown) return
