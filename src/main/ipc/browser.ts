@@ -1,5 +1,8 @@
-import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { writeFile } from 'fs/promises'
+import { join } from 'path'
+import { app, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
+import { pageZoom, viewports } from '../../shared/browser'
 import { ipcChannels } from '../../shared/ipc'
 import { isPageUrl } from '../../shared/webAddress'
 import type { Pages } from '../browser/pages'
@@ -12,6 +15,7 @@ const urlSchema = z.string().max(8192).refine(isPageUrl)
 // zod's numbers are finite.
 const rectSchema = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
 const tabsSchema = z.array(tabSchema).max(1000)
+const zoomSchema = z.number().min(pageZoom.min).max(pageZoom.max)
 
 /** The value stays out of the log: it may hold an address. */
 function refuse(action: string): never {
@@ -69,4 +73,53 @@ export function registerBrowserIpc({ browser }: Pick<IpcDeps, 'browser'>, sender
       throw new Error('The page could not be opened')
     }
   })
+
+  ipcMain.handle(ipcChannels.browserSetMuted, (event, tab: unknown, muted: unknown): void => {
+    const pages = pagesFor(event, 'mute')
+    pages.setMuted(checked(tabSchema, tab, 'mute'), checked(z.boolean(), muted, 'mute'))
+  })
+  ipcMain.handle(ipcChannels.browserSetZoom, (event, tab: unknown, factor: unknown): void => {
+    const pages = pagesFor(event, 'zoom')
+    pages.setZoom(checked(tabSchema, tab, 'zoom'), checked(zoomSchema, factor, 'zoom'))
+  })
+  ipcMain.handle(ipcChannels.browserSetViewport, (event, tab: unknown, viewport: unknown): void => {
+    const pages = pagesFor(event, 'size')
+    pages.setViewport(checked(tabSchema, tab, 'size'), checked(z.enum(viewports), viewport, 'size'))
+  })
+
+  ipcMain.handle(ipcChannels.browserSaveScreenshot, async (event, tab: unknown): Promise<boolean> => {
+    const pages = pagesFor(event, 'capture')
+    const known = checked(tabSchema, tab, 'capture')
+    // Before the dialog, so the picture is what the user saw.
+    const picture = await pages.capture(known).catch(() => fail('The page could not be captured'))
+    const result = await dialog.showSaveDialog(sender.senderWindow(event), {
+      title: 'Save screenshot',
+      defaultPath: join(app.getPath('downloads'), screenshotName(pages.addressOf(known), new Date())),
+      filters: [{ name: 'PNG image', extensions: ['png'] }]
+    })
+    if (result.canceled || !result.filePath) return false
+    await writeFile(result.filePath, picture).catch(() => fail('The file could not be saved'))
+    return true
+  })
+
+  ipcMain.handle(ipcChannels.browserClearData, async (event): Promise<void> => {
+    await pagesFor(event, 'clear')
+      .clearData()
+      .catch(() => fail('The browsing data could not be cleared'))
+  })
+}
+
+/** Tells the log and the UI the same, without the error behind it: it may hold an address or a path. */
+function fail(message: string): never {
+  log.warn(message)
+  throw new Error(message)
+}
+
+/** Named after the host and the local time. Not after the title, which the page chooses. */
+function screenshotName(url: string | null, now: Date): string {
+  const host = (url === null ? 'page' : new URL(url).hostname).replace(/[^a-z0-9.-]/g, '-').slice(0, 100)
+  const two = (value: number): string => String(value).padStart(2, '0')
+  const date = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-')
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join('')
+  return `Screenshot ${host} ${date} ${time}.png`
 }

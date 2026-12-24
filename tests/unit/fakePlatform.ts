@@ -77,6 +77,11 @@ export interface FakePlatform {
     reload: Mock<BrowserApi['reload']>
     stop: Mock<BrowserApi['stop']>
     openInBrowser: Mock<BrowserApi['openInBrowser']>
+    saveScreenshot: Mock<BrowserApi['saveScreenshot']>
+    setMuted: Mock<BrowserApi['setMuted']>
+    setZoom: Mock<BrowserApi['setZoom']>
+    setViewport: Mock<BrowserApi['setViewport']>
+    clearData: Mock<BrowserApi['clearData']>
     /** These play main's pushes. */
     emitState(state: PageState): void
     emitNewTab(opened: NewTab): void
@@ -172,7 +177,12 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     forward: vi.fn<BrowserApi['forward']>().mockResolvedValue(undefined),
     reload: vi.fn<BrowserApi['reload']>().mockResolvedValue(undefined),
     stop: vi.fn<BrowserApi['stop']>().mockResolvedValue(undefined),
-    openInBrowser: vi.fn<BrowserApi['openInBrowser']>().mockResolvedValue(undefined)
+    openInBrowser: vi.fn<BrowserApi['openInBrowser']>().mockResolvedValue(undefined),
+    saveScreenshot: vi.fn<BrowserApi['saveScreenshot']>().mockResolvedValue(true),
+    setMuted: vi.fn<BrowserApi['setMuted']>().mockResolvedValue(undefined),
+    setZoom: vi.fn<BrowserApi['setZoom']>().mockResolvedValue(undefined),
+    setViewport: vi.fn<BrowserApi['setViewport']>().mockResolvedValue(undefined),
+    clearData: vi.fn<BrowserApi['clearData']>().mockResolvedValue(undefined)
   }
   const browser: FakePlatform['browser'] = {
     ...pageCalls,

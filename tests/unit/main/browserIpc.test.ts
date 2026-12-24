@@ -1,13 +1,19 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SaveDialogOptions } from 'electron'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Pages } from '../../../src/main/browser/pages'
 import { registerBrowserIpc } from '../../../src/main/ipc/browser'
 import { createSenderCheck } from '../../../src/main/ipc/sender'
 import type { AppWindow } from '../../../src/main/window'
 
-const { handlers, openExternal, warn } = vi.hoisted(() => ({
+const { handlers, openExternal, showSaveDialog, writeFile, warn } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(),
+  showSaveDialog:
+    vi.fn<
+      (window: unknown, options: SaveDialogOptions) => Promise<{ canceled: boolean; filePath: string }>
+    >(),
+  writeFile: vi.fn<(path: string, data: Buffer) => Promise<void>>(),
   warn: vi.fn<(...args: unknown[]) => void>()
 }))
 // Electron isn't there in a unit test, and electron-log needs it.
@@ -16,8 +22,11 @@ vi.mock('electron', () => ({
     handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) =>
       void handlers.set(channel, handler)
   },
-  shell: { openExternal }
+  shell: { openExternal },
+  app: { getPath: (name: string) => `C:\\Users\\ana\\${name}` },
+  dialog: { showSaveDialog }
 }))
+vi.mock('fs/promises', () => ({ writeFile }))
 vi.mock('../../../src/main/logger', () => ({ log: { warn } }))
 
 const appUrl = 'file:///C:/OpenVatra/index.html'
@@ -56,6 +65,8 @@ let current: Pages | null
 beforeEach(() => {
   handlers.clear()
   openExternal.mockReset().mockResolvedValue(undefined)
+  showSaveDialog.mockReset().mockResolvedValue({ canceled: false, filePath: 'D:\\ana\\shot.png' })
+  writeFile.mockReset().mockResolvedValue(undefined)
   warn.mockReset()
   pages = fakePages()
   current = pages
@@ -75,6 +86,7 @@ async function invoke(channel: string, args: unknown[], senderFrame: unknown = a
 function expectNothingCalled(): void {
   for (const call of Object.values(pages)) expect(call).not.toHaveBeenCalled()
   expect(openExternal).not.toHaveBeenCalled()
+  expect(showSaveDialog).not.toHaveBeenCalled()
 }
 
 const calls: { channel: string; method: keyof Pages; args: unknown[] }[] = [
@@ -88,7 +100,12 @@ const calls: { channel: string; method: keyof Pages; args: unknown[] }[] = [
   { channel: 'browser:forward', method: 'forward', args: [1] },
   { channel: 'browser:reload', method: 'reload', args: [1] },
   { channel: 'browser:stop', method: 'stop', args: [1] },
-  { channel: 'browser:open-in-browser', method: 'addressOf', args: [1] }
+  { channel: 'browser:open-in-browser', method: 'addressOf', args: [1] },
+  { channel: 'browser:save-screenshot', method: 'capture', args: [1] },
+  { channel: 'browser:set-muted', method: 'setMuted', args: [1, true] },
+  { channel: 'browser:set-zoom', method: 'setZoom', args: [1, 0.5] },
+  { channel: 'browser:set-viewport', method: 'setViewport', args: [1, 'phone'] },
+  { channel: 'browser:clear-data', method: 'clearData', args: [] }
 ]
 
 it('has a case below for every channel', () => {
@@ -137,7 +154,13 @@ describe('bad arguments', () => {
     { name: 'no height', channel: 'browser:place', args: [1, { x: 1, y: 1, width: 1 }] },
     { name: '1,001 tabs', channel: 'browser:audible', args: [Array.from({ length: 1001 }, (_, i) => i + 1)] },
     { name: 'a bad tab among good ones', channel: 'browser:audible', args: [[1, 0]] },
-    { name: 'a cover that is no boolean', channel: 'browser:cover', args: ['secret'] }
+    { name: 'a cover that is no boolean', channel: 'browser:cover', args: ['secret'] },
+    { name: 'a zoom of 0.49', channel: 'browser:set-zoom', args: [1, 0.49] },
+    { name: 'a zoom of 2.01', channel: 'browser:set-zoom', args: [1, 2.01] },
+    { name: 'a zoom of NaN', channel: 'browser:set-zoom', args: [1, NaN] },
+    { name: 'a zoom that is text', channel: 'browser:set-zoom', args: [1, '1'] },
+    { name: 'an unknown viewport', channel: 'browser:set-viewport', args: [1, 'watch'] },
+    { name: 'a mute that is no boolean', channel: 'browser:set-muted', args: [1, 1] }
   ])('$channel refuses $name', async ({ channel, args }) => {
     await expect(invoke(channel, args)).rejects.toThrow('Unknown page')
     expectNothingCalled()
@@ -146,7 +169,10 @@ describe('bad arguments', () => {
   it.each([
     { channel: 'browser:open', args: [1, 'file:///C:/secret.txt'] },
     { channel: 'browser:open', args: ['secret', address] },
-    { channel: 'browser:cover', args: ['secret'] }
+    { channel: 'browser:cover', args: ['secret'] },
+    { channel: 'browser:set-muted', args: [1, 'secret'] },
+    { channel: 'browser:set-zoom', args: [1, 'secret'] },
+    { channel: 'browser:set-viewport', args: [1, 'secret'] }
   ])('$channel logs $args without the value', async ({ channel, args }) => {
     await expect(invoke(channel, args)).rejects.toThrow('Unknown page')
     expect(warn).toHaveBeenCalledOnce()
@@ -161,6 +187,64 @@ describe('bad arguments', () => {
     expect(pages.open).toHaveBeenCalledExactlyOnceWith(1, longest)
     expect(pages.audible).toHaveBeenCalledExactlyOnceWith(tabs)
   })
+})
+
+describe('save a screenshot', () => {
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(2026, 0, 2, 3, 4, 5), toFake: ['Date'] }))
+  afterEach(() => void vi.useRealTimers())
+
+  it('writes the picture where the user says', async () => {
+    expect(await invoke('browser:save-screenshot', [1])).toBe(true)
+    expect(showSaveDialog).toHaveBeenCalledExactlyOnceWith(
+      appWindow.window,
+      expect.objectContaining({
+        title: 'Save screenshot',
+        filters: [{ name: 'PNG image', extensions: ['png'] }]
+      })
+    )
+    expect(writeFile).toHaveBeenCalledExactlyOnceWith('D:\\ana\\shot.png', Buffer.from('png'))
+  })
+
+  it.each([
+    ['https://a.example:8443/x', 'a.example'],
+    ['http://[2001:db8::1]/', '-2001-db8--1-'],
+    [`https://${'a.'.repeat(80)}example/`, 'a.'.repeat(50)]
+  ])('names the picture of %s after its host and the time', async (url, host) => {
+    vi.mocked(pages.addressOf).mockReturnValue(url)
+    await invoke('browser:save-screenshot', [1])
+    expect(showSaveDialog.mock.calls[0]?.[1].defaultPath).toBe(
+      `C:\\Users\\ana\\downloads\\Screenshot ${host} 2026-01-02 030405.png`
+    )
+  })
+
+  it('writes nothing when the user cancels', async () => {
+    showSaveDialog.mockResolvedValue({ canceled: true, filePath: '' })
+    expect(await invoke('browser:save-screenshot', [1])).toBe(false)
+    expect(writeFile).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('opens no dialog when there is no picture', async () => {
+    vi.mocked(pages.capture).mockRejectedValue(new Error(`No picture of ${address}`))
+    await expect(invoke('browser:save-screenshot', [1])).rejects.toThrow(/^The page could not be captured$/)
+    expect(showSaveDialog).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledOnce()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('example')
+  })
+
+  it('tells neither the page nor the log the path when the file cannot be written', async () => {
+    writeFile.mockRejectedValue(new Error('EACCES: D:\\ana\\shot.png'))
+    await expect(invoke('browser:save-screenshot', [1])).rejects.toThrow(/^The file could not be saved$/)
+    expect(warn).toHaveBeenCalledOnce()
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/ana|shot|example/)
+  })
+})
+
+it('says that the browsing data could not be cleared, and nothing more', async () => {
+  vi.mocked(pages.clearData).mockRejectedValue(new Error(`Failed at ${address}`))
+  await expect(invoke('browser:clear-data', [])).rejects.toThrow(/^The browsing data could not be cleared$/)
+  expect(warn).toHaveBeenCalledOnce()
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('example')
 })
 
 describe('open in the default browser', () => {
