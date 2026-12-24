@@ -36,7 +36,8 @@ function buildApi(): Api {
       openFile: vi.fn().mockResolvedValue('file'),
       openInOwnApp: vi.fn().mockResolvedValue('own-app'),
       showInFolder: vi.fn().mockResolvedValue('shown')
-    }
+    },
+    browser: { open: vi.fn() }
   } as unknown as Api
 }
 
@@ -95,9 +96,10 @@ describe('desktopPlatform', () => {
     expect(api.app.apiKey).toHaveBeenCalledWith('new')
   })
 
-  it('hands out the settings api object itself as prefs', () => {
+  it('hands out the settings api object itself as prefs, and the browser one as browser', () => {
     const api = buildApi()
     expect(desktopPlatform(api).prefs).toBe(api.settings)
+    expect(desktopPlatform(api).browser).toBe(api.browser)
   })
 
   describe('storage', () => {

@@ -107,11 +107,13 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     app: Object.keys(window.api.app).sort(),
     appFrozen: Object.isFrozen(window.api.app),
     core: Object.keys(window.api.core).sort(),
-    coreFrozen: Object.isFrozen(window.api.core)
+    coreFrozen: Object.isFrozen(window.api.core),
+    browser: Object.keys(window.api.browser).sort(),
+    browserFrozen: Object.isFrozen(window.api.browser)
   }))
 
   expect(shape).toEqual({
-    api: ['app', 'appWindow', 'core', 'files', 'runtime', 'settings'],
+    api: ['app', 'appWindow', 'browser', 'core', 'files', 'runtime', 'settings'],
     // Added in 024 (core-config): main pushes saved settings.
     settings: ['get', 'onChange', 'update'],
     settingsFrozen: true,
@@ -142,7 +144,26 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     // Added in T37: watch the models service, restart it, open its log. Never its token.
     // 218 (audit decision 90, approved 2026-12-17) adds openCoreLog: no argument, main picks core.log.
     core: ['getState', 'onState', 'openCoreLog', 'openLog', 'restart'],
-    coreFrozen: true
+    coreFrozen: true,
+    // 250 (audit slice 27d, approved 2026-12-22, cover and audible on 2026-12-24): the side panel's web pages, by the
+    // window's own tab numbers. Main checks every argument, and only http and https addresses are loaded.
+    browser: [
+      'audible',
+      'back',
+      'close',
+      'cover',
+      'forward',
+      'hide',
+      'onNewTab',
+      'onShortcut',
+      'onState',
+      'open',
+      'openInBrowser',
+      'place',
+      'reload',
+      'stop'
+    ],
+    browserFrozen: true
   })
 })
 

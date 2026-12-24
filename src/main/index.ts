@@ -1,14 +1,17 @@
-import { app, Menu } from 'electron'
+import { app, Menu, session, WebContentsView } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, is } from '@electron-toolkit/utils'
 import { ipcChannels } from '../shared/ipc'
 import { defaultSettingsFile, type SettingsFile } from '../shared/settings'
 import { applyStartWithWindows, wasStartedAtLogin } from './autostart'
+import { createPages, pagePreferences, type Pages } from './browser/pages'
+import { createBrowserSession } from './browser/session'
 import { createChatExport } from './core/chatExport'
 import { createLocalApiKey } from './core/localApiKey'
 import { createConfigClient } from './core/configClient'
 import { createHost, type Host } from './core/host'
+import { createRelayClient } from './core/relayClient'
 import { createSources } from './core/sources'
 import { registerIpc } from './ipc'
 import { log, logsFolder, setUpLogging } from './logger'
@@ -19,7 +22,7 @@ import { createSettingsService } from './settingsService'
 import { createSettingsStore } from './settingsStore'
 import { applyTheme } from './theme'
 import { type AppTray, createTray } from './tray'
-import { devServerOrigin } from './urlPolicy'
+import { devServerOrigin, isAppUrl } from './urlPolicy'
 import { type AppWindow, createMainWindow, hideOnClose, isE2eRun, showWindow } from './window'
 
 // The only URL the app window may show: the dev server while developing, the bundled index.html otherwise.
@@ -94,6 +97,9 @@ function coreArgs(): string[] {
   if (!app.isPackaged && process.env['OPENVATRA_E2E'] === '1' && searchBase) {
     args.push('--search-base', searchBase)
   }
+  // And for the side panel's pages: local servers play web sites, by names the relay takes for public ones.
+  const sites = process.env['OPENVATRA_TEST_SITES']
+  if (!app.isPackaged && process.env['OPENVATRA_E2E'] === '1' && sites) args.push('--browser-sites', sites)
   // A file:// page sends no Origin, so only the dev server's origin needs allowing.
   const origin = devServerOrigin(appUrl)
   if (origin) args.push('--origin', origin)
@@ -111,6 +117,8 @@ function coreLaunchOnlyArgs(): string[] {
 let mainWindow: AppWindow | null = null
 let tray: AppTray | null = null
 let core: Host | null = null
+/** The side panel's web pages, while there is a window to show them in. */
+let pages: Pages | null = null
 
 // Set by 'before-quit'. Until then, closing the window only hides it to the tray.
 let quitting = false
@@ -152,11 +160,18 @@ function start(): void {
   app.whenReady().then(async () => {
     electronApp.setAppUserModelId('com.countingticks.openvatra')
 
+    // No `persist:`, so it lives in memory and is gone at quit.
+    const pageSession = session.fromPartition('browser')
     // Before any window exists, so every window and web view is guarded from its first moment.
-    applySecurityPolicy(appUrl, () => {
-      const state = core?.state()
-      return state?.status === 'ready' ? state.port : undefined
-    })
+    applySecurityPolicy(
+      appUrl,
+      () => {
+        const state = core?.state()
+        return state?.status === 'ready' ? state.port : undefined
+      },
+      // A view's session is set before it is announced, so a page is known from its first moment too.
+      (contents) => contents.session === pageSession
+    )
 
     // No Electron menu: the app draws its own (≡ in the title bar), and Alt must reach it instead of revealing a
     // hidden native menu bar. Editing shortcuts (Ctrl+C/V/Z…) are handled by Chromium itself, menu or not.
@@ -175,13 +190,30 @@ function start(): void {
     }
     // Every change, wherever it came from, reaches the window.
     settings.onChange((value) => sendToWindow(ipcChannels.settingsChanged, value))
+    const browserSession = createBrowserSession({
+      session: pageSession,
+      relay: createRelayClient(request),
+      userAgent: pageSession.getUserAgent(),
+      onFile: (contentsId, url) => pages?.fileAnswered(contentsId, url)
+    })
+    // The relay asks for its password this way. A site that asks for one gets an empty answer, which cancels.
+    app.on('login', (event, _contents, { firstAuthAttempt }, info, callback) => {
+      event.preventDefault()
+      const answer = browserSession.signIn(info, firstAuthAttempt)
+      if (answer) callback(answer.user, answer.password)
+      else callback()
+    })
     core = createHost({
       exePath: coreExePath(),
       args: coreArgs(),
       launchOnlyArgs: coreLaunchOnlyArgs(),
       dataDir: join(app.getPath('userData'), 'data'),
       logsDir: logsFolder(),
-      onState: (state) => sendToWindow(ipcChannels.coreStateChanged, state),
+      onState: (state) => {
+        // The relay went with the core that had it.
+        if (state.status !== 'ready') browserSession.forget()
+        sendToWindow(ipcChannels.coreStateChanged, state)
+      },
       log
     })
     // Before the window, so the UI's first request always finds a handler.
@@ -194,7 +226,8 @@ function start(): void {
       core: { state: core.state, restart: core.restart },
       chats: createChatExport(request),
       apiKey: createLocalApiKey(request),
-      sources: createSources(request)
+      sources: createSources(request),
+      browser: () => pages
     })
 
     // At startup too, so the Run entry points at this install even if the app moved since it was written.
@@ -209,6 +242,19 @@ function start(): void {
 
     mainWindow = createMainWindow(appUrl, store, !wasStartedAtLogin(process.argv))
     const { window, contents } = mainWindow
+    pages = createPages({
+      appWindow: mainWindow,
+      session: browserSession,
+      makeView: () => new WebContentsView({ webPreferences: pagePreferences(pageSession) }),
+      onState: (state) => sendToWindow(ipcChannels.browserState, state),
+      onNewTab: (opened) => sendToWindow(ipcChannels.browserNewTab, opened),
+      quiet: isE2eRun()
+    })
+    // A reloaded window numbers its tabs from the start again. A link to elsewhere starts loading too, before the
+    // guards stop it, and must not end the pages.
+    contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument && isAppUrl(url, appUrl)) pages?.closeAll()
+    })
     // Before core.start(): the listener must exist before the first load finishes.
     const stopPerfLog = startPerfLog({
       env: process.env,
@@ -222,6 +268,8 @@ function start(): void {
     })
     window.on('closed', () => {
       mainWindow = null
+      pages?.closeAll()
+      pages = null
       stopPerfLog()
     })
 

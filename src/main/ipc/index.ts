@@ -1,5 +1,6 @@
 // IPC handlers: main's side of the contract in src/shared/ipc.ts. Every request is treated as untrusted.
 import type { FileLocations } from '../../shared/ipc'
+import type { Pages } from '../browser/pages'
 import type { ChatExport } from '../core/chatExport'
 import type { ConfigClient } from '../core/configClient'
 import type { LocalApiKey } from '../core/localApiKey'
@@ -7,6 +8,7 @@ import type { Sources } from '../core/sources'
 import type { SettingsService } from '../settingsService'
 import type { AppWindow } from '../window'
 import { registerAppIpc } from './app'
+import { registerBrowserIpc } from './browser'
 import { registerCoreIpc, type CoreControl } from './core'
 import { registerFilesIpc } from './files'
 import { createSenderCheck } from './sender'
@@ -26,6 +28,8 @@ export interface IpcDeps {
   chats: ChatExport
   apiKey: LocalApiKey
   sources: Sources
+  /** The web pages; a function for the same reason as `appWindow`. */
+  browser: () => Pages | null
 }
 
 export function registerIpc(deps: IpcDeps): void {
@@ -35,4 +39,5 @@ export function registerIpc(deps: IpcDeps): void {
   registerWindowIpc(sender)
   registerAppIpc(deps, sender)
   registerCoreIpc(deps, sender)
+  registerBrowserIpc(deps, sender)
 }

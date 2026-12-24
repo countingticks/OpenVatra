@@ -39,6 +39,7 @@ export function desktopPlatform(api: Api): Platform {
     storage: localStorageBacked(),
     window: api.appWindow,
     files: api.files,
+    browser: api.browser,
     quit: () => api.app.quit(),
     apiKey: (action) => api.app.apiKey(action)
   }

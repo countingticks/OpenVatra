@@ -5,9 +5,14 @@ import { allowsPermission, isAppUrl, isExternalWebUrl } from './urlPolicy'
 /**
  * Guards that keep every window showing only the app's own UI (AGENTS.md "Security rules").
  * Call once, before the first window is created. `appUrl` is the URL the main window loads; `corePort` gives
- * core's port while it is ready.
+ * core's port while it is ready. `isPage` knows the side panel's web pages, which have guards of their own
+ * (browser/pages.ts): these would send their links to the default browser.
  */
-export function applySecurityPolicy(appUrl: string, corePort: () => number | undefined): void {
+export function applySecurityPolicy(
+  appUrl: string,
+  corePort: () => number | undefined,
+  isPage: (contents: WebContents) => boolean
+): void {
   // Camera, microphone, location, notifications...: nothing is granted unless a feature explicitly needs it.
   // Clipboard writes from the app's own page are the one exception (the Copy buttons).
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
@@ -24,7 +29,9 @@ export function applySecurityPolicy(appUrl: string, corePort: () => number | und
     callback({ cancel: !allowLoopbackRequest(details.url, corePort(), appUrl) })
   )
 
-  app.on('web-contents-created', (_event, contents) => guardContents(contents, appUrl))
+  app.on('web-contents-created', (_event, contents) => {
+    if (!isPage(contents)) guardContents(contents, appUrl)
+  })
 }
 
 function guardContents(contents: WebContents, appUrl: string): void {
