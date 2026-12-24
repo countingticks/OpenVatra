@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1311,6 +1312,48 @@ func TestSearchBaseFlagMustBeLoopback(t *testing.T) {
 				t.Fatalf("err = %v, want one naming --search-base", err)
 			}
 		})
+	}
+}
+
+func TestBrowserSitesFlagMustNameLoopbackServers(t *testing.T) {
+	for _, sites := range []string{"site.test", "site.test=10.0.0.1:80", "=127.0.0.1:80", "site.test=127.0.0.1:0",
+		"site.test=127.0.0.1:80,"} {
+		t.Run(sites, func(t *testing.T) {
+			err := run([]string{"--data-dir", t.TempDir(), "--browser-sites", sites}, io.Discard, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "--browser-sites") {
+				t.Fatalf("err = %v, want one naming --browser-sites", err)
+			}
+		})
+	}
+}
+
+func TestCoreRelaysTheBrowsersPages(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "the page") }))
+	defer site.Close()
+	d, done := startCoreWith(t, []string{"--data-dir", t.TempDir(),
+		"--browser-sites", fmt.Sprintf("site.test=127.0.0.1:%d", serverPort(t, site))})
+	var relay api.BrowserRelay
+	if code := requestJSON(t, http.MethodPost, d.Port, "/api/browser/relay", d.Token, nil, &relay); code != http.StatusOK {
+		t.Fatalf("POST /api/browser/relay = %d", code)
+	}
+	address := fmt.Sprintf("127.0.0.1:%d", relay.Port)
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
+		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: address, User: url.UserPassword("any", relay.Password)})}}
+	resp, err := client.Get("http://site.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || string(page) != "the page" {
+		t.Errorf("the page = %d %q, %v", resp.StatusCode, page, err)
+	}
+
+	shutdown(t, d.Port, d.Token)
+	waitExit(t, done)
+	if c, err := net.DialTimeout("tcp", address, 5*time.Second); err == nil {
+		c.Close()
+		t.Error("the relay still takes connections after core stopped")
 	}
 }
 

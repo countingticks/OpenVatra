@@ -126,7 +126,9 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   permission, reading the clipboard included, is denied.
 - Never load remote web pages inside the app; open external links in the default browser (http/https only).
 - Services listen on `127.0.0.1` only. `core` also requires its token on every request; never log the token.
-- core's page fetcher reaches public addresses only; a local SearXNG the user set is the one exception.
+- Core may open a third listener on `127.0.0.1`, the relay of the side panel's browser, only while main asks for it,
+  with a password per start. It reaches public addresses only (never this PC or the networks it is on) and logs nothing.
+- core's page fetcher follows the same address rule; a local SearXNG the user set is the one exception.
 - Core reads a user's file again only by id, from the path main registered, while its SHA-256 matches; never from a
   network path. A file opened with _Open file…_ has no SHA-256: its id lasts until core stops.
 - A model's llama-server arguments can't carry a flag that reads or writes a file, serves files, downloads or opens a

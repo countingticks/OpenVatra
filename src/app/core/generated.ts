@@ -2,6 +2,7 @@ import { emptyApi as api } from './emptyApi'
 export const addTagTypes = [
   'api',
   'attachments',
+  'browser',
   'catalog',
   'chats',
   'config',
@@ -45,6 +46,14 @@ const injectedRtkApi = api
       getAttachment: build.query<GetAttachmentApiResponse, GetAttachmentApiArg>({
         query: (queryArg) => ({ url: `/api/attachments/${encodeURIComponent(String(queryArg.id))}` }),
         providesTags: ['attachments']
+      }),
+      stopBrowserRelay: build.mutation<StopBrowserRelayApiResponse, StopBrowserRelayApiArg>({
+        query: () => ({ url: `/api/browser/relay`, method: 'DELETE' }),
+        invalidatesTags: ['browser']
+      }),
+      startBrowserRelay: build.mutation<StartBrowserRelayApiResponse, StartBrowserRelayApiArg>({
+        query: () => ({ url: `/api/browser/relay`, method: 'POST' }),
+        invalidatesTags: ['browser']
       }),
       getCatalog: build.query<GetCatalogApiResponse, GetCatalogApiArg>({
         query: () => ({ url: `/api/catalog` }),
@@ -381,6 +390,10 @@ export type GetAttachmentApiResponse = /** status 200 OK */ Attachment
 export type GetAttachmentApiArg = {
   id: string
 }
+export type StopBrowserRelayApiResponse = unknown
+export type StopBrowserRelayApiArg = void
+export type StartBrowserRelayApiResponse = /** status 200 OK */ BrowserRelay
+export type StartBrowserRelayApiArg = void
 export type GetCatalogApiResponse = /** status 200 OK */ View
 export type GetCatalogApiArg = void
 export type RefreshCatalogApiResponse = /** status 200 OK */ RefreshResult
@@ -678,6 +691,12 @@ export type Attachment = {
   size: number
   /** estimated tokens of its block in the prompt */
   tokens: number
+}
+export type BrowserRelay = {
+  /** the relay's proxy password, new with every start; any user name goes with it */
+  password: string
+  /** the relay's port on 127.0.0.1 */
+  port: number
 }
 export type File = {
   name: string
@@ -1739,6 +1758,8 @@ export const {
   useRotateLocalApiKeyMutation,
   useDeleteAttachmentMutation,
   useGetAttachmentQuery,
+  useStopBrowserRelayMutation,
+  useStartBrowserRelayMutation,
   useGetCatalogQuery,
   useRefreshCatalogMutation,
   useRemoveCatalogEntryMutation,

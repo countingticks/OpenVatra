@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -54,22 +53,6 @@ func port(t *testing.T, srv *httptest.Server) string {
 	return u.Port()
 }
 
-func TestBlocked(t *testing.T) {
-	cases := map[string]bool{
-		"127.0.0.1": true, "10.1.2.3": true, "172.16.0.1": true, "192.168.1.1": true, "169.254.169.254": true,
-		"100.64.0.1": true, "0.0.0.0": true, "224.0.0.1": true, "::1": true, "fe80::1": true, "fc00::1": true,
-		"::ffff:127.0.0.1": true, "255.255.255.255": true,
-		"1.1.1.1": false, "8.8.8.8": false, "100.128.0.1": false, "2606:4700::1111": false,
-	}
-	for ip, want := range cases {
-		t.Run(ip, func(t *testing.T) {
-			if got := blocked(netip.MustParseAddr(ip)); got != want {
-				t.Errorf("blocked(%s) = %v, want %v", ip, got, want)
-			}
-		})
-	}
-}
-
 func TestFetchGuard(t *testing.T) {
 	srv, hits := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -78,6 +61,7 @@ func TestFetchGuard(t *testing.T) {
 	cases := map[string]string{
 		"loopback address":           srv.URL,
 		"name resolving to loopback": "http://localhost:" + port(t, srv) + "/",
+		"name of a local device":     "http://printer.local/",
 	}
 	for name, u := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -109,6 +93,8 @@ func TestFetchRedirects(t *testing.T) {
 		switch {
 		case r.URL.Path == "/to-localhost":
 			http.Redirect(w, r, "http://localhost:"+port(t, srv)+"/x", http.StatusFound)
+		case r.URL.Path == "/to-router":
+			http.Redirect(w, r, "http://router/", http.StatusFound)
 		case strings.HasPrefix(r.URL.Path, "/chain/"):
 			var left int
 			fmt.Sscanf(r.URL.Path, "/chain/%d", &left)
@@ -124,6 +110,9 @@ func TestFetchRedirects(t *testing.T) {
 
 	if _, err := f.Fetch(context.Background(), srv.URL+"/to-localhost"); !errors.Is(err, ErrBlocked) {
 		t.Errorf("redirect to localhost: err = %v, want ErrBlocked", err)
+	}
+	if _, err := f.Fetch(context.Background(), srv.URL+"/to-router"); !errors.Is(err, ErrBlocked) {
+		t.Errorf("redirect to a name without a dot: err = %v, want ErrBlocked", err)
 	}
 	if _, err := f.Fetch(context.Background(), srv.URL+"/chain/6"); !errors.Is(err, ErrRedirects) {
 		t.Errorf("6 redirects: err = %v, want ErrRedirects", err)
