@@ -1,6 +1,7 @@
 import { MoreHorizontal } from 'lucide-react'
 import { usePlatform } from '@app/platform/usePlatform'
-import { useAppDispatch } from '@app/store/hooks'
+import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,7 +10,7 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
-import { viewports, viewportSizes, type Viewport } from '@shared/browser'
+import { cookieKeeping, viewports, viewportSizes, type KeepCookies, type Viewport } from '@shared/browser'
 import { PageChoice } from './PageChoice'
 import { pageMuted, pageSized, zoomed, type PanelPage, type PanelTab } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
@@ -34,6 +35,9 @@ const viewportChoices = viewports.map((value) => ({
     value === 'responsive' ? undefined : `${viewportSizes[value].width} × ${viewportSizes[value].height}`
 }))
 
+const keepNames: Record<KeepCookies, string> = { quit: 'Until you quit', clear: 'Until you clear them' }
+const keepChoices = cookieKeeping.map((value) => ({ value, label: keepNames[value] }))
+
 /** What can be done with a tab's web page. */
 export function PageMenu({
   chat,
@@ -50,6 +54,7 @@ export function PageMenu({
   const { browser } = usePlatform()
   const dispatch = useAppDispatch()
   const openFile = useOpenFile(chat)
+  const keepCookies = useAppSelector((state) => selectSettings(state).browser.keepCookies)
   const address = page.url || page.opened
 
   const items: MenuAction[] = [
@@ -107,6 +112,31 @@ export function PageMenu({
               choices={viewportChoices}
               onChange={(viewport) => run(() => void dispatch(pageSized({ chat, key: tab.key, viewport })))}
             />
+          </>
+        )}
+        {browser && (
+          <>
+            {(items.length > 0 || address !== '') && <DropdownMenuSeparator />}
+            <PageChoice
+              label="Keep cookies"
+              value={keepCookies}
+              choices={keepChoices}
+              onChange={(next) => {
+                if (next !== keepCookies) dispatch(settingsChanged({ browser: { keepCookies: next } }))
+              }}
+            />
+            <DropdownMenuItem
+              variant="destructive"
+              className="h-7"
+              onClick={() =>
+                run(
+                  () => browser.clearData(),
+                  () => "Couldn't clear the browsing data."
+                )
+              }
+            >
+              Clear browsing data
+            </DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>

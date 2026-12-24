@@ -6,6 +6,7 @@ import { pageOpened, panelClosed, selectChatPanel } from '@app/features/panel/pa
 import { DialogHost } from '@app/shell/DialogHost'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { PageState } from '@shared/browser'
+import type { Settings } from '@shared/settings'
 import { renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
@@ -15,12 +16,13 @@ const b = 'https://b.test/next'
 type Shown = ReturnType<typeof renderWithStore>
 
 /** The panel with one page tab, opened at `url`; null: an empty one. */
-function show(url: string | null = a): Shown {
+function show(url: string | null = a, saved: Partial<Settings> = {}): Shown {
   const shown = renderWithStore(
     <>
       <SidePanel chat={chat} toggle={createRef()} />
       <DialogHost />
-    </>
+    </>,
+    saved
   )
   act(() => void shown.store.dispatch(pageOpened({ chat, url })))
   return shown
@@ -246,7 +248,10 @@ describe('the menu of a web page', () => {
     'Mute tab',
     '—',
     'Zoom',
-    'ViewportResponsive'
+    'ViewportResponsive',
+    '—',
+    'Keep cookiesUntil you quit',
+    'Clear browsing data'
   ]
 
   it('has the rows of a page', async () => {
@@ -261,10 +266,52 @@ describe('the menu of a web page', () => {
     expect(await rows()).toEqual(pageRows.filter((row) => row !== 'Save screenshot'))
   })
 
-  it('has only Open file… in an empty tab', async () => {
+  it('has Open file… and the cookie rows in an empty tab', async () => {
     show(null)
 
-    expect(await rows()).toEqual(['Open file…'])
+    expect(await rows()).toEqual(['Open file…', '—', 'Keep cookiesUntil you quit', 'Clear browsing data'])
+  })
+
+  const openKeeping = async (): Promise<HTMLElement[]> => {
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Keep cookies/ }))
+    return screen.findAllByRole('menuitemradio')
+  }
+
+  it.each([
+    ['quit', ['true', 'false']],
+    ['clear', ['false', 'true']]
+  ] as const)('checks how long cookies are kept as saved: %s', async (keepCookies, checked) => {
+    show(null, { browser: { keepCookies } })
+
+    const choices = await openKeeping()
+
+    expect(choices.map((choice) => choice.textContent)).toEqual(['Until you quit', 'Until you clear them'])
+    expect(choices.map((choice) => choice.getAttribute('aria-checked'))).toEqual(checked)
+  })
+
+  it('saves another choice for cookies, and nothing for the one that is chosen', async () => {
+    const { saveSettings } = show(null)
+
+    fireEvent.click((await openKeeping())[0])
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(saveSettings).not.toHaveBeenCalled()
+
+    fireEvent.click((await openKeeping())[1])
+    await waitFor(() => expect(saveSettings.mock.calls).toEqual([[{ browser: { keepCookies: 'clear' } }]]))
+  })
+
+  it('clears the browsing data at once, and says when it fails', async () => {
+    quiet()
+    const { platform } = show(null)
+
+    await choose('Clear browsing data')
+    expect(platform.browser.clearData).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    platform.browser.clearData.mockRejectedValueOnce(new Error('The data could not be cleared'))
+    await choose('Clear browsing data')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't clear the browsing data.")
   })
 
   it('copies the link and opens it in the browser', async () => {
