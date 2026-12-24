@@ -10,7 +10,7 @@ import { appArgs, createUserDataDir, removeUserDataDir, waitForCore } from './te
 
 /** What main pushed to the app's page. */
 type Recorder = typeof globalThis & { states: PageState[]; newTabs: NewTab[] }
-type MainRecorder = typeof globalThis & { openedExternally: string[] }
+type MainRecorder = typeof globalThis & { openedExternally: string[]; started: string[] }
 
 let app: ElectronApplication
 let mainWindow: Page
@@ -32,6 +32,11 @@ async function launch(): Promise<void> {
     session.fromPartition('browser').setDownloadPath(downloads)
   }, downloadsDir())
   await waitForCore(userDataDir)
+  await recordPushes()
+}
+
+/** Keeps what main pushes from now on; a reload of the app's page ends it. */
+async function recordPushes(): Promise<void> {
   await mainWindow.evaluate(() => {
     const recorder = globalThis as Recorder
     recorder.states = []
@@ -388,6 +393,49 @@ test('a page that hangs leaves the app alone, and closes', async () => {
   await expect
     .poll(() => app.evaluate(({ app }) => app.getAppMetrics().map((metric) => metric.pid)))
     .not.toContain(pid)
+})
+
+test("a link in the app's page leaves the web pages open, and a reload closes them", async () => {
+  const { tab, page } = await openPage(`${origin}/`)
+  await app.evaluate(({ webContents }, appUrl) => {
+    const recorder = globalThis as MainRecorder
+    recorder.started = []
+    webContents
+      .getAllWebContents()
+      .find((contents) => contents.getURL() === appUrl)
+      ?.on('did-start-navigation', ({ url }) => void recorder.started.push(url))
+  }, mainWindow.url())
+  const started = (): Promise<string[]> => app.evaluate(() => (globalThis as MainRecorder).started)
+  /** Main knows the page: it hands its address to the default browser, here to the test double. */
+  const isOpen = (): Promise<boolean> =>
+    mainWindow.evaluate(
+      (tab) =>
+        window.api.browser.openInBrowser(tab).then(
+          () => true,
+          () => false
+        ),
+      tab
+    )
+
+  const link = 'https://example.com/from-the-app'
+  await mainWindow.evaluate((url) => {
+    const link = document.createElement('a')
+    link.href = url
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }, link)
+  await expect.poll(openedExternally).toContain(link)
+  // The refused link did start a navigation, so main must tell it from a reload.
+  expect(await started()).toEqual([link])
+  expect(await isOpen()).toBe(true)
+  expect(page.isClosed()).toBe(false)
+
+  await mainWindow.reload()
+  await recordPushes()
+  expect(await started()).toEqual([link, mainWindow.url()])
+  expect(await isOpen()).toBe(false)
+  await expect.poll(() => page.isClosed()).toBe(true)
 })
 
 test('without the relay a page fails, and never goes direct', async () => {
