@@ -1,0 +1,528 @@
+// The open web pages of the side panel: one view for each tab, laid over or under the app's layer. Pages are treated as
+// hostile: they get no preload and no Node, may go to web addresses only, and are drawn below the app's own bars.
+// Nothing here logs an address or a title.
+import type {
+  Event,
+  NavigationEntry,
+  Rectangle,
+  Session,
+  WebContents,
+  WebContentsView,
+  WebPreferences
+} from 'electron'
+import type { PageFailure, PageRect, PageState } from '../../shared/browser'
+import { isPageUrl, looksLocal, shownAddress } from '../../shared/webAddress'
+import { clearLayer } from '../theme'
+import type { AppWindow } from '../window'
+import { createPopupTurn } from './popupTurn'
+import type { BrowserSession } from './session'
+
+export const maxPages = 10
+
+/** The title bar's 40px and the panel's toolbar of 38px: a page never covers them, so it can't pose as the app. */
+const barsHeight = 78
+const maxTitleLength = 200
+
+export interface Pages {
+  /** Loads the address in the tab's page, made if needed, and gives it the focus once it is placed. */
+  open(tab: number, url: string): Promise<void>
+  /** Shows this page, and only this one, at this place of the window. */
+  place(tab: number, rect: PageRect): void
+  hide(): void
+  /** Something of the app lies over the page: the page goes under the app's layer. */
+  cover(on: boolean): void
+  close(tab: number): void
+  closeAll(): void
+  back(tab: number): void
+  forward(tab: number): void
+  reload(tab: number): void
+  stop(tab: number): void
+  /** The pages that may be heard. */
+  audible(tabs: readonly number[]): void
+  /** For *Open in your browser*; null for a tab without a page. */
+  addressOf(tab: number): string | null
+  /** The page of the session's onFile. */
+  fileAnswered(contentsId: number, url: string): void
+}
+
+interface PagesDeps {
+  appWindow: AppWindow
+  session: BrowserSession
+  makeView(): WebContentsView
+  onState(state: PageState): void
+  onNewTab(opened: { tab: number; url: string }): void
+  /** e2e runs: a page never takes the focus. */
+  quiet: boolean
+  now?: () => number
+}
+
+interface Page {
+  tab: number
+  /** null while the page is put away. */
+  view: WebContentsView | null
+  /** The Back and Forward list of a page that was put away, until its next load restores it. */
+  saved: { entries: NavigationEntry[]; index: number } | null
+  /** The address asked for that hasn't arrived yet. */
+  wanted: string | null
+  failure: Failure | null
+  /** Goes up with every load asked for, so an older one that was still waiting does nothing more. */
+  asked: number
+  /** Which open or placing was the last: the page with the lowest number is put away first. */
+  used: number
+  focusWhenPlaced: boolean
+  sent: PageState | null
+}
+
+interface Failure {
+  kind: PageFailure
+  url: string
+  /** The page from before is still in the view; otherwise Chromium's empty error page took its place. */
+  keptPage: boolean
+}
+
+/** The preferences of a page's view. */
+export function pagePreferences(session: Session): WebPreferences {
+  return {
+    session,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    webviewTag: false,
+    webSecurity: true,
+    plugins: false,
+    disableDialogs: true,
+    focusOnNavigation: false,
+    spellcheck: false
+  }
+}
+
+export function createPages(deps: PagesDeps): Pages {
+  const { appWindow, session, now = () => performance.now() } = deps
+  const pages = new Map<number, Page>()
+  let placed: { page: Page; view: WebContentsView; bounds: Rectangle } | null = null
+  let covered = false
+  let heard = new Set<number>()
+  let uses = 0
+
+  /** Tells the UI how the page is now, unless it knows. */
+  const report = (page: Page): void => {
+    const state = stateOf(page)
+    if (page.sent && isSameState(page.sent, state)) return
+    page.sent = state
+    deps.onState(state)
+  }
+
+  const fail = (page: Page, failure: Failure): void => {
+    page.failure = failure
+    page.wanted = null
+    report(page)
+  }
+
+  /** Makes the page's view; puts another page away first when that would be one too many. */
+  const makeView = (page: Page): WebContentsView => {
+    const loaded = [...pages.values()].filter((other) => other.view)
+    if (loaded.length >= maxPages) {
+      const [oldest] = loaded.filter((other) => other !== placed?.page).sort((a, b) => a.used - b.used)
+      if (oldest) putAway(oldest)
+    }
+    const view = deps.makeView()
+    page.view = view
+    view.webContents.setAudioMuted(!heard.has(page.tab))
+    guard(page, view.webContents)
+    watch(page, view)
+    return view
+  }
+
+  const putAway = (page: Page): void => {
+    const { view } = page
+    if (!view) return
+    const history = view.webContents.navigationHistory
+    page.saved ??= { entries: history.getAllEntries(), index: history.getActiveIndex() }
+    // What was on its way, or failed with nothing before it, isn't in that list.
+    if (page.saved.entries.length === 0) page.wanted ??= page.failure?.url ?? null
+    page.asked++
+    page.focusWhenPlaced = false
+    page.view = null
+    view.webContents.close()
+    report(page)
+  }
+
+  /** What a page may do: only its rules are here, the session refuses the rest. */
+  const guard = (page: Page, contents: WebContents): void => {
+    const turn = createPopupTurn(now)
+    const keepOnWeb = (event: Event<{ url: string; isMainFrame: boolean }>): void => {
+      const inFrame = !event.isMainFrame && /^(about|data|blob):/i.test(event.url)
+      if (!inFrame && !isPageUrl(event.url)) event.preventDefault()
+    }
+    contents.on('will-navigate', keepOnWeb)
+    contents.on('will-frame-navigate', keepOnWeb)
+    contents.on('will-redirect', keepOnWeb)
+    contents.on('input-event', (_event, { type }) => turn.input(type))
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isPageUrl(url) && turn.take()) deps.onNewTab({ tab: page.tab, url })
+      return { action: 'deny' }
+    })
+    // Prevented, the page's "are you sure you want to leave" is ignored.
+    contents.on('will-prevent-unload', (event) => event.preventDefault())
+    contents.on('will-attach-webview', (event) => event.preventDefault())
+    contents.on('select-client-certificate', (event, _url, _certificates, callback) => {
+      event.preventDefault()
+      // Without an argument the page goes on without a certificate; the type leaves that out, and undefined throws.
+      ;(callback as () => void)()
+    })
+    contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+  }
+
+  const watch = (page: Page, view: WebContentsView): void => {
+    const contents = view.webContents
+    /** Events of a view that was closed or put away meanwhile say nothing about the page any more. */
+    const whileOpen =
+      <Args extends unknown[]>(listener: (...args: Args) => void) =>
+      (...args: Args): void => {
+        if (page.view === view) listener(...args)
+      }
+    const changed = whileOpen(() => report(page))
+    const arrived = (): void => {
+      page.wanted = null
+      report(page)
+    }
+
+    contents.on('did-start-loading', changed)
+    contents.on('did-stop-loading', changed)
+    contents.on('page-title-updated', changed)
+    contents.on('did-navigate', whileOpen(arrived))
+    contents.on(
+      'did-navigate-in-page',
+      whileOpen((_event: Event, _url: string, isMainFrame: boolean) => {
+        if (isMainFrame) arrived()
+      })
+    )
+    // Not did-start-loading: a frame of the page that is still there may load at any time.
+    contents.on(
+      'did-start-navigation',
+      whileOpen(({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => {
+        if (!isMainFrame || isSameDocument || !page.failure) return
+        page.failure = null
+        report(page)
+      })
+    )
+    contents.on(
+      'did-fail-load',
+      whileOpen((_event: Event, code: number, _text: string, url: string, isMainFrame: boolean) => {
+        if (!isMainFrame || code === aborted) return
+        if (code === blockedByClient && page.failure?.kind === 'file') {
+          // A cancelled answer, unlike a cancelled download, puts an error page in the view.
+          fail(page, { ...page.failure, keptPage: false })
+          return
+        }
+        const isCertificate = code <= -200 && code >= -299
+        const kind = isCertificate ? 'certificate' : looksLocal(url) ? 'local' : 'unreachable'
+        fail(page, { kind, url, keptPage: false })
+      })
+    )
+    contents.on(
+      'render-process-gone',
+      whileOpen((_event: Event, { reason }: { reason: string }) => {
+        if (reason === 'clean-exit') return
+        fail(page, { kind: 'crashed', url: page.wanted ?? contents.getURL(), keptPage: false })
+      })
+    )
+    // A page can close itself (`window.close()`), and any call to its contents would throw from then on.
+    contents.on(
+      'destroyed',
+      whileOpen(() => {
+        const url = page.sent?.url ?? ''
+        if (placed?.page === page) hide()
+        page.view = null
+        page.asked++
+        page.saved = { entries: [], index: 0 }
+        fail(page, { kind: 'crashed', url, keptPage: false })
+        page.wanted = url
+      })
+    )
+    contents.on(
+      'dom-ready',
+      whileOpen(() => {
+        // The passage a page was opened at isn't marked, as in files. It fails only when the page is gone again.
+        contents.insertCSS(passageStyle).catch(() => undefined)
+      })
+    )
+  }
+
+  /** Runs `act` on the page's contents once the way out is open, unless something else was asked for meanwhile. */
+  const load = async (page: Page, url: string, act: (contents: WebContents) => void): Promise<void> => {
+    const asked = ++page.asked
+    page.wanted = url
+    const view = page.view ?? makeView(page)
+    try {
+      await session.connect()
+    } catch {
+      if (asked === page.asked) fail(page, { kind: 'unreachable', url, keptPage: true })
+      return
+    }
+    if (asked !== page.asked) return
+    page.failure = null
+    act(view.webContents)
+  }
+
+  /** Both `loadURL` and `restore` reject when the page fails; did-fail-load has told it then. */
+  const ignore = (): void => undefined
+
+  const restore = (page: Page, contents: WebContents, offset: number): boolean => {
+    const { saved } = page
+    page.saved = null
+    if (!saved || saved.entries.length === 0) return false
+    contents.navigationHistory.restore({ entries: saved.entries, index: saved.index + offset }).catch(ignore)
+    return true
+  }
+
+  const loadAddress = (page: Page, url: string): Promise<void> =>
+    load(page, url, (contents) => {
+      restore(page, contents, 0)
+      contents.loadURL(url).catch(ignore)
+    })
+
+  /** Goes along the Back and Forward list; 0 loads the page that is there again. */
+  const go = (page: Page, offset: -1 | 0 | 1): void => {
+    const history = page.view?.webContents.navigationHistory
+    const { entries, index } = page.saved ?? {
+      entries: history?.getAllEntries() ?? [],
+      index: history?.getActiveIndex() ?? 0
+    }
+    const target = entries[index + offset]
+    if (!target) return
+    void load(page, target.url, (contents) => {
+      if (restore(page, contents, offset)) return
+      if (offset === 0) contents.reload()
+      else if (offset < 0) contents.navigationHistory.goBack()
+      else contents.navigationHistory.goForward()
+    })
+  }
+
+  /** A page that was put away loads again: the address that was on its way, or the one it was at. */
+  const bringBack = (page: Page): void => {
+    if (page.wanted) void loadAddress(page, page.wanted)
+    else go(page, 0)
+  }
+
+  /** Puts the page's view right over or right under the app's layer. Only the page moves, so the app keeps its focus. */
+  const layer = (view: WebContentsView): void => {
+    const { contentView } = appWindow.window
+    if (covered) contentView.addChildView(view, 0)
+    else contentView.addChildView(view)
+  }
+
+  const hide = (): void => {
+    if (!placed) return
+    const { view } = placed
+    placed = null
+    // The pages are closed after the window too.
+    if (appWindow.window.isDestroyed()) return
+    clearLayer(appWindow.view, false)
+    appWindow.window.contentView.removeChildView(view)
+  }
+
+  const focus = (page: Page): void => {
+    page.focusWhenPlaced = false
+    if (!deps.quiet) page.view?.webContents.focus()
+  }
+
+  const drop = (page: Page): void => {
+    if (placed?.page === page) hide()
+    pages.delete(page.tab)
+    page.asked++
+    const { view } = page
+    page.view = null
+    // Doesn't ask the page, and ends a hung one too.
+    view?.webContents.close()
+  }
+
+  const disconnect = (): void => void session.disconnect().catch(ignore)
+
+  return {
+    async open(tab, url) {
+      if (!isPageUrl(url)) return
+      let page = pages.get(tab)
+      if (!page) {
+        page = newPage(tab)
+        pages.set(tab, page)
+      }
+      page.used = ++uses
+      if (placed?.page === page) focus(page)
+      else page.focusWhenPlaced = true
+      await loadAddress(page, url)
+    },
+
+    place(tab, rect) {
+      const page = pages.get(tab)
+      const bounds = placeInWindow(rect, appWindow.window.contentView.getBounds())
+      if (!page || !bounds) return hide()
+      if (placed?.page === page && isSamePlace(placed.bounds, bounds)) return
+      page.used = ++uses
+      if (!page.view) bringBack(page)
+      const view = page.view ?? makeView(page)
+      view.setBounds(bounds)
+      if (placed?.page !== page) {
+        if (placed) appWindow.window.contentView.removeChildView(placed.view)
+        layer(view)
+        clearLayer(appWindow.view, true)
+      }
+      placed = { page, view, bounds }
+      if (page.focusWhenPlaced) focus(page)
+    },
+
+    hide,
+
+    cover(on) {
+      if (covered === on) return
+      covered = on
+      if (placed) layer(placed.view)
+    },
+
+    close(tab) {
+      const page = pages.get(tab)
+      if (!page) return
+      drop(page)
+      if (pages.size === 0) disconnect()
+    },
+
+    closeAll() {
+      if (pages.size === 0) return
+      for (const page of [...pages.values()]) drop(page)
+      disconnect()
+    },
+
+    back(tab) {
+      const page = pages.get(tab)
+      if (!page) return
+      // The page to go back to never left the view.
+      if (page.failure?.keptPage && !page.saved) {
+        if (!hasOldPage(page)) return
+        page.failure = null
+        report(page)
+        return
+      }
+      go(page, page.failure?.keptPage ? 0 : -1)
+    },
+
+    forward(tab) {
+      const page = pages.get(tab)
+      if (page) go(page, 1)
+    },
+
+    reload(tab) {
+      const page = pages.get(tab)
+      if (!page) return
+      const { failure } = page
+      // One that crashed before it had an address has nothing to load again but the address asked for.
+      if (failure && (failure.kind !== 'crashed' || !hasOldPage(page))) void loadAddress(page, failure.url)
+      else if (!page.view) bringBack(page)
+      else go(page, 0)
+    },
+
+    stop(tab) {
+      const page = pages.get(tab)
+      if (!page) return
+      page.asked++
+      page.wanted = null
+      page.view?.webContents.stop()
+    },
+
+    audible(tabs) {
+      heard = new Set(tabs)
+      for (const { tab, view } of pages.values()) view?.webContents.setAudioMuted(!heard.has(tab))
+    },
+
+    addressOf(tab) {
+      const page = pages.get(tab)
+      if (!page) return null
+      const url = addressIn(page)
+      return isPageUrl(url) ? url : null
+    },
+
+    fileAnswered(contentsId, url) {
+      const page = [...pages.values()].find(({ view }) => view?.webContents.id === contentsId)
+      if (page) fail(page, { kind: 'file', url, keptPage: true })
+    }
+  }
+}
+
+/** Chromium's error for a load that was stopped or replaced by another. */
+const aborted = -3
+/** The one for an answer the session cancelled. */
+const blockedByClient = -20
+
+const passageStyle = '::target-text { background-color: transparent; color: inherit }'
+
+function newPage(tab: number): Page {
+  return {
+    tab,
+    view: null,
+    saved: null,
+    wanted: null,
+    failure: null,
+    asked: 0,
+    used: 0,
+    focusWhenPlaced: false,
+    sent: null
+  }
+}
+
+function stateOf(page: Page): PageState {
+  const { tab, view, saved, failure } = page
+  const contents = view?.webContents
+  const history = contents?.navigationHistory
+  const title = saved ? saved.entries[saved.index]?.title : contents?.getTitle()
+  return {
+    tab,
+    url: shownAddress(addressIn(page)),
+    // A page that failed has none; the view's is the old page's, or made up from the address.
+    title: failure && failure.kind !== 'crashed' ? '' : oneLine(title ?? ''),
+    loading: contents?.isLoading() ?? false,
+    canGoBack: failure?.keptPage
+      ? hasOldPage(page)
+      : saved
+        ? saved.index > 0
+        : (history?.canGoBack() ?? false),
+    canGoForward: saved ? saved.index < saved.entries.length - 1 : (history?.canGoForward() ?? false),
+    failure: failure?.kind ?? null
+  }
+}
+
+/** The address of the page that failed, or else of the one that is there. While a new one loads that is the old one. */
+function addressIn({ view, saved, failure }: Page): string {
+  if (failure) return failure.url
+  return (saved ? saved.entries[saved.index]?.url : view?.webContents.getURL()) ?? ''
+}
+
+/** Whether there is a page under a failure that left the view as it was. */
+function hasOldPage({ view, saved }: Page): boolean {
+  return saved ? saved.entries.length > 0 : !!view?.webContents.getURL()
+}
+
+function oneLine(title: string): string {
+  return title
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .trim()
+    .slice(0, maxTitleLength)
+}
+
+function isSameState(a: PageState, b: PageState): boolean {
+  return (Object.keys(b) as (keyof PageState)[]).every((key) => a[key] === b[key])
+}
+
+/** The rectangle in whole pixels, cut to the window and to below the app's bars; null when nothing is left of it. */
+function placeInWindow({ x, y, width, height }: PageRect, content: Rectangle): Rectangle | null {
+  const left = Math.max(Math.round(x), 0)
+  const top = Math.max(Math.round(y), barsHeight)
+  const right = Math.min(Math.round(x + width), content.width)
+  const bottom = Math.min(Math.round(y + height), content.height)
+  // Written so that numbers that aren't any hide it too.
+  if (!(right - left >= 1 && bottom - top >= 1)) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function isSamePlace(a: Rectangle, b: Rectangle): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}

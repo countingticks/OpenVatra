@@ -1,0 +1,210 @@
+// The session the side panel's web pages live in. Its pages are treated as hostile: core's relay, which reaches public
+// addresses only, is the one way out, and nothing on this PC is offered. Nothing here logs an address.
+import type { Session } from 'electron'
+import type { RelayClient } from '../core/relayClient'
+
+export interface BrowserSession {
+  readonly session: Session
+  /** The session's way out is open. Rejects when core can't open it; pages then fail, they never go direct. */
+  connect(): Promise<void>
+  disconnect(): Promise<void>
+  /** Core went away: the next connect() asks for a new relay. */
+  forget(): void
+  /** Answers `login`: the relay's sign-in, or null for everything else. */
+  signIn(
+    info: { isProxy: boolean; host: string; port: number },
+    firstAttempt: boolean
+  ): { user: string; password: string } | null
+}
+
+interface SessionDeps {
+  session: Session
+  relay: RelayClient
+  /** Electron's own; what names this app is cut from it. */
+  userAgent: string
+  /** A page's main frame was answered with a file. */
+  onFile(contentsId: number, url: string): void
+}
+
+export function createBrowserSession(deps: SessionDeps): BrowserSession {
+  const { session, userAgent } = deps
+  refusePermissions(session)
+  filterRequests(deps)
+  session.setUserAgent(plainUserAgent(userAgent))
+  // It would download a dictionary, past the relay.
+  session.setSpellCheckerEnabled(false)
+  return { session, ...createWayOut(deps) }
+}
+
+/** A port where nobody listens: without a relay a page fails, where "direct" would let it reach this PC. */
+const closedPort = 1
+
+/** Opens and closes the relay and keeps the session's proxy in step with it. */
+function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'session'> {
+  type Kind = 'connect' | 'disconnect'
+  let open: { port: number; password: string } | null = null
+  // Raised by forget(): a relay asked for before that may belong to the core that is gone.
+  let core = 0
+  /** The last change under way. Changes run one after the other; `kind` is null once it can't be shared any more. */
+  let last: { kind: Kind | null; done: Promise<void> } | null = null
+
+  const setProxy = (port: number): Promise<void> =>
+    session.setProxy({
+      proxyRules: `http=127.0.0.1:${port};https=127.0.0.1:${port}`,
+      // Without this rule Chromium connects to local addresses by itself.
+      proxyBypassRules: '<-loopback>'
+    })
+  // Every connect() sets the proxy again and reports a failure then.
+  const closeProxy = (): Promise<void> => setProxy(closedPort).catch(() => undefined)
+
+  const change = (kind: Kind, run: () => Promise<void>): Promise<void> => {
+    if (last?.kind === kind) return last.done
+    const before = last?.done.catch(() => undefined) ?? Promise.resolve()
+    const done = before.then(run).finally(() => {
+      if (last?.done === done) last = null
+    })
+    last = { kind, done }
+    return done
+  }
+
+  const start = async (): Promise<void> => {
+    if (open) return
+    const asked = core
+    const assertSameCore = (): void => {
+      if (asked !== core) throw new Error('core went away')
+    }
+    const started = await relay.start()
+    assertSameCore()
+    try {
+      await setProxy(started.port)
+    } catch (error) {
+      await closeProxy()
+      throw error
+    }
+    assertSameCore()
+    open = started
+    // Connections of an earlier relay would be used again.
+    await session.closeAllConnections()
+  }
+
+  const stop = async (): Promise<void> => {
+    if (!open) return
+    open = null
+    await closeProxy()
+    // A core that is gone has no relay either.
+    await relay.stop().catch(() => undefined)
+  }
+
+  void closeProxy()
+  return {
+    connect: () => (open && !last ? Promise.resolve() : change('connect', start)),
+    disconnect: () => change('disconnect', stop),
+    forget() {
+      core++
+      open = null
+      if (last) last.kind = null
+      void closeProxy()
+    },
+    signIn({ isProxy, host, port }, firstAttempt) {
+      if (!open || !firstAttempt || !isProxy || host !== '127.0.0.1' || port !== open.port) return null
+      // The relay takes any user name.
+      return { user: 'page', password: open.password }
+    }
+  }
+}
+
+function refusePermissions(session: Session): void {
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  session.setPermissionCheckHandler(() => false)
+  session.setDevicePermissionHandler(() => false)
+  session.setDisplayMediaRequestHandler((_request, callback) => callback(null))
+}
+
+const requestSchemes = new Set(['http:', 'https:', 'ws:', 'wss:', 'data:', 'blob:'])
+
+/** No `allow-modals`: dialogs and print() stay shut. Downloads are allowed so that they reach `will-download`. */
+const sandboxPolicy =
+  'sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-top-navigation-by-user-activation'
+
+/** What a page may ask for and what it may be answered with. A session takes one listener for each of these events. */
+function filterRequests({ session, onFile }: SessionDeps): void {
+  /** The address that last answered each page's main frame. */
+  const answered = new Map<number, string>()
+
+  // Among the rest is `chrome-extension:`, from where Chromium's PDF viewer loads.
+  session.webRequest.onBeforeRequest(({ url }, callback) =>
+    callback({ cancel: !requestSchemes.has(schemeOf(url)) })
+  )
+
+  // The script of a service worker. A page that one makes up has no response headers, so it would miss the sandbox.
+  session.webRequest.onBeforeSendHeaders(({ requestHeaders }, callback) =>
+    callback({ cancel: Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'service-worker') })
+  )
+
+  session.webRequest.onHeadersReceived((details, callback) => {
+    const { resourceType, webContentsId, url, responseHeaders = {} } = details
+    if (resourceType !== 'mainFrame' && resourceType !== 'subFrame') return callback({})
+    const ofPage = resourceType === 'mainFrame' ? webContentsId : undefined
+    const types = contentTypes(responseHeaders)
+    if (types.some((type) => pdfTypes.has(type))) {
+      if (ofPage !== undefined) onFile(ofPage, url)
+      return callback({ cancel: true })
+    }
+    if (ofPage !== undefined) answered.set(ofPage, url)
+    // Chromium would look into the content to find the type, and open a PDF.
+    const guessed = types.length === 0 || types.some((type) => unknownTypes.has(type))
+    const typed = guessed ? withHeader(responseHeaders, 'Content-Type', ['text/html']) : responseHeaders
+    const policies = [...headerValues(typed, 'Content-Security-Policy'), sandboxPolicy]
+    callback({ responseHeaders: withHeader(typed, 'Content-Security-Policy', policies) })
+  })
+
+  session.on('will-download', (event, item, contents) => {
+    event.preventDefault()
+    // A frame's download or a download link leaves the page as it is, so only the page's own answer is reported.
+    // There is no page when it was closed meanwhile.
+    if (!contents || answered.get(contents.id) !== item.getURL()) return
+    answered.delete(contents.id)
+    onFile(contents.id, item.getURL())
+  })
+}
+
+type Headers = Record<string, string[]>
+
+const pdfTypes = new Set(['application/pdf', 'application/x-pdf', 'text/pdf'])
+const unknownTypes = new Set(['application/unknown', 'unknown/unknown'])
+
+/**
+ * The types an answer claims, read as Chromium does: several headers or several values in one are all candidates, a
+ * type ends at white space, `;` or `(`, and one without a slash, or a bare wildcard, counts as none.
+ */
+function contentTypes(headers: Headers): string[] {
+  return headerValues(headers, 'Content-Type')
+    .flatMap((value) => value.split(','))
+    .map((value) => (value.trim().split(/[\s;(]/)[0] ?? '').toLowerCase())
+    .filter((type) => type.includes('/') && type !== '*/*')
+}
+
+function headerValues(headers: Headers, name: string): string[] {
+  return Object.entries(headers).flatMap(([key, values]) =>
+    key.toLowerCase() === name.toLowerCase() ? values : []
+  )
+}
+
+/** The headers with this one set to `values`, in whatever case it was there before. */
+function withHeader(headers: Headers, name: string, values: string[]): Headers {
+  const others = Object.entries(headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase())
+  return { ...Object.fromEntries(others), [name]: values }
+}
+
+function schemeOf(url: string): string {
+  try {
+    return new URL(url).protocol
+  } catch {
+    return ''
+  }
+}
+
+/** The user agent of plain Chrome: without the tokens that name this app and Electron. */
+function plainUserAgent(userAgent: string): string {
+  return userAgent.replace(/ (?!(?:Mozilla|AppleWebKit|Chrome|Safari)\/)[^\s/()]+\/\S+/g, '')
+}
