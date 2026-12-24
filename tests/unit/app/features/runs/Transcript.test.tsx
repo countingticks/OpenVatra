@@ -399,6 +399,54 @@ describe('Transcript', () => {
       expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
     })
 
+    it.each([
+      ['with links', [{ from: 0, to: 9, source: 1, text: 'An answer from the page itself.' }]],
+      ['without links', undefined]
+    ])('an answer whose sentences are linked to its pages lists no sources, %s', (_name, links) => {
+      show(
+        transcript([
+          input(1, 'Hi'),
+          answer(2, {
+            links,
+            search: {
+              queries: ['q'],
+              sources: [source(1, 'Alpha', 'https://alpha.example')],
+              linked: true
+            } as TranscriptItem['search']
+          })
+        ])
+      )
+
+      expect(screen.getByText('An answer')).toBeInTheDocument()
+      expect(screen.queryByText('Sources:')).toBeNull()
+      expect(screen.queryByRole('list', { name: 'Sources' })).toBeNull()
+    })
+
+    it('a linked search that failed still says so', () => {
+      show(searched({ queries: [], sources: [], failed: 'Brave Search refused the key.', linked: true }))
+
+      expect(screen.getByText(/^Search failed: Brave Search refused the key\./)).toBeInTheDocument()
+    })
+
+    it('links in the text of a linked answer only the pages the search found', () => {
+      show(
+        transcript([
+          input(1, 'Hi'),
+          answer(2, {
+            parts: [{ kind: 'text', text: 'See [fake](https://fake.example).' }],
+            search: {
+              queries: ['q'],
+              sources: [source(1, 'Alpha', 'https://alpha.example/a')],
+              linked: true
+            } as TranscriptItem['search']
+          })
+        ])
+      )
+
+      expect(screen.getByText(/fake/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'fake' })).toBeNull()
+    })
+
     it('links in the text only the pages the search found', () => {
       show(
         transcript([

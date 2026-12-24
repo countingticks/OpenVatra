@@ -2,7 +2,10 @@ import type { WebSearch } from '@app/core/generated'
 import { isWebUrl } from '@app/ui/webUrl'
 import { siteOf } from './answerText'
 
-/** Under an answer: the pages its search found, each a link that opens in the browser, or why the search failed. */
+/**
+ * Under an answer: why its search failed, or, for an answer stored before sentences were linked to their pages, the
+ * pages its search found, each a link that opens in the browser.
+ */
 export function SourceList({ search }: { search: WebSearch }): React.JSX.Element | null {
   if (search.failed) {
     return (
@@ -11,7 +14,7 @@ export function SourceList({ search }: { search: WebSearch }): React.JSX.Element
       </p>
     )
   }
-  if (search.sources.length === 0) return null
+  if (search.linked || search.sources.length === 0) return null
   return (
     <div className="mt-3 text-sm select-text">
       <p className="font-medium">Sources:</p>
