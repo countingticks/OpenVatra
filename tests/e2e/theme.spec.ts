@@ -78,8 +78,8 @@ test('the last tab, the theme and the sidebar survive a restart', async () => {
   await launch()
 
   // Dark before the page paints: no white flash on the way in.
-  const background = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].getBackgroundColor()
+  const background = await app.evaluate(({ BaseWindow }) =>
+    BaseWindow.getAllWindows()[0].getBackgroundColor()
   )
   expect(background.toUpperCase()).toBe('#111113')
   await expect(mainWindow.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible()

@@ -158,8 +158,8 @@ test('an answer keeps streaming through a hidden window and a reloaded page', as
   await expect(conversation).toContainText(/\bw5\b/)
   await expect.poll(savedRoute).toMatch(/^chat\//)
 
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].showInactive())
   await mainWindow.reload()
 
   // The same chat opens, and its answer arrives whole: what the partial held plus the deltas after it, once each.

@@ -1,5 +1,7 @@
-// The app window: opened where the user left it (kept on-screen), and its position saved as it moves.
-import { app, BrowserWindow, screen } from 'electron'
+// The app window: opened where the user left it (kept on-screen), and its position saved as it moves. The app is a
+// view in it rather than the window's own page: Electron can't put another view under a BrowserWindow's page.
+import { is } from '@electron-toolkit/utils'
+import { app, BaseWindow, screen, WebContentsView, type WebContents } from 'electron'
 import { join } from 'path'
 import icon from '../../resources/icon.png?asset'
 import { ipcChannels } from '../shared/ipc'
@@ -18,13 +20,22 @@ export function isE2eRun(): boolean {
   return !app.isPackaged && process.env['OPENVATRA_E2E'] === '1'
 }
 
-export function showWindow(window: BrowserWindow): void {
+/** The main window and the app in it. */
+export interface AppWindow {
+  window: BaseWindow
+  /** The app's layer: as large as the window. */
+  view: WebContentsView
+  /** The app's page. */
+  contents: WebContents
+}
+
+export function showWindow(window: BaseWindow): void {
   if (isE2eRun()) window.showInactive()
   else window.show()
 }
 
 /** `show: false` keeps the window hidden (started at login: only the tray icon appears). */
-export function createMainWindow(appUrl: string, store: SettingsStore, show: boolean): BrowserWindow {
+export function createMainWindow(appUrl: string, store: SettingsStore, show: boolean): AppWindow {
   // Displays are read now, not when the bounds were saved: monitors may have changed since.
   const bounds = safeWindowBounds(
     store.get().window,
@@ -32,7 +43,7 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
     screen.getPrimaryDisplay().workArea
   )
 
-  const window = new BrowserWindow({
+  const window = new BaseWindow({
     ...bounds,
     minWidth: windowMinSize.width,
     minHeight: windowMinSize.height,
@@ -47,7 +58,9 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
     // Aero Snap (drag to a screen edge) stay.
     titleBarStyle: 'hidden',
     backgroundColor: windowBackground(),
-    icon,
+    icon
+  })
+  const view = new WebContentsView({
     // Security baseline (AGENTS.md): the UI runs like an untrusted web page. It has no Node.js access, lives in
     // its own isolated JavaScript world, and the preload that bridges to it is sandboxed too.
     webPreferences: {
@@ -57,27 +70,67 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
       nodeIntegration: false
     }
   })
+  const contents = view.webContents
+  // A view is white until its page paints.
+  view.setBackgroundColor(windowBackground())
+  window.contentView.addChildView(view)
+  fillWindow(window, view)
 
   // An invisible window must not swallow the developer's clicks; Playwright's input doesn't go through Windows.
   if (isE2eRun()) window.setIgnoreMouseEvents(true)
   rememberBounds(window, store)
-  followThemeBackground(window)
+  followThemeBackground({ window, view })
+  watchShortcuts(contents)
   // The UI's maximize button shows Maximize or Restore. Maximizing can also happen without it (double-click on
   // the title bar, dragging to the top edge), so main tells the UI whenever the state changes.
-  const sendMaximized = (): void =>
-    window.webContents.send(ipcChannels.windowMaximizedChanged, window.isMaximized())
+  const sendMaximized = (): void => contents.send(ipcChannels.windowMaximizedChanged, window.isMaximized())
   window.on('maximize', sendMaximized)
   window.on('unmaximize', sendMaximized)
   // The page can't write files, so its errors would only reach DevTools. Copy them into main.log, where a bug
   // report can find them. Errors only: warnings and info would bury the log.
-  window.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+  contents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
     if (level === 'error') log.error(`Page: ${message} (${sourceId}:${lineNumber})`)
   })
   // Hidden or not, the page loads now, so opening it from the tray later is instant.
-  if (show) window.on('ready-to-show', () => showWindow(window))
+  // Once: a reload must not bring a hidden window back.
+  if (show) {
+    contents.once('did-finish-load', () => {
+      showWindow(window)
+      // Showing a BaseWindow focuses the window only; without this the first key press would go nowhere.
+      if (!isE2eRun()) contents.focus()
+    })
+  }
+  // Closing a BaseWindow leaves its views, and so the app's page, alive.
+  window.on('closed', () => contents.close())
 
-  void window.loadURL(appUrl)
-  return window
+  void contents.loadURL(appUrl)
+  return { window, view, contents }
+}
+
+/** Keeps the app's layer as large as the window, also when it is maximized or restored. */
+function fillWindow(window: BaseWindow, view: WebContentsView): void {
+  const fill = (): void => {
+    const { width, height } = window.contentView.getBounds()
+    view.setBounds({ x: 0, y: 0, width, height })
+  }
+  fill()
+  window.contentView.on('bounds-changed', fill)
+}
+
+/** Development: F12 toggles DevTools. Production: the keys that would reload or zoom the page do nothing. */
+function watchShortcuts(contents: WebContents): void {
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (is.dev) {
+      if (input.key !== 'F12') return
+      if (contents.isDevToolsOpened()) contents.closeDevTools()
+      else contents.openDevTools({ mode: 'undocked' })
+      return
+    }
+    // With Alt it is AltGr, which types characters on many keyboards.
+    if (!input.control || input.alt) return
+    if (['r', '-', '=', '+'].includes(input.key.toLowerCase())) event.preventDefault()
+  })
 }
 
 /**
@@ -85,7 +138,7 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
  * Windows shutdown) and when the user chose "Quit OpenVatra" for closing. Then the close goes through, and with
  * the last window gone Electron quits the app.
  */
-export function hideOnClose(window: BrowserWindow, shouldHide: () => boolean, onHidden: () => void): void {
+export function hideOnClose(window: BaseWindow, shouldHide: () => boolean, onHidden: () => void): void {
   window.on('close', (event) => {
     if (!shouldHide()) return
     event.preventDefault()
@@ -94,7 +147,7 @@ export function hideOnClose(window: BrowserWindow, shouldHide: () => boolean, on
   })
 }
 
-function rememberBounds(window: BrowserWindow, store: SettingsStore): void {
+function rememberBounds(window: BaseWindow, store: SettingsStore): void {
   const saveBounds = debounce(() => {
     // Normal bounds: the size it returns to from maximized, so a maximized window doesn't save as the full screen.
     store

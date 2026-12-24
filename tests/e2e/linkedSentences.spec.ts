@@ -236,7 +236,7 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await expect(linked).toBeFocused()
 
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 700))
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(900, 700))
   await mainWindow.keyboard.press('Enter')
   await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
   await expect.poll(async () => (await box(mainWindow.locator('main'))).x).toBe(0)

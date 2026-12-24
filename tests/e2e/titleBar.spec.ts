@@ -18,11 +18,11 @@ test.afterAll(async () => {
 })
 
 const isMaximized = (): Promise<boolean> =>
-  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())
+  app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isMaximized())
 
 test('has no native title bar: the page fills the whole window', async () => {
-  const heights = await app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0]
+  const heights = await app.evaluate(({ BaseWindow }) => {
+    const window = BaseWindow.getAllWindows()[0]
     return { window: window.getBounds().height, content: window.getContentBounds().height }
   })
 
@@ -51,12 +51,12 @@ test('maximizes and restores from its own button, and the label follows', async 
 })
 
 test('follows a maximize it did not cause', async () => {
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].maximize())
   await expect(mainWindow.getByRole('button', { name: 'Restore' })).toBeVisible()
   // Maximizing activates a focusable window, which would take the developer's focus during a local run.
-  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused())).toBe(false)
+  expect(await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isFocused())).toBe(false)
 
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize())
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].unmaximize())
   await expect(mainWindow.getByRole('button', { name: 'Maximize' })).toBeVisible()
 })
 
@@ -64,6 +64,6 @@ test('Close does what closing the window does: hides it to the tray by default',
   await mainWindow.getByRole('button', { name: 'Close' }).click()
 
   await expect
-    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()))
+    .poll(() => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible()))
     .toBe(false)
 })

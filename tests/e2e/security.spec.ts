@@ -46,11 +46,11 @@ test.afterAll(async () => {
 })
 
 test('the window runs sandboxed and isolated, without Node integration', async () => {
-  const prefs = await app.evaluate(({ BrowserWindow }) => {
+  const prefs = await app.evaluate(({ webContents }) => {
     // getLastWebPreferences() is internal to Electron (not in its typings) but reports the settings the page
     // actually runs with, which is exactly what this test needs to prove. Test-only; never use it in the app.
     type Prefs = { sandbox?: boolean; contextIsolation?: boolean; nodeIntegration?: boolean }
-    const contents = BrowserWindow.getAllWindows()[0].webContents as unknown as {
+    const contents = webContents.getAllWebContents()[0] as unknown as {
       getLastWebPreferences(): Prefs | null
     }
     const p = contents.getLastWebPreferences()
