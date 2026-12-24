@@ -18,19 +18,6 @@ import (
 type Searcher = search.Source
 
 const (
-	// The skip rule names what needs no search, because a model that is only asked whether the web is needed skips the
-	// facts it believes it knows, and short follow-up questions with them.
-	queriesPromptFormat = "Today is %s. Write 1 to 3 short web search queries that would find what is needed to answer " +
-		"the user's last message. A question about a fact always gets a query, even when you know the answer or the " +
-		"conversation already gave it. Each query must make sense on its own: put the name from the conversation in " +
-		"place of words like \"it\", \"he\" or \"there\". Use the language of the message, and today's date for anything " +
-		"recent.\n" +
-		"Reply [] only when the last message is a greeting or thanks, asks to write, rewrite, translate, explain or " +
-		"shorten text, is plain arithmetic, or asks about the conversation itself: what was said, asked or listed in it.\n" +
-		"Reply with a JSON array of strings and nothing else. Examples:\n" +
-		"After \"Who painted The Starry Night?\", \"where is it now?\" → [\"The Starry Night painting current location\"]\n" +
-		"After a list of tips, \"turn that into one sentence\" → []\n" +
-		"After a list of dog breeds, \"which one did you say last?\" → []"
 	queriesMaxOut     = 100
 	queriesTurns      = 4    // of the conversation the queries call sees
 	queriesTurnRunes  = 300  // of each of those turns
@@ -39,6 +26,20 @@ const (
 	queryRunes        = 200
 	noTextReason      = "There was no text to search for."
 )
+
+// queriesPromptFormat takes today's date. It says which messages need no search, because a model that is only asked
+// whether the web is needed skips the facts it believes it knows, and short follow-up questions with them.
+const queriesPromptFormat = `Today is %s. You write web search queries for a chat. Reply with a JSON array of strings and nothing else.
+If the last message asks about the world (a fact, a number, a price, a person, a place, a product, how something works, what something means), write 1 to 3 short queries that would find the answer, even when you already know it. Each query must make sense on its own: put the name from the conversation in place of words like "it", "he" or "there". Use the language of the message, and today's date for anything recent.
+If the last message asks you to do something with words (write, continue, change, add to, correct, translate, shorten, count or compare what is in the conversation), asks what was said or asked in it, is small talk, or is arithmetic, reply [].
+Examples:
+After "Who painted The Starry Night?", "where is it now?" → ["The Starry Night painting current location"]
+"explain how tides work" → ["how tides work"]
+"write a function that sorts a list" → []
+"correct this: He go to school." → []
+After an invitation you wrote, "say that there will be music" → []
+After a list of dog breeds, "which one has the most letters?" → []
+After a list of dog breeds, "what was the third one you said?" → []`
 
 // queriesSchema is the only shape the queries call may answer with, so a model that can constrain its answer returns
 // a list parseQueries reads; built from the same limits parseQueries applies.
