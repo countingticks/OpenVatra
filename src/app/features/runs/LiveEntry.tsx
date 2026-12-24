@@ -10,7 +10,7 @@ import { useLiveAnswer } from './useLiveAnswer'
 
 /**
  * The answer a run is writing now; before any of it arrives, why it has not started (when there is a reason).
- * Its sources wait for the finished answer, so the list does not sit mid-page while the text grows above it.
+ * A search's note or list waits for the finished answer, so it does not sit mid-page while the text grows above it.
  */
 export function LiveEntry({
   runId,

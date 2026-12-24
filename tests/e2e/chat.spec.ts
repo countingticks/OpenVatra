@@ -75,7 +75,8 @@ test.beforeAll(async () => {
       )
     } else if (url.pathname === '/alpha') {
       response.writeHead(200, { 'Content-Type': 'text/html' })
-      response.end('<html><body><p>alpha page body</p></body></html>')
+      // The second paragraph is what the fake model says, so keywords alone link its answer to the page.
+      response.end(`<html><body><p>alpha page body</p><p>${answer}</p></body></html>`)
     } else {
       response.writeHead(404).end()
     }
@@ -611,7 +612,7 @@ test('Branch from the sidebar opens a branch of the whole chat, nested under its
 })
 
 // Last in the file: it leaves web search on in lastOptions, which would make later new chats search.
-test('a search set up in Settings reaches the provider with its key, the page text reaches the model, and the answer lists its sources', async () => {
+test("a search set up in Settings reaches the provider with its key, the page text reaches the model, and the answer's sentence opens the page at the passage", async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
 
@@ -646,9 +647,23 @@ test('a search set up in Settings reaches the provider with its key, the page te
   expect(request).toContain(`[1] Alpha page — ${searchOrigin}/alpha`)
   expect(request).toContain('alpha page body')
 
-  const sources = conversation.getByRole('list', { name: 'Sources' })
-  await expect(sources.getByRole('link', { name: 'Alpha page' })).toHaveAttribute(
-    'href',
-    `${searchOrigin}/alpha`
-  )
+  await expect(conversation.getByRole('list', { name: 'Sources' })).toHaveCount(0)
+  // Test double: record what would open in the user's browser instead of really opening it.
+  await app.evaluate(({ shell }) => {
+    const recorder = globalThis as typeof globalThis & { openedExternally: string[] }
+    recorder.openedExternally = []
+    shell.openExternal = async (url: string): Promise<void> => {
+      recorder.openedExternally.push(url)
+    }
+  })
+  const openedExternally = (): Promise<string[]> =>
+    app.evaluate(() => (globalThis as typeof globalThis & { openedExternally: string[] }).openedExternally)
+
+  const sentence = conversation.locator('[aria-description="Closest passage: Alpha page, 127.0.0.1"]')
+  await expect(sentence).toBeVisible()
+  await sentence.focus()
+  await sentence.press('Enter')
+
+  await expect.poll(openedExternally).toHaveLength(1)
+  expect((await openedExternally())[0].startsWith(`${searchOrigin}/alpha#:~:text=w1%20w2%20`)).toBe(true)
 })

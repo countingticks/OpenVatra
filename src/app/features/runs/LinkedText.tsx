@@ -1,14 +1,18 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AnswerLink, Attachment } from '@app/core/generated'
+import type { AnswerLink, Attachment, SearchSource } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
 import { Markdown } from '@app/ui/Markdown'
 import { PreviewCard, PreviewCardContent } from '@app/ui/preview-card'
+import { isWebUrl } from '@app/ui/webUrl'
+import { siteOf } from './answerText'
 
 /** What an answer's links need to be shown. */
 export interface LinkedAnswer {
   links: readonly AnswerLink[]
   /** The files sent in the chat. */
   files: readonly Attachment[]
+  /** The pages the answer's search found. */
+  pages: readonly SearchSource[]
   /** The links came while the chat was open. */
   fade: boolean
   /** The pop-up stays inside it. */
@@ -19,14 +23,25 @@ export interface LinkedAnswer {
 
 interface ShownLink {
   link: AnswerLink
-  file: string
+  /** The file's name, or the page's title, which may be blank. */
+  name: string
+  /** A page's site; a file has none. */
+  site?: string
 }
 
-/** The links to files the chat still has. */
-function shownLinks(links: readonly AnswerLink[], files: readonly Attachment[]): ShownLink[] {
-  return links.flatMap((link) => {
+/** The links to files the chat still has and to pages the search found. */
+function shownLinks(
+  links: readonly AnswerLink[],
+  files: readonly Attachment[],
+  pages: readonly SearchSource[]
+): ShownLink[] {
+  return links.flatMap((link): ShownLink[] => {
+    if (link.source !== undefined) {
+      const page = pages.find((candidate) => candidate.n === link.source)
+      return page && isWebUrl(page.url) ? [{ link, name: page.title.trim(), site: siteOf(page.url) }] : []
+    }
     const file = files.find((candidate) => candidate.id === link.attachmentId)
-    return file ? [{ link, file: file.name }] : []
+    return file ? [{ link, name: file.name }] : []
   })
 }
 
@@ -66,7 +81,11 @@ function Piece({
   // The window lost the focus while this had it, so getting it back is not the reader's doing.
   const windowLeft = useRef(false)
   if (pieces === null) return children
-  const { link, file } = pieces.shown[index]
+  const { link, name, site } = pieces.shown[index]
+  const from =
+    site === undefined
+      ? `${link.page === undefined ? '' : `page ${link.page} of `}${name}`
+      : [name, site].filter(Boolean).join(', ')
   const looks = {
     'data-linked': index,
     className: cn(
@@ -90,7 +109,7 @@ function Piece({
       role="group"
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- its text has links in it, so it can't be a button
       tabIndex={0}
-      aria-description={`Closest passage: ${link.page === undefined ? '' : `page ${link.page} of `}${file}`}
+      aria-description={`Closest passage: ${from}`}
       // The links inside have a focus and an Enter of their own.
       onFocus={(event) => {
         const returned = windowLeft.current
@@ -121,7 +140,7 @@ interface Card {
 }
 
 /**
- * A finished answer's text with the stretches that are close to a file in grey, and the pop-up with the passage.
+ * A finished answer's text with the stretches that are close to a file or a web page in grey, and the pop-up with the passage.
  * It also draws an answer without links, so the text isn't mounted anew (an open code block would close) when they come.
  */
 export function LinkedText({
@@ -133,8 +152,8 @@ export function LinkedText({
   sources?: readonly string[]
   linked: LinkedAnswer
 }): React.JSX.Element {
-  const { links, files, scroller, onOpen } = linked
-  const shown = useMemo(() => shownLinks(links, files), [links, files])
+  const { links, files, pages, scroller, onOpen } = linked
+  const shown = useMemo(() => shownLinks(links, files, pages), [links, files, pages])
   const marks = useMemo(() => shown.map(({ link }) => ({ from: link.from, to: link.to })), [shown])
   // Kept as it was when the links came, so they fade in once.
   const [fade, setFade] = useState<boolean | null>(null)
@@ -202,12 +221,13 @@ export function LinkedText({
     leaving.current = setTimeout(() => setOpen(false), leaveMs)
   }
 
-  const openFile = (index: number): void => {
+  const openLink = (index: number): void => {
     const [first] = piecesOf(index)
     if (!first) return
     stopTimers()
     setOpen(false)
-    opened.current = index
+    // A page opens in the browser: no focus comes back from it here.
+    opened.current = shown[index].site === undefined ? index : null
     onOpen(shown[index].link, first)
   }
 
@@ -235,7 +255,7 @@ export function LinkedText({
       setFocused(null)
       setOpen(false)
     },
-    onOpen: openFile
+    onOpen: openLink
   }
 
   const current = card === null ? undefined : shown[card.index]
@@ -265,13 +285,20 @@ export function LinkedText({
             onMouseLeave={leave}
             // Keeps the focus on the sentence, which would otherwise close this before the click.
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => openFile(card.index)}
+            onClick={() => openLink(card.index)}
           >
             <span className="line-clamp-2 break-words">{current.link.text.replace(/\s+/g, ' ').trim()}</span>
             <span className="mt-0.5 flex text-muted-foreground">
-              <span className="truncate">{current.file}</span>
-              {current.link.page !== undefined && (
-                <span className="shrink-0 whitespace-pre">{` · p. ${current.link.page}`}</span>
+              {current.name !== '' && <span className="truncate">{current.name}</span>}
+              {current.site !== undefined ? (
+                <>
+                  {current.name !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
+                  <span className="max-w-[60%] shrink-0 truncate">{current.site}</span>
+                </>
+              ) : (
+                current.link.page !== undefined && (
+                  <span className="shrink-0 whitespace-pre">{` · p. ${current.link.page}`}</span>
+                )
               )}
             </span>
           </PreviewCardContent>

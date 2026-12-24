@@ -35,10 +35,30 @@ const link = (stretch: string, overrides: Partial<AnswerLink> = {}): AnswerLink 
 })
 const both = [link(tower), link(floors, { attachmentId: 'a2', page: undefined, text: 'Three floors.' })]
 
-const chat = (links?: AnswerLink[]): Wire => {
+const towerPage = {
+  n: 1,
+  title: 'Tower history',
+  url: 'https://www.tower.example/history',
+  snippet: '',
+  fetched: true
+}
+/** A link from `stretch` to a page of the search. */
+const webLink = (stretch: string, source = 1): AnswerLink =>
+  link(stretch, { attachmentId: undefined, page: undefined, at: undefined, len: undefined, source })
+const opensAt = 'https://www.tower.example/history#:~:text=opened%20to%20the%20public%20in%201889'
+
+const chat = (links?: AnswerLink[], pages?: (typeof towerPage)[]): Wire => {
   const items: TranscriptItem[] = [
     { kind: 'input', seq: 1, runId: 'r1', time: 0, text: 'When?', attachments: [report, notes] },
-    { kind: 'answer', seq: 2, runId: 'r1', time: 0, parts: [{ kind: 'text', text }], links }
+    {
+      kind: 'answer',
+      seq: 2,
+      runId: 'r1',
+      time: 0,
+      parts: [{ kind: 'text', text }],
+      links,
+      search: pages && { queries: ['q'], sources: pages, linked: true }
+    }
   ]
   return {
     seq: 10,
@@ -289,5 +309,73 @@ describe('linked sentences', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }))
     expect(writeText).toHaveBeenCalledWith(text)
+  })
+
+  it.each([
+    ['a title', 'Tower history', 'Tower history, tower.example', 'Tower history · tower.example'],
+    ['a blank title', '  ', 'tower.example', 'tower.example']
+  ])('to a web page are described by it and show its passage: %s', (_name, title, described, line) => {
+    show(chat([webLink(tower)], [{ ...towerPage, title }]))
+    const [sentence] = sentences()
+
+    expect(sentence).toHaveAttribute('aria-description', `Closest passage: ${described}`)
+    tabTo(sentence)
+    expect(popUp(new RegExp(towerPassage))?.textContent).toBe(`${towerPassage}${line}`)
+  })
+
+  it.each([
+    ['Enter', (sentence: HTMLElement) => fireEvent.keyDown(sentence, { key: 'Enter' })],
+    ['a click on the pop-up', () => fireEvent.click(popUp(/The tower/)!)]
+  ])('open the page at the passage once on %s', async (_name, press) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { onOpenFile } = show(chat([webLink(tower)], [towerPage]))
+    const [sentence] = sentences()
+    tabTo(sentence)
+
+    press(sentence)
+
+    expect(open.mock.calls).toEqual([[opensAt, '_blank', 'noreferrer']])
+    expect(onOpenFile).not.toHaveBeenCalled()
+    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
+  })
+
+  it.each([
+    ['a page the search did not find', webLink(tower, 9), towerPage],
+    ['a javascript: address', webLink(tower), { ...towerPage, url: 'javascript:alert(1)' }]
+  ])('to %s are not grey', (_name, badLink, page) => {
+    const { container } = show(chat([badLink], [page]))
+
+    expect(sentences()).toEqual([])
+    expect(container.querySelector('[data-linked]')).toBeNull()
+  })
+
+  it('to a file and to a page in one answer each open their own', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { onOpenFile } = show(chat([link(tower), webLink(floors)], [towerPage]))
+    const [file, page] = sentences()
+
+    tabTo(file)
+    fireEvent.keyDown(file, { key: 'Enter' })
+    expect(onOpenFile.mock.calls).toEqual([[report, { at: 0, len: 5, page: 12 }, file]])
+    expect(open).not.toHaveBeenCalled()
+
+    tabTo(page)
+    fireEvent.keyDown(page, { key: 'Enter' })
+    expect(open.mock.calls).toEqual([[opensAt, '_blank', 'noreferrer']])
+    expect(onOpenFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('show the pop-up again when Tab comes back to a sentence whose page was opened', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    show(chat([webLink(tower)], [towerPage]))
+    const [sentence] = sentences()
+    tabTo(sentence)
+    fireEvent.keyDown(sentence, { key: 'Enter' })
+    act(() => sentence.blur())
+    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
+
+    tabTo(sentence)
+
+    expect(popUp(/The tower/)).toBeInTheDocument()
   })
 })

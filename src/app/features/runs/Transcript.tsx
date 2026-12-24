@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
-import type { Attachment, Quote } from '@app/core/generated'
+import type { Attachment, Quote, SearchSource } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
@@ -15,6 +15,7 @@ import { LiveEntry } from './LiveEntry'
 import { CopyButton } from '@app/ui/CopyButton'
 import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
+import { passageUrl } from './passageUrl'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
 import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
@@ -62,6 +63,9 @@ interface TranscriptProps {
 
 /** How far above the view the first rendered entry may be before the batch before it mounts. */
 const preload = '1200px 0px 0px 0px'
+
+/** The pages of an answer without a search: one array, so its marks aren't made anew at every render. */
+const noPages: readonly SearchSource[] = []
 
 /** The answers among the entries that have links. */
 function linkedKeys(entries: TranscriptEntry[]): string[] {
@@ -213,9 +217,16 @@ export function Transcript({
             linked={{
               links: entry.links,
               files,
+              pages: entry.search?.sources ?? noPages,
               fade: !drawnLinks.has(entry.key),
               scroller,
               onOpen: (link, from) => {
+                if (link.source !== undefined) {
+                  const page = entry.search?.sources.find((source) => source.n === link.source)
+                  // Main gives a new window's address to the default browser.
+                  if (page) window.open(passageUrl(page.url, link.text), '_blank', 'noreferrer')
+                  return
+                }
                 const file = files.find((candidate) => candidate.id === link.attachmentId)
                 if (file) onOpenFile(file, { at: link.at ?? 0, len: link.len ?? 0, page: link.page }, from)
               }
