@@ -213,7 +213,10 @@ export function SidePanel({
           onScroll={(event) => {
             // Only a PDF that was taken away scrolls it then.
             if (resting) return
-            scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
+            const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+            // While a file loads again there is nothing to scroll: that isn't where the reader left it.
+            if (scrollTop === 0 && scrollHeight <= clientHeight) return
+            scrolls.current.set(tab.id, { asked: tab.asked, top: scrollTop })
           }}
           className={cn(
             'relative min-h-0 flex-1 overflow-auto',

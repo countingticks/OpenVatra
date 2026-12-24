@@ -6,7 +6,14 @@ import type { AddressInfo } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
 import { minimalPdf } from './pdfFixture'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
@@ -23,6 +30,9 @@ const pages: Record<string, string> = {
   '/window': '<title>Its own window</title><h1>Window</h1>'
 }
 
+/** Large, so that it takes a while to open, as real ones do. */
+const paper = minimalPdf(['A paper from the web', 'Its second page', 'x'.repeat(40_000_000)])
+
 let app: ElectronApplication
 let mainWindow: Page
 let userDataDir: string
@@ -33,7 +43,11 @@ test.beforeAll(async () => {
   server = createServer((request, response) => {
     if (request.url === '/paper.pdf') {
       response.writeHead(200, { 'Content-Type': 'application/pdf' })
-      return void response.end(minimalPdf(['A paper from the web', 'Its second page']))
+      return void response.end(paper)
+    }
+    if (request.url === '/notes.txt') {
+      response.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment' })
+      return void response.end('A line of the notes\n'.repeat(500))
     }
     if (request.url === '/table') {
       response.writeHead(200, {
@@ -383,9 +397,34 @@ test('a web page opens in the side panel, is steered from there and goes under t
     await address.fill(`${site}/paper.pdf`)
     await address.press('Enter')
     await expect(tab('paper.pdf')).toBeVisible()
-    await expect(panel.getByRole('group', { name: 'Page 1 of 2' })).toContainText('A paper from the web')
+    await expect(panel.getByRole('group', { name: 'Page 1 of 3' })).toContainText('A paper from the web')
     await expect(address).toHaveValue(`${site}/paper.pdf`)
     expect((await layers()).layers).toHaveLength(1)
+
+    // Closed and opened again, a file is where it was left.
+    const content = panel.getByRole('tabpanel')
+    const top = (): Promise<number> => content.evaluate((element) => Math.round(element.scrollTop))
+    const toggle = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
+    const expectKept = async (shown: Locator): Promise<void> => {
+      // A page that is measured in the same frame puts the view back.
+      await expect(async () => {
+        await content.evaluate((element) => element.scrollTo(0, 400))
+        await mainWindow.waitForTimeout(200)
+        expect(Math.abs((await top()) - 400)).toBeLessThanOrEqual(2)
+      }).toPass()
+      await toggle.click()
+      // At rest the file is gone, and its worker with it.
+      await expect(mainWindow.locator('.side-panel[data-rest]')).toBeAttached()
+      await expect(shown).toHaveCount(0)
+      await toggle.click()
+      await expect(shown).toBeAttached()
+      await expect.poll(async () => Math.abs((await top()) - 400)).toBeLessThanOrEqual(1)
+    }
+    await expectKept(panel.getByRole('group', { name: 'Page 1 of 3' }))
+    await address.fill(`${site}/notes.txt`)
+    await address.press('Enter')
+    await expect(tab('notes.txt')).toBeVisible()
+    await expectKept(content.getByText('A line of the notes').first())
 
     await address.fill(`${site}/table`)
     await address.press('Enter')
