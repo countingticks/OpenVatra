@@ -1,0 +1,875 @@
+// @vitest-environment node
+import { EventEmitter } from 'node:events'
+import { nativeTheme, type NavigationEntry, type Rectangle, type WebContentsView } from 'electron'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPages, maxPages, pagePreferences, type Pages } from '../../../src/main/browser/pages'
+import { createBrowserSession } from '../../../src/main/browser/session'
+import type { RelayClient } from '../../../src/main/core/relayClient'
+import { followThemeBackground } from '../../../src/main/theme'
+import type { AppWindow } from '../../../src/main/window'
+import type { PageState } from '../../../src/shared/browser'
+import { createFakeSession } from '../fakeSession'
+
+// Electron isn't there in a unit test; the theme's background needs this much of it.
+vi.mock('electron', async () => {
+  const { EventEmitter } = await import('node:events')
+  return { nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false }) }
+})
+
+afterEach(() => void nativeTheme.removeAllListeners())
+
+const clear = '#00000000'
+const white = '#FFFFFF'
+
+/** What Electron hands to a guard, and whether it was prevented. */
+function guardEvent(url = '', isMainFrame = true): { url: string; isMainFrame: boolean; prevented: boolean } {
+  const event = { url, isMainFrame, prevented: false, preventDefault: () => void (event.prevented = true) }
+  return event
+}
+
+let nextId = 1
+
+/** A page's contents: loads wait until the test lets them arrive or fail, as a page's would. */
+class FakeContents extends EventEmitter {
+  id = nextId++
+  entries: NavigationEntry[] = []
+  index = 0
+  /** Every load asked for: an address, `back`, `forward`, `reload` or `restore <index>`. */
+  asked: string[] = []
+  loading = false
+  muted = false
+  closed = false
+  focused = 0
+  stopped = 0
+  css: string[] = []
+  webRtc = ''
+  windowOpen: (details: { url: string }) => { action: string } = () => ({ action: 'allow' })
+
+  navigationHistory = {
+    getAllEntries: () => [...this.entries],
+    getActiveIndex: () => this.index,
+    canGoBack: () => this.index > 0,
+    canGoForward: () => this.index < this.entries.length - 1,
+    goBack: () => this.ask('back'),
+    goForward: () => this.ask('forward'),
+    restore: async ({ entries, index }: { entries: NavigationEntry[]; index: number }) => {
+      this.entries = [...entries]
+      this.index = index
+      this.ask(`restore ${index}`)
+    }
+  }
+
+  private ask(what: string): void {
+    this.asked.push(what)
+    this.loading = true
+    this.emit('did-start-loading')
+    this.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  }
+
+  loadURL = async (url: string): Promise<void> => this.ask(url)
+  reload = (): void => this.ask('reload')
+  stop = (): void => void this.stopped++
+  getURL = (): string => this.entries[this.index]?.url ?? ''
+  getTitle = (): string => this.entries[this.index]?.title ?? ''
+  isLoading = (): boolean => this.loading
+  setAudioMuted = (muted: boolean): void => void (this.muted = muted)
+  focus = (): void => void this.focused++
+  close = (): void => void (this.closed = true)
+  insertCSS = async (css: string): Promise<string> => {
+    this.css.push(css)
+    return 'key'
+  }
+  setWindowOpenHandler = (handler: FakeContents['windowOpen']): void => void (this.windowOpen = handler)
+  setWebRTCIPHandlingPolicy = (policy: string): void => void (this.webRtc = policy)
+
+  private commit(url: string, title: string): void {
+    this.entries = [...this.entries.slice(0, this.index + 1), { url, title }]
+    this.index = this.entries.length - 1
+  }
+
+  private settle(): void {
+    this.loading = false
+    this.emit('did-stop-loading')
+  }
+
+  /** The page asked for replaces the one that was there. */
+  arrive(url: string, title = 'A page'): void {
+    this.commit(url, title)
+    this.emit('did-navigate', {}, url)
+    this.emit('dom-ready')
+    this.settle()
+  }
+
+  /** The load fails; Chromium puts an error page with that address in the view. */
+  fail(code: number, url: string): void {
+    this.commit(url, url)
+    this.emit('did-fail-load', {}, code, 'ERR', url, true)
+    this.settle()
+  }
+
+  /** The page's title is another now. */
+  retitle(title: string): void {
+    const entry = this.entries[this.index]
+    if (entry) entry.title = title
+    this.emit('page-title-updated')
+  }
+}
+
+class FakeView {
+  webContents = new FakeContents()
+  bounds: Rectangle | null = null
+  setBounds = (bounds: Rectangle): void => void (this.bounds = bounds)
+}
+
+interface Setup {
+  pages: Pages
+  /** The views made so far, in order. */
+  views: FakeView[]
+  /** The contents of the view made as the nth, from 0. */
+  contents(nth?: number): FakeContents
+  /** The app's view (`app`) and the pages' (their place in `views`), from the lowest. */
+  layers(): (number | 'app')[]
+  background(): string | undefined
+  states: PageState[]
+  onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
+  start: ReturnType<typeof vi.fn<RelayClient['start']>>
+  stop: ReturnType<typeof vi.fn<RelayClient['stop']>>
+  forget(): void
+  wait(ms: number): void
+  destroyWindow(): void
+  /** Opens the address and lets it arrive. */
+  opened(tab: number, url: string, title?: string): Promise<FakeContents>
+}
+
+function setup({ quiet = false } = {}): Setup {
+  const views: FakeView[] = []
+  const states: PageState[] = []
+  const appView = {
+    background: white,
+    setBackgroundColor: (color: string) => void (appView.background = color)
+  }
+  const children: unknown[] = [appView]
+  let destroyed = false
+  const window = Object.assign(new EventEmitter(), {
+    isDestroyed: () => destroyed,
+    setBackgroundColor: () => undefined,
+    contentView: {
+      getBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }),
+      // As Electron: a view that is there already moves.
+      addChildView: (view: unknown, index?: number) => {
+        if (children.includes(view)) children.splice(children.indexOf(view), 1)
+        children.splice(index ?? children.length, 0, view)
+      },
+      removeChildView: (view: unknown) => void children.splice(children.indexOf(view), 1)
+    }
+  })
+  const appWindow = { window, view: appView } as unknown as AppWindow
+  followThemeBackground(appWindow)
+
+  const start = vi.fn<RelayClient['start']>(async () => ({ port: 5001, password: 'pw' }))
+  const stop = vi.fn<RelayClient['stop']>(async () => undefined)
+  const session = createBrowserSession({
+    session: createFakeSession().session,
+    relay: { start, stop },
+    userAgent: 'Mozilla/5.0',
+    onFile: () => undefined
+  })
+  const onNewTab = vi.fn<(opened: { tab: number; url: string }) => void>()
+  let time = 5000
+  const pages = createPages({
+    appWindow,
+    session,
+    makeView: () => {
+      const view = new FakeView()
+      views.push(view)
+      return view as unknown as WebContentsView
+    },
+    onState: (state) => states.push(state),
+    onNewTab,
+    quiet,
+    now: () => time
+  })
+  const contents = (nth = 0): FakeContents => {
+    const view = views[nth]
+    if (!view) throw new Error(`There is no view ${nth}`)
+    return view.webContents
+  }
+  return {
+    pages,
+    views,
+    contents,
+    layers: () => children.map((view) => (view === appView ? 'app' : views.indexOf(view as FakeView))),
+    background: () => appView.background,
+    states,
+    onNewTab,
+    start,
+    stop,
+    forget: () => session.forget(),
+    wait: (ms) => void (time += ms),
+    destroyWindow: () => void (destroyed = true),
+    async opened(tab, url, title) {
+      await pages.open(tab, url)
+      const page = views.at(-1)?.webContents
+      if (!page) throw new Error('No view was made')
+      page.arrive(url, title)
+      return page
+    }
+  }
+}
+
+const a = 'https://example.com/a'
+const b = 'https://example.com/b'
+const rect = { x: 600, y: 100, width: 300, height: 400 }
+
+/** Promises that are already settled get their turn. */
+const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+it('gives a page no Node, no preload and no dialogs', () => {
+  const { session } = createFakeSession()
+  expect(pagePreferences(session)).toEqual({
+    session,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    webviewTag: false,
+    webSecurity: true,
+    plugins: false,
+    disableDialogs: true,
+    focusOnNavigation: false,
+    spellcheck: false
+  })
+})
+
+describe('open', () => {
+  it('loads the address once the way out is open, in one page for each tab', async () => {
+    const { pages, views, contents, start } = setup()
+
+    const opening = pages.open(1, a)
+    expect(contents().asked).toEqual([])
+    await opening
+    expect(start).toHaveBeenCalledOnce()
+    expect(contents().asked).toEqual([a])
+
+    await pages.open(1, b)
+    expect(contents().asked).toEqual([a, b])
+    expect(views).toHaveLength(1)
+  })
+
+  it.each(['file:///C:/Windows/win.ini', 'javascript:alert(1)', 'https://ana@example.com/', 'example.com'])(
+    'does nothing with %s',
+    async (url) => {
+      const { pages, views, start } = setup()
+      await pages.open(1, url)
+      expect(views).toHaveLength(0)
+      expect(start).not.toHaveBeenCalled()
+    }
+  )
+
+  it('says so when the way out cannot be opened, and tries again at a reload', async () => {
+    const { pages, contents, states, start } = setup()
+    start.mockRejectedValueOnce(new Error('no relay'))
+
+    await pages.open(1, a)
+    expect(contents().asked).toEqual([])
+    expect(states.at(-1)).toMatchObject({ tab: 1, url: a, failure: 'unreachable', canGoBack: false })
+
+    pages.reload(1)
+    await settled()
+    expect(contents().asked).toEqual([a])
+    expect(states.at(-1)?.failure).toBeNull()
+  })
+
+  it('stops when the tab is closed while it connects', async () => {
+    const { pages, contents, states } = setup()
+
+    const opening = pages.open(1, a)
+    pages.close(1)
+    await opening
+    expect(contents()).toMatchObject({ asked: [], closed: true })
+    expect(states).toEqual([])
+  })
+
+  it('loads only the newest of two addresses opened while it connects', async () => {
+    const { pages, contents } = setup()
+
+    await Promise.all([pages.open(1, a), pages.open(1, b)])
+    expect(contents().asked).toEqual([b])
+  })
+
+  it('says nothing of an older address that could not be opened', async () => {
+    const { pages, contents, states, start } = setup()
+    start.mockRejectedValueOnce(new Error('no relay'))
+
+    const older = pages.open(1, a)
+    pages.stop(1)
+    await older
+    expect(states).toEqual([])
+
+    await pages.open(1, b)
+    expect(contents().asked).toEqual([b])
+  })
+
+  it('asks for a new relay after core went away', async () => {
+    const { pages, opened, forget, start } = setup()
+    const page = await opened(1, a)
+
+    forget()
+    pages.reload(1)
+    await settled()
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(page.asked).toEqual([a, 'reload'])
+  })
+
+  it('leaves an address with another passage to the open page', async () => {
+    const { pages, views, opened } = setup()
+    const page = await opened(1, a)
+
+    await pages.open(1, `${a}#:~:text=one`)
+    await pages.open(1, `${a}#:~:text=one`)
+    expect(page.asked).toEqual([a, `${a}#:~:text=one`, `${a}#:~:text=one`])
+    expect(views).toHaveLength(1)
+  })
+})
+
+describe('guards', () => {
+  it.each([
+    ['https://example.com/', true, false],
+    ['http://example.com/', false, false],
+    ['file:///C:/Windows/win.ini', true, true],
+    ['file:///C:/Windows/win.ini', false, true],
+    ['javascript:alert(1)', false, true],
+    ['ms-settings:display', true, true],
+    ['ms-settings:display', false, true],
+    ['https://ana:pw@example.com/', true, true],
+    ['about:blank', true, true],
+    ['data:text/html,x', true, true],
+    ['blob:https://example.com/1', true, true],
+    ['about:srcdoc', false, false],
+    ['data:text/html,x', false, false],
+    ['blob:https://example.com/1', false, false]
+  ])('a move to %s (main frame: %j) is prevented: %j', async (url, isMainFrame, prevented) => {
+    const { opened } = setup()
+    const page = await opened(1, a)
+
+    for (const name of ['will-frame-navigate', 'will-redirect', ...(isMainFrame ? ['will-navigate'] : [])]) {
+      const event = guardEvent(url, isMainFrame)
+      page.emit(name, event)
+      expect(event.prevented).toBe(prevented)
+    }
+  })
+
+  it('opens a new tab for a window only after a press, and never the window', async () => {
+    const { opened, onNewTab, wait } = setup()
+    const page = await opened(1, a)
+
+    expect(page.windowOpen({ url: b })).toEqual({ action: 'deny' })
+    expect(onNewTab).not.toHaveBeenCalled()
+
+    page.emit('input-event', {}, { type: 'mouseDown' })
+    // An address that isn't let in doesn't use the turn up.
+    expect(page.windowOpen({ url: 'file:///C:/' })).toEqual({ action: 'deny' })
+    expect(onNewTab).not.toHaveBeenCalled()
+    expect(page.windowOpen({ url: b })).toEqual({ action: 'deny' })
+    page.windowOpen({ url: b })
+    expect(onNewTab).toHaveBeenCalledExactlyOnceWith({ tab: 1, url: b })
+
+    page.emit('input-event', {}, { type: 'rawKeyDown' })
+    wait(1001)
+    page.windowOpen({ url: b })
+    expect(onNewTab).toHaveBeenCalledOnce()
+  })
+
+  it('offers no certificate, embeds nothing, and leaves without asking', async () => {
+    const { opened } = setup()
+    const page = await opened(1, a)
+
+    const certificate = guardEvent()
+    const callback = vi.fn()
+    page.emit('select-client-certificate', certificate, a, [{}], callback)
+    expect(certificate.prevented).toBe(true)
+    expect(callback.mock.calls).toEqual([[]])
+
+    for (const name of ['will-attach-webview', 'will-prevent-unload']) {
+      const event = guardEvent()
+      page.emit(name, event)
+      expect(event.prevented).toBe(true)
+    }
+    expect(page.webRtc).toBe('disable_non_proxied_udp')
+  })
+})
+
+describe('state', () => {
+  it('keeps the old address and title until the new page is there', async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a, 'Page A')
+    const pageA: PageState = {
+      tab: 1,
+      url: a,
+      title: 'Page A',
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      failure: null
+    }
+    expect(states.at(-1)).toEqual(pageA)
+
+    await pages.open(1, b)
+    expect(states.at(-1)).toEqual({ ...pageA, loading: true })
+
+    page.arrive(b, 'Page B')
+    expect(states.at(-1)).toEqual({ ...pageA, url: b, title: 'Page B', canGoBack: true })
+  })
+
+  it('is told only when it differs from the last', async () => {
+    const { opened, states } = setup()
+    const page = await opened(1, a)
+    const told = states.length
+
+    page.emit('did-stop-loading')
+    page.emit('page-title-updated')
+    page.emit('did-navigate-in-page', {}, a, true)
+    expect(states).toHaveLength(told)
+  })
+
+  it('follows a move inside the page, and not one in a frame', async () => {
+    const { opened, states } = setup()
+    const page = await opened(1, a)
+    page.entries = [{ url: `${a}#part`, title: 'A page' }]
+
+    page.emit('did-navigate-in-page', {}, 'https://ads.example/', false)
+    expect(states.at(-1)?.url).toBe(a)
+    page.emit('did-navigate-in-page', {}, `${a}#part`, true)
+    expect(states.at(-1)?.url).toBe(`${a}#part`)
+  })
+
+  it('shows the address without its text fragment, and gives the whole one to the browser', async () => {
+    const { pages, opened, states } = setup()
+    await opened(1, `${a}#:~:text=one`)
+
+    expect(states.at(-1)?.url).toBe(a)
+    expect(pages.addressOf(1)).toBe(`${a}#:~:text=one`)
+    expect(pages.addressOf(2)).toBeNull()
+  })
+
+  it('cuts the title to one line of 200 characters', async () => {
+    const { opened, states } = setup()
+    const page = await opened(1, a)
+
+    page.retitle('  One\n\ttwo\u2028three  ')
+    expect(states.at(-1)?.title).toBe('One two three')
+    page.retitle('x'.repeat(300))
+    expect(states.at(-1)?.title).toBe('x'.repeat(200))
+  })
+})
+
+describe('failures', () => {
+  it.each([
+    [-105, a, 'unreachable'],
+    [-199, a, 'unreachable'],
+    [-200, a, 'certificate'],
+    [-299, a, 'certificate'],
+    [-300, a, 'unreachable'],
+    [-130, 'http://192.168.1.1/', 'local'],
+    [-20, a, 'unreachable']
+  ])('error %i at %s is %s', async (code, url, failure) => {
+    const { pages, contents, states } = setup()
+    await pages.open(1, url)
+
+    contents().fail(code, url)
+    expect(states.at(-1)).toMatchObject({ url, title: '', loading: false, failure })
+    expect(pages.addressOf(1)).toBe(url)
+  })
+
+  it('ignores a load that was replaced, and a frame that failed', async () => {
+    const { opened, states } = setup()
+    const page = await opened(1, a)
+
+    page.emit('did-fail-load', {}, -3, 'ERR_ABORTED', b, true)
+    page.emit('did-fail-load', {}, -105, 'ERR', 'https://ads.example/', false)
+    expect(states.at(-1)).toMatchObject({ url: a, failure: null })
+  })
+
+  it('loads the failed address again at a reload, which ends the failure', async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a)
+    await pages.open(1, b)
+    page.fail(-105, b)
+
+    pages.reload(1)
+    await settled()
+    expect(page.asked).toEqual([a, b, b])
+    expect(states.at(-1)).toMatchObject({ loading: true, failure: null })
+  })
+
+  it('goes back from a failed address to the page before', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    await pages.open(1, b)
+    page.fail(-105, b)
+
+    pages.back(1)
+    await settled()
+    expect(page.asked).toEqual([a, b, 'back'])
+  })
+
+  it('reloads a page that crashed', async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a, 'Page A')
+
+    page.emit('render-process-gone', {}, { reason: 'clean-exit' })
+    expect(states.at(-1)?.failure).toBeNull()
+    page.emit('render-process-gone', {}, { reason: 'oom' })
+    expect(states.at(-1)).toMatchObject({ url: a, title: 'Page A', failure: 'crashed' })
+
+    pages.reload(1)
+    await settled()
+    expect(page.asked).toEqual([a, 'reload'])
+    expect(states.at(-1)?.failure).toBeNull()
+  })
+
+  it('takes a page that closes itself for a crashed one', async () => {
+    const { pages, contents, opened, states, layers } = setup()
+    const page = await opened(1, a)
+    pages.place(1, rect)
+
+    page.emit('destroyed')
+    expect(states.at(-1)).toMatchObject({ url: a, failure: 'crashed', canGoBack: false })
+    expect(layers()).toEqual(['app'])
+    pages.audible([1])
+    pages.stop(1)
+    pages.back(1)
+
+    pages.reload(1)
+    await settled()
+    expect(contents(1).asked).toEqual([a])
+  })
+})
+
+describe('a file', () => {
+  it('leaves the page from before in place when it was a download, so back only ends the failure', async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a, 'Page A')
+    await pages.open(1, b)
+    page.loading = false
+
+    pages.fileAnswered(page.id, b)
+    expect(states.at(-1)).toMatchObject({ url: b, title: '', failure: 'file', canGoBack: true })
+
+    pages.back(1)
+    expect(page.asked).toEqual([a, b])
+    expect(states.at(-1)).toMatchObject({ url: a, title: 'Page A', failure: null, canGoBack: false })
+  })
+
+  it("stays one after the cancelled load's own error, and back then loads the page before", async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a)
+    await pages.open(1, b)
+
+    pages.fileAnswered(page.id, b)
+    page.fail(-20, b)
+    expect(states.at(-1)).toMatchObject({ url: b, failure: 'file', canGoBack: true })
+
+    pages.back(1)
+    await settled()
+    expect(page.asked).toEqual([a, b, 'back'])
+  })
+
+  it('has nothing to go back to when it was the first address', async () => {
+    const { pages, contents, states } = setup()
+    await pages.open(1, a)
+
+    pages.fileAnswered(contents().id, a)
+    pages.back(1)
+    expect(states.at(-1)).toMatchObject({ url: a, failure: 'file', canGoBack: false })
+
+    pages.reload(1)
+    await settled()
+    expect(contents().asked).toEqual([a, a])
+  })
+
+  it('of a page that is gone says nothing', async () => {
+    const { pages, opened, states } = setup()
+    const page = await opened(1, a)
+    pages.close(1)
+    const told = states.length
+
+    pages.fileAnswered(page.id, b)
+    page.emit('did-stop-loading')
+    expect(states).toHaveLength(told)
+  })
+})
+
+it('makes the passage look like the text around it, on every page', async () => {
+  const { opened, pages } = setup()
+  const page = await opened(1, a)
+  await pages.open(1, b)
+  page.arrive(b)
+  const style = '::target-text { background-color: transparent; color: inherit }'
+  expect(page.css).toEqual([style, style])
+})
+
+describe('place', () => {
+  it.each([
+    { name: 'rounds', given: { x: 600.4, y: 100.6, width: 300, height: 400 }, bounds: [600, 101, 300, 400] },
+    {
+      name: 'stays below 78px',
+      given: { x: 600, y: 0, width: 300, height: 400 },
+      bounds: [600, 78, 300, 322]
+    },
+    {
+      name: 'stays in at the left',
+      given: { x: -50, y: 100, width: 300, height: 400 },
+      bounds: [0, 100, 250, 400]
+    },
+    {
+      name: 'stays in at the right and the bottom',
+      given: { x: 900, y: 600, width: 300, height: 400 },
+      bounds: [900, 600, 100, 100]
+    }
+  ])('$name', async ({ given, bounds: [x, y, width, height] }) => {
+    const { pages, views, opened } = setup()
+    await opened(1, a)
+    pages.place(1, given)
+    expect(views[0]?.bounds).toEqual({ x, y, width, height })
+  })
+
+  it.each([
+    { name: 'no width', given: { ...rect, width: 0.4 } },
+    { name: 'no height', given: { ...rect, height: 0 } },
+    { name: 'a place above the bars', given: { ...rect, y: 0, height: 78 } },
+    { name: 'a place outside the window', given: { ...rect, x: 1000 } },
+    { name: 'numbers that are none', given: { ...rect, width: NaN } }
+  ])('hides the page with $name', async ({ given }) => {
+    const { pages, opened, layers } = setup()
+    await opened(1, a)
+    pages.place(1, rect)
+    pages.place(1, given)
+    expect(layers()).toEqual(['app'])
+  })
+
+  it('shows one page at a time, and none for a tab without one', async () => {
+    const { pages, opened, layers } = setup()
+    await opened(1, a)
+    await opened(2, b)
+
+    pages.place(1, rect)
+    pages.place(2, rect)
+    expect(layers()).toEqual(['app', 1])
+    pages.place(3, rect)
+    expect(layers()).toEqual(['app'])
+  })
+
+  it('does nothing when it is the same again', async () => {
+    const { pages, views, opened } = setup()
+    await opened(1, a)
+    pages.place(1, rect)
+    const setBounds = vi.spyOn(views[0] as FakeView, 'setBounds')
+
+    pages.place(1, { ...rect })
+    expect(setBounds).not.toHaveBeenCalled()
+    pages.place(1, { ...rect, width: 200 })
+    expect(setBounds).toHaveBeenCalledOnce()
+  })
+})
+
+describe('layers', () => {
+  it('lays the page over the app, under it while covered, and takes it away', async () => {
+    const { pages, opened, layers, background } = setup()
+    await opened(1, a)
+    expect([layers(), background()]).toEqual([['app'], white])
+
+    pages.place(1, rect)
+    expect([layers(), background()]).toEqual([['app', 0], clear])
+    pages.cover(true)
+    expect([layers(), background()]).toEqual([[0, 'app'], clear])
+    pages.cover(false)
+    expect([layers(), background()]).toEqual([['app', 0], clear])
+    pages.hide()
+    expect([layers(), background()]).toEqual([['app'], white])
+  })
+
+  it('covers a page that is placed later too', async () => {
+    const { pages, opened, layers } = setup()
+    await opened(1, a)
+    await opened(2, b)
+    pages.cover(true)
+
+    pages.place(1, rect)
+    expect(layers()).toEqual([0, 'app'])
+    pages.place(2, rect)
+    expect(layers()).toEqual([1, 'app'])
+  })
+
+  it("keeps the app's layer clear when the theme changes", async () => {
+    const { pages, opened, background } = setup()
+    await opened(1, a)
+    pages.place(1, rect)
+
+    nativeTheme.emit('updated')
+    expect(background()).toBe(clear)
+    pages.hide()
+    nativeTheme.emit('updated')
+    expect(background()).toBe(white)
+  })
+})
+
+describe('at most 10 pages', () => {
+  const address = (tab: number): string => `https://example.com/${tab}`
+
+  /** Ten tabs, 1 to 10; the first has a page to go back to and one to go forward to. */
+  async function full(): Promise<Setup> {
+    const all = setup()
+    const first = await all.opened(1, address(1), 'One')
+    first.entries = [
+      { url: `${address(1)}/before`, title: 'Before' },
+      { url: address(1), title: 'One' },
+      { url: `${address(1)}/after`, title: 'After' }
+    ]
+    first.index = 1
+    for (let tab = 2; tab <= maxPages; tab++) await all.opened(tab, address(tab))
+    return all
+  }
+
+  it('puts the one away that was used longest ago', async () => {
+    const { pages, contents, opened, views } = await full()
+    await pages.open(1, address(1))
+
+    await opened(11, address(11))
+    expect(views.filter((view) => !view.webContents.closed)).toHaveLength(maxPages)
+    expect(contents(1).closed).toBe(true)
+  })
+
+  it('never puts the placed one away', async () => {
+    const { pages, contents, opened } = await full()
+    pages.place(1, rect)
+    for (let tab = 2; tab <= maxPages; tab++) await pages.open(tab, address(tab))
+
+    await opened(11, address(11))
+    expect(contents(0).closed).toBe(false)
+    expect(contents(1).closed).toBe(true)
+  })
+
+  it.each<{ name: string; act: (pages: Pages) => unknown; asked: string[] }>([
+    { name: 'place', act: (pages) => pages.place(1, rect), asked: ['restore 1'] },
+    { name: 'reload', act: (pages) => pages.reload(1), asked: ['restore 1'] },
+    { name: 'back', act: (pages) => pages.back(1), asked: ['restore 0'] },
+    { name: 'forward', act: (pages) => pages.forward(1), asked: ['restore 2'] },
+    { name: 'open', act: (pages) => pages.open(1, b), asked: ['restore 1', b] }
+  ])('brings it back with its history by $name', async ({ act, asked }) => {
+    const { pages, contents, opened, states } = await full()
+    await opened(11, address(11))
+    expect(contents(0).closed).toBe(true)
+    expect(pages.addressOf(1)).toBe(address(1))
+
+    act(pages)
+    await settled()
+    const back = contents(11)
+    expect(back.asked).toEqual(asked)
+    expect(back.entries.map(({ title }) => title)).toEqual(['Before', 'One', 'After'])
+    expect(back.focused).toBe(0)
+    expect(states.at(-1)).toMatchObject({ tab: 1, loading: true })
+  })
+
+  it('brings a page back that had not arrived yet', async () => {
+    const { pages, contents, states, opened } = setup()
+    await pages.open(1, a)
+    for (let tab = 2; tab <= maxPages + 1; tab++) await opened(tab, address(tab))
+    expect(contents(0).closed).toBe(true)
+    expect(states.filter(({ tab }) => tab === 1).at(-1)?.loading).toBe(false)
+
+    pages.place(1, rect)
+    await settled()
+    expect(contents(11).asked).toEqual([a])
+  })
+})
+
+it('mutes every page that was not named', async () => {
+  const { pages, contents, opened } = setup()
+  await opened(1, a)
+  expect(contents(0).muted).toBe(true)
+
+  pages.audible([1, 2])
+  expect(contents(0).muted).toBe(false)
+  await opened(2, b)
+  expect(contents(1).muted).toBe(false)
+
+  pages.audible([2])
+  expect([contents(0).muted, contents(1).muted]).toEqual([true, false])
+})
+
+describe('closing', () => {
+  it('takes the page away and shuts the way out after the last one', async () => {
+    const { pages, contents, opened, layers, background, stop } = setup()
+    await opened(1, a)
+    await opened(2, b)
+    pages.place(1, rect)
+
+    pages.close(1)
+    expect(contents(0).closed).toBe(true)
+    expect([layers(), background()]).toEqual([['app'], white])
+    await settled()
+    expect(stop).not.toHaveBeenCalled()
+
+    pages.close(2)
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+
+  it('keeps the way out open for a page that is put away', async () => {
+    const { pages, contents, opened, stop } = setup()
+    for (let tab = 1; tab <= maxPages + 1; tab++) await opened(tab, a)
+    for (let tab = 2; tab <= maxPages + 1; tab++) pages.close(tab)
+    expect(contents(0).closed).toBe(true)
+    await settled()
+    expect(stop).not.toHaveBeenCalled()
+
+    pages.close(1)
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+
+  it('closes all of them, also when the window is gone', async () => {
+    const { pages, contents, opened, destroyWindow, stop } = setup()
+    await opened(1, a)
+    await opened(2, b)
+    pages.place(1, rect)
+    destroyWindow()
+
+    pages.closeAll()
+    expect([contents(0).closed, contents(1).closed]).toEqual([true, true])
+    expect(pages.addressOf(1)).toBeNull()
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+})
+
+it('stops a load', async () => {
+  const { pages, opened } = setup()
+  const page = await opened(1, a)
+  await pages.open(1, b)
+  pages.stop(1)
+  expect(page.stopped).toBe(1)
+})
+
+describe('focus', () => {
+  it('goes to the page at its first place after open, and at once when it is placed', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    expect(page.focused).toBe(0)
+
+    pages.place(1, rect)
+    expect(page.focused).toBe(1)
+    pages.hide()
+    pages.place(1, rect)
+    expect(page.focused).toBe(1)
+
+    await pages.open(1, b)
+    expect(page.focused).toBe(2)
+  })
+
+  it('never goes to a page in a quiet run', async () => {
+    const { pages, opened } = setup({ quiet: true })
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    await pages.open(1, b)
+    expect(page.focused).toBe(0)
+  })
+})
