@@ -76,7 +76,9 @@ test.beforeAll(async () => {
     } else if (url.pathname === '/alpha') {
       response.writeHead(200, { 'Content-Type': 'text/html' })
       // The second paragraph is what the fake model says, so keywords alone link its answer to the page.
-      response.end(`<html><body><p>alpha page body</p><p>${answer}</p></body></html>`)
+      response.end(
+        `<html><head><title>Alpha page</title></head><body><p>alpha page body</p><p>${answer}</p></body></html>`
+      )
     } else {
       response.writeHead(404).end()
     }
@@ -97,6 +99,8 @@ async function launch(beforeReady: () => Promise<void> = async () => {}): Promis
       ...process.env,
       OPENVATRA_E2E: '1',
       OPENVATRA_TEST_SEARCH: searchOrigin,
+      // The side panel refuses this PC's addresses; here the search server stands for a public site.
+      OPENVATRA_TEST_SITES: `127.0.0.1=${new URL(searchOrigin).host}`,
       FAKE_SERVER_REPLY: answer,
       FAKE_SERVER_TOKEN_DELAY: '100ms',
       FAKE_SERVER_REQUEST_LOG: join(workDir, 'requests.jsonl')
@@ -612,7 +616,7 @@ test('Branch from the sidebar opens a branch of the whole chat, nested under its
 })
 
 // Last in the file: it leaves web search on in lastOptions, which would make later new chats search.
-test("a search set up in Settings reaches the provider with its key, the page text reaches the model, and the answer's sentence opens the page at the passage", async () => {
+test("a search set up in Settings reaches the provider with its key, the page text reaches the model, and the answer's sentence opens the page in the side panel", async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
 
@@ -664,6 +668,16 @@ test("a search set up in Settings reaches the provider with its key, the page te
   await sentence.focus()
   await sentence.press('Enter')
 
-  await expect.poll(openedExternally).toHaveLength(1)
-  expect((await openedExternally())[0].startsWith(`${searchOrigin}/alpha#:~:text=w1%20w2%20`)).toBe(true)
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  await expect(panel.getByRole('tab', { name: 'Alpha page', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  // Chromium takes the text fragment off the address it reports.
+  await expect(panel.getByRole('textbox', { name: 'Address' })).toHaveValue(`${searchOrigin}/alpha`)
+  const alpha = (): Page | undefined =>
+    app.windows().find((window) => window.url().startsWith(`${searchOrigin}/alpha`))
+  await expect.poll(() => alpha() !== undefined).toBe(true)
+  await expect(alpha()!.getByText('alpha page body')).toBeVisible()
+  expect(await openedExternally()).toEqual([])
 })

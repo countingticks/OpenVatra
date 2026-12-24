@@ -51,6 +51,8 @@ interface TranscriptProps {
     place: { at: number; len: number; page?: number } | null,
     from: HTMLElement
   ): void
+  /** Shows a web page an answer was given, at the passage; left out: the default browser. */
+  onOpenPage?(url: string, from: HTMLElement): void
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -84,6 +86,7 @@ export function Transcript({
   onRewind,
   onBranch,
   onOpenFile,
+  onOpenPage,
   header,
   scroller,
   reveal,
@@ -223,8 +226,11 @@ export function Transcript({
               onOpen: (link, from) => {
                 if (link.source !== undefined) {
                   const page = entry.search?.sources.find((source) => source.n === link.source)
+                  if (!page) return
+                  const address = passageUrl(page.url, link.text)
+                  if (onOpenPage) onOpenPage(address, from)
                   // Main gives a new window's address to the default browser.
-                  if (page) window.open(passageUrl(page.url, link.text), '_blank', 'noreferrer')
+                  else window.open(address, '_blank', 'noreferrer')
                   return
                 }
                 const file = files.find((candidate) => candidate.id === link.attachmentId)

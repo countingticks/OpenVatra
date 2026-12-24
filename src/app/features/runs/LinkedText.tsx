@@ -226,7 +226,7 @@ export function LinkedText({
     if (!first) return
     stopTimers()
     setOpen(false)
-    // A page opens in the browser: no focus comes back from it here.
+    // Only a file's sentence stays quiet when the focus returns: a page's shows its pop-up again.
     opened.current = shown[index].site === undefined ? index : null
     onOpen(shown[index].link, first)
   }
