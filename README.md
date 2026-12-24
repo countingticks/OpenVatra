@@ -49,6 +49,7 @@ _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 - Branch a conversation from any answer; branches nest under their source in the sidebar
 - A context meter that shows where the tokens go, with automatic and manual compaction (`/compact`)
 - Per-chat answer options and global instructions
+- Files and web pages open in a panel beside the chat
 - Search across chats, find within a chat (Ctrl+F), rename and export
 
 ### Models
@@ -143,7 +144,7 @@ Contributor and coding-agent guidelines are in [AGENTS.md](AGENTS.md).
 
 ## Data and privacy
 
-Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick.
+Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick and, when you use them, for web search and the web pages you open.
 
 ## License
 
