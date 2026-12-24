@@ -166,7 +166,7 @@ export function LinkedText({
   const root = useRef<HTMLDivElement>(null)
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
   const leaving = useRef<ReturnType<typeof setTimeout>>(undefined)
-  /** The link whose file was just opened: the focus coming back to it opens nothing. */
+  /** The link whose file or page was just opened: the focus coming back to it opens nothing. */
   const opened = useRef<number | null>(null)
 
   const stopTimers = (): void => {
@@ -226,8 +226,7 @@ export function LinkedText({
     if (!first) return
     stopTimers()
     setOpen(false)
-    // Only a file's sentence stays quiet when the focus returns: a page's shows its pop-up again.
-    opened.current = shown[index].site === undefined ? index : null
+    opened.current = index
     onOpen(shown[index].link, first)
   }
 

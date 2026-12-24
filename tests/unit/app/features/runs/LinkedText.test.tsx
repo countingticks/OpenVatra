@@ -201,8 +201,11 @@ describe('linked sentences', () => {
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())
   })
 
-  it('show no pop-up when the focus comes back to them from the file', async () => {
-    show(chat(both))
+  it.each([
+    ['the file', chat(both)],
+    ['the page', chat([webLink(tower)], [towerPage])]
+  ])('show no pop-up when the focus comes back to them from %s', async (_name, wire) => {
+    show(wire, vi.fn<OpenPage>())
     const [sentence] = sentences()
     tabTo(sentence)
     fireEvent.keyDown(sentence, { key: 'Enter' })
@@ -213,6 +216,10 @@ describe('linked sentences', () => {
 
     expect(sentence).toHaveFocus()
     expect(popUp(/The tower/)).toBeNull()
+
+    act(() => sentence.blur())
+    tabTo(sentence)
+    expect(popUp(/The tower/)).toBeInTheDocument()
   })
 
   it("the file's chip opens it without a place", () => {
@@ -382,19 +389,5 @@ describe('linked sentences', () => {
     expect(onOpenPage.mock.calls).toEqual([[opensAt, page]])
     expect(open).not.toHaveBeenCalled()
     expect(onOpenFile).toHaveBeenCalledTimes(1)
-  })
-
-  it('show the pop-up again when Tab comes back to a sentence whose page was opened', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null)
-    show(chat([webLink(tower)], [towerPage]))
-    const [sentence] = sentences()
-    tabTo(sentence)
-    fireEvent.keyDown(sentence, { key: 'Enter' })
-    act(() => sentence.blur())
-    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
-
-    tabTo(sentence)
-
-    expect(popUp(/The tower/)).toBeInTheDocument()
   })
 })
