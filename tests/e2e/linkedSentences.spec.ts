@@ -254,3 +254,25 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await mainWindow.getByRole('list', { name: 'Chats' }).getByTitle(title, { exact: true }).click()
   await expect(linked).toHaveText(copied)
 })
+
+test("dragging the side panel's edge leaves the focus in the message box", async () => {
+  // Wide enough for the panel to be resized. Only a real mouse press moves the focus: jsdom's doesn't.
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(1200, 700))
+  await mainWindow.getByRole('button', { name: 'Side panel', exact: true }).click()
+  const edge = mainWindow.getByRole('separator', { name: 'Resize side panel' })
+  const width = async (): Promise<number> => Number(await edge.getAttribute('aria-valuenow'))
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await message.click()
+  // Waits until the panel has slid in.
+  await edge.hover()
+  const before = await width()
+  const { x, y, height } = (await edge.boundingBox())!
+
+  await mainWindow.mouse.move(x + 2, y + height / 2)
+  await mainWindow.mouse.down()
+  await mainWindow.mouse.move(x + 22, y + height / 2, { steps: 4 })
+  await mainWindow.mouse.up()
+
+  expect(await width()).toBe(before - 20)
+  await expect(message).toBeFocused()
+})

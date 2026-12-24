@@ -32,6 +32,8 @@ export function ResizeEdge({
       aria-valuemax={max}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
+      // The mouse leaves the focus where it was: kept here, the edge would light up as soon as the window came back.
+      onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
