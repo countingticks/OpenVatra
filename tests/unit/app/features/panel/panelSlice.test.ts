@@ -7,8 +7,10 @@ import {
   fileShown,
   newChatKey,
   pageChanged,
+  pageMuted,
   pageOpened,
   pageShown,
+  pageSized,
   panelClosed,
   panelExpanded,
   panelMoved,
@@ -21,6 +23,7 @@ import {
   tabClosed,
   tabSelected,
   zoomed,
+  zoomStepsOf,
   type ChatPanel,
   type PanelFile,
   type PanelPlace,
@@ -167,8 +170,43 @@ describe('web pages', () => {
       loading: true,
       canGoBack: true,
       canGoForward: false,
-      failure: null
+      failure: null,
+      muted: false,
+      viewport: 'responsive'
     })
+  })
+
+  const muted = (key: string, on: boolean): UnknownAction => pageMuted({ chat, key, muted: on })
+  const sized = (key: string): UnknownAction => pageSized({ chat, key, viewport: 'phone' })
+  const zoomedTo = (key: string, zoom: number): UnknownAction => zoomed({ chat, key, zoom })
+
+  it('a page is muted and sized, and a key that no page has does nothing', () => {
+    const before = [show('a'), page('https://a.test/')]
+    const tab = active(after(...before, muted('page-2', true), sized('page-2')))!
+
+    expect(tab.page).toMatchObject({ muted: true, viewport: 'phone' })
+    expect(active(after(...before, muted('page-2', true), muted('page-2', false)))?.page?.muted).toBe(false)
+    for (const key of ['page-9', 'a']) {
+      expect(after(...before, muted(key, true), sized(key))).toEqual(after(...before))
+    }
+  })
+
+  it('a page zooms between 50% and 200%, a file to 300%', () => {
+    const before = [show('a'), page('https://a.test/')]
+
+    expect(after(...before, zoomedTo('page-2', 3)).tabs.map(({ zoom }) => zoom)).toEqual([1, 2])
+    expect(after(...before, zoomedTo('page-2', 0.25)).tabs.map(({ zoom }) => zoom)).toEqual([1, 0.5])
+    expect(after(...before).tabs.map(zoomStepsOf)).toEqual([
+      { min: 0.5, max: 3, by: 0.25 },
+      { min: 0.5, max: 2, by: 0.25 }
+    ])
+  })
+
+  it('sound, zoom and viewport survive a new address and what main says', () => {
+    const set = [page('https://a.test/'), muted('page-1', true), sized('page-1'), zoomedTo('page-1', 1.5)]
+    const tab = active(after(...set, page('https://b.test/', 'page-1'), said(1, { url: 'https://b.test/' })))!
+
+    expect(tab).toMatchObject({ zoom: 1.5, page: { muted: true, viewport: 'phone' } })
   })
 
   it('what main says about a tab that is gone, or is no page, changes nothing', () => {

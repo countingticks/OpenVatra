@@ -7,11 +7,14 @@ import type { Event } from '@app/core/generated'
 import {
   fileShown,
   newChatKey,
+  pageMuted,
   pageOpened,
   pageShown,
+  pageSized,
   panelMoved,
   selectChatPanel,
-  tabClosed
+  tabClosed,
+  zoomed
 } from '@app/features/panel/panelSlice'
 import { Shell } from '@app/shell/Shell'
 import type { AppStore } from '@app/store/store'
@@ -37,6 +40,17 @@ const deleted = (chatId: string): ReturnType<typeof coreEvent> =>
   coreEvent({ type: 'chat.deleted', stream: `chat:${chatId}`, v: 1, time: 0, data: { chatId } } as Event)
 const addresses = (store: AppStore, chat: string): unknown[] =>
   selectChatPanel(store.getState(), chat).tabs.map(({ page }) => page?.opened)
+
+const changed = (browser: FakePlatform['browser']): unknown[] => [
+  browser.setMuted.mock.calls,
+  browser.setZoom.mock.calls,
+  browser.setViewport.mock.calls
+]
+const change = (store: AppStore, chat: string, key: string): void => {
+  store.dispatch(pageMuted({ chat, key, muted: true }))
+  store.dispatch(zoomed({ chat, key, zoom: 1.5 }))
+  store.dispatch(pageSized({ chat, key, viewport: 'phone' }))
+}
 
 describe('the pages in main follow the tabs', () => {
   it('opens an address in the page of its tab, and nothing for an empty tab', async () => {
@@ -140,20 +154,53 @@ describe('the pages in main follow the tabs', () => {
     expect(browser.audible.mock.calls).toEqual([[[1]]])
   })
 
+  it('tells a page its new sound, zoom and viewport, each once, and nothing for a new tab', async () => {
+    const { store, browser } = app()
+    open(store, 'c1', a)
+    open(store, 'c1', b)
+    await settle()
+    expect(changed(browser)).toEqual([[], [], []])
+
+    change(store, 'c1', 'page-2')
+    await settle()
+    // The same values again, and what leaves them alone.
+    change(store, 'c1', 'page-2')
+    open(store, 'c1', a, 'page-2')
+    await settle()
+
+    expect(changed(browser)).toEqual([[[2, true]], [[2, 1.5]], [[2, 'phone']]])
+  })
+
+  it('tells nothing when a new chat gets its id', async () => {
+    const { store, browser } = app()
+    open(store, newChatKey, a)
+    change(store, newChatKey, 'page-1')
+    await settle()
+    for (const call of [browser.setMuted, browser.setZoom, browser.setViewport]) call.mockClear()
+
+    store.dispatch(panelMoved({ to: 'c3' }))
+    await settle()
+
+    expect(changed(browser)).toEqual([[], [], []])
+  })
+
   it('logs a refused call without the address', async () => {
     const { store, browser } = app()
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    for (const call of [browser.open, browser.close, browser.audible])
+    const calls = [browser.open, browser.close, browser.audible]
+    for (const call of [...calls, browser.setMuted, browser.setZoom, browser.setViewport])
       call.mockRejectedValue(new Error('Unknown page'))
 
     open(store, 'c1', a)
+    await settle()
+    change(store, 'c1', 'page-1')
     await settle()
     store.dispatch(tabClosed({ chat: 'c1', key: 'page-1' }))
     await settle()
 
     const lines = logged.mock.calls.map((line) => line.join(' '))
     logged.mockRestore()
-    expect(lines).toHaveLength(4)
+    expect(lines).toHaveLength(7)
     expect(lines.join()).not.toContain('a.test')
   })
 })
@@ -191,6 +238,7 @@ describe("main's pushes", () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     open(store, 'c1', a)
+    change(store, 'c1', 'page-1')
     store.dispatch(tabClosed({ chat: 'c1', key: 'page-1' }))
     await settle()
 
