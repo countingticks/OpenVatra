@@ -33,6 +33,7 @@ const (
 	mimeDocx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	mimeXlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 	mimePptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	mimeEpub = "application/epub+zip"
 )
 
 var (
@@ -48,6 +49,7 @@ var (
 // documentTypes are the zip documents by lowercased extension.
 var documentTypes = map[string]documentType{
 	"docx": {mime: mimeDocx, text: docxText},
+	"epub": {mime: mimeEpub, text: epubText},
 	"pptx": {mime: mimePptx, text: pptxText},
 	"xlsx": {mime: mimeXlsx, text: xlsxText},
 }

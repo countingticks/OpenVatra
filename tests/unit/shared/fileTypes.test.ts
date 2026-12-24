@@ -17,6 +17,7 @@ describe('opensInOwnApp', () => {
     'letter.docx',
     'book.xlsx',
     'slides.pptx',
+    'novel.epub',
     'notes.txt',
     'README.md',
     'table.csv',

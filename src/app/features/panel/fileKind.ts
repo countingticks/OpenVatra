@@ -16,6 +16,7 @@ const kinds: Partial<Record<string, FileKind>> = {
   docx: 'text',
   xlsx: 'text',
   pptx: 'text',
+  epub: 'text',
   // Names without an extension.
   license: 'text',
   readme: 'text'

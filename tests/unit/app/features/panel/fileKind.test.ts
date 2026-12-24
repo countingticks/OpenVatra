@@ -17,6 +17,7 @@ describe('how a file is shown', () => {
     ['letter.docx', 'text', null],
     ['book.xlsx', 'text', null],
     ['slides.pptx', 'text', null],
+    ['novel.epub', 'text', null],
     ['LICENSE', 'text', null],
     ['readme', 'text', null],
     ['Dockerfile', 'code', null],
@@ -40,6 +41,7 @@ describe('how a file is shown', () => {
     expect(others).toEqual([
       'csv',
       'docx',
+      'epub',
       'log',
       'markdown',
       'md',
