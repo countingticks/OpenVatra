@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
@@ -6,6 +6,9 @@ import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
 import { endGlide, startGlide } from './chatGlide'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
+import { PageMessage } from './PageMessage'
+import { PageToolbar } from './PageToolbar'
+import { PageView } from './PageView'
 import {
   panelClosed,
   panelExpanded,
@@ -78,6 +81,9 @@ export function SidePanel({
     const ids = new Set(Object.values(chats).flatMap(({ tabs }) => tabs.map(({ id }) => id)))
     for (const id of scrolls.current.keys()) if (!ids.has(id)) scrolls.current.delete(id)
   }, [chats])
+
+  /** Its edge is held. */
+  const [resizing, setResizing] = useState(false)
 
   const before = useRef({ chat, open })
   useLayoutEffect(() => {
@@ -169,18 +175,27 @@ export function SidePanel({
             min={panelWidth(shown.room, 0)}
             max={panelWidth(shown.room, Infinity)}
             onResize={(next) => dispatch(panelResized(next))}
+            onDragging={setResizing}
           />
         )}
         {/* It ends where the title bar's Side panel button and the window's begin, and slides out from behind them. */}
-        <div className="shrink-0 overflow-clip" style={{ marginRight: buttonsWidth }}>
-          <div className="side-panel-fit" style={{ minWidth: inner - buttonsWidth }}>
-            <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
+        <div className="shrink-0 bg-background">
+          <div className="overflow-clip" style={{ marginRight: buttonsWidth }}>
+            <div className="side-panel-fit" style={{ minWidth: inner - buttonsWidth }}>
+              <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
+            </div>
           </div>
         </div>
         {tab.file && (
           <div className="side-panel-fit shrink-0" style={{ minWidth: inner }}>
             {/* Keyed by tab: what it says about an action is that tab's. */}
             <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
+          </div>
+        )}
+        {tab.page && (
+          // Filled, like the row above: the sheet is clear while a page is in its place.
+          <div className="side-panel-fit shrink-0 bg-background" style={{ minWidth: inner }}>
+            <PageToolbar key={tab.id} chat={chat} tab={tab} page={tab.page} />
           </div>
         )}
         {/* Keyed by tab, so each scrolls on its own. A file's text gets its final width at once, so it wraps once; the
@@ -200,7 +215,8 @@ export function SidePanel({
           }}
           className={cn(
             'relative min-h-0 flex-1 overflow-auto',
-            !tab.file && 'side-panel-fit p-3',
+            !tab.file && !tab.page && 'side-panel-fit p-3',
+            tab.page && 'overflow-hidden',
             // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
             // own the bar would come and go without end where only the narrower page fits.
             tab.file?.pdf && '[scrollbar-gutter:stable]'
@@ -210,6 +226,14 @@ export function SidePanel({
             // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
             !(tab.file.pdf && resting) && (
               <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+            )
+          ) : tab.page ? (
+            tab.page.failure !== null || tab.page.opened === '' ? (
+              <PageMessage tab={tab} page={tab.page} />
+            ) : (
+              !resting && (
+                <PageView tab={tab.id} shown={open && motion.settled} expanded={wide} resizing={resizing} />
+              )
             )
           ) : (
             <StartPage chat={chat} />

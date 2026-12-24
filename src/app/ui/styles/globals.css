@@ -374,6 +374,53 @@
 }
 
 /*
+ * A web page is in its place in the side panel (PageView). While something lies over it main draws it under the app, so
+ * nothing may be drawn there: what is around the place has its own background. Expanded, the chat lies behind the place;
+ * Ember, dragged away, is the one part of it that shows. Outside any layer, to beat the utilities on these elements.
+ */
+:root[data-page] body,
+:root[data-page] .side-panel-sheet {
+  background: transparent;
+}
+:root[data-page] main {
+  background: var(--background);
+}
+:root[data-page='expanded'] main {
+  visibility: hidden;
+}
+:root[data-page='expanded'] main [data-over-panel] {
+  visibility: visible;
+}
+
+/* The line under the side panel's toolbar while a web page loads. Without motion it is there all along the row. */
+@layer components {
+  .page-loading {
+    overflow: hidden;
+  }
+  .page-loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: var(--muted-foreground);
+    animation: page-loading 1.2s linear infinite;
+  }
+  :root[data-motion='reduce'] .page-loading::after {
+    width: 100%;
+    animation: none;
+  }
+}
+
+@keyframes page-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/*
  * The text over a PDF page's canvas, to select and copy: pdf.js's TextLayer places it, by the rules of its own
  * web/pdf_viewer.css. --total-scale-factor, px per unit of the page, is set on the page (PdfPage), so it follows the
  * zoom; the other names are the ones TextLayer writes.

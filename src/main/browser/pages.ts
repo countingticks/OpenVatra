@@ -75,6 +75,8 @@ interface Page {
   used: number
   focusWhenPlaced: boolean
   sent: PageState | null
+  /** The UI dropped the failure it was told when it asked for an address: the next state is told even if it is the same. */
+  tellAgain: boolean
 }
 
 interface Failure {
@@ -112,8 +114,9 @@ export function createPages(deps: PagesDeps): Pages {
   /** Tells the UI how the page is now, unless it knows. */
   const report = (page: Page): void => {
     const state = stateOf(page)
-    if (page.sent && isSameState(page.sent, state)) return
+    if (page.sent && !page.tellAgain && isSameState(page.sent, state)) return
     page.sent = state
+    page.tellAgain = false
     deps.onState(state)
   }
 
@@ -370,6 +373,7 @@ export function createPages(deps: PagesDeps): Pages {
       page.used = ++uses
       if (placed?.page === page) focus(page)
       else page.focusWhenPlaced = true
+      page.tellAgain = true
       await loadAddress(page, url)
     },
 
@@ -488,7 +492,8 @@ function newPage(tab: number): Page {
     asked: 0,
     used: 0,
     focusWhenPlaced: false,
-    sent: null
+    sent: null,
+    tellAgain: false
   }
 }
 

@@ -1,29 +1,35 @@
 import { memo, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { FileText, FolderOpen } from 'lucide-react'
+import { FileText, FolderOpen, Globe } from 'lucide-react'
 import type { Attachment } from '@app/core/generated'
 import { chatFiles, useRunView } from '@app/features/runs'
+import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
-import { focusContent } from './panelFocus'
-import { fileShown, newChatKey, panelFile } from './panelSlice'
+import { focusAddress, focusContent } from './panelFocus'
+import { fileShown, newChatKey, pageOpened, panelFile } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
 
 const rowClass =
   'flex h-[34px] min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left outline-hidden hover:bg-accent focus-visible:bg-focus-fill'
 
-/** What a new tab shows: any file of the PC and the chat's text files, to open one. */
+/** What a new tab shows: any file of the PC, a web page and the chat's text files, to open one. */
 export const StartPage = memo(function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const { view } = useRunView(chat === newChatKey ? undefined : chat)
   const openFile = useOpenFile(chat)
   const [failure, setFailure] = useState<string | null>(null)
   const files = chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')
-  if (files.length === 0 && !openFile) return null
+  const { browser } = usePlatform()
+  if (files.length === 0 && !openFile && !browser) return null
 
   const open = (file: Attachment): void => {
     flushSync(() => dispatch(fileShown({ chat, file: panelFile(file), place: null })))
     // The button that had it is gone.
     focusContent()
+  }
+  const openPage = (): void => {
+    flushSync(() => dispatch(pageOpened({ chat, url: null })))
+    focusAddress()
   }
   const pick = (): void => {
     setFailure(null)
@@ -45,6 +51,12 @@ export const StartPage = memo(function StartPage({ chat }: { chat: string }): Re
         <p role="alert" className="px-2.5 py-1 text-[13px] text-destructive select-text">
           {failure}
         </p>
+      )}
+      {browser && (
+        <button type="button" onClick={openPage} className={rowClass}>
+          <Globe aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          Open a web page
+        </button>
       )}
       {files.length > 0 && (
         <h2 className="mt-[18px] mb-1 ml-2.5 text-xs font-medium text-muted-foreground">In this chat</h2>

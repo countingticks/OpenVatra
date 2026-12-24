@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
 import {
@@ -34,6 +34,7 @@ import { Hint } from '@app/ui/Hint'
 import { createParticles } from '@app/ui/mascot/effects'
 import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
+import { setOverPanel } from '@app/ui/overPanel'
 import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
@@ -137,6 +138,12 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const ground = useRef<HTMLDivElement>(null)
   const [away, setAway] = useState(false)
   const [roam] = useState(() => ({ area, ground, onAway: setAway }))
+  // Before the paint: a web page in the side panel goes under Ember.
+  useLayoutEffect(() => {
+    if (!away) return
+    setOverPanel(true)
+    return () => setOverPanel(false)
+  }, [away])
   // Files dragged over the chat: the depth counts enters minus leaves, as children fire their own.
   const dragDepth = useRef(0)
   const [dropping, setDropping] = useState(false)
@@ -491,6 +498,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
             )}
             <div
               ref={ember}
+              data-over-panel={away || undefined}
               className={cn(
                 'absolute left-[18px]',
                 // While it is away, over everything of the page: the sidebar, the side panel, the title bar (z-20).

@@ -1,3 +1,4 @@
+export { followPages } from './pageLinks'
 export { rememberOpener } from './panelFocus'
 export {
   newChatKey,

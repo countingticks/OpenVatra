@@ -1,40 +1,11 @@
 import { memo, useState } from 'react'
-import { ArrowLeft, ArrowRight, RotateCw, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react'
 import { attachmentsApi } from '@app/core/attachments'
 import { useGetSourceQuery } from '@app/core/generated'
 import { useAppDispatch } from '@app/store/hooks'
-import { Hint } from '@app/ui/Hint'
 import { FileMenu } from './FileMenu'
 import { reloaded, stepped, type PanelFile, type PanelTab } from './panelSlice'
-
-function ToolButton({
-  label,
-  icon: Icon,
-  disabled,
-  onClick
-}: {
-  label: string
-  icon: LucideIcon
-  disabled?: boolean
-  onClick(): void
-}): React.JSX.Element {
-  return (
-    <Hint label={label} side="bottom">
-      <button
-        type="button"
-        aria-label={label}
-        // Not `disabled`: the focus would be lost when the last step is reached.
-        aria-disabled={disabled}
-        onClick={() => {
-          if (!disabled) onClick()
-        }}
-        className="grid size-7 shrink-0 place-items-center rounded-lg outline-hidden hover:bg-foreground/10 focus-visible:bg-focus-fill aria-disabled:opacity-50"
-      >
-        <Icon aria-hidden className="size-4" />
-      </button>
-    </Hint>
-  )
-}
+import { ToolButton } from './ToolButton'
 
 /** The row under the tabs for a file: the places it was opened at, reading it again, and where it is. */
 export const Toolbar = memo(function Toolbar({

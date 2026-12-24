@@ -29,8 +29,8 @@ in a local database. No account, no cloud service and no telemetry.
 
 _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 
-- **Private by design.** Every service binds to `127.0.0.1`. The only network traffic is the model downloads you
-  start.
+- **Private by design.** Every service binds to `127.0.0.1`. The only network traffic is the downloads you start,
+  and web search and web pages when you use them.
 - **Hardware-aware.** Model fit, context size and GPU placement are estimated before a model loads, then replaced
   with measured values once it runs.
 - **Always on.** Answers keep streaming after the window closes; the background service stays up until you quit.
@@ -49,6 +49,7 @@ _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 - Branch a conversation from any answer; branches nest under their source in the sidebar
 - A context meter that shows where the tokens go, with automatic and manual compaction (`/compact`)
 - Per-chat answer options and global instructions
+- Files and web pages open in a panel beside the chat
 - Search across chats, find within a chat (Ctrl+F), rename and export
 
 ### Models
@@ -143,7 +144,7 @@ Contributor and coding-agent guidelines are in [AGENTS.md](AGENTS.md).
 
 ## Data and privacy
 
-Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick.
+Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick and, when you use them, for web search and the web pages you open.
 
 ## License
 
