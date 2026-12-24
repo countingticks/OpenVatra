@@ -170,7 +170,7 @@ func TestCollectAllQueriesFail(t *testing.T) {
 	first := errors.New("first")
 	src := &fakeSource{errs: map[string]error{"a": first, "b": errors.New("second")}}
 	c := search.Collect(context.Background(), src, []string{"a", "b"}, "q", 4000, nil)
-	if !errors.Is(c.Err, first) || c.Sources != nil || c.Block != "" || len(src.fetched) != 0 {
+	if !errors.Is(c.Err, first) || c.Sources != nil || c.Block != "" || c.Pages != nil || len(src.fetched) != 0 {
 		t.Errorf("%+v, fetched %v", c, src.fetched)
 	}
 }
@@ -265,8 +265,8 @@ func TestCollectReadingDeadline(t *testing.T) {
 			waitCtx: map[string]bool{"https://x/1": true},
 		}
 		c := search.Collect(context.Background(), src, []string{"a"}, "q", 4000, nil)
-		if c.Err != nil || len(c.Sources) != 1 || c.Sources[0].Fetched {
-			t.Errorf("%+v", c)
+		if c.Err != nil || len(c.Sources) != 1 || c.Sources[0].Fetched || c.Pages != nil {
+			t.Errorf("%+v, want one source with its snippet and no pages", c)
 		}
 	})
 }
@@ -292,8 +292,11 @@ func TestCollectBlock(t *testing.T) {
 	want := budget.SearchBlock([]budget.WebSource{
 		{N: 1, Title: "T https://x/1", URL: "https://x/1", Snippet: "S https://x/1", Text: "the page text"},
 		{N: 2, Title: "T https://x/2", URL: "https://x/2", Snippet: "S https://x/2"},
-	}, 4000)
+	}, 4000).Block
 	if c.Block != want || !strings.Contains(c.Block, "the page text") {
 		t.Errorf("block = %q, want %q", c.Block, want)
+	}
+	if pages := []budget.GivenPage{{N: 1, Text: "the page text"}}; !slices.Equal(c.Pages, pages) {
+		t.Errorf("pages = %+v, want %+v", c.Pages, pages)
 	}
 }

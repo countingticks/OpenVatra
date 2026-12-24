@@ -33,6 +33,7 @@ var readDeadline = 5 * time.Second
 type Collected struct {
 	Sources []event.SearchSource
 	Block   string
+	Pages   []budget.GivenPage // the page texts Block holds
 	Err     error
 }
 
@@ -158,5 +159,6 @@ func Collect(ctx context.Context, src Source, queries []string, question string,
 			given[i].Text = texts[i]
 		}
 	}
-	return Collected{Sources: sources, Block: budget.SearchBlock(given, maxTokens)}
+	written := budget.SearchBlock(given, maxTokens)
+	return Collected{Sources: sources, Block: written.Block, Pages: written.Pages}
 }
