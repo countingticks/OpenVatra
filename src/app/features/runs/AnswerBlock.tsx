@@ -30,7 +30,7 @@ export function AnswerBlock({
   fresh?: readonly FreshText[]
   /** The answer searched: only these addresses are links in its text, so a made-up one can't be clicked. */
   links?: readonly string[]
-  /** The stretches of its text that are close to an attached file; read only with `quotable`. */
+  /** The stretches of its text that are close to an attached file or a web page; read only with `quotable`. */
   linked?: LinkedAnswer
   children?: ReactNode
 }): React.JSX.Element {
