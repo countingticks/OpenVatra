@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/search"
 	"github.com/countingticks/openvatra/core/internal/store"
 	"github.com/countingticks/openvatra/core/internal/trash"
+	"github.com/countingticks/openvatra/core/internal/web"
 )
 
 const version = "0.1.0"
@@ -85,6 +87,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	testCatalog := fs.String("test-catalog", "", "catalog file that replaces the built-in list and may name a local server")
 	hfBase := fs.String("hf-base", "", "a local server that plays huggingface.co (e2e tests)")
 	searchBase := fs.String("search-base", "", "a local server that plays every search provider and serves pages (e2e tests)")
+	browserSites := fs.String("browser-sites", "", "name=127.0.0.1:port,…: local servers the browser's relay reaches by these names (e2e tests)")
 	// Both come from Electron main. Without them core still works; it just can't offer the CUDA engine.
 	llamaManifest := fs.String("llama-manifest", "", "llama.json with the pinned llama.cpp builds")
 	enginesDir := fs.String("engines-dir", "", "folder the downloaded llama.cpp engines go into")
@@ -117,6 +120,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	if *searchBase != "" && !localSearchBase(*searchBase) {
 		return fmt.Errorf("--search-base %q is not http://127.0.0.1:<port> or http://localhost:<port>", *searchBase)
+	}
+	sites, err := parseBrowserSites(*browserSites)
+	if err != nil {
+		return err
 	}
 	var modes []string
 	for name, on := range map[string]bool{"--openapi": *openapi, "--detach": *detach, "--stop": *stopFlag} {
@@ -535,11 +542,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 		// close. It writes nothing, so the next start marks the open runs interrupted.
 		defer engine.Close()
 	}
+	// The side panel browser's way out; it listens only while main asks for it.
+	if len(sites) > 0 {
+		logger.Warn("using local sites for the browser")
+	}
+	relay := web.NewRelay(web.RelayConfig{Hosts: sites})
+	defer relay.Stop() // after the main server's Shutdown, so no request can start it again
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
 		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
-		Logger: logger, CatalogRefresh: refresher,
+		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).
 	keys := api.NewAPIKeys(*dataDir, logger)
@@ -635,6 +648,26 @@ func localSearchBase(raw string) bool {
 	return err == nil && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") &&
 		u.Port() != "" && (u.Path == "" || u.Path == "/") && u.User == nil && u.RawQuery == "" && !u.ForceQuery &&
 		u.Fragment == ""
+}
+
+// parseBrowserSites reads --browser-sites, name=127.0.0.1:port,…; empty = none. The names come back as the relay
+// compares them: lower case, without a trailing dot.
+func parseBrowserSites(v string) (map[string]string, error) {
+	if v == "" {
+		return nil, nil
+	}
+	sites := map[string]string{}
+	for _, entry := range strings.Split(v, ",") {
+		name, server, _ := strings.Cut(entry, "=")
+		name = strings.ToLower(strings.TrimSuffix(name, "."))
+		port, local := strings.CutPrefix(server, "127.0.0.1:")
+		n, err := strconv.ParseUint(port, 10, 16)
+		if name == "" || !local || err != nil || n == 0 {
+			return nil, fmt.Errorf("--browser-sites %q is not name=127.0.0.1:<port>", entry)
+		}
+		sites[name] = server
+	}
+	return sites, nil
 }
 
 // schedState is the scheduler's state as the retained sched.state event carries it.

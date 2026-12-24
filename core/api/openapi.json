@@ -247,6 +247,23 @@
         ],
         "type": "object"
       },
+      "BrowserRelay": {
+        "properties": {
+          "password": {
+            "description": "the relay's proxy password, new with every start; any user name goes with it",
+            "type": "string"
+          },
+          "port": {
+            "description": "the relay's port on 127.0.0.1",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port",
+          "password"
+        ],
+        "type": "object"
+      },
       "BundledEngine": {
         "properties": {
           "tag": {
@@ -4543,6 +4560,61 @@
           "attachments"
         ],
         "x-scope": "ui"
+      }
+    },
+    "/api/browser/relay": {
+      "delete": {
+        "operationId": "stopBrowserRelay",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error."
+          }
+        },
+        "summary": "Stop the relay of the side panel's browser and close its connections",
+        "tags": [
+          "browser"
+        ],
+        "x-scope": "shell"
+      },
+      "post": {
+        "operationId": "startBrowserRelay",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserRelay"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: relay_failed."
+          }
+        },
+        "summary": "Start the relay of the side panel's browser, ending the one that runs",
+        "tags": [
+          "browser"
+        ],
+        "x-scope": "shell"
       }
     },
     "/api/catalog": {
