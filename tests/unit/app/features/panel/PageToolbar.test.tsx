@@ -6,6 +6,7 @@ import { pageOpened, panelClosed, selectChatPanel } from '@app/features/panel/pa
 import { DialogHost } from '@app/shell/DialogHost'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { PageState } from '@shared/browser'
+import type { Settings } from '@shared/settings'
 import { renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
@@ -15,12 +16,13 @@ const b = 'https://b.test/next'
 type Shown = ReturnType<typeof renderWithStore>
 
 /** The panel with one page tab, opened at `url`; null: an empty one. */
-function show(url: string | null = a): Shown {
+function show(url: string | null = a, saved: Partial<Settings> = {}): Shown {
   const shown = renderWithStore(
     <>
       <SidePanel chat={chat} toggle={createRef()} />
       <DialogHost />
-    </>
+    </>,
+    saved
   )
   act(() => void shown.store.dispatch(pageOpened({ chat, url })))
   return shown
@@ -226,15 +228,90 @@ describe('the address of a web page', () => {
 })
 
 describe('the menu of a web page', () => {
-  const items = async (): Promise<(string | null)[]> => {
+  /** The rows from the top, '—' for a line between them. */
+  const rows = async (): Promise<(string | null)[]> => {
     fireEvent.click(button('More'))
-    return (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    const menu = await screen.findByRole('menu')
+    return [...menu.querySelectorAll('[role="menuitem"], [role="separator"], [role="group"]')]
+      .filter((row) => !row.parentElement?.closest('[role="group"]'))
+      .map((row) => {
+        const role = row.getAttribute('role')
+        if (role === 'separator') return '—'
+        return role === 'group' ? row.getAttribute('aria-label') : row.textContent
+      })
   }
+  const pageRows = [
+    'Copy link',
+    'Save screenshot',
+    'Open file…',
+    'Open in your browser',
+    'Mute tab',
+    '—',
+    'Zoom',
+    'ViewportResponsive',
+    '—',
+    'Keep cookiesUntil you quit',
+    'Clear browsing data'
+  ]
 
-  it('has only Open file… in an empty tab', async () => {
+  it('has the rows of a page', async () => {
+    say(show())
+
+    expect(await rows()).toEqual(pageRows)
+  })
+
+  it('has no screenshot of a failed page', async () => {
+    say(show(), { failure: 'unreachable' })
+
+    expect(await rows()).toEqual(pageRows.filter((row) => row !== 'Save screenshot'))
+  })
+
+  it('has Open file… and the cookie rows in an empty tab', async () => {
     show(null)
 
-    expect(await items()).toEqual(['Open file…'])
+    expect(await rows()).toEqual(['Open file…', '—', 'Keep cookiesUntil you quit', 'Clear browsing data'])
+  })
+
+  const openKeeping = async (): Promise<HTMLElement[]> => {
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Keep cookies/ }))
+    return screen.findAllByRole('menuitemradio')
+  }
+
+  it.each([
+    ['quit', ['true', 'false']],
+    ['clear', ['false', 'true']]
+  ] as const)('checks how long cookies are kept as saved: %s', async (keepCookies, checked) => {
+    show(null, { browser: { keepCookies } })
+
+    const choices = await openKeeping()
+
+    expect(choices.map((choice) => choice.textContent)).toEqual(['Until you quit', 'Until you clear them'])
+    expect(choices.map((choice) => choice.getAttribute('aria-checked'))).toEqual(checked)
+  })
+
+  it('saves another choice for cookies, and nothing for the one that is chosen', async () => {
+    const { saveSettings } = show(null)
+
+    fireEvent.click((await openKeeping())[0])
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(saveSettings).not.toHaveBeenCalled()
+
+    fireEvent.click((await openKeeping())[1])
+    await waitFor(() => expect(saveSettings.mock.calls).toEqual([[{ browser: { keepCookies: 'clear' } }]]))
+  })
+
+  it('clears the browsing data at once, and says when it fails', async () => {
+    quiet()
+    const { platform } = show(null)
+
+    await choose('Clear browsing data')
+    expect(platform.browser.clearData).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    platform.browser.clearData.mockRejectedValueOnce(new Error('The data could not be cleared'))
+    await choose('Clear browsing data')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't clear the browsing data.")
   })
 
   it('copies the link and opens it in the browser', async () => {
@@ -242,15 +319,113 @@ describe('the menu of a web page', () => {
     say(shown, { url: b })
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
-    expect(await items()).toEqual(['Copy link', 'Open file…', 'Open in your browser'])
 
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    await choose('Copy link')
     expect(writeText.mock.calls).toEqual([[b]])
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 
     await choose('Open in your browser')
     expect(shown.platform.browser.openInBrowser.mock.calls).toEqual([[1]])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('saves a screenshot, says nothing when cancelled and says when it fails', async () => {
+    quiet()
+    const shown = show()
+    say(shown)
+    const { saveScreenshot } = shown.platform.browser
+
+    await choose('Save screenshot')
+    saveScreenshot.mockResolvedValueOnce(false)
+    await choose('Save screenshot')
+    await act(async () => undefined)
+    expect(saveScreenshot.mock.calls).toEqual([[1], [1]])
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    saveScreenshot.mockRejectedValueOnce(new Error('Unknown page'))
+    await choose('Save screenshot')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't save the screenshot.")
+  })
+
+  it('mutes the tab, then offers to unmute it', async () => {
+    const shown = show()
+    say(shown)
+
+    await choose('Mute tab')
+    expect(shown.platform.browser.setMuted.mock.calls).toEqual([[1, true]])
+
+    await choose('Unmute tab')
+    expect(shown.platform.browser.setMuted.mock.calls).toEqual([
+      [1, true],
+      [1, false]
+    ])
+  })
+
+  it('zooms to 200% and to 50% and stays open', async () => {
+    const shown = show()
+    say(shown)
+    await rows()
+    const zoom = (name: string): HTMLElement => screen.getByRole('menuitem', { name })
+    const press = async (name: string, times: number): Promise<void> => {
+      for (let i = 0; i < times; i++) await act(async () => void fireEvent.click(zoom(name)))
+    }
+
+    await press('Zoom in', 5)
+    expect(screen.getByRole('status')).toHaveTextContent('200%')
+    expect(zoom('Zoom in')).toHaveAttribute('aria-disabled', 'true')
+    expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 2])
+    expect(shown.platform.browser.setZoom).toHaveBeenCalledTimes(4)
+
+    await press('Zoom out', 7)
+    expect(screen.getByRole('status')).toHaveTextContent('50%')
+    expect(zoom('Zoom out')).toHaveAttribute('aria-disabled', 'true')
+    expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 0.5])
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  const openViewports = async (): Promise<HTMLElement[]> => {
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Viewport/ }))
+    return screen.findAllByRole('menuitemradio')
+  }
+
+  it('sizes the page from a list with the chosen viewport checked, and closes the menu', async () => {
+    const shown = show()
+    say(shown)
+    // A click focuses the button in a browser, which jsdom's doesn't.
+    act(() => button('More').focus())
+
+    const choices = await openViewports()
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      'Responsive',
+      'Phone375 × 812',
+      'Tablet768 × 1024',
+      'Desktop1280 × 800'
+    ])
+    expect(choices.map((choice) => choice.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false'
+    ])
+    fireEvent.click(choices[1])
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(shown.platform.browser.setViewport.mock.calls).toEqual([[1, 'phone']])
+    await waitFor(() => expect(button('More')).toHaveFocus())
+    expect((await openViewports())[1]).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('Esc closes the list, then the menu, and not the panel', async () => {
+    say(show())
+    const [first] = await openViewports()
+
+    fireEvent.keyDown(first, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menuitemradio')).toBeNull())
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Viewport/ }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(panel()).toBeInTheDocument()
   })
 
   it('says what failed, until the next action', async () => {

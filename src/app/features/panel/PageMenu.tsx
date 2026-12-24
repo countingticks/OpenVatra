@@ -1,6 +1,7 @@
-import { Fragment } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { usePlatform } from '@app/platform/usePlatform'
+import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,14 +10,33 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
-import type { PanelPage, PanelTab } from './panelSlice'
+import { cookieKeeping, viewports, viewportSizes, type KeepCookies, type Viewport } from '@shared/browser'
+import { PageChoice } from './PageChoice'
+import { pageMuted, pageSized, zoomed, type PanelPage, type PanelTab } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
+import { ZoomRow } from './ZoomRow'
 
 interface MenuAction {
   label: string
   act(): Promise<void> | void
   message?(error: unknown): string
 }
+
+const viewportNames: Record<Viewport, string> = {
+  responsive: 'Responsive',
+  phone: 'Phone',
+  tablet: 'Tablet',
+  desktop: 'Desktop'
+}
+const viewportChoices = viewports.map((value) => ({
+  value,
+  label: viewportNames[value],
+  detail:
+    value === 'responsive' ? undefined : `${viewportSizes[value].width} × ${viewportSizes[value].height}`
+}))
+
+const keepNames: Record<KeepCookies, string> = { quit: 'Until you quit', clear: 'Until you clear them' }
+const keepChoices = cookieKeeping.map((value) => ({ value, label: keepNames[value] }))
 
 /** What can be done with a tab's web page. */
 export function PageMenu({
@@ -32,24 +52,35 @@ export function PageMenu({
   run(action: MenuAction['act'], message?: MenuAction['message']): void
 }): React.JSX.Element {
   const { browser } = usePlatform()
+  const dispatch = useAppDispatch()
   const openFile = useOpenFile(chat)
+  const keepCookies = useAppSelector((state) => selectSettings(state).browser.keepCookies)
   const address = page.url || page.opened
 
-  const groups = [
-    [
-      address !== '' && {
-        label: 'Copy link',
-        act: () =>
-          navigator.clipboard
-            .writeText(address)
-            .catch((error: unknown) => console.error('Could not copy', error))
+  const items: MenuAction[] = [
+    address !== '' && {
+      label: 'Copy link',
+      act: () =>
+        navigator.clipboard
+          .writeText(address)
+          .catch((error: unknown) => console.error('Could not copy', error))
+    },
+    // A failed page leaves nothing on screen to save.
+    address !== '' &&
+      browser &&
+      page.failure === null && {
+        label: 'Save screenshot',
+        act: async () => void (await browser.saveScreenshot(tab.id)),
+        message: () => "Couldn't save the screenshot."
       },
-      openFile && { label: 'Open file…', act: openFile, message: openFileMessage }
-    ],
-    [address !== '' && browser && { label: 'Open in your browser', act: () => browser.openInBrowser(tab.id) }]
-  ]
-    .map((group): MenuAction[] => group.filter((item) => item !== false && item !== undefined))
-    .filter((group) => group.length > 0)
+    openFile && { label: 'Open file…', act: openFile, message: openFileMessage },
+    address !== '' && browser && { label: 'Open in your browser', act: () => browser.openInBrowser(tab.id) },
+    address !== '' &&
+      browser && {
+        label: page.muted ? 'Unmute tab' : 'Mute tab',
+        act: () => void dispatch(pageMuted({ chat, key: tab.key, muted: !page.muted }))
+      }
+  ].filter((item) => item !== false && item !== undefined)
 
   return (
     // Not modal, like the file's: a click on another button works at once.
@@ -63,16 +94,51 @@ export function PageMenu({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="end" className="w-56">
-        {groups.map((group, index) => (
-          <Fragment key={group[0].label}>
-            {index > 0 && <DropdownMenuSeparator />}
-            {group.map(({ label, act, message }) => (
-              <DropdownMenuItem key={label} className="h-7" onClick={() => run(act, message)}>
-                {label}
-              </DropdownMenuItem>
-            ))}
-          </Fragment>
+        {items.map(({ label, act, message }) => (
+          <DropdownMenuItem key={label} className="h-7" onClick={() => run(act, message)}>
+            {label}
+          </DropdownMenuItem>
         ))}
+        {address !== '' && (
+          <>
+            {items.length > 0 && <DropdownMenuSeparator />}
+            <ZoomRow
+              tab={tab}
+              onZoom={(zoom) => run(() => void dispatch(zoomed({ chat, key: tab.key, zoom })))}
+            />
+            <PageChoice
+              label="Viewport"
+              value={page.viewport}
+              choices={viewportChoices}
+              onChange={(viewport) => run(() => void dispatch(pageSized({ chat, key: tab.key, viewport })))}
+            />
+          </>
+        )}
+        {browser && (
+          <>
+            {(items.length > 0 || address !== '') && <DropdownMenuSeparator />}
+            <PageChoice
+              label="Keep cookies"
+              value={keepCookies}
+              choices={keepChoices}
+              onChange={(next) => {
+                if (next !== keepCookies) dispatch(settingsChanged({ browser: { keepCookies: next } }))
+              }}
+            />
+            <DropdownMenuItem
+              variant="destructive"
+              className="h-7"
+              onClick={() =>
+                run(
+                  () => browser.clearData(),
+                  () => "Couldn't clear the browsing data."
+                )
+              }
+            >
+              Clear browsing data
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

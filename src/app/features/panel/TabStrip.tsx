@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Maximize2, Minimize2, Plus, X } from 'lucide-react'
+import { Maximize2, Minimize2, Plus, VolumeX, X } from 'lucide-react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
@@ -67,6 +67,7 @@ export const TabStrip = memo(function TabStrip({
           {tabs.map((tab, index) => {
             const name = tabName(tab)
             const selected = tab.key === active
+            const muted = tab.page?.muted === true
             return (
               <div
                 key={tab.key}
@@ -83,6 +84,7 @@ export const TabStrip = memo(function TabStrip({
                   selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60'
                 )}
               >
+                {muted && <VolumeX role="img" aria-label="Muted" className="ml-[9px] size-3 shrink-0" />}
                 <button
                   type="button"
                   role="tab"
@@ -93,7 +95,10 @@ export const TabStrip = memo(function TabStrip({
                   tabIndex={selected ? 0 : -1}
                   onClick={() => select(tab.key)}
                   onKeyDown={(event) => onTabKey(event, index)}
-                  className="h-7 min-w-0 flex-1 truncate rounded-lg pr-0.5 pl-[9px] outline-hidden"
+                  className={cn(
+                    'h-7 min-w-0 flex-1 truncate rounded-lg pr-0.5 outline-hidden',
+                    muted ? 'pl-1' : 'pl-[9px]'
+                  )}
                 >
                   {name}
                 </button>

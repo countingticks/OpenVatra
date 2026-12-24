@@ -254,6 +254,8 @@ test('a PDF opens as its pages, or as its text once it changed, and a hostile on
 const isWritten = (canvas: Locator): Promise<boolean> =>
   canvas.evaluate((element: HTMLCanvasElement) => {
     const { width, height } = element
+    // Freed for a new drawing since it was found; reading it would throw.
+    if (width === 0) return false
     const pixels = element.getContext('2d')?.getImageData(0, 0, width, height).data ?? []
     return pixels.some((value) => value < 128)
   })

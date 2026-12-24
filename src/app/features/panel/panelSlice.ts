@@ -4,7 +4,7 @@ import { coreEvent } from '@app/core/events'
 import type { Attachment } from '@app/core/generated'
 import { rootReducer, type AppStartListening, type RootState } from '@app/store/store'
 import { sidebarToggled, type UiState } from '@app/store/uiSlice'
-import type { PageFailure, PageState } from '@shared/browser'
+import { pageZoom, type PageFailure, type PageState, type Viewport } from '@shared/browser'
 
 export interface PanelFile {
   id: string
@@ -26,7 +26,7 @@ export interface PanelStep {
   place: PanelPlace | null
 }
 
-/** A web page's tab. All but `opened` is what main last said. */
+/** A web page's tab. All but `opened`, `muted` and `viewport` is what main last said; main doesn't tell those. */
 export interface PanelPage {
   /** The address last asked for here; '' in a new tab. */
   opened: string
@@ -36,6 +36,8 @@ export interface PanelPage {
   canGoBack: boolean
   canGoForward: boolean
   failure: PageFailure | null
+  muted: boolean
+  viewport: Viewport
 }
 
 export interface PanelTab {
@@ -78,6 +80,11 @@ interface PanelState {
 }
 
 export const zoomSteps = { min: 0.5, max: 3, by: 0.25 }
+
+/** How far and in which steps this tab zooms: a web page to 200%, a file to 300%. */
+export function zoomStepsOf(tab: PanelTab): { min: number; max: number; by: number } {
+  return tab.page ? pageZoom : zoomSteps
+}
 
 /** Stands for the chat that has no id yet. */
 export const newChatKey = 'new'
@@ -129,7 +136,9 @@ function addPage(state: PanelState, panel: ChatPanel, opened: string): void {
     loading: false,
     canGoBack: false,
     canGoForward: false,
-    failure: null
+    failure: null,
+    muted: false,
+    viewport: 'responsive'
   }
   const added = { ...newTab(id, `page-${id}`), page }
   addTab(panel, added)
@@ -237,7 +246,19 @@ export const panelSlice = createSlice({
     zoomed(state, action: PayloadAction<{ chat: string; key: string; zoom: number }>) {
       const { chat, key, zoom } = action.payload
       const tab = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)
-      if (tab) tab.zoom = Math.min(zoomSteps.max, Math.max(zoomSteps.min, zoom))
+      if (!tab) return
+      const { min, max } = zoomStepsOf(tab)
+      tab.zoom = Math.min(max, Math.max(min, zoom))
+    },
+    pageMuted(state, action: PayloadAction<{ chat: string; key: string; muted: boolean }>) {
+      const { chat, key, muted } = action.payload
+      const page = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)?.page
+      if (page) page.muted = muted
+    },
+    pageSized(state, action: PayloadAction<{ chat: string; key: string; viewport: Viewport }>) {
+      const { chat, key, viewport } = action.payload
+      const page = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)?.page
+      if (page) page.viewport = viewport
     },
     reloaded(state, action: PayloadAction<{ chat: string; key: string }>) {
       const { chat, key } = action.payload
@@ -290,6 +311,8 @@ export const {
   tabClosed,
   stepped,
   zoomed,
+  pageMuted,
+  pageSized,
   reloaded,
   panelToggled,
   panelClosed,
@@ -309,8 +332,12 @@ export const selectPanelWidth = (state: RootState): number | null => state.panel
 export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null =>
   route.tab === 'chat' ? route.chatId || newChatKey : null
 
-const pageIds = (chats: PanelState['chats']): number[] =>
-  Object.values(chats).flatMap(({ tabs }) => tabs.filter(({ page }) => page).map(({ id }) => id))
+type PageTab = PanelTab & { page: PanelPage }
+
+const pageTabs = (chats: PanelState['chats']): PageTab[] =>
+  Object.values(chats).flatMap(({ tabs }) => tabs.filter((tab): tab is PageTab => tab.page !== null))
+
+const pageIds = (chats: PanelState['chats']): number[] => pageTabs(chats).map(({ id }) => id)
 
 /** The web pages of the chat on screen: those that may be heard. */
 function shownPageIds(state: RootState): number[] {
@@ -358,6 +385,29 @@ export function registerPanel(startListening: AppStartListening): void {
         browser.close(id).catch((error: unknown) => console.error('Could not close a page', error))
       )
       await Promise.all(closed)
+    }
+  })
+
+  // A new tab is not told: main has its defaults.
+  startListening({
+    predicate: (_action, current, before) => selectChatPanels(current) !== selectChatPanels(before),
+    effect: async (_action, api) => {
+      const { browser } = api.extra.platform
+      if (!browser) return
+      // By id: a new chat's tabs change their chat.
+      const before = new Map(pageTabs(selectChatPanels(api.getOriginalState())).map((tab) => [tab.id, tab]))
+      const told = pageTabs(selectChatPanels(api.getState())).flatMap(({ id, page, zoom }) => {
+        const was = before.get(id)
+        if (!was) return []
+        return [
+          page.muted !== was.page.muted && browser.setMuted(id, page.muted),
+          zoom !== was.zoom && browser.setZoom(id, zoom),
+          page.viewport !== was.page.viewport && browser.setViewport(id, page.viewport)
+        ]
+          .filter((call) => call !== false)
+          .map((call) => call.catch((error: unknown) => console.error('Could not change a page', error)))
+      })
+      await Promise.all(told)
     }
   })
 

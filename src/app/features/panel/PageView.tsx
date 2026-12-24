@@ -1,9 +1,27 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { cn } from '@app/lib/utils'
 import { usePlatform } from '@app/platform/usePlatform'
+import { viewportSizes, type Viewport } from '@shared/browser'
 import { usePageCover } from './usePageCover'
 
 const failed = (error: unknown): void => console.error('Could not place the page', error)
+
+/**
+ * The box of a device's shape: as large as fits with 12px free on every side of the content (`edge` px of it on the
+ * left are the resize edge's), never larger than the device. Around it a line and the muted colour, as shadows: a
+ * background would hide a page that lies under the app.
+ */
+function sizedBox(viewport: Exclude<Viewport, 'responsive'>, edge: number): React.CSSProperties {
+  const { width, height } = viewportSizes[viewport]
+  const fit = `min(${width}px, 100cqw - ${edge + 24}px, (100cqh - 24px) * ${width / height})`
+  return {
+    top: 12,
+    left: `calc(${edge}px + (100cqw - ${edge}px - ${fit}) / 2)`,
+    width: `max(0px, ${fit})`,
+    aspectRatio: `${width} / ${height}`,
+    boxShadow: '0 0 0 1px var(--border), 0 0 0 100vmax var(--muted)'
+  }
+}
 
 /**
  * The page's place in the window. Tells main where it is while `shown`, and hides it otherwise. Main draws the page over
@@ -13,13 +31,15 @@ export function PageView({
   tab,
   shown,
   expanded,
-  resizing
+  resizing,
+  viewport
 }: {
   /** The tab's id. */
   tab: number
   shown: boolean
   expanded: boolean
   resizing: boolean
+  viewport: Viewport
 }): React.JSX.Element {
   const { browser } = usePlatform()
   const place = useRef<HTMLDivElement>(null)
@@ -72,9 +92,13 @@ export function PageView({
 
   return (
     <>
-      {/* The resize edge's: the page would lie over it. */}
-      {!expanded && <div className="absolute inset-y-0 left-0 w-1.5 bg-background" />}
-      <div ref={place} className={cn('absolute inset-0', !expanded && 'left-1.5')} />
+      {/* The resize edge's: the page would lie over it. Over the muted colour around a sized page. */}
+      {!expanded && <div className="absolute inset-y-0 left-0 z-[1] w-1.5 bg-background" />}
+      <div
+        ref={place}
+        className={cn('absolute', viewport === 'responsive' && ['inset-0', !expanded && 'left-1.5'])}
+        style={viewport === 'responsive' ? undefined : sizedBox(viewport, expanded ? 0 : 6)}
+      />
     </>
   )
 }

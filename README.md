@@ -144,7 +144,7 @@ Contributor and coding-agent guidelines are in [AGENTS.md](AGENTS.md).
 
 ## Data and privacy
 
-Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick and, when you use them, for web search and the web pages you open.
+Settings, chats and logs stay on your PC, and models live in a folder you choose. Nothing is uploaded. The app connects to the internet only to download llama.cpp and the models you pick and, when you use them, for web search and the web pages you open. Web pages in the side panel lose their cookies when the app quits, unless you choose to keep them.
 
 ## License
 

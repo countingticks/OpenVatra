@@ -1,47 +1,20 @@
 import { Fragment } from 'react'
-import { Minus, MoreHorizontal, Plus, type LucideIcon } from 'lucide-react'
+import { MoreHorizontal } from 'lucide-react'
 import type { Source } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
 import { opensInOwnApp } from '@shared/fileTypes'
-import { zoomed, zoomSteps, type PanelTab } from './panelSlice'
+import { zoomed, type PanelTab } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
-
-function ZoomButton({
-  label,
-  icon: Icon,
-  disabled,
-  onClick
-}: {
-  label: string
-  icon: LucideIcon
-  disabled: boolean
-  onClick(): void
-}): React.JSX.Element {
-  return (
-    <DropdownMenuItem
-      aria-label={label}
-      // Not `disabled`: at the last step the pointer and the focus stay on it.
-      aria-disabled={disabled}
-      closeOnClick={false}
-      onClick={() => {
-        if (!disabled) onClick()
-      }}
-      className="size-7 justify-center p-0 aria-disabled:opacity-50"
-    >
-      <Icon aria-hidden className="text-muted-foreground" />
-    </DropdownMenuItem>
-  )
-}
+import { ZoomRow } from './ZoomRow'
 
 interface MenuAction {
   label: string
@@ -74,8 +47,6 @@ export function FileMenu({
   const openFile = useOpenFile(chat)
   const path = source?.path ?? ''
   const here = files !== undefined && source?.state === 'ok'
-  const zoomBy = (by: number): void =>
-    run(() => void dispatch(zoomed({ chat, key: tab.key, zoom: tab.zoom + by })))
 
   const groups = [
     [
@@ -123,24 +94,10 @@ export function FileMenu({
             <DropdownMenuSeparator />
           </Fragment>
         ))}
-        <DropdownMenuGroup aria-label="Zoom" className="flex h-7 items-center pl-1.5 text-sm">
-          <span className="mr-auto">Zoom</span>
-          <ZoomButton
-            label="Zoom out"
-            icon={Minus}
-            disabled={tab.zoom <= zoomSteps.min}
-            onClick={() => zoomBy(-zoomSteps.by)}
-          />
-          <span role="status" className="min-w-10 text-center text-muted-foreground tabular-nums">
-            {Math.round(tab.zoom * 100)}%
-          </span>
-          <ZoomButton
-            label="Zoom in"
-            icon={Plus}
-            disabled={tab.zoom >= zoomSteps.max}
-            onClick={() => zoomBy(zoomSteps.by)}
-          />
-        </DropdownMenuGroup>
+        <ZoomRow
+          tab={tab}
+          onZoom={(zoom) => run(() => void dispatch(zoomed({ chat, key: tab.key, zoom })))}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

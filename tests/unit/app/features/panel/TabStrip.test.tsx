@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { SidePanel } from '@app/features/panel'
-import { fileShown, pageOpened, tabAdded } from '@app/features/panel/panelSlice'
+import { fileShown, pageMuted, pageOpened, tabAdded } from '@app/features/panel/panelSlice'
 import { renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
@@ -71,6 +71,22 @@ describe('the panel’s tabs', () => {
 
     expect(tabNames()).toEqual([name])
     expect(screen.getByRole('button', { name: `Close ${name}` })).toBeInTheDocument()
+  })
+
+  it('a muted page has a mark, and is still named by its page', () => {
+    const { store } = show()
+    act(() => void store.dispatch(pageOpened({ chat, url: 'https://a.test/' })))
+    const mute = (muted: boolean): void =>
+      act(() => void store.dispatch(pageMuted({ chat, key: 'page-1', muted })))
+    expect(screen.queryByRole('img', { name: 'Muted' })).toBeNull()
+
+    mute(true)
+    expect(screen.getByRole('img', { name: 'Muted' })).toBeInTheDocument()
+    expect(tab('a.test')).not.toContainElement(screen.getByRole('img', { name: 'Muted' }))
+    expect(tabNames()).toEqual(['a.test'])
+
+    mute(false)
+    expect(screen.queryByRole('img', { name: 'Muted' })).toBeNull()
   })
 
   it('+ adds a start page, once', () => {

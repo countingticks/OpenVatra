@@ -1,6 +1,6 @@
 // A web page in the side panel, used the way a user does. What a hostile one may not do is in browserGuards.spec.ts.
 import { execFile } from 'child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'fs/promises'
 import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { tmpdir } from 'os'
@@ -90,15 +90,53 @@ const pageAt = async (url: string): Promise<Page> => {
   return app.windows().find((window) => window.url() === url) as Page
 }
 
-/** What of the app has a background near the bottom of the page's place: it would hide a page that lies under the app. */
-const drawnOverPage = (): Promise<string[]> =>
-  mainWindow.evaluate(() => {
+/**
+ * What of the app has a background at a point of the page, by default near the bottom of the panel: it would hide a page
+ * that lies under the app.
+ */
+const drawnOverPage = (point?: { x: number; y: number }): Promise<string[]> =>
+  mainWindow.evaluate((point) => {
     const { right, bottom } = document.querySelector('[role="tabpanel"]')!.getBoundingClientRect()
     return document
-      .elementsFromPoint(right - 40, bottom - 40)
+      .elementsFromPoint(point?.x ?? right - 40, point?.y ?? bottom - 40)
       .filter((element) => getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)')
       .map((element) => element.outerHTML.slice(0, 80))
+  }, point)
+
+/** Asks the page itself: Playwright's page may set a size of its own. */
+const inPage = <T>(url: string, code: string): Promise<T | null> =>
+  app.evaluate(
+    async ({ webContents }, { url, code }) => {
+      const contents = webContents.getAllWebContents().find((candidate) => candidate.getURL() === url)
+      return contents ? await contents.executeJavaScript(code) : null
+    },
+    { url, code }
+  ) as Promise<T | null>
+
+type Box = Layer['bounds']
+
+/** Where the panel's content and the page's place in it are. */
+const boxes = (): Promise<{ content: Box; place: Box }> =>
+  mainWindow.evaluate(() => {
+    const content = document.querySelector('[role="tabpanel"]')!
+    const box = (element: Element): Box => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    return { content: box(content), place: box(content.lastElementChild!) }
   })
+
+const boundsOf = async (url: string): Promise<Box> =>
+  (await layers()).layers.find((layer) => layer.url === url)!.bounds
+
+/** How far the two are apart, on the side where that is most. */
+const apart = (a: Box, b: Box): number =>
+  Math.max(
+    Math.abs(a.x - b.x),
+    Math.abs(a.y - b.y),
+    Math.abs(a.width - b.width),
+    Math.abs(a.height - b.height)
+  )
 
 /** Presses a key in the page. Not Playwright's keyboard: main never sees the keys it sends. */
 const pressIn = (url: string, keyCode: string, modifier: 'alt' | 'control'): Promise<void> =>
@@ -195,6 +233,130 @@ test('a web page opens in the side panel, is steered from there and goes under t
     await mainWindow.getByRole('textbox', { name: 'Message' }).focus()
     await pressIn(`${site}/a`, 'l', 'control')
     await expect(address).toBeFocused()
+  })
+
+  const item = (name: RegExp): ReturnType<Page['getByRole']> => mainWindow.getByRole('menuitem', { name })
+  const choose = async (viewport: RegExp): Promise<void> => {
+    await button('More').click()
+    await item(/^Viewport/).click()
+    await mainWindow.getByRole('menuitemradio', { name: viewport }).click()
+    await expect(mainWindow.getByRole('menu')).toHaveCount(0)
+  }
+  const ratio = (url: string): Promise<number | null> => inPage<number>(url, 'devicePixelRatio')
+  const width = (url: string): Promise<number | null> => inPage<number>(url, 'innerWidth')
+  /** The view has the device's shape, lies inside the panel's content and is where the place is. */
+  const expectSized = async (url: string, shape: number): Promise<void> => {
+    await expect
+      .poll(async () => apart(await boundsOf(url), (await boxes()).place), { message: 'view at the place' })
+      .toBeLessThanOrEqual(1)
+    const bounds = await boundsOf(url)
+    const { content } = await boxes()
+    expect(Math.abs(bounds.width / bounds.height - shape)).toBeLessThanOrEqual(0.01)
+    // 6px of the content's left are the resize edge's.
+    expect(bounds.x).toBeGreaterThanOrEqual(content.x + 6 + 12 - 1)
+    expect(bounds.y).toBeGreaterThanOrEqual(content.y + 12 - 1)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(content.x + content.width - 12 + 1)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(content.y + content.height - 12 + 1)
+  }
+
+  await test.step('zoomed in from the menu, it stays so over a link and Back', async () => {
+    await expect.poll(() => layerOf(`${site}/a`)).toBe('over')
+    const before = (await ratio(`${site}/a`))!
+    await button('More').click()
+    await item(/^Zoom in$/).click()
+    await item(/^Zoom in$/).click()
+    await expect.poll(() => ratio(`${site}/a`)).toBeCloseTo(before * 1.5, 5)
+    await mainWindow.keyboard.press('Escape')
+
+    await page.getByRole('link', { name: 'to the second' }).click()
+    await expect(address).toHaveValue(`${site}/b`)
+    await expect.poll(() => ratio(`${site}/b`)).toBeCloseTo(before * 1.5, 5)
+    await button('Back').click()
+    await expect(address).toHaveValue(`${site}/a`)
+    await expect.poll(() => ratio(`${site}/a`)).toBeCloseTo(before * 1.5, 5)
+
+    await button('More').click()
+    await item(/^Zoom out$/).click()
+    await item(/^Zoom out$/).click()
+    await expect.poll(() => ratio(`${site}/a`)).toBeCloseTo(before, 5)
+    await mainWindow.keyboard.press('Escape')
+  })
+
+  await test.step('at the size of a phone, where a click on the shrunk page follows its link', async () => {
+    await choose(/^Phone/)
+    await expect.poll(() => width(`${site}/a`)).toBe(375)
+    await expectSized(`${site}/a`, 375 / 812)
+
+    const link = (await inPage<{ x: number; y: number }>(
+      `${site}/a`,
+      `(() => {
+        const { x, y, width, height } = document.querySelector('a').getBoundingClientRect()
+        return { x: x + width / 2, y: y + height / 2 }
+      })()`
+    ))!
+    const scale = (await boundsOf(`${site}/a`)).width / 375
+    await app.evaluate(
+      ({ webContents }, { url, x, y }) => {
+        const contents = webContents.getAllWebContents().find((candidate) => candidate.getURL() === url)!
+        contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+        contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+      },
+      { url: `${site}/a`, x: Math.round(link.x * scale), y: Math.round(link.y * scale) }
+    )
+    await expect(address).toHaveValue(`${site}/b`)
+    await expect.poll(() => width(`${site}/b`)).toBe(375)
+    await button('Back').click()
+    await expect(address).toHaveValue(`${site}/a`)
+  })
+
+  await test.step('the menu lies over the sized page, which goes on under it', async () => {
+    const { place } = await boxes()
+    await button('More').click()
+    await expect.poll(() => layerOf(`${site}/a`)).toBe('under')
+    expect(await drawnOverPage({ x: place.x + place.width / 2, y: place.y + place.height / 2 })).toEqual([])
+    await mainWindow.keyboard.press('Escape')
+    await expect.poll(() => layerOf(`${site}/a`)).toBe('over')
+  })
+
+  await test.step('a screenshot is a PNG with the view’s shape', async () => {
+    const file = join(userDataDir, 'screenshot.png')
+    // In place of Windows' dialog, which must never show. Where it would start is the profile too: main makes
+    // that the home folder of a test run, and it has no Downloads folder.
+    await app.evaluate(
+      ({ app, dialog }, { folder, filePath }) => {
+        app.setPath('downloads', folder)
+        dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog
+      },
+      { folder: userDataDir, filePath: file }
+    )
+    const bounds = await boundsOf(`${site}/a`)
+    await button('More').click()
+    await item(/^Save screenshot$/).click()
+
+    // The signature, then the picture's width and height in its header.
+    const read = async (): Promise<Buffer> => readFile(file).catch(() => Buffer.alloc(0))
+    await expect.poll(async () => (await read()).length).toBeGreaterThan(24)
+    const png = await read()
+    expect(png.subarray(1, 4).toString()).toBe('PNG')
+    expect(Math.abs(png.readUInt32BE(16) / png.readUInt32BE(20) - bounds.width / bounds.height)).toBeLessThan(
+      0.01
+    )
+  })
+
+  await test.step('the size of a desktop fits too, and Responsive fills the place again', async () => {
+    await choose(/^Desktop/)
+    await expect.poll(() => width(`${site}/a`)).toBe(1280)
+    await expectSized(`${site}/a`, 1280 / 800)
+
+    await choose(/^Responsive/)
+    await expect
+      .poll(async () => {
+        const { content } = await boxes()
+        const filled = { ...content, x: content.x + 6, width: content.width - 6 }
+        return apart(await boundsOf(`${site}/a`), filled)
+      })
+      .toBeLessThanOrEqual(1)
+    await expect.poll(async () => width(`${site}/a`)).toBeGreaterThan(375)
   })
 
   await test.step('a window the page opens is another tab', async () => {
