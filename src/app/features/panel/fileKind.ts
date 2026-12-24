@@ -15,6 +15,7 @@ const kinds: Partial<Record<string, FileKind>> = {
   // Their extracted text.
   docx: 'text',
   xlsx: 'text',
+  pptx: 'text',
   // Names without an extension.
   license: 'text',
   readme: 'text'

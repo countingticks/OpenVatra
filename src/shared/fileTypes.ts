@@ -41,6 +41,7 @@ export const attachableExtensions: readonly string[] = [
   'mjs',
   'pdf',
   'php',
+  'pptx',
   'ps1',
   'psm1',
   'py',
@@ -71,7 +72,7 @@ export const attachableExtensions: readonly string[] = [
 ]
 
 /** The only types handed to Windows to open: an attachment can also be a script, which Windows would run. */
-export const ownAppExtensions = ['pdf', 'docx', 'xlsx', 'txt', 'md', 'csv', 'tsv', 'log'] as const
+export const ownAppExtensions = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'csv', 'tsv', 'log'] as const
 
 /** Takes a file name or a full path; only what follows the last dot counts. */
 export function opensInOwnApp(name: string): boolean {
