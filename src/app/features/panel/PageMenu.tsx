@@ -9,7 +9,9 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
-import { pageMuted, zoomed, type PanelPage, type PanelTab } from './panelSlice'
+import { viewports, viewportSizes, type Viewport } from '@shared/browser'
+import { PageChoice } from './PageChoice'
+import { pageMuted, pageSized, zoomed, type PanelPage, type PanelTab } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
 import { ZoomRow } from './ZoomRow'
 
@@ -18,6 +20,19 @@ interface MenuAction {
   act(): Promise<void> | void
   message?(error: unknown): string
 }
+
+const viewportNames: Record<Viewport, string> = {
+  responsive: 'Responsive',
+  phone: 'Phone',
+  tablet: 'Tablet',
+  desktop: 'Desktop'
+}
+const viewportChoices = viewports.map((value) => ({
+  value,
+  label: viewportNames[value],
+  detail:
+    value === 'responsive' ? undefined : `${viewportSizes[value].width} × ${viewportSizes[value].height}`
+}))
 
 /** What can be done with a tab's web page. */
 export function PageMenu({
@@ -85,6 +100,12 @@ export function PageMenu({
             <ZoomRow
               tab={tab}
               onZoom={(zoom) => run(() => void dispatch(zoomed({ chat, key: tab.key, zoom })))}
+            />
+            <PageChoice
+              label="Viewport"
+              value={page.viewport}
+              choices={viewportChoices}
+              onChange={(viewport) => run(() => void dispatch(pageSized({ chat, key: tab.key, viewport })))}
             />
           </>
         )}

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelInfo } from '@app/core/types'
-import { pageOpened, panelToggled, selectChatPanel } from '@app/features/panel/panelSlice'
+import { pageOpened, pageSized, panelToggled, selectChatPanel } from '@app/features/panel/panelSlice'
 import { Shell } from '@app/shell/Shell'
 import { navigated, settingsOpened, tabSelected } from '@app/store/uiSlice'
 import { setOverPanel } from '@app/ui/overPanel'
@@ -171,6 +171,29 @@ describe('when a web page is placed', () => {
     boxes.place = new DOMRect(700, 78, 500, 600)
     fireEvent(window, new Event('resize'))
     expect(placed(shown)).toEqual([[1, { ...placeBox, height: 600 }]])
+    expect(hidden(shown)).toBe(0)
+  })
+
+  it('is told the box of a new viewport once, by the same element', async () => {
+    const shown = await showPage()
+    const place = (): Element | null => screen.getByRole('tabpanel').lastElementChild
+    const element = place()
+    const phone = { x: 800, y: 90, width: 300, height: 650 }
+    const size = (viewport: 'phone' | 'responsive'): void =>
+      act(() => void shown.store.dispatch(pageSized({ chat, key: 'page-1', viewport })))
+
+    boxes.place = DOMRect.fromRect(phone)
+    size('phone')
+    expect(placed(shown)).toEqual([[1, phone]])
+    expect(place()).toBe(element)
+
+    boxes.place = DOMRect.fromRect(placeBox)
+    size('responsive')
+    expect(placed(shown)).toEqual([
+      [1, phone],
+      [1, placeBox]
+    ])
+    expect(place()).toBe(element)
     expect(hidden(shown)).toBe(0)
   })
 

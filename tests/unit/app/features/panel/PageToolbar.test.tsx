@@ -245,7 +245,8 @@ describe('the menu of a web page', () => {
     'Open in your browser',
     'Mute tab',
     '—',
-    'Zoom'
+    'Zoom',
+    'ViewportResponsive'
   ]
 
   it('has the rows of a page', async () => {
@@ -332,6 +333,52 @@ describe('the menu of a web page', () => {
     expect(zoom('Zoom out')).toHaveAttribute('aria-disabled', 'true')
     expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 0.5])
     expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  const openViewports = async (): Promise<HTMLElement[]> => {
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Viewport/ }))
+    return screen.findAllByRole('menuitemradio')
+  }
+
+  it('sizes the page from a list with the chosen viewport checked, and closes the menu', async () => {
+    const shown = show()
+    say(shown)
+    // A click focuses the button in a browser, which jsdom's doesn't.
+    act(() => button('More').focus())
+
+    const choices = await openViewports()
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      'Responsive',
+      'Phone375 × 812',
+      'Tablet768 × 1024',
+      'Desktop1280 × 800'
+    ])
+    expect(choices.map((choice) => choice.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false'
+    ])
+    fireEvent.click(choices[1])
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(shown.platform.browser.setViewport.mock.calls).toEqual([[1, 'phone']])
+    await waitFor(() => expect(button('More')).toHaveFocus())
+    expect((await openViewports())[1]).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('Esc closes the list, then the menu, and not the panel', async () => {
+    say(show())
+    const [first] = await openViewports()
+
+    fireEvent.keyDown(first, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menuitemradio')).toBeNull())
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: /^Viewport/ }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(panel()).toBeInTheDocument()
   })
 
   it('says what failed, until the next action', async () => {

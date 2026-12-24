@@ -216,7 +216,8 @@ export function SidePanel({
           className={cn(
             'relative min-h-0 flex-1 overflow-auto',
             !tab.file && !tab.page && 'side-panel-fit p-3',
-            tab.page && 'overflow-hidden',
+            // A container, so a page of a device's size can be fitted to it.
+            tab.page && 'overflow-hidden [container-type:size]',
             // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
             // own the bar would come and go without end where only the narrower page fits.
             tab.file?.pdf && '[scrollbar-gutter:stable]'
@@ -232,7 +233,13 @@ export function SidePanel({
               <PageMessage tab={tab} page={tab.page} />
             ) : (
               !resting && (
-                <PageView tab={tab.id} shown={open && motion.settled} expanded={wide} resizing={resizing} />
+                <PageView
+                  tab={tab.id}
+                  shown={open && motion.settled}
+                  expanded={wide}
+                  resizing={resizing}
+                  viewport={tab.page.viewport}
+                />
               )
             )
           ) : (
