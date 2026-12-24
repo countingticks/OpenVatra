@@ -20,38 +20,25 @@ interface PageText {
   elements: readonly HTMLElement[]
 }
 
-/** A rectangle on the page, in parts of its size, so it follows the zoom. */
-interface Mark {
-  left: number
-  top: number
-  width: number
-  height: number
-}
-
-/** Where a stretch of the page's text is. */
-function marksOf(
+/** How far down the page a stretch of its text starts, as a part of the page's height; null when it isn't drawn. */
+function topOf(
   frame: HTMLElement,
   { page, elements }: PageText,
   { from, to }: { from: number; to: number }
-): Mark[] {
+): number | null {
   const box = frame.getBoundingClientRect()
   const range = document.createRange()
-  return page.itemsIn(from, to).flatMap((part) => {
+  for (const part of page.itemsIn(from, to)) {
     // TextLayer stops at 100,000 items.
     const text = elements[part.item]?.firstChild
-    if (!text) return []
+    if (!text) continue
     range.setStart(text, part.from)
     range.setEnd(text, part.to)
-    return Array.from(range.getClientRects(), (rect) => ({
-      left: (rect.left - box.left) / box.width,
-      top: (rect.top - box.top) / box.height,
-      width: rect.width / box.width,
-      height: rect.height / box.height
-    }))
-  })
+    const [rect] = range.getClientRects()
+    if (rect) return (rect.top - box.top) / box.height
+  }
+  return null
 }
-
-const percent = (part: number): string => `${part * 100}%`
 
 function free(canvas: HTMLCanvasElement | null | undefined): void {
   if (!canvas) return
@@ -85,7 +72,7 @@ export const PdfPage = memo(function PdfPage({
   job: PageJob | null
   /** The last job couldn't be done. */
   failed: boolean
-  /** The part of the passage on this page, to mark. */
+  /** The passage to find, when it is this page the view goes to. */
   passage: PagePassage | null
   /** The page was read; its height by its width. */
   onSize(index: number, ratio: number): void
@@ -99,7 +86,6 @@ export const PdfPage = memo(function PdfPage({
   const page = useRef<PDFPageProxy | null>(null)
   const texted = useRef<PDFDocumentProxy | null>(null)
   const [text, setText] = useState<PageText | null>(null)
-  const [marks, setMarks] = useState<Mark[]>([])
 
   useEffect(() => {
     const host = canvases.current
@@ -192,11 +178,9 @@ export const PdfPage = memo(function PdfPage({
 
   // Once the text lies on the page, before it is painted.
   useLayoutEffect(() => {
-    if (!frame.current || !text) return
-    const place = passage && placeOnPage(text.page.text, passage)
-    const next = place ? marksOf(frame.current, text, place) : []
-    setMarks(next)
-    if (passage) onFound(passage, next[0]?.top ?? null)
+    if (!frame.current || !text || !passage) return
+    const place = placeOnPage(text.page.text, passage)
+    onFound(passage, place && topOf(frame.current, text, place))
   }, [text, passage, onFound])
 
   return (
@@ -208,21 +192,6 @@ export const PdfPage = memo(function PdfPage({
       className="relative shrink-0 overflow-hidden bg-white"
     >
       <div ref={canvases} aria-hidden className="absolute inset-0" />
-      {marks.length > 0 && (
-        <div aria-hidden className="pdf-marks">
-          {marks.map((mark, i) => (
-            <mark
-              key={i}
-              style={{
-                left: percent(mark.left),
-                top: percent(mark.top),
-                width: percent(mark.width),
-                height: percent(mark.height)
-              }}
-            />
-          ))}
-        </div>
-      )}
       <div ref={texts} />
       {failed && (
         <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-neutral-600">

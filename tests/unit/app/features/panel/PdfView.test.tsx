@@ -275,7 +275,6 @@ describe('a passage of a PDF', () => {
   const place = { at: stored.indexOf(passage), len: passage.length }
   /** Page 30's top, half of its height down, a third of the view above that. */
   const there = 12 + 29 * 910 + 450 - 1000 / 3
-  const marks = (): NodeListOf<HTMLElement> => view().querySelectorAll('mark')
 
   beforeEach(() => {
     // jsdom has no layout: every page is at 0/0, and every stretch of text in the middle of its page.
@@ -290,22 +289,30 @@ describe('a passage of a PDF', () => {
     Reflect.deleteProperty(Range.prototype, 'getClientRects')
   })
 
-  it('is grey on its page, a third down the view, and again each time it is asked for', async () => {
+  it('is a third down the view, without a mark, and again each time it is asked for', async () => {
     const shown = await show({ body: stored }, place)
     await pass(500)
 
     expect(view().scrollTop).toBeCloseTo(there)
-    expect(marks()).toHaveLength(1)
-    expect(page(30)).toContainElement(marks()[0])
-    expect(marks()[0]).toHaveStyle({ left: '10%', top: '50%', width: '20%', height: '2%' })
+    expect(view().querySelector('mark')).toBeNull()
 
     await scrollBy(0)
     await pass(500)
-    expect(marks()).toHaveLength(0)
     ask(shown, place)
     await pass(500)
     expect(view().scrollTop).toBeCloseTo(there)
-    expect(marks()).toHaveLength(1)
+  })
+
+  it.each([
+    ['the page that was named', 31, there + 910],
+    ['its first page when the named one has no part of it', 35, there],
+    ['its first page when none was named', undefined, there]
+  ])('over two pages opens at %s', async (_name, named, top) => {
+    const len = stored.indexOf('Text of page 31.') + 'Text of page 31.'.length - place.at
+    await show({ body: stored }, { at: place.at, len, page: named })
+    await pass(500)
+
+    expect(view().scrollTop).toBeCloseTo(top)
   })
 
   it('leaves a reader alone who scrolls before its page is drawn', async () => {
@@ -319,7 +326,7 @@ describe('a passage of a PDF', () => {
     pdf.current.drawings.at(-1)?.finish()
     await pass(500)
 
-    expect(marks()).toHaveLength(1)
+    expect(page(30).querySelector('canvas')).not.toBeNull()
     expect(view().scrollTop).toBe(12 + 29 * 910 + 100)
   })
 
@@ -329,15 +336,13 @@ describe('a passage of a PDF', () => {
     await pass(500)
 
     expect(view().scrollTop).toBe(12 + 29 * 910)
-    expect(marks()).toHaveLength(0)
   })
 
-  it('is not marked without the stored text, but the pages are there', async () => {
+  it('without the stored text opens at the start', async () => {
     await show({ status: 500, body: { error: 'internal', message: 'no' } }, place)
     await pass(500)
 
     expect(drawn()).toEqual([1, 2, 3])
     expect(view().scrollTop).toBe(0)
-    expect(marks()).toHaveLength(0)
   })
 })

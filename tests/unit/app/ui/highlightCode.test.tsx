@@ -31,7 +31,7 @@ describe('coloured code', () => {
 
   it('marks half a keyword and the next word, which keep their colours', () => {
     const code = draw('return total', 'python', 'urn tot')
-    const marks = Array.from(code.querySelectorAll('mark'))
+    const marks = Array.from(code.querySelectorAll('[data-place]'))
 
     expect(marks.map((mark) => mark.textContent).join('')).toBe('urn tot')
     expect(marks.length).toBeGreaterThan(1)
@@ -47,7 +47,7 @@ describe('coloured code', () => {
     const code = draw(text, language, 'a = 1')
 
     expect(code.querySelector('[class*="hljs"]')).toBeNull()
-    expect(code.querySelector('mark')).toHaveTextContent('a = 1')
+    expect(code.querySelector('[data-place]')).toHaveTextContent('a = 1')
     expect(code.textContent === text).toBe(true)
   })
 })

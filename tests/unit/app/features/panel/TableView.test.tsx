@@ -13,8 +13,8 @@ function show(text: string, passage?: string): HTMLElement {
   return screen.getByRole('tabpanel')
 }
 
-const marks = (): (string | null)[] =>
-  Array.from(document.querySelectorAll('mark'), (mark) => mark.textContent)
+const placed = (): (string | null)[] =>
+  Array.from(document.querySelectorAll('[data-place]'), (part) => part.textContent)
 const cells = (): (string | null)[] => screen.getAllByRole('cell').map((cell) => cell.textContent)
 
 describe('a CSV file', () => {
@@ -37,16 +37,17 @@ describe('a CSV file', () => {
     const view = show(line(5003), '5002')
 
     expect(view).toHaveTextContent('Showing rows 4–5,003 of 5,003.')
-    expect(marks()).toEqual(['5002'])
+    expect(placed()).toEqual(['5002'])
   }, 20_000)
 
-  it('marks the whole text of each cell the passage touches and scrolls to the first', () => {
+  it('scrolls to the first cell the passage touches, and marks none', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
 
     const view = show('Month,Bags,Note\nJanuary,14,"so ""many"""\nFebruary,12,few', '4,"so ""many"""\nFeb')
 
-    expect(marks()).toEqual(['14', 'so "many"', 'February'])
+    expect(placed()).toEqual(['14', 'so "many"', 'February'])
+    expect(document.querySelector('mark')).toBeNull()
     expect(view.scrollTop).toBe(800)
   })
 

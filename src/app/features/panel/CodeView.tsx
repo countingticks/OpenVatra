@@ -10,7 +10,7 @@ function lineNumbers(text: string): string {
   return Array.from({ length: count }, (_, line) => line + 1).join('\n')
 }
 
-/** A file of code, in colours and with line numbers, with the passage in grey. */
+/** A file of code, in colours and with line numbers, at the passage. */
 export function CodeView({
   name,
   text,

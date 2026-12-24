@@ -21,8 +21,8 @@ const body = `Start \u{1F600}\n${passage}\nThe end.`
 const at = body.indexOf(passage)
 const place: PanelPlace = { at, len: passage.length }
 
-const marks = (): (string | null)[] =>
-  Array.from(document.querySelectorAll('mark'), (mark) => mark.textContent)
+const placed = (): (string | null)[] =>
+  Array.from(document.querySelectorAll('[data-place]'), (part) => part.textContent)
 
 describe("a file's text", () => {
   /** jsdom has no layout: the passage starts this far down a view of 300px. */
@@ -45,10 +45,11 @@ describe("a file's text", () => {
   )
   const scroller = (): HTMLElement => screen.getByRole('tabpanel')
 
-  it('marks exactly the passage and scrolls its start to a third of the height', () => {
+  it('scrolls the start of the passage to a third of the height, without marking it', () => {
     render(view(place))
 
-    expect(marks()).toEqual([passage])
+    expect(placed()).toEqual([passage])
+    expect(document.querySelector('mark')).toBeNull()
     expect(scroller().textContent).toBe(body)
     expect(scroller().scrollTop).toBe(800)
   })
@@ -68,10 +69,10 @@ describe("a file's text", () => {
     ['a place past the end', { at: 5000, len: 10 }],
     ['a place that ends past the end', { at, len: 5000 }],
     ['no place, as from its chip', null]
-  ])('marks nothing for %s', (_name, shown) => {
+  ])('stays at the top for %s', (_name, shown) => {
     render(view(shown))
 
-    expect(marks()).toEqual([])
+    expect(placed()).toEqual([])
     expect(scroller().textContent).toBe(body)
     expect(scroller().scrollTop).toBe(0)
   })
@@ -138,7 +139,7 @@ describe('a file in the panel', () => {
 
     expect(screen.getByText('Loading…')).toBeInTheDocument()
     await waitFor(() => expect(content().textContent).toBe(body))
-    expect(marks()).toEqual([passage])
+    expect(placed()).toEqual([passage])
   })
 
   it("says so when it can't be loaded", async () => {
@@ -190,7 +191,7 @@ describe('a file in the panel', () => {
   describe('whose tab is gone', () => {
     // Without layout: each passage is as far down as its text, so another one is at another place.
     const other: PanelPlace = { at: 0, len: 5 }
-    const topOf = (mark: string): number => mark.length * 10
+    const topOf = (stretch: string): number => stretch.length * 10
 
     beforeEach(() => {
       vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
@@ -215,7 +216,7 @@ describe('a file in the panel', () => {
       go(tabClosed({ chat, key: 'a' }))
       go(fileShown({ chat, file: file('a'), place: other }))
 
-      await waitFor(() => expect(marks()).toEqual(['Start']))
+      await waitFor(() => expect(placed()).toEqual(['Start']))
       expect(content().scrollTop).toBe(topOf('Start'))
     })
   })

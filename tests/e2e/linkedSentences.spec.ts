@@ -110,15 +110,15 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await mainWindow.keyboard.press('Enter')
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
-  await expect(panel.locator('mark').filter({ hasText: copied })).toBeVisible()
+  await expect(panel.locator('[data-place]').filter({ hasText: copied })).toBeVisible()
   // The passage is deep in the file, and a third of the way down the view, also once what is out of view is skipped.
   await expect(panel.locator('[data-drawn]')).toBeVisible()
   const third = await panel
-    .locator('mark')
+    .locator('[data-place]')
     .first()
-    .evaluate((mark) => {
-      const view = mark.closest('[role="tabpanel"]')!.getBoundingClientRect()
-      return (mark.getBoundingClientRect().top - view.top) / view.height
+    .evaluate((place) => {
+      const view = place.closest('[role="tabpanel"]')!.getBoundingClientRect()
+      return (place.getBoundingClientRect().top - view.top) / view.height
     })
   expect(third).toBeGreaterThan(0.25)
   expect(third).toBeLessThan(0.4)

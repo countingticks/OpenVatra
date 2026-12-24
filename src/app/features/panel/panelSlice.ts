@@ -17,6 +17,8 @@ export interface PanelFile {
 export interface PanelPlace {
   at: number
   len: number
+  /** In a PDF: the page (from 1) to open at. The passage can start on an earlier one. */
+  page?: number
 }
 
 export interface PanelStep {
@@ -80,7 +82,7 @@ export const panelFile = ({ id, name, mime }: Attachment): PanelFile => ({
 })
 
 const samePlace = (a: PanelPlace | null, b: PanelPlace | null): boolean =>
-  a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len)
+  a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len && a.page === b.page)
 
 function panelOf(state: PanelState, chat: string): ChatPanel {
   state.chats[chat] ??= { tabs: [], active: null, open: false, expanded: false }

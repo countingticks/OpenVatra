@@ -450,7 +450,7 @@ describe('side panel', () => {
 
       press('Enter', {}, sentence())
       expect(content()).toHaveFocus()
-      await waitFor(() => expect(content().querySelector('mark')?.textContent).toBe(passage))
+      await waitFor(() => expect(content().querySelector('[data-place]')?.textContent).toBe(passage))
       expect(content().textContent).toBe(body)
 
       press('Escape', {}, content())
@@ -465,7 +465,7 @@ describe('side panel', () => {
 
       fireEvent.click(chip)
       await waitFor(() => expect(content().textContent).toBe(body))
-      expect(content().querySelector('mark')).toBeNull()
+      expect(content().querySelector('[data-place]')).toBeNull()
 
       const focus = vi.spyOn(chip, 'focus')
       press('Escape', {}, content())

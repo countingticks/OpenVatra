@@ -61,7 +61,7 @@ export function PdfPages({
   zoom: number
   /** The text the model read; undefined while it loads, null when there is none. */
   text: string | undefined | null
-  /** The passage to mark and go to, in that text. */
+  /** The passage to go to, in that text. */
   place: PanelPlace | null
   /** Changes each time the place is asked for. */
   asked: number
@@ -78,10 +78,12 @@ export function PdfPages({
   const [drawAs, setDrawAs] = useState<{ width: number; zoom: number } | null>(null)
   /** Where a passage starts on its page, as a part of the height; null when the page hasn't got it. */
   const [found, setFound] = useState<{ passage: PagePassage; top: number | null } | null>(null)
-  /** Undefined while the text loads. */
-  const passages = useMemo(() => {
-    if (place === null || text === null) return []
-    return text === undefined ? undefined : pagePassages(text, place)
+  /** The part of the passage to go to: on the page that was named, or else its first. Undefined while the text loads. */
+  const target = useMemo(() => {
+    if (place === null || text === null) return null
+    if (text === undefined) return undefined
+    const parts = pagePassages(text, place)
+    return parts.find(({ page }) => page === place.page) ?? parts[0] ?? null
   }, [text, place])
 
   const count = Math.min(doc.numPages, pagesMax)
@@ -212,12 +214,11 @@ export function PdfPages({
       scroller.scrollLeft = 0
     }
     if (!now.going) return
-    const first = passages?.[0]
-    const top = first && now.layout.tops[first.page - 1]
-    if (!first || top === undefined) {
-      now.going = passages === undefined
+    const top = target && now.layout.tops[target.page - 1]
+    if (!target || typeof top !== 'number') {
+      now.going = target === undefined
       settle(0)
-    } else if (!found || found.passage !== first) {
+    } else if (!found || found.passage !== target) {
       // The page first: where the passage is on it is known once it is drawn.
       settle(top)
     } else {
@@ -225,10 +226,10 @@ export function PdfPages({
       settle(
         found.top === null
           ? top
-          : top + found.top * now.layout.heights[first.page - 1] - scroller.clientHeight / 3
+          : top + found.top * now.layout.heights[target.page - 1] - scroller.clientHeight / 3
       )
     }
-  }, [ready, asked, passages, found, settle])
+  }, [ready, asked, target, found, settle])
 
   // Another height of the view shows other pages.
   useLayoutEffect(look, [look, box])
@@ -262,13 +263,7 @@ export function PdfPages({
     (page: number, ended: PageJob, ok: boolean) => setDone((was) => ({ ...was, [page]: { ...ended, ok } })),
     []
   )
-  const onFound = useCallback(
-    (passage: PagePassage, top: number | null) => {
-      // The view goes to the first page of a passage only.
-      if (passage === passages?.[0]) setFound({ passage, top })
-    },
-    [passages]
-  )
+  const onFound = useCallback((passage: PagePassage, top: number | null) => setFound({ passage, top }), [])
 
   return (
     // The browser's own scroll anchoring would move the view as well.
@@ -288,7 +283,7 @@ export function PdfPages({
             height={height}
             job={page === next ? job : null}
             failed={done[page]?.ok === false}
-            passage={passages?.find((passage) => passage.page === page + 1) ?? null}
+            passage={target?.page === page + 1 ? target : null}
             onSize={onSize}
             onEnd={onEnd}
             onFound={onFound}
