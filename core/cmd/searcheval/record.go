@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -49,7 +50,11 @@ func (r *recorder) record(ctx context.Context, fx *fixtures, qs []question, stde
 	}
 	searched := 0
 	for k, q := range todo {
-		queries := r.llm.queries(ctx, q.History, q.Text)
+		queries, err := r.llm.queries(ctx, q.History, q.Text)
+		if err != nil {
+			writeLine(stderr, q.ID+": "+err.Error())
+			return 1
+		}
 		for i := range fx.questions {
 			if fx.questions[i].ID == q.ID {
 				fx.questions[i].Queries = queries
@@ -166,34 +171,48 @@ func (r *recorder) fetchOne(ctx context.Context, dir, url string) (pageEntry, er
 	return e, nil
 }
 
-// live prints the queries the model writes now for every question, and how often it searched or skipped as
-// expected. It writes nothing and searches nothing.
-func (r *recorder) live(ctx context.Context, qs []question, stdout io.Writer) {
+// live asks the model for every question's queries repeat times, and prints them and how often it searched or skipped
+// as expected. It writes nothing and searches nothing.
+func (r *recorder) live(ctx context.Context, qs []question, repeat int, stdout, stderr io.Writer) int {
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	var searchN, searched, skipN, skipped int
 	for _, q := range qs {
-		queries := r.llm.queries(ctx, q.History, q.Text)
-		got, want := "skip", "skip"
-		if len(queries) > 0 {
-			got = strings.Join(queries, " · ")
-		}
+		want := "skip"
 		if q.Search {
 			want = "search"
-			searchN++
-			if len(queries) > 0 {
-				searched++
+		}
+		right := 0
+		var answers []string // the different ones
+		for range repeat {
+			queries, err := r.llm.queries(ctx, q.History, q.Text)
+			if err != nil {
+				writeLine(stderr, q.ID+": "+err.Error())
+				return 1
 			}
-		} else {
-			skipN++
-			if len(queries) == 0 {
-				skipped++
+			got := "skip"
+			if len(queries) > 0 {
+				got = strings.Join(queries, " · ")
+			}
+			if (len(queries) > 0) == q.Search {
+				right++
+			}
+			if !slices.Contains(answers, got) {
+				answers = append(answers, got)
 			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", q.ID, q.Category, want, got)
+		if q.Search {
+			searchN += repeat
+			searched += right
+		} else {
+			skipN += repeat
+			skipped += right
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%s\n", q.ID, q.Category, want, right, repeat, strings.Join(answers, " | "))
 	}
 	tw.Flush()
 	fmt.Fprintf(stdout, "searched %d/%d of the search questions, skipped %d/%d of the no-search ones\n",
 		searched, searchN, skipped, skipN)
+	return 0
 }
 
 func writeJSONFile(path string, v any) error {
