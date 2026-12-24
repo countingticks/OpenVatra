@@ -1953,6 +1953,41 @@ func TestBranchLeavesOutLinksItHasNoFileFor(t *testing.T) {
 	}
 }
 
+func TestBranchKeepsLinksToWebSources(t *testing.T) {
+	toSource := event.AnswerLink{From: 0, To: 1, Source: 1, Text: "from the page"}
+	t.Run("in a chat without files, also on the branch's branch", func(t *testing.T) {
+		f := newFixture(t, installed)
+		src := f.seedChat("Trip")
+		run, seqs := f.seedRun(src, "m1", runDone, seedInput(src, "one"), searchedAnswer(src, "a1"))
+		f.write("run:"+run, event.AnswerLinked{ChatID: src, Seq: seqs[1], Links: []event.AnswerLink{toSource}})
+
+		id := f.branch(src, seqs[1])
+		for name, chat := range map[string]string{"branch": id, "branch's branch": f.branch(id, 0)} {
+			if got := f.answerLinks(chat); len(got) != 1 || !slices.Equal(got[0], []event.AnswerLink{toSource}) {
+				t.Errorf("links of the %s = %+v, want %+v", name, got, toSource)
+			}
+		}
+	})
+	t.Run("beside a copied file and one without a copy", func(t *testing.T) {
+		f := newFixture(t, installed)
+		src := f.seedChat("Trip")
+		a, gone := f.seedFile(src, "notes.md", "# Notes"), f.seedFile(src, "gone.md", "gone")
+		run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "one", a, gone), searchedAnswer(src, "a1"))
+		toFile := event.AnswerLink{From: 1, To: 2, AttachmentID: a.ID, At: 3, Len: 4, Text: "from the file"}
+		toGone := event.AnswerLink{From: 2, To: 3, AttachmentID: gone.ID, Text: "from the lost file"}
+		f.write("run:"+run, event.AnswerLinked{ChatID: src, Seq: seqs[1], Links: []event.AnswerLink{toSource, toFile, toGone}})
+		if err := f.store.DeleteAttachments(bg, []string{gone.ID}); err != nil {
+			t.Fatal(err)
+		}
+
+		id := f.branch(src, seqs[1])
+		toFile.AttachmentID = f.inputFiles(id)[0].ID
+		if got := f.answerLinks(id); len(got) != 1 || !slices.Equal(got[0], []event.AnswerLink{toSource, toFile}) {
+			t.Errorf("branch links = %+v, want %+v and %+v", got, toSource, toFile)
+		}
+	})
+}
+
 func TestExportListsAttachmentsBeforeTheText(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat("Trip")

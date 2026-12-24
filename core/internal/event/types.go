@@ -275,6 +275,7 @@ type WebSearch struct {
 	Queries []string       `json:"queries"`
 	Sources []SearchSource `json:"sources"`
 	Failed  string         `json:"failed,omitempty" doc:"why the search failed, one sentence; the answer went ahead without it"`
+	Linked  bool           `json:"linked,omitempty" doc:"the answer's sentences carry its sources, so no list is shown"`
 }
 
 // InputParts is a user message's parts: one attachment part per attachment, then one quote part per quote, in
@@ -349,8 +350,8 @@ func (MessageCompleted) EventType() Type {
 	return Type{Name: "message.completed", V: 1, Class: Durable}
 }
 
-// AnswerLinked says which stretches of a stored answer are close to a passage of its files. Durable, on the run's
-// stream; it can come after run.finished.
+// AnswerLinked says which stretches of a stored answer are close to a passage of its files or of the web pages
+// it was given. Durable, on the run's stream; it can come after run.finished.
 type AnswerLinked struct {
 	ChatID string       `json:"chatId"`
 	Seq    int64        `json:"seq" doc:"the answer's message"`
@@ -359,11 +360,13 @@ type AnswerLinked struct {
 
 func (AnswerLinked) EventType() Type { return Type{Name: "answer.linked", V: 1, Class: Durable} }
 
-// AnswerLink is one of them; every place counts UTF-16 units, as the window does.
+// AnswerLink is one of them; every place counts UTF-16 units, as the window does. Exactly one of AttachmentID and
+// Source is set; a link to a source has no Page, At or Len, because the page's text isn't stored.
 type AnswerLink struct {
 	From         int    `json:"from" doc:"in the answer's text, in UTF-16 units like every place here"`
 	To           int    `json:"to"`
 	AttachmentID string `json:"attachmentId,omitempty"`
+	Source       int    `json:"source,omitempty" doc:"the web source: SearchSource.n of the answer's search"`
 	Page         int    `json:"page,omitempty" doc:"absent = the file has no pages"`
 	At           int    `json:"at,omitempty" doc:"the passage in the file's text; absent = 0"`
 	Len          int    `json:"len,omitempty"`

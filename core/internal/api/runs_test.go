@@ -272,6 +272,7 @@ func TestTranscriptListsAnAnswersLinks(t *testing.T) {
 	answered := f.waitFor("message.completed", ref.RunID)
 	f.waitFor("run.finished", ref.RunID)
 	link := event.AnswerLink{From: 0, To: 2, AttachmentID: "a1", Page: 3, At: 5, Len: 7, Text: "a passage"}
+	toSource := event.AnswerLink{From: 0, To: 2, Source: 3, Text: "a passage"}
 
 	for _, c := range []struct {
 		name  string
@@ -280,6 +281,7 @@ func TestTranscriptListsAnAnswersLinks(t *testing.T) {
 	}{
 		{"before the event", nil, nil},
 		{"with a match", []event.AnswerLink{link}, []event.AnswerLink{link}},
+		{"with a web source", []event.AnswerLink{toSource}, []event.AnswerLink{toSource}},
 		{"without a match", []event.AnswerLink{}, nil},
 	} {
 		if c.event != nil {
@@ -304,6 +306,9 @@ func TestTranscriptListsAnAnswersLinks(t *testing.T) {
 			var got []event.AnswerLink
 			if err := json.Unmarshal(raw, &got); err != nil || !slices.Equal(got, c.want) {
 				t.Errorf("%s: links = %s, %v; want %+v", c.name, raw, err, c.want)
+			}
+			if want := `[{"from":0,"to":2,"source":3,"text":"a passage"}]`; c.want[0].Source != 0 && string(raw) != want {
+				t.Errorf("%s: links = %s, want %s", c.name, raw, want)
 			}
 		}
 	}

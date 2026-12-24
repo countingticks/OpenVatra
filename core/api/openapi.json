@@ -41,6 +41,10 @@
             "description": "absent = the file has no pages",
             "type": "integer"
           },
+          "source": {
+            "description": "the web source: SearchSource.n of the answer's search",
+            "type": "integer"
+          },
           "text": {
             "description": "the passage, from the line closest to the stretch on",
             "type": "string"
@@ -4041,7 +4045,7 @@
             "type": "string"
           },
           "links": {
-            "description": "answer: its stretches that are close to a passage of its files",
+            "description": "answer: its stretches that are close to a passage of its files or web pages",
             "items": {
               "$ref": "#/components/schemas/AnswerLink"
             },
@@ -4246,6 +4250,10 @@
           "failed": {
             "description": "why the search failed, one sentence; the answer went ahead without it",
             "type": "string"
+          },
+          "linked": {
+            "description": "the answer's sentences carry its sources, so no list is shown",
+            "type": "boolean"
           },
           "queries": {
             "items": {

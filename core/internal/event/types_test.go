@@ -101,6 +101,25 @@ func TestSearchShapes(t *testing.T) {
 			t.Errorf("decoded %+v from %s", got, b)
 		}
 	})
+	t.Run("a search part with linked round-trips, and one stored without it decodes to false", func(t *testing.T) {
+		b, err := json.Marshal(MessagePart{Kind: "search", Search: &WebSearch{Linked: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var linked, old MessagePart
+		if err := json.Unmarshal(b, &linked); err != nil {
+			t.Fatal(err)
+		}
+		if linked.Search == nil || !linked.Search.Linked {
+			t.Errorf("decoded %+v from %s", linked.Search, b)
+		}
+		if err := json.Unmarshal([]byte(`{"kind":"search","search":{"queries":["q"],"sources":[]}}`), &old); err != nil {
+			t.Fatal(err)
+		}
+		if old.Search == nil || old.Search.Linked {
+			t.Errorf("decoded %+v from a part without linked", old.Search)
+		}
+	})
 }
 
 func TestQuoteDecodes(t *testing.T) {

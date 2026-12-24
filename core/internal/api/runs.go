@@ -127,7 +127,7 @@ type TranscriptItem struct {
 	Parts       []event.MessagePart `json:"parts,omitempty" doc:"answer"`
 	Stats       *event.MessageStats `json:"stats,omitempty" doc:"answer"`
 	Search      *event.WebSearch    `json:"search,omitempty" doc:"answer: the web search it was given"`
-	Links       []event.AnswerLink  `json:"links,omitempty" doc:"answer: its stretches that are close to a passage of its files"`
+	Links       []event.AnswerLink  `json:"links,omitempty" doc:"answer: its stretches that are close to a passage of its files or web pages"`
 	Partial     bool                `json:"partial,omitempty" doc:"the answer was cut off by a stop or a failure"`
 	Failed      bool                `json:"failed,omitempty"`
 
