@@ -847,6 +847,22 @@ describe('closing', () => {
     expect(pages.addressOf(1)).toBeNull()
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
   })
+
+  it.each([
+    { name: 'with a page open', withPage: true },
+    { name: 'with no page open', withPage: false }
+  ])('forgets what was covered and heard, $name', async ({ withPage }) => {
+    const { pages, opened, views, layers } = setup()
+    if (withPage) await opened(1, a)
+    pages.cover(true)
+    pages.audible([1])
+    pages.closeAll()
+
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    expect(layers()).toEqual(['app', views.length - 1])
+    expect(page.muted).toBe(true)
+  })
 })
 
 it('stops a load', async () => {

@@ -407,6 +407,9 @@ export function createPages(deps: PagesDeps): Pages {
     },
 
     closeAll() {
+      // Said by the window that is gone or starts over: the next one covers nothing, and its tab numbers are others.
+      covered = false
+      heard = new Set()
       if (pages.size === 0) return
       for (const page of [...pages.values()]) drop(page)
       disconnect()
