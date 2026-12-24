@@ -70,7 +70,8 @@ they land in `src/app/ui/` and are ours to edit.
 ## Structure
 
 ```
-src/main/        Electron main process: windows, tray, settings, starting services, IPC handlers
+src/main/        Electron main process: windows, tray, settings, starting services, IPC handlers; the main window is a
+                 `BaseWindow` with the app as a layer (`WebContentsView`) in it
 src/preload/     the only bridge between UI and main; exposes a typed window.api
 src/shared/      types shared by main and the UI (IPC contract, settings schema)
 src/renderer/    the desktop host: main.tsx and desktopPlatform.ts (the only code that reads window.api)
@@ -122,6 +123,7 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - Every window: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP. Its
   `connect-src 'self' http://127.0.0.1:*` is narrowed to core's port by main's request filter; core checks the
   Origin header and answers CORS only for the dev server's origin.
+- IPC is answered only for the main frame of the app's own view, compared by object, while it is at the app's URL.
 - The window may write to the clipboard (`clipboard-sanitized-write`, from the app's own URL only); every other
   permission, reading the clipboard included, is denied.
 - Never load remote web pages inside the app; open external links in the default browser (http/https only).
