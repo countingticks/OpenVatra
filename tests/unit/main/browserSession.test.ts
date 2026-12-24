@@ -127,6 +127,8 @@ describe('answers', () => {
     'application/x-pdf',
     'text/pdf',
     'application/pdf; charset=utf-8',
+    'application/x-pdf; charset=utf-8',
+    'text/pdf; charset=utf-8',
     'Application/PDF ;charset=utf-8',
     // Chromium ends a type at these too, and takes the last of several.
     'application/pdf (x)',
