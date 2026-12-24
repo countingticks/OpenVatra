@@ -29,8 +29,8 @@ in a local database. No account, no cloud service and no telemetry.
 
 _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 
-- **Private by design.** Every service binds to `127.0.0.1`. The only network traffic is the model downloads you
-  start.
+- **Private by design.** Every service binds to `127.0.0.1`. The only network traffic is the downloads you start,
+  and web search and web pages when you use them.
 - **Hardware-aware.** Model fit, context size and GPU placement are estimated before a model loads, then replaced
   with measured values once it runs.
 - **Always on.** Answers keep streaming after the window closes; the background service stays up until you quit.
