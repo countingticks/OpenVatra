@@ -22,6 +22,22 @@ export interface PageState {
   failure: PageFailure | null
 }
 
+/** What a page is laid out for: the size of its place, or that of a device. */
+export const viewports = ['responsive', 'phone', 'tablet', 'desktop'] as const
+export type Viewport = (typeof viewports)[number]
+
+/** In the page's own pixels. */
+export const viewportSizes: Readonly<
+  Record<Exclude<Viewport, 'responsive'>, { width: number; height: number }>
+> = {
+  phone: { width: 375, height: 812 },
+  tablet: { width: 768, height: 1024 },
+  desktop: { width: 1280, height: 800 }
+}
+
+/** 1 is the page's own size. */
+export const pageZoom = { min: 0.5, max: 2, by: 0.25 } as const
+
 /** A window a page asked for: `tab` is the page's own. */
 export interface NewTab {
   tab: number

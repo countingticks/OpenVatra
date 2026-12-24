@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
-import { nativeTheme, type NavigationEntry, type Rectangle, type WebContentsView } from 'electron'
+import {
+  nativeTheme,
+  type NavigationEntry,
+  type Parameters,
+  type Rectangle,
+  type WebContentsView
+} from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPages, maxPages, pagePreferences, type Pages } from '../../../src/main/browser/pages'
 import { createBrowserSession } from '../../../src/main/browser/session'
@@ -43,6 +49,11 @@ class FakeContents extends EventEmitter {
   stopped = 0
   css: string[] = []
   webRtc = ''
+  /** Every zoom set, and the mode before the first. */
+  zooms: (string | number)[] = []
+  /** Every emulation asked for: the page's size and its scale, or `off`. */
+  emulated: ({ width: number; height: number; scale: number } | 'off')[] = []
+  capturePage = vi.fn(async () => ({ isEmpty: (): boolean => false, toPNG: () => Buffer.from('png') }))
   windowOpen: (details: { url: string }) => { action: string } = () => ({ action: 'allow' })
 
   navigationHistory = {
@@ -73,6 +84,17 @@ class FakeContents extends EventEmitter {
   getTitle = (): string => this.entries[this.index]?.title ?? ''
   isLoading = (): boolean => this.loading
   setAudioMuted = (muted: boolean): void => void (this.muted = muted)
+  setZoomMode = (mode: string): void => void this.zooms.push(mode)
+  setZoomFactor = (factor: number): void => void this.zooms.push(factor)
+  /** Whether a page runs in it. */
+  running = false
+  private emulate(what: FakeContents['emulated'][number]): void {
+    // Electron itself would end here, and the app with it.
+    if (!this.running) throw new Error('No page runs in this view')
+    this.emulated.push(what)
+  }
+  enableDeviceEmulation = ({ viewSize, scale }: Parameters): void => this.emulate({ ...viewSize, scale })
+  disableDeviceEmulation = (): void => this.emulate('off')
   focus = (): void => void this.focused++
   close = (): void => void (this.closed = true)
   insertCSS = async (css: string): Promise<string> => {
@@ -95,6 +117,7 @@ class FakeContents extends EventEmitter {
   /** The page asked for replaces the one that was there. */
   arrive(url: string, title = 'A page'): void {
     this.commit(url, title)
+    this.running = true
     this.emit('did-navigate', {}, url)
     this.emit('dom-ready')
     this.settle()
@@ -144,7 +167,7 @@ interface Setup {
   opened(tab: number, url: string, title?: string): Promise<FakeContents>
 }
 
-function setup({ quiet = false } = {}): Setup {
+function setup({ quiet = false, height = 700 } = {}): Setup {
   const views: FakeView[] = []
   const states: PageState[] = []
   const appView = {
@@ -157,7 +180,7 @@ function setup({ quiet = false } = {}): Setup {
     isDestroyed: () => destroyed,
     setBackgroundColor: () => undefined,
     contentView: {
-      getBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }),
+      getBounds: () => ({ x: 0, y: 0, width: 1000, height }),
       // As Electron: a view that is there already moves.
       addChildView: (view: unknown, index?: number) => {
         if (children.includes(view)) children.splice(children.indexOf(view), 1)
@@ -801,6 +824,28 @@ describe('at most 10 pages', () => {
     await settled()
     expect(contents(11).asked).toEqual([a])
   })
+
+  it('gives the page that comes back its sound, zoom and viewport', async () => {
+    const { pages, contents, opened } = await full()
+    pages.audible([1])
+    pages.setMuted(1, true)
+    pages.setZoom(1, 1.5)
+    pages.setViewport(1, 'phone')
+    await opened(11, address(11))
+    expect(contents(0).closed).toBe(true)
+
+    // No page runs in the new view yet.
+    pages.place(1, rect)
+    const back = contents(11)
+    expect(back.emulated).toEqual([])
+    expect(back.zooms).toEqual(['isolated', 1.5])
+    expect(back.muted).toBe(true)
+
+    await settled()
+    back.arrive(address(1))
+    expect(back.emulated).toEqual([{ width: 375, height: 812, scale: 0.8 }])
+    expect(back.zooms.at(-1)).toBe(1.5)
+  })
 })
 
 it('mutes every page that was not named', async () => {
@@ -815,6 +860,154 @@ it('mutes every page that was not named', async () => {
 
   pages.audible([2])
   expect([contents(0).muted, contents(1).muted]).toEqual([true, false])
+})
+
+it('keeps a muted page silent, and lets an unmuted one be heard only when it is named', async () => {
+  const { pages, opened } = setup()
+  const page = await opened(1, a)
+
+  pages.setMuted(1, true)
+  pages.audible([1])
+  expect(page.muted).toBe(true)
+  pages.setMuted(1, false)
+  expect(page.muted).toBe(false)
+  pages.audible([])
+  pages.setMuted(1, false)
+  expect(page.muted).toBe(true)
+})
+
+it('does nothing with the sound, zoom and viewport of a tab without a page', () => {
+  const { pages, views, states } = setup()
+  pages.setMuted(1, true)
+  pages.setZoom(1, 2)
+  pages.setViewport(1, 'phone')
+  expect([views, states]).toEqual([[], []])
+})
+
+it('zooms each page by itself', async () => {
+  const { pages, opened } = setup()
+  const first = await opened(1, a)
+  const second = await opened(2, a)
+  expect(first.zooms.slice(0, 2)).toEqual(['isolated', 1])
+
+  pages.setZoom(1, 0.5)
+  pages.setZoom(2, 2)
+  expect([first.zooms.at(-1), second.zooms.at(-1)]).toEqual([0.5, 2])
+
+  first.zooms = []
+  first.arrive(b)
+  expect(first.zooms).toEqual([0.5, 0.5])
+})
+
+describe('viewport', () => {
+  const place = { x: 600, y: 90, width: 300, height: 600 }
+
+  it('has the size of the device, scaled to its place, at every load and at another place', async () => {
+    const { pages, opened } = setup({ height: 800 })
+    const page = await opened(1, a)
+    pages.place(1, { ...place, height: 650 })
+    pages.setViewport(1, 'phone')
+    // The larger of 300 / 375 and 650 / 812.
+    const phone = { width: 375, height: 812, scale: 650 / 812 }
+    expect(page.emulated).toEqual([phone])
+
+    page.arrive(b)
+    expect(page.emulated).toEqual([phone, phone])
+    pages.place(1, { ...place, width: 150, height: 325 })
+    expect(page.emulated).toEqual([phone, phone, { ...phone, scale: 325 / 812 }])
+  })
+
+  it('waits for the place of a page that has none', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.setViewport(1, 'desktop')
+    page.arrive(b)
+    expect(page.emulated).toEqual([])
+
+    pages.place(1, place)
+    expect(page.emulated).toEqual([{ width: 1280, height: 800, scale: 0.75 }])
+  })
+
+  it('stays off once it is the size of its place again', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, place)
+    pages.setViewport(1, 'tablet')
+    pages.setViewport(1, 'responsive')
+    page.arrive(b)
+    expect(page.emulated).toEqual([{ width: 768, height: 1024, scale: 600 / 1024 }, 'off'])
+  })
+
+  // Electron ends the whole app when it is asked for a view without a running page.
+  it('leaves a page alone that has not arrived or has crashed, until it is there', async () => {
+    const { pages, contents } = setup()
+    await pages.open(1, a)
+    pages.place(1, place)
+    pages.setViewport(1, 'desktop')
+    pages.setViewport(1, 'responsive')
+    pages.setViewport(1, 'desktop')
+    const page = contents()
+    expect(page.emulated).toEqual([])
+    page.arrive(a)
+    expect(page.emulated).toHaveLength(1)
+
+    page.running = false
+    page.emit('render-process-gone', {}, { reason: 'crashed' })
+    pages.place(1, { ...place, width: 200 })
+    pages.setViewport(1, 'responsive')
+    pages.setViewport(1, 'desktop')
+    expect(page.emulated).toHaveLength(1)
+    page.arrive(a)
+    expect(page.emulated).toHaveLength(2)
+  })
+})
+
+describe('capture', () => {
+  it('gives the picture of the placed page, also while it is covered', async () => {
+    const { pages, opened } = setup()
+    await opened(1, a)
+    pages.place(1, rect)
+    expect(await pages.capture(1)).toEqual(Buffer.from('png'))
+    pages.cover(true)
+    expect(await pages.capture(1)).toEqual(Buffer.from('png'))
+  })
+
+  it('refuses every other tab without asking Electron', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    await opened(2, b)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    pages.place(2, rect)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    await expect(pages.capture(3)).rejects.toThrow('not on screen')
+    expect(page.capturePage).not.toHaveBeenCalled()
+  })
+
+  it('refuses an empty picture', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    page.capturePage.mockResolvedValue({ isEmpty: () => true, toPNG: () => Buffer.alloc(0) })
+    await expect(pages.capture(1)).rejects.toThrow('empty')
+  })
+
+  it('gives up after 5 s', async () => {
+    const { pages, opened } = setup()
+    const page = await opened(1, a)
+    pages.place(1, rect)
+    page.capturePage.mockReturnValue(new Promise(() => undefined))
+    vi.useFakeTimers()
+    try {
+      const failed = vi.fn()
+      pages.capture(1).catch(failed)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(failed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(failed).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('closing', () => {

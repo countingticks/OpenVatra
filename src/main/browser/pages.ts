@@ -11,7 +11,15 @@ import type {
   WebContentsView,
   WebPreferences
 } from 'electron'
-import type { AppShortcut, NewTab, PageFailure, PageRect, PageState } from '../../shared/browser'
+import {
+  viewportSizes,
+  type AppShortcut,
+  type NewTab,
+  type PageFailure,
+  type PageRect,
+  type PageState,
+  type Viewport
+} from '../../shared/browser'
 import { isPageUrl, looksLocal, shownAddress } from '../../shared/webAddress'
 import { clearLayer } from '../theme'
 import type { AppWindow } from '../window'
@@ -24,6 +32,7 @@ export const maxPages = 10
 /** The title bar's 40px and the panel's toolbar of 38px: a page never covers them, so it can't pose as the app. */
 const barsHeight = 78
 const maxTitleLength = 200
+const captureLimitMs = 5000
 
 export interface Pages {
   /** Loads the address in the tab's page, made if needed, and gives it the focus once it is placed. */
@@ -41,6 +50,11 @@ export interface Pages {
   stop(tab: number): void
   /** The pages that may be heard. */
   audible(tabs: readonly number[]): void
+  setMuted(tab: number, muted: boolean): void
+  setZoom(tab: number, factor: number): void
+  setViewport(tab: number, viewport: Viewport): void
+  /** What is visible of the page on screen, as a PNG. Rejects for every other tab, and after 5 s without an answer. */
+  capture(tab: number): Promise<Buffer>
   /** For *Open in your browser*; null for a tab without a page. */
   addressOf(tab: number): string | null
   /** The page of the session's onFile. */
@@ -64,6 +78,11 @@ interface Page {
   tab: number
   /** null while the page is put away. */
   view: WebContentsView | null
+  /** The view has a page that runs. Without one, asking for device emulation ends the whole app (Electron 45). */
+  running: boolean
+  muted: boolean
+  zoom: number
+  viewport: Viewport
   /** The Back and Forward list of a page that was put away, until its next load restores it. */
   saved: { entries: NavigationEntry[]; index: number } | null
   /** The address asked for that hasn't arrived yet. */
@@ -135,10 +154,34 @@ export function createPages(deps: PagesDeps): Pages {
     }
     const view = deps.makeView()
     page.view = view
-    view.webContents.setAudioMuted(!heard.has(page.tab))
+    page.running = false
+    // By itself Chromium shares the zoom between all pages of one site.
+    view.webContents.setZoomMode('isolated')
+    applyZoom(page)
+    applySound(page)
     guard(page, view.webContents)
     watch(page, view)
     return view
+  }
+
+  const applySound = ({ tab, view, muted }: Page): void =>
+    view?.webContents.setAudioMuted(muted || !heard.has(tab))
+
+  const applyZoom = ({ view, zoom }: Page): void => view?.webContents.setZoomFactor(zoom)
+
+  /** Lays the placed page out for its viewport, scaled to its place. Chromium forgets it at every load. */
+  const applyViewport = ({ tab, view, running, viewport }: Page): void => {
+    if (!view || !running || viewport === 'responsive' || placed?.page.tab !== tab) return
+    const viewSize = viewportSizes[viewport]
+    const { width, height } = placed.bounds
+    view.webContents.enableDeviceEmulation({
+      screenPosition: 'desktop',
+      screenSize: { width: 0, height: 0 },
+      viewPosition: { x: 0, y: 0 },
+      deviceScaleFactor: 0,
+      viewSize: { ...viewSize },
+      scale: Math.max(width / viewSize.width, height / viewSize.height)
+    })
   }
 
   const putAway = (page: Page): void => {
@@ -198,7 +241,15 @@ export function createPages(deps: PagesDeps): Pages {
     contents.on('did-start-loading', changed)
     contents.on('did-stop-loading', changed)
     contents.on('page-title-updated', changed)
-    contents.on('did-navigate', whileOpen(arrived))
+    contents.on(
+      'did-navigate',
+      whileOpen(() => {
+        page.running = true
+        applyZoom(page)
+        applyViewport(page)
+        arrived()
+      })
+    )
     contents.on(
       'did-navigate-in-page',
       whileOpen((_event: Event, _url: string, isMainFrame: boolean) => {
@@ -231,6 +282,7 @@ export function createPages(deps: PagesDeps): Pages {
     contents.on(
       'render-process-gone',
       whileOpen((_event: Event, { reason }: { reason: string }) => {
+        page.running = false
         if (reason === 'clean-exit') return
         fail(page, { kind: 'crashed', url: page.wanted ?? contents.getURL(), keptPage: false })
       })
@@ -266,6 +318,8 @@ export function createPages(deps: PagesDeps): Pages {
     contents.on(
       'dom-ready',
       whileOpen(() => {
+        // The first page of a new view misses the zoom set until here.
+        applyZoom(page)
         // The passage a page was opened at isn't marked, as in files. It fails only when the page is gone again.
         contents.insertCSS(passageStyle).catch(() => undefined)
       })
@@ -392,6 +446,7 @@ export function createPages(deps: PagesDeps): Pages {
         clearLayer(appWindow.view, true)
       }
       placed = { page, view, bounds }
+      applyViewport(page)
       if (page.focusWhenPlaced) focus(page)
     },
 
@@ -457,7 +512,37 @@ export function createPages(deps: PagesDeps): Pages {
 
     audible(tabs) {
       heard = new Set(tabs)
-      for (const { tab, view } of pages.values()) view?.webContents.setAudioMuted(!heard.has(tab))
+      for (const page of pages.values()) applySound(page)
+    },
+
+    setMuted(tab, muted) {
+      const page = pages.get(tab)
+      if (!page) return
+      page.muted = muted
+      applySound(page)
+    },
+
+    setZoom(tab, factor) {
+      const page = pages.get(tab)
+      if (!page) return
+      page.zoom = factor
+      applyZoom(page)
+    },
+
+    setViewport(tab, viewport) {
+      const page = pages.get(tab)
+      if (!page) return
+      page.viewport = viewport
+      if (viewport !== 'responsive') applyViewport(page)
+      else if (page.running) page.view?.webContents.disableDeviceEmulation()
+    },
+
+    async capture(tab) {
+      // The view of another tab isn't in the window, and Electron would never answer.
+      if (placed?.page.tab !== tab) throw new Error('The page is not on screen')
+      const image = await within(placed.view.webContents.capturePage(), captureLimitMs)
+      if (image.isEmpty()) throw new Error('The picture is empty')
+      return image.toPNG()
     },
 
     addressOf(tab) {
@@ -486,6 +571,10 @@ function newPage(tab: number): Page {
   return {
     tab,
     view: null,
+    running: false,
+    muted: false,
+    zoom: 1,
+    viewport: 'responsive',
     saved: null,
     wanted: null,
     failure: null,
@@ -538,6 +627,15 @@ function oneLine(title: string): string {
 
 function isSameState(a: PageState, b: PageState): boolean {
   return (Object.keys(b) as (keyof PageState)[]).every((key) => a[key] === b[key])
+}
+
+/** What `promise` gives, unless that takes longer. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('It took too long')), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }
 
 /** The rectangle in whole pixels, cut to the window and to below the app's bars; null when nothing is left of it. */

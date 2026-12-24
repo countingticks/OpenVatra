@@ -39,6 +39,10 @@ function fakePages(): Pages {
     reload: vi.fn<Pages['reload']>(),
     stop: vi.fn<Pages['stop']>(),
     audible: vi.fn<Pages['audible']>(),
+    setMuted: vi.fn<Pages['setMuted']>(),
+    setZoom: vi.fn<Pages['setZoom']>(),
+    setViewport: vi.fn<Pages['setViewport']>(),
+    capture: vi.fn<Pages['capture']>(async () => Buffer.from('png')),
     addressOf: vi.fn<Pages['addressOf']>(() => address),
     fileAnswered: vi.fn<Pages['fileAnswered']>()
   }
