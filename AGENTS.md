@@ -128,9 +128,10 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - The window may write to the clipboard (`clipboard-sanitized-write`, from the app's own URL only); every other
   permission, reading the clipboard included, is denied.
 - Never load remote web pages inside the app; open external links in the default browser (http/https only). The one
-  exception is the side panel's browser (`src/main/browser`): its own session in memory, sandboxed, no preload, no Node,
-  no permissions, no downloads, http and https only. Every page and frame gets a CSP `sandbox` without dialogs; service
-  workers and Chromium's PDF viewer are refused.
+  exception is the side panel's browser (`src/main/browser`): its own session, in memory, or on disk while the user
+  keeps cookies (the installed app encrypts them for the Windows user, by the fuse in `electron-builder.yml`), sandboxed,
+  no preload, no Node, no permissions, no downloads, http and https only. Every page and frame gets a CSP `sandbox`
+  without dialogs; service workers and Chromium's PDF viewer are refused.
 - That session's only way out is core's relay on `127.0.0.1`, never a direct connection.
 - Services listen on `127.0.0.1` only. `core` also requires its token on every request; never log the token.
 - Core may open a third listener on `127.0.0.1`, the relay of the side panel's browser, only while main asks for it,

@@ -465,3 +465,72 @@ test('no cookie outlives the app', async () => {
   await openPage(`${origin}/cookie`)
   expect(cookies()).toEqual([undefined, 'visitor=ana', undefined])
 })
+
+test('kept cookies outlive the app until they are cleared', async () => {
+  const first = site.requests.length
+  /** The cookie sent with each request for the page, since the start of this test. */
+  const cookies = (): (string | undefined)[] =>
+    site.requests
+      .slice(first)
+      .filter(({ path }) => path === '/cookie')
+      .map(({ headers }) => headers.cookie)
+  const keepCookies = (keep: 'quit' | 'clear'): Promise<unknown> =>
+    mainWindow.evaluate((keepCookies) => window.api.settings.update({ browser: { keepCookies } }), keep)
+  const url = `${origin}/cookie`
+  const page = (): Page | undefined => app.windows().find((window) => window.url() === url)
+
+  // A session that starts empty: the test before this one left its cookie in memory.
+  await mainWindow.evaluate(() => window.api.browser.clearData())
+  const { tab } = await openPage(url)
+  await open(tab, url)
+  expect(cookies()).toEqual([undefined, 'visitor=ana'])
+  const old = page()
+
+  // The view that comes back has no page at first, and Electron would end the app if it were sized then.
+  await mainWindow.evaluate(async (tab) => {
+    await window.api.browser.setViewport(tab, 'desktop')
+    await window.api.browser.setZoom(tab, 2)
+  }, tab)
+  await keepCookies('clear')
+  await expect.poll(cookies).toEqual([undefined, 'visitor=ana', 'visitor=ana'])
+  await expect.poll(() => old?.isClosed()).toBe(true)
+  await expect.poll(() => page()?.evaluate(() => innerWidth)).toBe(640)
+
+  // The session on disk has the same guards.
+  const local = `http://127.0.0.1:${site.local.port}/`
+  const before = site.local.connections
+  const reached = await page()?.evaluate(
+    (local) =>
+      fetch(local, { mode: 'no-cors' }).then(
+        () => true,
+        () => false
+      ),
+    local
+  )
+  expect(reached).toBe(false)
+  expect(site.local.connections).toBe(before)
+  const pdf = `${origin}/typed.pdf`
+  expect(await open(tab, pdf)).toMatchObject({ url: pdf, failure: 'file' })
+
+  await app.close()
+  await launch()
+  const again = ++lastTab
+  await open(again, `${origin}/next`)
+  expect(await open(again, url)).toMatchObject({ url, failure: null, canGoBack: true })
+  expect(cookies().slice(3)).toEqual(['visitor=ana'])
+
+  await mainWindow.evaluate(() => window.api.browser.clearData())
+  await expect.poll(() => cookies().slice(3)).toEqual(['visitor=ana', undefined])
+  await expect
+    .poll(async () => (await statesOf(again)).at(-1))
+    .toMatchObject({ url, loading: false, canGoBack: false })
+
+  await keepCookies('quit')
+  await expect.poll(() => cookies().length).toBe(6)
+  await app.close()
+  await launch()
+  expect(existsSync(join(userDataDir, 'Partitions', 'browser'))).toBe(false)
+  await openPage(url)
+  expect(cookies().at(-1)).toBeUndefined()
+  expect(cookies()).toHaveLength(7)
+})
