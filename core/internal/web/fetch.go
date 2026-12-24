@@ -8,10 +8,8 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -45,6 +43,7 @@ type Page struct{ Title, Text string }
 type Fetcher struct {
 	cfg     FetchConfig
 	client  *http.Client
+	public  *publicOnly
 	anyPort bool // tests only: lets the dial guard be reached on httptest's random port
 }
 
@@ -53,7 +52,7 @@ func NewFetcher(c FetchConfig) *Fetcher {
 	if c.Timeout <= 0 {
 		c.Timeout = defaultFetchTimeout
 	}
-	f := &Fetcher{cfg: c}
+	f := &Fetcher{cfg: c, public: newPublicOnly(nil)}
 	f.client = &http.Client{
 		Transport: &http.Transport{
 			Proxy:               nil, // a proxy would dial for us and skip the guard
@@ -151,7 +150,7 @@ func PageFrom(contentType string, body []byte) (Page, error) {
 	return Page{}, ErrNotPage
 }
 
-// checkURL applies the scheme and port rules to the first URL and every redirect target.
+// checkURL applies the scheme, name and port rules to the first URL and every redirect target.
 func (f *Fetcher) checkURL(u *url.URL) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return ErrBlocked
@@ -160,7 +159,13 @@ func (f *Fetcher) checkURL(u *url.URL) error {
 	if host == "" {
 		return ErrBlocked
 	}
-	if f.allowed(host) || f.anyPort {
+	if f.allowed(host) {
+		return nil
+	}
+	if localName(host) {
+		return ErrBlocked
+	}
+	if f.anyPort {
 		return nil
 	}
 	switch u.Port() {
@@ -179,39 +184,7 @@ func (f *Fetcher) allowed(host string) bool {
 func (f *Fetcher) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: f.cfg.Timeout}
 	if host, _, err := net.SplitHostPort(addr); err != nil || !f.allowed(host) {
-		d.Control = guard
+		d.Control = f.public.control
 	}
 	return d.DialContext(ctx, network, addr)
-}
-
-func guard(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil || blocked(ap.Addr()) {
-		return ErrBlocked
-	}
-	return nil
-}
-
-var nonPublic = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
-	netip.MustParsePrefix("240.0.0.0/4"),   // reserved, and the broadcast address
-}
-
-// blocked reports whether a is an address the fetcher must not reach: anything not on the public internet.
-func blocked(a netip.Addr) bool {
-	if !a.IsValid() {
-		return true
-	}
-	a = a.Unmap()
-	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-		a.IsInterfaceLocalMulticast() || a.IsMulticast() || a.IsUnspecified() {
-		return true
-	}
-	for _, p := range nonPublic {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
 }
