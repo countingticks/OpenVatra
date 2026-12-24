@@ -15,6 +15,7 @@ describe('how a file is shown', () => {
     ['film.srt', 'text', null],
     ['film.vtt', 'text', null],
     ['letter.docx', 'text', null],
+    ['book.xlsx', 'text', null],
     ['LICENSE', 'text', null],
     ['readme', 'text', null],
     ['Dockerfile', 'code', null],
@@ -35,6 +36,19 @@ describe('how a file is shown', () => {
   it('every type that can be attached has a kind, and what is not code is listed here', () => {
     const others = attachableExtensions.filter((extension) => fileKind(`a.${extension}`) !== 'code')
 
-    expect(others).toEqual(['csv', 'docx', 'log', 'markdown', 'md', 'pdf', 'rst', 'srt', 'tsv', 'txt', 'vtt'])
+    expect(others).toEqual([
+      'csv',
+      'docx',
+      'log',
+      'markdown',
+      'md',
+      'pdf',
+      'rst',
+      'srt',
+      'tsv',
+      'txt',
+      'vtt',
+      'xlsx'
+    ])
   })
 })

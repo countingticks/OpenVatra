@@ -1,7 +1,7 @@
 // What Windows' Open dialog offers, and what may start another program.
 
 /**
- * The file types core reads as text, PDF and DOCX included, images left out: lower case, no dot. A copy of core's list;
+ * The file types core reads as text, PDF and the zip documents included, images left out: lower case, no dot. A copy of core's list;
  * a test compares it with core/internal/attachments/testdata/types.json.
  */
 export const attachableExtensions: readonly string[] = [
@@ -63,6 +63,7 @@ export const attachableExtensions: readonly string[] = [
   'txt',
   'vtt',
   'vue',
+  'xlsx',
   'xml',
   'yaml',
   'yml',
@@ -70,7 +71,7 @@ export const attachableExtensions: readonly string[] = [
 ]
 
 /** The only types handed to Windows to open: an attachment can also be a script, which Windows would run. */
-export const ownAppExtensions = ['pdf', 'docx', 'txt', 'md', 'csv', 'tsv', 'log'] as const
+export const ownAppExtensions = ['pdf', 'docx', 'xlsx', 'txt', 'md', 'csv', 'tsv', 'log'] as const
 
 /** Takes a file name or a full path; only what follows the last dot counts. */
 export function opensInOwnApp(name: string): boolean {

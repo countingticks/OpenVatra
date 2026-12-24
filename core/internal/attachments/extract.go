@@ -3,7 +3,6 @@
 package attachments
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/xml"
 	"errors"
@@ -21,8 +20,8 @@ const (
 	MaxSize = 20 << 20
 	// MaxTextRunes caps the extracted text, in characters.
 	MaxTextRunes = 1_000_000
-	// maxDocumentXML caps word/document.xml once uncompressed, so a small zip can't expand into gigabytes.
-	maxDocumentXML = 50 << 20
+	// maxUnpacked caps what is unpacked from a document, so a small zip can't expand into gigabytes.
+	maxUnpacked = 50 << 20
 	// MaxImageSide is the longest side, in pixels, an image may have.
 	MaxImageSide = 4096
 
@@ -32,6 +31,7 @@ const (
 	mimeText = "text/plain; charset=utf-8"
 	mimePDF  = "application/pdf"
 	mimeDocx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	mimeXlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
 var (
@@ -43,6 +43,27 @@ var (
 	// ErrImageTooLarge is an image with a side over MaxImageSide.
 	ErrImageTooLarge = errors.New("image too large")
 )
+
+// documentTypes are the zip documents by lowercased extension.
+var documentTypes = map[string]documentType{
+	"docx": {mime: mimeDocx, text: docxText},
+	"xlsx": {mime: mimeXlsx, text: xlsxText},
+}
+
+type documentType struct {
+	mime string
+	text func(*parts) (string, error)
+}
+
+// documentTypeOf is the document type of a lowercased name.
+func documentTypeOf(lower string) (documentType, bool) {
+	i := strings.LastIndexByte(lower, '.')
+	if i < 0 {
+		return documentType{}, false
+	}
+	t, ok := documentTypes[lower[i+1:]]
+	return t, ok
+}
 
 // imageExtensions are the lowercased extensions of image candidates; the content decides the kind.
 var imageExtensions = set(`png jpg jpeg webp`)
@@ -77,6 +98,7 @@ func Extract(name string, data []byte, source string) (Extracted, error) {
 	lower := strings.ToLower(name)
 	var text, mime string
 	var err error
+	document, isDocument := documentTypeOf(lower)
 	switch {
 	case source == "pdf":
 		if !isPDF(lower) {
@@ -86,9 +108,12 @@ func Extract(name string, data []byte, source string) (Extracted, error) {
 		mime = mimePDF
 	case source != "":
 		return Extracted{}, ErrType
-	case strings.HasSuffix(lower, ".docx"):
-		text, err = docxText(data)
-		mime = mimeDocx
+	case isDocument:
+		var p *parts
+		if p, err = openParts(data); err == nil {
+			text, err = document.text(p)
+		}
+		mime = document.mime
 	case isImageName(lower):
 		return extractImage(data)
 	case acceptedTextName(lower):
@@ -112,7 +137,8 @@ func Extract(name string, data []byte, source string) (Extracted, error) {
 // Attachable reports whether a file with this name can be attached for its text, a PDF included; images are not.
 func Attachable(name string) bool {
 	lower := strings.ToLower(name)
-	return isPDF(lower) || strings.HasSuffix(lower, ".docx") || acceptedTextName(lower)
+	_, isDocument := documentTypeOf(lower)
+	return isPDF(lower) || isDocument || acceptedTextName(lower)
 }
 
 func isPDF(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".pdf") }
@@ -159,32 +185,10 @@ func utf8Text(data []byte) (string, error) {
 	return string(data), nil
 }
 
-func docxText(data []byte) (string, error) {
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+func docxText(p *parts) (string, error) {
+	body, err := p.read("word/document.xml")
 	if err != nil {
-		return "", ErrUnreadable
-	}
-	var doc *zip.File
-	for _, f := range zr.File {
-		if f.Name == "word/document.xml" {
-			doc = f
-			break
-		}
-	}
-	if doc == nil {
-		return "", ErrUnreadable
-	}
-	rc, err := doc.Open()
-	if err != nil {
-		return "", ErrUnreadable
-	}
-	defer rc.Close()
-	body, err := io.ReadAll(io.LimitReader(rc, maxDocumentXML+1))
-	if err != nil {
-		return "", ErrUnreadable
-	}
-	if len(body) > maxDocumentXML {
-		return "", ErrTooLarge
+		return "", err
 	}
 	return documentText(body)
 }
