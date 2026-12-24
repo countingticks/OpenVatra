@@ -248,6 +248,7 @@ function start(): void {
       makeView: () => new WebContentsView({ webPreferences: pagePreferences(pageSession) }),
       onState: (state) => sendToWindow(ipcChannels.browserState, state),
       onNewTab: (opened) => sendToWindow(ipcChannels.browserNewTab, opened),
+      onShortcut: (keys) => sendToWindow(ipcChannels.browserShortcut, keys),
       quiet: isE2eRun()
     })
     // A reloaded window numbers its tabs from the start again. A link to elsewhere starts loading too, before the

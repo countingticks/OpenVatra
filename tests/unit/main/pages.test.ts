@@ -7,7 +7,7 @@ import { createBrowserSession } from '../../../src/main/browser/session'
 import type { RelayClient } from '../../../src/main/core/relayClient'
 import { followThemeBackground } from '../../../src/main/theme'
 import type { AppWindow } from '../../../src/main/window'
-import type { PageState } from '../../../src/shared/browser'
+import type { AppShortcut, PageState } from '../../../src/shared/browser'
 import { createFakeSession } from '../fakeSession'
 
 // Electron isn't there in a unit test; the theme's background needs this much of it.
@@ -132,6 +132,9 @@ interface Setup {
   background(): string | undefined
   states: PageState[]
   onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
+  onShortcut: ReturnType<typeof vi.fn<(keys: AppShortcut) => void>>
+  /** The app's own page. */
+  app: FakeContents
   start: ReturnType<typeof vi.fn<RelayClient['start']>>
   stop: ReturnType<typeof vi.fn<RelayClient['stop']>>
   forget(): void
@@ -163,7 +166,8 @@ function setup({ quiet = false } = {}): Setup {
       removeChildView: (view: unknown) => void children.splice(children.indexOf(view), 1)
     }
   })
-  const appWindow = { window, view: appView } as unknown as AppWindow
+  const app = new FakeContents()
+  const appWindow = { window, view: appView, contents: app } as unknown as AppWindow
   followThemeBackground(appWindow)
 
   const start = vi.fn<RelayClient['start']>(async () => ({ port: 5001, password: 'pw' }))
@@ -175,6 +179,7 @@ function setup({ quiet = false } = {}): Setup {
     onFile: () => undefined
   })
   const onNewTab = vi.fn<(opened: { tab: number; url: string }) => void>()
+  const onShortcut = vi.fn<(keys: AppShortcut) => void>()
   let time = 5000
   const pages = createPages({
     appWindow,
@@ -186,6 +191,7 @@ function setup({ quiet = false } = {}): Setup {
     },
     onState: (state) => states.push(state),
     onNewTab,
+    onShortcut,
     quiet,
     now: () => time
   })
@@ -202,6 +208,8 @@ function setup({ quiet = false } = {}): Setup {
     background: () => appView.background,
     states,
     onNewTab,
+    onShortcut,
+    app,
     start,
     stop,
     forget: () => session.forget(),
@@ -847,6 +855,54 @@ it('stops a load', async () => {
   await pages.open(1, b)
   pages.stop(1)
   expect(page.stopped).toBe(1)
+})
+
+describe('keys', () => {
+  const bare = { type: 'keyDown', control: false, shift: false, alt: false, meta: false }
+
+  it('go back in the page they are pressed in, and only there', async () => {
+    const { opened, onShortcut, app } = setup()
+    const first = await opened(1, a)
+    first.arrive(b)
+    const second = await opened(2, a)
+    second.arrive(b)
+
+    const event = guardEvent()
+    first.emit('before-input-event', event, { ...bare, key: 'ArrowLeft', alt: true })
+    await settled()
+    expect(event.prevented).toBe(true)
+    expect(first.asked).toEqual([a, 'back'])
+    expect(second.asked).toEqual([a])
+    expect(onShortcut).not.toHaveBeenCalled()
+    expect(app.focused).toBe(0)
+  })
+
+  it.each([
+    { quiet: false, focused: 1 },
+    { quiet: true, focused: 0 }
+  ])('pass a shortcut of the app on once, quiet $quiet', async ({ quiet, focused }) => {
+    const { opened, onShortcut, app } = setup({ quiet })
+    const page = await opened(1, a)
+    onShortcut.mockImplementation(() => expect(app.focused).toBe(focused))
+
+    const event = guardEvent()
+    page.emit('before-input-event', event, { ...bare, key: 'k', control: true })
+    page.emit('before-input-event', guardEvent(), { ...bare, type: 'keyUp', key: 'k', control: true })
+    expect(event.prevented).toBe(true)
+    expect(onShortcut).toHaveBeenCalledExactlyOnceWith({ key: 'k', ctrl: true, shift: false, alt: false })
+    expect(app.focused).toBe(focused)
+    expect(page.asked).toEqual([a])
+  })
+
+  it('of the page stay with it', async () => {
+    const { opened, onShortcut } = setup()
+    const page = await opened(1, a)
+
+    const event = guardEvent()
+    page.emit('before-input-event', event, { ...bare, key: 'c', control: true })
+    expect(event.prevented).toBe(false)
+    expect(onShortcut).not.toHaveBeenCalled()
+  })
 })
 
 describe('focus', () => {
