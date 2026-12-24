@@ -73,6 +73,18 @@ func (f *fixture) storedAnswers() []event.MessageCompleted {
 	return out
 }
 
+// wantLinkedPart checks Linked on the search part of the one stored answer.
+func (f *fixture) wantLinkedPart(want bool) {
+	f.t.Helper()
+	answers := f.storedAnswers()
+	if len(answers) != 1 || len(answers[0].Parts) == 0 || answers[0].Parts[0].Search == nil {
+		f.t.Fatalf("answers = %+v, want one with a search part first", answers)
+	}
+	if got := answers[0].Parts[0].Search.Linked; got != want {
+		f.t.Errorf("the search part's Linked = %v, want %v", got, want)
+	}
+}
+
 // lastSent is the last message of request i as prompt writes it.
 func (f *fixture) lastSent(i int) string {
 	f.t.Helper()
@@ -118,6 +130,7 @@ func TestSearchStep(t *testing.T) {
 		if len(done[0].Sources) != 8 {
 			t.Errorf("%d sources, want 8", len(done[0].Sources))
 		}
+		f.wantLinkedPart(true)
 	})
 
 	t.Run("only the queries call stays out of the prompt cache", func(t *testing.T) {
@@ -233,6 +246,7 @@ func TestSearchStep(t *testing.T) {
 			parts[0].Search.Failed != "The search quota is used up for now." || parts[1].Text != "ok" {
 			t.Errorf("answer parts = %+v", parts)
 		}
+		f.wantLinkedPart(false)
 	})
 
 	t.Run("one of two queries failing: search.completed from the other", func(t *testing.T) {
@@ -257,6 +271,7 @@ func TestSearchStep(t *testing.T) {
 		if got := f.lastSent(1); got != "user:hello" {
 			t.Errorf("sent %q", got)
 		}
+		f.wantLinkedPart(true)
 	})
 
 	t.Run("a page that fails keeps fetched false and its snippet", func(t *testing.T) {
@@ -427,6 +442,7 @@ func TestSearchStep(t *testing.T) {
 			answers[0].Parts[0].Search.Sources[0].URL != "https://q.example/1" || answers[0].Parts[1].Text != "partial" {
 			t.Errorf("answers = %+v", answers)
 		}
+		f.wantLinkedPart(true)
 	})
 
 	t.Run("the answer's searchTokens is the block's estimate", func(t *testing.T) {

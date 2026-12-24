@@ -44,11 +44,13 @@ var queriesTimeout = 15 * time.Second
 type searched struct {
 	part  *event.MessagePart
 	block string
+	pages []budget.GivenPage // the page texts the prompt held
 }
 
 // webSearch searches the web for the input being answered: the model writes the queries, each is searched, the
 // results are merged and the first pages read. Its outcome is appended as search.completed or search.failed; a
-// failure lets the answer go ahead without results. Page text is kept only in the returned block (decision 7).
+// failure lets the answer go ahead without results. Page text is only in what is returned; nothing stores it
+// (decision 7).
 //
 // The lease is released while the pages are searched and read, so another chat can use the model meanwhile, and
 // asked for again before the outcome is recorded (audit decision 5). The returned lease is the one the caller holds
@@ -126,8 +128,9 @@ func (e *Engine) webSearch(w *worker, lease sched.Lease, st State, in budget.Inp
 	e.log.Info("run searched", "run", st.ID, "chat", st.ChatID, "queries", len(queries), "sources", len(c.Sources),
 		"fetched", fetched)
 	return searched{
-		part:  &event.MessagePart{Kind: "search", Search: &event.WebSearch{Queries: queries, Sources: c.Sources}},
+		part:  &event.MessagePart{Kind: "search", Search: &event.WebSearch{Queries: queries, Sources: c.Sources, Linked: true}},
 		block: c.Block,
+		pages: c.Pages,
 	}, lease, nil
 }
 

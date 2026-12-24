@@ -51,7 +51,7 @@ func (e *Engine) writeEnd(st State, fin event.RunFinished, partial *partialAnswe
 			e.log.Error("run partial answer not stored", "run", st.ID, "err", err)
 		} else {
 			wrote = true
-			e.queueLinks(st, stored[0].Seq, textOf(partial.parts), partial.files)
+			e.queueLinks(st, stored[0].Seq, textOf(partial.parts), partial.files, partial.pages)
 		}
 	}
 	if _, err := e.c.Log.Append(ctx, "run:"+st.ID, fin); err != nil {
