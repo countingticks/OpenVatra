@@ -818,6 +818,8 @@ export type AnswerLink = {
   len?: number
   /** absent = the file has no pages */
   page?: number
+  /** the web source: SearchSource.n of the answer's search */
+  source?: number
   /** the passage, from the line closest to the stretch on */
   text: string
   to: number
@@ -833,6 +835,8 @@ export type SearchSource = {
 export type WebSearch = {
   /** why the search failed, one sentence; the answer went ahead without it */
   failed?: string
+  /** the answer's sentences carry its sources, so no list is shown */
+  linked?: boolean
   queries: string[]
   sources: SearchSource[]
 }
@@ -891,7 +895,7 @@ export type TranscriptItem = {
   /** summary: the focus it was asked for */
   focus?: string
   kind: 'input' | 'answer' | 'summary' | 'compact'
-  /** answer: its stretches that are close to a passage of its files */
+  /** answer: its stretches that are close to a passage of its files or web pages */
   links?: AnswerLink[]
   /** the answer was cut off by a stop or a failure */
   partial?: boolean

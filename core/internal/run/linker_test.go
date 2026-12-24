@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider/providertest"
 	"github.com/countingticks/openvatra/core/internal/rag"
+	"github.com/countingticks/openvatra/core/internal/web"
 )
 
 // fakeLinker is a Linker that records its calls and finds the same links each time. With gate set, each call waits for
@@ -273,6 +275,130 @@ func TestLinkLeavesOutAFileThatIsGone(t *testing.T) {
 		t.Fatalf("links %+v of an answer whose only file is gone, want an empty list", got.Links)
 	}
 	links.wantAsked(t, "a1: f1", "a2: f1")
+}
+
+func TestLinkWebPages(t *testing.T) {
+	three := hits("q", 3)
+	pages := &fakeSearch{results: map[string][]web.Result{"q": three, "snippets": hits("s", 2)},
+		errs: map[string]error{"fails": web.ErrQuota}, pages: pagesFor(three[0].URL, three[2].URL)}
+	first := &fakeSearch{results: map[string][]web.Result{"q": hits("q", 1)}, pages: pagesFor(three[0].URL)}
+	useWeb := func(f *fixture, fs *fakeSearch, found []rag.Link, turns ...providertest.Turn) *fakeLinker {
+		f.links = &fakeLinker{found: found}
+		f.useSearch(fs, turns...)
+		return f.links
+	}
+	linksOf := func(f *fixture, ref Ref) []event.AnswerLink {
+		return decodeAs[event.AnswerLinked](f.t, f.linked(ref.RunID)).Links
+	}
+
+	t.Run("without files: the pages the prompt held", func(t *testing.T) {
+		f := newFixture(t)
+		var log lockedBuffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		links := useWeb(f, pages, []rag.Link{
+			{From: 0, To: 2, DocID: "web:3", Page: 1, At: 4, Len: 5, Text: "from three"},
+			{From: 3, To: 5, DocID: "web:1", At: 6, Len: 7, Text: "from one"},
+		}, answer(`["q"]`), answer("a1"))
+		ref, _ := f.searchSend("hello")
+		want := []event.AnswerLink{{From: 0, To: 2, Source: 3, Text: "from three"}, {From: 3, To: 5, Source: 1, Text: "from one"}}
+		if got := linksOf(f, ref); !slices.Equal(got, want) {
+			t.Fatalf("links %+v, want %+v", got, want)
+		}
+		links.wantAsked(t, "a1: web:1 web:3")
+		docs := []rag.Doc{{ID: "web:1", Text: "page text 1", Unstored: true}, {ID: "web:3", Text: "page text 2", Unstored: true}}
+		if got := links.calls[0].docs; !slices.Equal(got, docs) {
+			t.Fatalf("docs %+v, want %+v", got, docs)
+		}
+		waitUntil(t, func() bool { return strings.Contains(log.String(), "answer matched") })
+		if got := log.String(); !strings.Contains(got, "files=0 pages=2") || strings.Contains(got, "q.example") ||
+			strings.Contains(got, "q title") || strings.Contains(got, "page text") || strings.Contains(got, "from one") {
+			t.Fatalf("log:\n%s\nwant the counts and no address, title or text", got)
+		}
+	})
+	t.Run("beside a file", func(t *testing.T) {
+		f := newFixture(t)
+		f.search = first
+		links, _ := f.useLinker(false, []rag.Link{
+			{From: 0, To: 2, DocID: "f1", Page: 2, At: 3, Len: 9, Text: "from the file"},
+			{From: 3, To: 5, DocID: "web:1", At: 6, Len: 7, Text: "from the page"},
+		}, answer(`["q"]`), answer("a1"))
+		ref, _ := f.searchSend("hello", "f1")
+		want := []event.AnswerLink{
+			{From: 0, To: 2, AttachmentID: "f1", Page: 2, At: 3, Len: 9, Text: "from the file"},
+			{From: 3, To: 5, Source: 1, Text: "from the page"},
+		}
+		if got := linksOf(f, ref); !slices.Equal(got, want) {
+			t.Fatalf("links %+v, want %+v", got, want)
+		}
+		links.wantAsked(t, "a1: f1 web:1")
+		if docs := links.calls[0].docs; docs[0].Unstored || !docs[1].Unstored {
+			t.Fatalf("docs %+v, want only the page Unstored", docs)
+		}
+	})
+	t.Run("beside a file that is gone", func(t *testing.T) {
+		f := newFixture(t)
+		f.search = first
+		links, files := f.useLinker(true, nil, answer("a1"), answer(`["q"]`), answer("a2"))
+		f.sayWithFile("", boilerQuestion)
+		f.untilAsked(1)
+		ref, _ := f.searchSend("hello", "f1")
+		files.mu.Lock()
+		delete(files.texts, "f1")
+		files.mu.Unlock()
+		close(links.gate)
+		f.linked(ref.RunID)
+		links.wantAsked(t, "a1: f1", "a2: web:1")
+	})
+	t.Run("not with only snippets, nor after a failed search", func(t *testing.T) {
+		f := newFixture(t)
+		links := useWeb(f, pages, nil, answer(`["snippets"]`), answer("a1"), answer(`["fails"]`), answer("a2"),
+			answer(`["q"]`), answer("a3"))
+		f.searchSend("one")
+		f.searchSend("two")
+		later, _ := f.searchSend("three")
+		f.linked(later.RunID)
+		links.wantAsked(t, "a3: web:1 web:3")
+		if got := f.linkedRuns(); !slices.Equal(got, []string{later.RunID}) {
+			t.Fatalf("links stored for %v, want only %s", got, later.RunID)
+		}
+	})
+	t.Run("not those of an earlier answer", func(t *testing.T) {
+		f := newFixture(t)
+		links := useWeb(f, first, nil, answer(`["q"]`), answer("a1"), answer("a2"), answer(`["q"]`), answer("a3"))
+		searched, _ := f.searchSend("one")
+		// The defaults have search off.
+		if _, err := f.store.Log().Append(bg, "chat:"+searched.ChatID, event.DefaultChatOptions()); err != nil {
+			t.Fatal(err)
+		}
+		f.say(searched.ChatID, "two")
+		later, _ := f.searchSend("three")
+		f.linked(later.RunID)
+		links.wantAsked(t, "a1: web:1", "a3: web:1")
+		if got, want := f.linkedRuns(), []string{searched.RunID, later.RunID}; !slices.Equal(got, want) {
+			t.Fatalf("links stored for %v, want %v", got, want)
+		}
+	})
+	t.Run("a stopped answer and a failed one", func(t *testing.T) {
+		f := newFixture(t)
+		links := useWeb(f, first, nil,
+			answer(`["q"]`), providertest.Turn{Text: []string{"stopped"}, Hang: true},
+			answer(`["q"]`), providertest.Turn{Text: []string{"failed"}, Err: errors.New("server gone")})
+		stopped := f.start(Spec{Model: "m1", Text: "one", RequestID: "stopped", Options: searchOn()})
+		f.waitFor("message.delta", stopped.RunID)
+		if err := f.eng.Stop(bg, stopped.RunID); err != nil {
+			t.Fatal(err)
+		}
+		f.finished(stopped.RunID)
+		failed, fin := f.searchSend("two")
+		if fin.State != "failed" {
+			t.Fatalf("finished %+v, want failed", fin)
+		}
+		f.linked(failed.RunID)
+		links.wantAsked(t, "stopped: web:1", "failed: web:1")
+		if got, want := f.linkedRuns(), []string{stopped.RunID, failed.RunID}; !slices.Equal(got, want) {
+			t.Fatalf("links stored for %v, want %v", got, want)
+		}
+	})
 }
 
 func TestLinkEndsWithTheEngine(t *testing.T) {

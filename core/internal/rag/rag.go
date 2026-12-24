@@ -11,8 +11,11 @@ import (
 	"github.com/countingticks/openvatra/core/internal/passages"
 )
 
-// Doc is a file's extracted text.
-type Doc struct{ ID, Name, Text string }
+// Doc is a text to look through; most are files' extracted text.
+type Doc struct {
+	ID, Name, Text string
+	Unstored       bool // not an attached file: Link computes its vectors for the one call. Only Link takes such a Doc.
+}
 
 // Passage is a stretch of a Doc.
 type Passage struct {

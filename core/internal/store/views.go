@@ -41,7 +41,7 @@ type MessageRow struct {
 	Stats                      json.RawMessage
 	Partial, Failed, Retracted bool
 	CreatedAt                  int64
-	Links                      json.RawMessage // an answer's []event.AnswerLink; nil = not matched with its files
+	Links                      json.RawMessage // an answer's []event.AnswerLink; nil = not matched with its files or web pages
 }
 
 // RequestRef is the run a client request id made or fed.

@@ -642,9 +642,7 @@ test('a search set up in Settings reaches the provider with its key, the page te
   expect(searches[0].q).not.toBe('')
   // The queries request has max_tokens and is filtered out by sent().
   const request = JSON.stringify((await sent()).at(-1))
-  expect(request).toContain(
-    "Web results for this message (the app lists them under your answer; don't cite them inline or list them):"
-  )
+  expect(request).toContain("Web results for this message (don't cite them inline or list them):")
   expect(request).toContain(`[1] Alpha page — ${searchOrigin}/alpha`)
   expect(request).toContain('alpha page body')
 

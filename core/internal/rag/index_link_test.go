@@ -23,7 +23,30 @@ const (
 
 func (f *indexFixture) boiler(t *testing.T) Doc {
 	t.Helper()
-	return f.docOf(t, "a", "The heating unit drips. The garden shed needs fresh paint.")
+	return f.docOf(t, "a", boilerLine)
+}
+
+const boilerLine = "The heating unit drips. The garden shed needs fresh paint."
+
+// page is an Unstored doc with one passage per line, each starting with its line.
+func page(lines ...string) Doc {
+	padded := make([]string, len(lines))
+	for i, l := range lines {
+		padded[i] = l + strings.Repeat(" lorem ipsum", 75)
+	}
+	return Doc{ID: "web:1", Text: strings.Join(padded, "\n"), Unstored: true}
+}
+
+// wantLinkedTo compares the links, each written "<doc id> <stretch of answer>".
+func wantLinkedTo(t *testing.T, answer string, links []Link, want ...string) {
+	t.Helper()
+	var got []string
+	for _, l := range links {
+		got = append(got, l.DocID+" "+answer[l.From:l.To]) // the tests' answers are ASCII
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("linked %q, want %q", got, want)
+	}
 }
 
 // wantLinked compares the stretches of answer that got a link to a passage of file a.
@@ -226,18 +249,156 @@ func TestIndexLinkFallsBackToKeywords(t *testing.T) {
 	}
 }
 
+func TestIndexLinkUnstored(t *testing.T) {
+	const answer = reworded + "\n\n" + verbatim
+	link := func(t *testing.T, x *Index, docs ...Doc) []Link {
+		t.Helper()
+		links, err := x.Link(ctx, docs, answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return links
+	}
+	t.Run("alone: embedded after the sentences, and nothing of it is kept", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		web := page(boilerLine)
+		wantLinkedTo(t, answer, link(t, x, web), "web:1 "+reworded, "web:1 "+verbatim)
+
+		f.embed.mu.Lock()
+		calls := f.embed.calls
+		f.embed.mu.Unlock()
+		if len(calls) != 2 || !slices.Equal(calls[0], []string{reworded, verbatim}) ||
+			!slices.Equal(calls[1], []string{split(0, web)[0].scored()}) {
+			t.Fatalf("Embed calls %q, want the sentences, then the passage", calls)
+		}
+		if reads, rows, events := f.store.readsOf("web:1"), len(f.rows(t, "web:1", "m1")), len(f.events); reads != 0 || rows != 0 || events != 0 {
+			t.Fatalf("%d reads, %d rows, %d events; want none", reads, rows, events)
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if len(x.queue) != 0 || len(x.files) != 0 || len(x.held) != 0 {
+			t.Fatalf("%d queued, %d in memory, %d held; want none", len(x.queue), len(x.files), len(x.held))
+		}
+	})
+	t.Run("a file with the same text comes first", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		wantLinkedTo(t, answer, link(t, x, f.boiler(t), page(boilerLine)), "a "+reworded, "a "+verbatim)
+	})
+	t.Run("a file with another text does not", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		wantLinkedTo(t, answer, link(t, x, f.docOf(t, "a", "Nothing about it."), page(boilerLine)),
+			"web:1 "+reworded, "web:1 "+verbatim)
+	})
+	t.Run("without a model: by keywords, and nothing is embedded", func(t *testing.T) {
+		f := newIndexFixture(t)
+		f.model.Store("")
+		x := f.start(t, 0)
+		wantLinkedTo(t, answer, link(t, x, page(boilerLine)), "web:1 "+verbatim)
+		if n := f.callCount(); n != 0 {
+			t.Fatalf("%d Embed calls, want none", n)
+		}
+	})
+}
+
+// TestIndexLinkUnstoredInBatches has a page of 17 passages: the first is about the heating, the last about the window
+// and the garden.
+func TestIndexLinkUnstoredInBatches(t *testing.T) {
+	const windowed = "The window admits rain nightly." // near the 17th passage by meaning only
+	const answer = reworded + "\n\n" + windowed + "\n\n" + verbatim
+	lines := slices.Repeat([]string{"Something else."}, 17)
+	lines[0], lines[16] = "The heating unit drips.", "The window frame leaks. "+verbatim
+	byTopic := func(texts []string) [][]float32 {
+		out := make([][]float32, len(texts))
+		for i, s := range texts {
+			switch {
+			case strings.Contains(s, "heating"):
+				out[i] = []float32{2, 0, 0}
+			case strings.Contains(s, "window"), strings.Contains(s, "garden"):
+				out[i] = []float32{0, 2, 0}
+			default:
+				out[i] = []float32{0, 0, 2}
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		last  func(ctx context.Context, f *indexFixture) error // what the 17th passage's call does before it answers
+		want  []string
+		warns int
+	}{
+		{"all of them", func(context.Context, *indexFixture) error { return nil }, []string{reworded, windowed, verbatim}, 0},
+		{"LinkWait ends", func(ctx context.Context, _ *indexFixture) error { <-ctx.Done(); return nil }, []string{reworded, verbatim}, 0},
+		{"an error", func(context.Context, *indexFixture) error { return errors.New("server gone") }, []string{reworded, verbatim}, 1},
+		{"the model changes", func(_ context.Context, f *indexFixture) error { f.model.Store("m2"); return nil }, []string{reworded, verbatim}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newIndexFixture(t)
+			f.embed.answer = func(ctx context.Context, call int, texts []string) ([][]float32, error) {
+				if call == 3 {
+					if err := c.last(ctx, f); err != nil {
+						return nil, err
+					}
+				}
+				return byTopic(texts), nil
+			}
+			var log bytes.Buffer
+			x := f.start(t, 0)
+			x.c.LinkWait = time.Second
+			x.c.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			web := page(lines...)
+			if n := len(split(0, web)); n != 17 {
+				t.Fatalf("the page has %d passages, want 17", n)
+			}
+			links, err := x.Link(ctx, []Doc{web}, answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := make([]string, len(c.want))
+			for i, s := range c.want {
+				want[i] = "web:1 " + s
+			}
+			wantLinkedTo(t, answer, links, want...)
+
+			f.embed.mu.Lock()
+			var sizes []int
+			for _, texts := range f.embed.calls {
+				sizes = append(sizes, len(texts))
+			}
+			f.embed.mu.Unlock()
+			if !slices.Equal(sizes, []int{3, 16, 1}) {
+				t.Fatalf("Embed calls of %v texts, want the 3 sentences, then 16 and 1 passages", sizes)
+			}
+			got := log.String()
+			if strings.Count(got, "level=WARN") != c.warns || strings.Count(got, "level=") != c.warns {
+				t.Fatalf("logged %q, want %d warnings and nothing else", got, c.warns)
+			}
+			for _, word := range []string{"heating", "window", "garden", "lorem"} {
+				if strings.Contains(got, word) {
+					t.Fatalf("logged %q, with the answer's or the page's text", got)
+				}
+			}
+		})
+	}
+}
+
 func TestIndexLinkEnds(t *testing.T) {
 	const answer = reworded + "\n\n" + verbatim
 	for _, c := range []struct {
 		name      string
-		call      int // the Embed call that blocks: 1 is the file's, 2 the sentences'
+		call      int // the Embed call that blocks: 1 is the file's, 2 the sentences', 3 the page's
 		end       func(x *Index, cancel context.CancelFunc)
 		cancelled bool
 	}{
 		{"its ctx, during Wait", 1, func(_ *Index, cancel context.CancelFunc) { cancel() }, true},
 		{"its ctx, during Embed", 2, func(_ *Index, cancel context.CancelFunc) { cancel() }, true},
+		{"its ctx, during the page's Embed", 3, func(_ *Index, cancel context.CancelFunc) { cancel() }, true},
 		{"Close, during Wait", 1, func(x *Index, _ context.CancelFunc) { x.Close() }, false},
 		{"Close, during Embed", 2, func(x *Index, _ context.CancelFunc) { x.Close() }, false},
+		{"Close, during the page's Embed", 3, func(x *Index, _ context.CancelFunc) { x.Close() }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newIndexFixture(t)
@@ -247,7 +408,13 @@ func TestIndexLinkEnds(t *testing.T) {
 			x.c.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 			linkCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			result := linking(linkCtx, x, answer, f.boiler(t))
+			var docs []Doc
+			if c.call == 3 {
+				docs = []Doc{f.docOf(t, "a", "Nothing about it."), page(boilerLine)}
+			} else {
+				docs = []Doc{f.boiler(t)}
+			}
+			result := linking(linkCtx, x, answer, docs...)
 			receive(t, started, "call")
 			if c.call == 1 {
 				untilWaiting(t, x)
@@ -260,6 +427,8 @@ func TestIndexLinkEnds(t *testing.T) {
 				}
 			} else if got.err != nil {
 				t.Fatal(got.err)
+			} else if c.call == 3 {
+				wantLinkedTo(t, answer, got.links, "web:1 "+verbatim)
 			}
 			x.Close() // so nothing writes the log any more
 			if log.Len() != 0 {

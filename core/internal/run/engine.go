@@ -48,7 +48,7 @@ type Config struct {
 	Search       Searcher         // nil = searching is off: a chat with the option answers as if it were off
 	Index        FileIndex        // nil = files are searched by keywords only
 	IndexWait    time.Duration    // the most an answer waits for the index; 0 = 30 s
-	Links        Linker           // nil = answers aren't matched with their files
+	Links        Linker           // nil = answers aren't matched with their files and web pages
 	// DeltaTimer arms the delayed flush of a run's waiting answer text; tests pass a manual one.
 	// nil = time.AfterFunc(d, f).Stop.
 	DeltaTimer func(d time.Duration, f func()) (stop func() bool)

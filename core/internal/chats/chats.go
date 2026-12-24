@@ -700,11 +700,14 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 	return newChatID, events[len(events)-1].Seq, nil
 }
 
-// copyLinks is links with each file replaced by its copy; a link whose file has none is left out.
+// copyLinks is links with each file replaced by its copy; a link whose file has none is left out. One to a web source
+// stays as it is: the search part is copied with its numbers.
 func copyLinks(links []event.AnswerLink, copies map[string]string) []event.AnswerLink {
 	var out []event.AnswerLink
 	for _, l := range links {
-		if id, ok := copies[l.AttachmentID]; ok {
+		if l.Source != 0 {
+			out = append(out, l)
+		} else if id, ok := copies[l.AttachmentID]; ok {
 			l.AttachmentID = id
 			out = append(out, l)
 		}

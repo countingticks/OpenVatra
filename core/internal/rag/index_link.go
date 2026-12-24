@@ -34,21 +34,33 @@ func (x *Index) Link(ctx context.Context, docs []Doc, answer string) ([]Link, er
 	return links, nil
 }
 
-// linkVectors indexes what is missing of docs, for at most LinkWait, and embeds the sentences. It has none when there
-// is nothing to compare by meaning.
+// linkVectors indexes what is missing of the files in docs, for at most LinkWait, then embeds the sentences and the
+// passages of the Unstored docs. It has none when there is nothing to compare by meaning.
 func (x *Index) linkVectors(ctx context.Context, docs []Doc, ss []sentences.Sentence) LinkVectors {
 	model := x.c.Model()
 	if model == "" {
 		return LinkVectors{}
 	}
-	if x.Pending(ctx, docs) {
+	var files []Doc
+	var unstored []Passage
+	for i, d := range docs {
+		if d.Unstored {
+			unstored = append(unstored, split(i, d)...)
+		} else {
+			files = append(files, d)
+		}
+	}
+	if x.Pending(ctx, files) {
 		waitCtx, cancel := context.WithTimeout(ctx, x.c.LinkWait)
-		x.Wait(waitCtx, docs)
+		x.Wait(waitCtx, files)
 		cancel()
 	}
 	ready := x.ready(docs, model) // also after an error: it ends the files' hold on memory
-	if ready == nil || ctx.Err() != nil {
+	if ready == nil && len(unstored) == 0 || ctx.Err() != nil {
 		return LinkVectors{}
+	}
+	if ready == nil {
+		ready = make([]map[int][]float32, len(docs))
 	}
 	embedded, err := x.embedSentences(ctx, model, ss)
 	if err != nil {
@@ -57,7 +69,39 @@ func (x *Index) linkVectors(ctx context.Context, docs []Doc, ss []sentences.Sent
 		}
 		return LinkVectors{}
 	}
+	if err := x.embedPassages(ctx, model, unstored, ready); err != nil && ctx.Err() == nil && x.ctx.Err() == nil {
+		x.c.Logger.Warn("not every passage embedded, the rest is matched by keywords only", "err", err)
+	}
 	return LinkVectors{Sentences: embedded, Passages: ready}
+}
+
+// embedPassages puts the vectors of ps in vectors, by Doc and Ord, until all are there or LinkWait is over; an error
+// leaves those before it. Close ends it.
+func (x *Index) embedPassages(ctx context.Context, model string, ps []Passage, vectors []map[int][]float32) error {
+	ctx, cancel := context.WithTimeout(ctx, x.c.LinkWait)
+	defer cancel()
+	defer context.AfterFunc(x.ctx, cancel)()
+
+	for batch := range slices.Chunk(ps, batchSize) {
+		texts := make([]string, len(batch))
+		for i, p := range batch {
+			texts[i] = p.scored()
+		}
+		embedded, err := x.embed(ctx, model, texts)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for i, p := range batch {
+			if vectors[p.Doc] == nil {
+				vectors[p.Doc] = map[int][]float32{}
+			}
+			vectors[p.Doc][p.Ord] = unit(embedded[i])
+		}
+	}
+	return nil
 }
 
 // embedSentences is one vector of length 1 per sentence, empty for one the server refuses. Close ends it.

@@ -61,7 +61,7 @@ type IndexConfig struct {
 	Publish  func(event.AttachmentIndexing)
 	Logger   *slog.Logger  // nil = discard
 	MaxBytes int64         // vectors kept in memory; 0 = 64 MiB
-	LinkWait time.Duration // the most Link waits for the files' vectors; 0 = 60 s
+	LinkWait time.Duration // the most Link waits for the files' vectors, and then for the Unstored docs'; 0 = 60 s
 }
 
 // Index computes the embedding vectors of files in the background, one file at a time, and keeps them.

@@ -3,11 +3,13 @@ package run
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/attachments"
+	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/store"
@@ -20,12 +22,13 @@ type Linker interface {
 
 var _ Linker = (*rag.Index)(nil)
 
-// linkJob is a stored answer to match with the files its prompt held.
+// linkJob is a stored answer to match with the files and web pages its prompt held.
 type linkJob struct {
 	runID, chatID string
 	seq           int64 // the answer's message
 	text          string
-	files         []string // attachment ids
+	files         []string           // attachment ids
+	pages         []budget.GivenPage // the page texts the prompt held; kept only here
 }
 
 // linkQueue is the answers waiting to be matched. One goroutine takes them in order; it runs only while there are any.
@@ -61,10 +64,13 @@ func (q *linkQueue) close() chan struct{} {
 	return q.done
 }
 
-// queueLinks has the answer stored at seq matched with files, the ones its prompt held. It never waits, and the caller
-// may hold mu.
-func (e *Engine) queueLinks(st State, seq int64, text string, files []string) {
-	if e.c.Links == nil || e.c.Files == nil || len(files) == 0 || strings.TrimSpace(text) == "" {
+// queueLinks has the answer stored at seq matched with files and pages, the ones its prompt held. It never waits, and
+// the caller may hold mu.
+func (e *Engine) queueLinks(st State, seq int64, text string, files []string, pages []budget.GivenPage) {
+	if e.c.Files == nil {
+		files = nil
+	}
+	if e.c.Links == nil || len(files)+len(pages) == 0 || strings.TrimSpace(text) == "" {
 		return
 	}
 	q := &e.links
@@ -73,7 +79,7 @@ func (e *Engine) queueLinks(st State, seq int64, text string, files []string) {
 	if q.ctx.Err() != nil {
 		return
 	}
-	q.jobs = append(q.jobs, linkJob{runID: st.ID, chatID: st.ChatID, seq: seq, text: text, files: files})
+	q.jobs = append(q.jobs, linkJob{runID: st.ID, chatID: st.ChatID, seq: seq, text: text, files: files, pages: pages})
 	if q.done == nil {
 		q.done = make(chan struct{})
 		go e.linkAnswers(q.done)
@@ -108,6 +114,13 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 		}
 		docs = append(docs, rag.Doc{ID: id, Text: text})
 	}
+	files := len(docs)
+	sources := map[string]int{} // a page's doc id → its WebSource.N
+	for _, p := range j.pages {
+		id := "web:" + strconv.Itoa(p.N)
+		sources[id] = p.N
+		docs = append(docs, rag.Doc{ID: id, Text: p.Text, Unstored: true})
+	}
 	var found []rag.Link
 	if len(docs) > 0 {
 		var err error
@@ -117,6 +130,10 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 	}
 	links := make([]event.AnswerLink, len(found))
 	for i, l := range found {
+		if n, ok := sources[l.DocID]; ok { // no place: the page's text isn't stored
+			links[i] = event.AnswerLink{From: l.From, To: l.To, Source: n, Text: l.Text}
+			continue
+		}
 		links[i] = event.AnswerLink{From: l.From, To: l.To, AttachmentID: l.DocID, Page: l.Page, At: l.At, Len: l.Len, Text: l.Text}
 	}
 	wrote, err := e.writeLinks(j, links)
@@ -124,8 +141,8 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 		e.log.Error("answer links not stored", "run", j.runID, "chat", j.chatID, "err", err)
 	}
 	if wrote {
-		e.log.Info("answer matched with its files", "run", j.runID, "chat", j.chatID, "files", len(docs), "links", len(links),
-			"ms", time.Since(started).Milliseconds())
+		e.log.Info("answer matched with its files and pages", "run", j.runID, "chat", j.chatID, "files", files,
+			"pages", len(j.pages), "links", len(links), "ms", time.Since(started).Milliseconds())
 	}
 }
 
