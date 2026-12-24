@@ -194,6 +194,8 @@
    * contrast still draws it.
    */
   :focus-visible:not(a, button, input, select, textarea, summary) {
+    /* Not the browser's own style (auto): Chromium paints part of that in a colour of its own, over a line beside it. */
+    outline-style: solid;
     outline-color: transparent;
   }
   /* Tells Chromium which scheme the page uses, so native parts (scrollbars, form controls) match the theme. */
