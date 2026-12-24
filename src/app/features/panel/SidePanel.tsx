@@ -6,6 +6,8 @@ import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
 import { endGlide, startGlide } from './chatGlide'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
+import { PageMessage } from './PageMessage'
+import { PageToolbar } from './PageToolbar'
 import {
   panelClosed,
   panelExpanded,
@@ -183,6 +185,11 @@ export function SidePanel({
             <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
           </div>
         )}
+        {tab.page && (
+          <div className="side-panel-fit shrink-0" style={{ minWidth: inner }}>
+            <PageToolbar key={tab.id} chat={chat} tab={tab} page={tab.page} />
+          </div>
+        )}
         {/* Keyed by tab, so each scrolls on its own. A file's text gets its final width at once, so it wraps once; the
             short start page eases with the sheet, or its centred list would jump. */}
         <div
@@ -200,7 +207,8 @@ export function SidePanel({
           }}
           className={cn(
             'relative min-h-0 flex-1 overflow-auto',
-            !tab.file && 'side-panel-fit p-3',
+            !tab.file && !tab.page && 'side-panel-fit p-3',
+            tab.page && 'overflow-hidden',
             // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
             // own the bar would come and go without end where only the narrower page fits.
             tab.file?.pdf && '[scrollbar-gutter:stable]'
@@ -211,6 +219,8 @@ export function SidePanel({
             !(tab.file.pdf && resting) && (
               <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
             )
+          ) : tab.page ? (
+            (tab.page.failure !== null || tab.page.opened === '') && <PageMessage tab={tab} page={tab.page} />
           ) : (
             <StartPage chat={chat} />
           )}

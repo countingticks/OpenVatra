@@ -6,6 +6,7 @@ import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
 import { navigated, tabSelected } from '@app/store/uiSlice'
 import type { Settings } from '@shared/settings'
+import type { OptionalMember } from '../../fakePlatform'
 import { renderWithStore } from '../../renderWithStore'
 
 const tiny: ModelInfo = {
@@ -39,9 +40,10 @@ const setWidth = (width: number): void => {
 /** The app with a chat model, on a new chat unless `saved` names another place. */
 async function show(
   saved: Partial<Settings> = {},
-  messages = transcript
+  messages = transcript,
+  omit: readonly OptionalMember[] = []
 ): Promise<ReturnType<typeof renderWithStore>> {
-  const shown = renderWithStore(<Shell />, saved, { models: [tiny] })
+  const shown = renderWithStore(<Shell />, saved, { models: [tiny], omit })
   for (const id of ['c1', 'c2']) {
     shown.coreHttp.answer(`/api/chats/${id}`, {
       seq: 0,
@@ -381,6 +383,26 @@ describe('side panel', () => {
     act(() => void store.dispatch(tabSelected('chat')))
     expect(panel()).toBeInTheDocument()
     expect(button('Expand side panel')).toBeInTheDocument()
+  })
+
+  it('opens an empty web page from its start page, with the focus in the address', async () => {
+    await show()
+    fireEvent.click(toggle())
+
+    fireEvent.click(button('Open a web page'))
+
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveFocus()
+    expect(screen.getByText('Type an address to open a page.')).toBeInTheDocument()
+    expect(screen.getAllByRole('tab', { name: 'New tab' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Open a web page' })).toBeNull()
+  })
+
+  it('offers no web page on a host without them', async () => {
+    await show({}, transcript, ['browser'])
+    fireEvent.click(toggle())
+
+    expect(button('Open a file…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open a web page' })).toBeNull()
   })
 
   it('belongs to the chat: each keeps its own', async () => {

@@ -1,0 +1,317 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SidePanel } from '@app/features/panel'
+import { pageOpened, panelClosed, selectChatPanel } from '@app/features/panel/panelSlice'
+import { DialogHost } from '@app/shell/DialogHost'
+import { settingsOpened } from '@app/store/uiSlice'
+import type { PageState } from '@shared/browser'
+import { renderWithStore } from '../../../renderWithStore'
+
+const chat = 'c1'
+const a = 'https://a.test/'
+const b = 'https://b.test/next'
+
+type Shown = ReturnType<typeof renderWithStore>
+
+/** The panel with one page tab, opened at `url`; null: an empty one. */
+function show(url: string | null = a): Shown {
+  const shown = renderWithStore(
+    <>
+      <SidePanel chat={chat} toggle={createRef()} />
+      <DialogHost />
+    </>
+  )
+  act(() => void shown.store.dispatch(pageOpened({ chat, url })))
+  return shown
+}
+/** What main says about the page. */
+const say = ({ platform }: Shown, change: Partial<PageState> = {}): void =>
+  act(() =>
+    platform.browser.emitState({
+      tab: 1,
+      url: a,
+      title: 'A',
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+      failure: null,
+      ...change
+    })
+  )
+
+const address = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Address' })
+const button = (name: string): HTMLElement => screen.getByRole('button', { name })
+const panel = (): HTMLElement | null => screen.queryByRole('region', { name: 'Side panel' })
+const focusAddress = (): void => act(() => address().focus())
+const type = (text: string): void => {
+  focusAddress()
+  fireEvent.change(address(), { target: { value: text } })
+}
+const press = (key: string): boolean => fireEvent.keyDown(address(), { key })
+const pressCtrlL = (): boolean => fireEvent.keyDown(window, { key: 'l', ctrlKey: true })
+const selection = (): (number | null)[] => [address().selectionStart, address().selectionEnd]
+const choose = async (name: string): Promise<void> => {
+  fireEvent.click(button('More'))
+  fireEvent.click(await screen.findByRole('menuitem', { name }))
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+}
+const quiet = (): void => void vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('the buttons of a web page', () => {
+  it('Back and Forward work only where there is a page to go to', () => {
+    const shown = show()
+    const { browser } = shown.platform
+    say(shown)
+    for (const name of ['Back', 'Forward']) {
+      expect(button(name)).toHaveAttribute('aria-disabled', 'true')
+      fireEvent.click(button(name))
+    }
+    expect(browser.back).not.toHaveBeenCalled()
+    expect(browser.forward).not.toHaveBeenCalled()
+
+    say(shown, { canGoBack: true, canGoForward: true })
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Forward'))
+    expect(browser.back.mock.calls).toEqual([[1]])
+    expect(browser.forward.mock.calls).toEqual([[1]])
+  })
+
+  it('Reload is Stop while the page loads', () => {
+    const shown = show()
+    const { browser } = shown.platform
+    say(shown)
+    fireEvent.click(button('Reload'))
+    expect(browser.reload.mock.calls).toEqual([[1]])
+
+    say(shown, { loading: true })
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
+    fireEvent.click(button('Stop'))
+    expect(browser.stop.mock.calls).toEqual([[1]])
+  })
+
+  it('an empty tab has nothing to reload', () => {
+    const { platform } = show(null)
+
+    expect(button('Reload')).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(button('Reload'))
+
+    expect(platform.browser.reload).not.toHaveBeenCalled()
+  })
+
+  it('a line shows that the page loads, only then', () => {
+    const shown = show()
+    say(shown, { loading: true })
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeInTheDocument()
+
+    say(shown)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+})
+
+describe('the address of a web page', () => {
+  it('is the one asked for until there is a page, then the page’s', () => {
+    const shown = show()
+    expect(address()).toHaveValue(a)
+
+    say(shown, { url: b })
+    expect(address()).toHaveValue(b)
+  })
+
+  it('is kept as it is typed while the page moves on, and is the page’s again after', () => {
+    const shown = show()
+    say(shown)
+    type('b.te')
+
+    say(shown, { url: b })
+    expect(address()).toHaveValue('b.te')
+
+    act(() => address().blur())
+    expect(address()).toHaveValue(b)
+  })
+
+  it('does not change under the focus before anything is typed', () => {
+    const shown = show()
+    say(shown)
+    focusAddress()
+
+    say(shown, { url: b })
+
+    expect(address()).toHaveValue(a)
+  })
+
+  it('Enter opens what was typed in the same tab', async () => {
+    const { store, platform } = show(null)
+
+    type('example.com')
+    press('Enter')
+
+    await waitFor(() => expect(platform.browser.open.mock.calls).toEqual([[1, 'https://example.com/']]))
+    expect(selectChatPanel(store.getState(), chat).tabs).toHaveLength(1)
+    expect(address()).toHaveValue('https://example.com/')
+    expect(address()).not.toHaveAttribute('aria-invalid')
+  })
+
+  it.each(['weather tomorrow', 'file:///c:/x', 'javascript:alert(1)'])(
+    '%s is no address: it is marked and opens nothing',
+    async (text) => {
+      const { store, platform } = show(null)
+      const before = store.getState().panel
+
+      type(text)
+      press('Enter')
+      await act(async () => undefined)
+
+      expect(address()).toHaveAttribute('aria-invalid', 'true')
+      expect(address()).toHaveValue(text)
+      expect(store.getState().panel).toBe(before)
+      expect(platform.browser.open).not.toHaveBeenCalled()
+
+      type(`${text}/`)
+      expect(address()).not.toHaveAttribute('aria-invalid')
+    }
+  )
+
+  it('Esc puts it back and keeps the panel; the next Esc closes the panel', () => {
+    const shown = show()
+    say(shown)
+    type('no address')
+    press('Enter')
+
+    expect(press('Escape')).toBe(false)
+    expect(address()).toHaveValue(a)
+    expect(address()).not.toHaveAttribute('aria-invalid')
+    expect(panel()).toBeInTheDocument()
+
+    press('Escape')
+    expect(panel()).toBeNull()
+  })
+
+  it('Ctrl+L goes to it and selects all of it', () => {
+    show()
+
+    expect(pressCtrlL()).toBe(false)
+
+    expect(address()).toHaveFocus()
+    expect(selection()).toEqual([0, a.length])
+    address().setSelectionRange(2, 2)
+    pressCtrlL()
+    expect(selection()).toEqual([0, a.length])
+  })
+
+  it('Ctrl+L does nothing in a closed panel', () => {
+    const { store } = show()
+    const field = address()
+    act(() => void store.dispatch(panelClosed({ chat })))
+
+    expect(pressCtrlL()).toBe(true)
+
+    expect(field).not.toHaveFocus()
+  })
+
+  it('Ctrl+L does nothing while a dialog is open', async () => {
+    const { store } = show()
+    const field = address()
+    act(() => void store.dispatch(settingsOpened()))
+    await screen.findByRole('dialog')
+
+    expect(pressCtrlL()).toBe(true)
+
+    expect(field).not.toHaveFocus()
+  })
+})
+
+describe('the menu of a web page', () => {
+  const items = async (): Promise<(string | null)[]> => {
+    fireEvent.click(button('More'))
+    return (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+  }
+
+  it('has only Open file… in an empty tab', async () => {
+    show(null)
+
+    expect(await items()).toEqual(['Open file…'])
+  })
+
+  it('copies the link and opens it in the browser', async () => {
+    const shown = show()
+    say(shown, { url: b })
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    expect(await items()).toEqual(['Copy link', 'Open file…', 'Open in your browser'])
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    expect(writeText.mock.calls).toEqual([[b]])
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    await choose('Open in your browser')
+    expect(shown.platform.browser.openInBrowser.mock.calls).toEqual([[1]])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says what failed, until the next action', async () => {
+    quiet()
+    const { platform } = show()
+    platform.browser.openInBrowser.mockRejectedValueOnce(new Error('The page could not be opened'))
+    await choose('Open in your browser')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't open your browser.")
+
+    platform.files.openFile.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'files:open-file': Error: This file is too large.")
+    )
+    await choose('Open file…')
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This file is too large.'))
+
+    await choose('Open in your browser')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('where a web page would be', () => {
+  it('an empty tab says what to do', () => {
+    show(null)
+
+    expect(screen.getByText('Type an address to open a page.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['unreachable', "gone.test didn't answer."],
+    ['local', "Pages on this PC or your own network can't be opened here."],
+    ['certificate', "The certificate of gone.test isn't valid."],
+    ['crashed', 'This page stopped working.']
+  ] as const)('%s says why, and Try again reloads', (failure, line) => {
+    const shown = show()
+    say(shown, { url: 'https://gone.test/x', title: '', failure })
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toContainElement(screen.getByRole('heading', { name: "Couldn't open this page" }))
+    expect(alert).toHaveTextContent(line)
+    fireEvent.click(button('Try again'))
+    expect(shown.platform.browser.reload.mock.calls).toEqual([[1]])
+
+    say(shown, { loading: true })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a file can be opened in the browser, which can fail too', async () => {
+    quiet()
+    const shown = show()
+    say(shown, { url: 'https://a.test/paper.pdf', title: '', failure: 'file' })
+    expect(screen.getByRole('alert')).toHaveTextContent('This is a file, not a web page.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    const { openInBrowser } = shown.platform.browser
+
+    openInBrowser.mockRejectedValueOnce(new Error('The page could not be opened'))
+    fireEvent.click(button('Open in your browser'))
+    expect(await screen.findByText("Couldn't open your browser.")).toBeInTheDocument()
+
+    fireEvent.click(button('Open in your browser'))
+    expect(screen.queryByText("Couldn't open your browser.")).toBeNull()
+    expect(openInBrowser.mock.calls).toEqual([[1], [1]])
+  })
+})
