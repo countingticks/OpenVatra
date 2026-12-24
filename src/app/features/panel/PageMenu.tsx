@@ -76,7 +76,8 @@ export function PageMenu({
     openFile && { label: 'Open file…', act: openFile, message: openFileMessage },
     address !== '' && browser && { label: 'Open in your browser', act: () => browser.openInBrowser(tab.id) },
     address !== '' &&
-      browser && {
+      browser &&
+      page.failure !== 'file' && {
         label: page.muted ? 'Unmute tab' : 'Mute tab',
         act: () => void dispatch(pageMuted({ chat, key: tab.key, muted: !page.muted }))
       }
@@ -106,12 +107,14 @@ export function PageMenu({
               tab={tab}
               onZoom={(zoom) => run(() => void dispatch(zoomed({ chat, key: tab.key, zoom })))}
             />
-            <PageChoice
-              label="Viewport"
-              value={page.viewport}
-              choices={viewportChoices}
-              onChange={(viewport) => run(() => void dispatch(pageSized({ chat, key: tab.key, viewport })))}
-            />
+            {page.failure !== 'file' && (
+              <PageChoice
+                label="Viewport"
+                value={page.viewport}
+                choices={viewportChoices}
+                onChange={(viewport) => run(() => void dispatch(pageSized({ chat, key: tab.key, viewport })))}
+              />
+            )}
           </>
         )}
         {browser && (

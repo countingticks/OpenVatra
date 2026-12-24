@@ -117,6 +117,7 @@ const api: Api = {
     reload: (tab) => ipcRenderer.invoke(ipcChannels.browserReload, tab),
     stop: (tab) => ipcRenderer.invoke(ipcChannels.browserStop, tab),
     openInBrowser: (tab) => ipcRenderer.invoke(ipcChannels.browserOpenInBrowser, tab),
+    readFile: (tab) => ipcRenderer.invoke(ipcChannels.browserReadFile, tab),
     saveScreenshot: (tab) => ipcRenderer.invoke(ipcChannels.browserSaveScreenshot, tab),
     setMuted: (tab, muted) => ipcRenderer.invoke(ipcChannels.browserSetMuted, tab, muted),
     setZoom: (tab, factor) => ipcRenderer.invoke(ipcChannels.browserSetZoom, tab, factor),

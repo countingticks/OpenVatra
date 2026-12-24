@@ -162,6 +162,8 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
       'open',
       'openInBrowser',
       'place',
+      // The bytes of a file a page's address answered with: the UI names only the tab.
+      'readFile',
       'reload',
       'saveScreenshot',
       'setMuted',

@@ -9,6 +9,7 @@ import {
   type WebContentsView
 } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AnsweredFile } from '../../../src/main/browser/webFile'
 import { createPages, maxPages, pagePreferences, type Pages } from '../../../src/main/browser/pages'
 import { createBrowserSession } from '../../../src/main/browser/session'
 import type { RelayClient } from '../../../src/main/core/relayClient'
@@ -155,6 +156,8 @@ class FakeView {
   setBounds = (bounds: Rectangle): void => void (this.bounds = bounds)
 }
 
+type ReadFile = (file: AnsweredFile, signal: AbortSignal) => Promise<ArrayBuffer>
+
 interface Setup {
   pages: Pages
   /** The views made so far, in order. */
@@ -168,6 +171,7 @@ interface Setup {
   states: PageState[]
   /** The session in use when each view was made. */
   madeIn: Session[]
+  readFile: ReturnType<typeof vi.fn<ReadFile>>
   onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
   onShortcut: ReturnType<typeof vi.fn<(keys: AppShortcut) => void>>
   /** The app's own page. */
@@ -220,6 +224,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
   })
   const onNewTab = vi.fn<(opened: { tab: number; url: string }) => void>()
   const onShortcut = vi.fn<(keys: AppShortcut) => void>()
+  const readFile = vi.fn<ReadFile>(async () => new ArrayBuffer(3))
   let time = 5000
   const pages = createPages({
     appWindow,
@@ -231,6 +236,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
       return view as unknown as WebContentsView
     },
     onState: (state) => states.push(state),
+    readFile,
     onNewTab,
     onShortcut,
     quiet,
@@ -250,6 +256,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
     background: () => appView.background,
     states,
     madeIn,
+    readFile,
     onNewTab,
     onShortcut,
     app,
@@ -268,6 +275,12 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
   }
 }
 
+const fileAt = (url: string): AnsweredFile => ({
+  url,
+  name: `${url.at(-1)}.pdf`,
+  type: 'application/pdf',
+  repeatable: true
+})
 const a = 'https://example.com/a'
 const b = 'https://example.com/b'
 const rect = { x: 600, y: 100, width: 300, height: 400 }
@@ -615,8 +628,8 @@ describe('a file', () => {
     await pages.open(1, b)
     page.loading = false
 
-    pages.fileAnswered(page.id, b)
-    expect(states.at(-1)).toMatchObject({ url: b, title: '', failure: 'file', canGoBack: true })
+    pages.fileAnswered(page.id, fileAt(b))
+    expect(states.at(-1)).toMatchObject({ url: b, title: 'b.pdf', failure: 'file', canGoBack: true })
 
     pages.back(1)
     expect(page.asked).toEqual([a, b])
@@ -628,7 +641,7 @@ describe('a file', () => {
     const page = await opened(1, a)
     await pages.open(1, b)
 
-    pages.fileAnswered(page.id, b)
+    pages.fileAnswered(page.id, fileAt(b))
     page.fail(-20, b)
     expect(states.at(-1)).toMatchObject({ url: b, failure: 'file', canGoBack: true })
 
@@ -641,7 +654,7 @@ describe('a file', () => {
     const { pages, contents, states } = setup()
     await pages.open(1, a)
 
-    pages.fileAnswered(contents().id, a)
+    pages.fileAnswered(contents().id, fileAt(a))
     pages.back(1)
     expect(states.at(-1)).toMatchObject({ url: a, failure: 'file', canGoBack: false })
 
@@ -650,13 +663,67 @@ describe('a file', () => {
     expect(contents().asked).toEqual([a, a])
   })
 
+  it('is loaded once, with the way out open, and again only after the page did', async () => {
+    const { pages, contents, readFile, start } = setup()
+    await expect(pages.readFile(1)).rejects.toThrow('There is no file')
+    await pages.open(1, a)
+    await expect(pages.readFile(1)).rejects.toThrow('There is no file')
+
+    pages.fileAnswered(contents().id, fileAt(a))
+    contents().fail(-20, a)
+    const [first, second] = await Promise.all([pages.readFile(1), pages.readFile(1)])
+    expect(first).toBe(second)
+    expect(start).toHaveBeenCalledOnce()
+    expect(readFile).toHaveBeenCalledExactlyOnceWith(fileAt(a), expect.any(AbortSignal))
+
+    await pages.open(1, b)
+    await expect(pages.readFile(1)).rejects.toThrow('There is no file')
+  })
+
+  it('that failed to load is tried again when it is asked for again', async () => {
+    const { pages, contents, readFile } = setup()
+    await pages.open(1, a)
+    pages.fileAnswered(contents().id, fileAt(a))
+    readFile.mockRejectedValueOnce(new Error('gone'))
+
+    await expect(pages.readFile(1)).rejects.toThrow('gone')
+    expect((await pages.readFile(1)).byteLength).toBe(3)
+  })
+
+  it('stops loading when its tab closes', async () => {
+    const { pages, contents, readFile } = setup()
+    await pages.open(1, a)
+    pages.fileAnswered(contents().id, fileAt(a))
+    await pages.readFile(1)
+
+    pages.close(1)
+    expect(readFile.mock.calls[0]?.[1].aborted).toBe(true)
+  })
+
+  it('is held for the last three tabs that showed one, and not after the data was cleared', async () => {
+    const { pages, contents, readFile } = setup()
+    for (const tab of [1, 2, 3, 4]) {
+      await pages.open(tab, a)
+      pages.fileAnswered(contents(tab - 1).id, fileAt(a))
+      await pages.readFile(tab)
+    }
+    await pages.readFile(4)
+    expect(readFile).toHaveBeenCalledTimes(4)
+    await pages.readFile(1)
+    expect(readFile).toHaveBeenCalledTimes(5)
+
+    await pages.clearData()
+    await pages.readFile(1)
+    expect(readFile).toHaveBeenCalledTimes(6)
+  })
+
   it('of a page that is gone says nothing', async () => {
     const { pages, opened, states } = setup()
     const page = await opened(1, a)
     pages.close(1)
     const told = states.length
 
-    pages.fileAnswered(page.id, b)
+    pages.fileAnswered(page.id, fileAt(b))
     page.emit('did-stop-loading')
     expect(states).toHaveLength(told)
   })

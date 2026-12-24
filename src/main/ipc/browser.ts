@@ -87,6 +87,13 @@ export function registerBrowserIpc({ browser }: Pick<IpcDeps, 'browser'>, sender
     pages.setViewport(checked(tabSchema, tab, 'size'), checked(z.enum(viewports), viewport, 'size'))
   })
 
+  ipcMain.handle(ipcChannels.browserReadFile, (event, tab: unknown): Promise<ArrayBuffer> => {
+    const pages = pagesFor(event, 'read')
+    return pages
+      .readFile(checked(tabSchema, tab, 'read'))
+      .catch(() => fail('The file of a page could not be loaded'))
+  })
+
   ipcMain.handle(ipcChannels.browserSaveScreenshot, async (event, tab: unknown): Promise<boolean> => {
     const pages = pagesFor(event, 'capture')
     const known = checked(tabSchema, tab, 'capture')

@@ -77,6 +77,7 @@ export interface FakePlatform {
     reload: Mock<BrowserApi['reload']>
     stop: Mock<BrowserApi['stop']>
     openInBrowser: Mock<BrowserApi['openInBrowser']>
+    readFile: Mock<BrowserApi['readFile']>
     saveScreenshot: Mock<BrowserApi['saveScreenshot']>
     setMuted: Mock<BrowserApi['setMuted']>
     setZoom: Mock<BrowserApi['setZoom']>
@@ -178,6 +179,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     reload: vi.fn<BrowserApi['reload']>().mockResolvedValue(undefined),
     stop: vi.fn<BrowserApi['stop']>().mockResolvedValue(undefined),
     openInBrowser: vi.fn<BrowserApi['openInBrowser']>().mockResolvedValue(undefined),
+    readFile: vi.fn<BrowserApi['readFile']>().mockRejectedValue(new Error('no file')),
     saveScreenshot: vi.fn<BrowserApi['saveScreenshot']>().mockResolvedValue(true),
     setMuted: vi.fn<BrowserApi['setMuted']>().mockResolvedValue(undefined),
     setZoom: vi.fn<BrowserApi['setZoom']>().mockResolvedValue(undefined),

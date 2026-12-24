@@ -4,6 +4,7 @@
 import type { Cookie, CookiesSetDetails, Session } from 'electron'
 import type { KeepCookies } from '../../shared/browser'
 import type { RelayClient } from '../core/relayClient'
+import { headerText, nameInUrl, type AnsweredFile } from './webFile'
 
 export interface BrowserSession {
   /** The one new pages are made in; another one after use(). */
@@ -36,7 +37,7 @@ interface SessionDeps {
   /** Electron's own; what names this app is cut from it. */
   userAgent: string
   /** A page's main frame was answered with a file. */
-  onFile(contentsId: number, url: string): void
+  onFile(contentsId: number, file: AnsweredFile): void
 }
 
 export function createBrowserSession(deps: SessionDeps): BrowserSession {
@@ -228,8 +229,8 @@ const sandboxPolicy =
 
 /** What a page may ask for and what it may be answered with. A session takes one listener for each of these events. */
 function filterRequests(session: Session, onFile: SessionDeps['onFile']): void {
-  /** The address that last answered each page's main frame. */
-  const answered = new Map<number, string>()
+  /** What last answered each page's main frame. */
+  const answered = new Map<number, AnsweredFile>()
 
   // Among the rest is `chrome-extension:`, from where Chromium's PDF viewer loads.
   session.webRequest.onBeforeRequest(({ url }, callback) =>
@@ -242,35 +243,46 @@ function filterRequests(session: Session, onFile: SessionDeps['onFile']): void {
   )
 
   session.webRequest.onHeadersReceived((details, callback) => {
-    const { resourceType, webContentsId, url, responseHeaders = {} } = details
+    const { resourceType, webContentsId, url, method, responseHeaders = {} } = details
     if (resourceType !== 'mainFrame' && resourceType !== 'subFrame') return callback({})
     const ofPage = resourceType === 'mainFrame' ? webContentsId : undefined
     const types = contentTypes(responseHeaders)
+    const file: AnsweredFile = {
+      url,
+      name: nameInUrl(url),
+      type: headerText(headerValues(responseHeaders, 'Content-Type')),
+      repeatable: method === 'GET'
+    }
     if (types.some((type) => pdfTypes.has(type))) {
-      if (ofPage !== undefined) onFile(ofPage, url)
+      if (ofPage !== undefined) onFile(ofPage, file)
       return callback({ cancel: true })
     }
-    if (ofPage !== undefined) answered.set(ofPage, url)
+    if (ofPage !== undefined) answered.set(ofPage, file)
     // Chromium would look into the content to find the type, and open a PDF.
     const guessed = types.length === 0 || types.some((type) => unknownTypes.has(type))
     const typed = guessed ? withHeader(responseHeaders, 'Content-Type', ['text/html']) : responseHeaders
-    const policies = [...headerValues(typed, 'Content-Security-Policy'), sandboxPolicy]
-    callback({ responseHeaders: withHeader(typed, 'Content-Security-Policy', policies) })
+    // Offered as a download, a picture, sound or film is still shown as a page. Nothing that can hold a script is.
+    const shown =
+      types.length > 0 && types.every(isMedia) ? withoutHeader(typed, 'Content-Disposition') : typed
+    const policies = [...headerValues(shown, 'Content-Security-Policy'), sandboxPolicy]
+    callback({ responseHeaders: withHeader(shown, 'Content-Security-Policy', policies) })
   })
 
   session.on('will-download', (event, item, contents) => {
     event.preventDefault()
     // A frame's download or a download link leaves the page as it is, so only the page's own answer is reported.
     // There is no page when it was closed meanwhile.
-    if (!contents || answered.get(contents.id) !== item.getURL()) return
+    const file = contents && answered.get(contents.id)
+    if (!file || file.url !== item.getURL()) return
     answered.delete(contents.id)
-    onFile(contents.id, item.getURL())
+    onFile(contents.id, { ...file, name: item.getFilename() })
   })
 }
 
 type Headers = Record<string, string[]>
 
 const pdfTypes = new Set(['application/pdf', 'application/x-pdf', 'text/pdf'])
+const isMedia = (type: string): boolean => /^(image|audio|video)\//.test(type) && !type.includes('xml')
 const unknownTypes = new Set(['application/unknown', 'unknown/unknown'])
 
 /**
@@ -292,8 +304,13 @@ function headerValues(headers: Headers, name: string): string[] {
 
 /** The headers with this one set to `values`, in whatever case it was there before. */
 function withHeader(headers: Headers, name: string, values: string[]): Headers {
-  const others = Object.entries(headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase())
-  return { ...Object.fromEntries(others), [name]: values }
+  return { ...withoutHeader(headers, name), [name]: values }
+}
+
+function withoutHeader(headers: Headers, name: string): Headers {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase())
+  )
 }
 
 function schemeOf(url: string): string {

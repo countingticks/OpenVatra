@@ -46,6 +46,7 @@ export const ipcChannels = {
   browserReload: 'browser:reload',
   browserStop: 'browser:stop',
   browserOpenInBrowser: 'browser:open-in-browser',
+  browserReadFile: 'browser:read-file',
   browserSaveScreenshot: 'browser:save-screenshot',
   browserSetMuted: 'browser:set-muted',
   browserSetZoom: 'browser:set-zoom',
@@ -184,6 +185,8 @@ export interface BrowserApi {
   stop(tab: number): Promise<void>
   /** Opens the page's address in the default browser; rejects for a tab without a page. */
   openInBrowser(tab: number): Promise<void>
+  /** The file the tab's address answered with (its failure is `file`), loaded into memory only; rejects when it can't be. */
+  readFile(tab: number): Promise<ArrayBuffer>
   /** Saves what is visible of the page on screen where the user picks in Windows' Save dialog. true: saved; false: cancelled. */
   saveScreenshot(tab: number): Promise<boolean>
   setMuted(tab: number, muted: boolean): Promise<void>

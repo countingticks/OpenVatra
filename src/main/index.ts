@@ -1,4 +1,4 @@
-import { app, Menu, session, WebContentsView } from 'electron'
+import { app, Menu, net, session, WebContentsView } from 'electron'
 import { rm } from 'fs/promises'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
@@ -8,6 +8,7 @@ import { defaultSettingsFile, type SettingsFile } from '../shared/settings'
 import { applyStartWithWindows, wasStartedAtLogin } from './autostart'
 import { createPages, pagePreferences, type Pages } from './browser/pages'
 import { type BrowserSession, createBrowserSession } from './browser/session'
+import { readWebFile } from './browser/webFile'
 import { createChatExport } from './core/chatExport'
 import { createLocalApiKey } from './core/localApiKey'
 import { createConfigClient } from './core/configClient'
@@ -210,7 +211,7 @@ function start(): void {
       makeSession: (keep) => session.fromPartition(keep === 'clear' ? 'persist:browser' : 'browser'),
       relay: createRelayClient(request),
       userAgent: session.defaultSession.getUserAgent(),
-      onFile: (contentsId, url) => pages?.fileAnswered(contentsId, url)
+      onFile: (contentsId, file) => pages?.fileAnswered(contentsId, file)
     })
     browserSession = pageSession
     // The relay asks for its password this way. A site that asks for one gets an empty answer, which cancels.
@@ -268,6 +269,16 @@ function start(): void {
       appWindow: mainWindow,
       session: pageSession,
       makeView: () => new WebContentsView({ webPreferences: pagePreferences(pageSession.session) }),
+      readFile: (file, signal) => {
+        const from = pageSession.session
+        const request = net.request({
+          url: file.url,
+          session: from,
+          credentials: 'include',
+          headers: { 'User-Agent': from.getUserAgent() }
+        })
+        return readWebFile(file, { request, signIn: pageSession.signIn, signal })
+      },
       onState: (state) => sendToWindow(ipcChannels.browserState, state),
       onNewTab: (opened) => sendToWindow(ipcChannels.browserNewTab, opened),
       onShortcut: (keys) => sendToWindow(ipcChannels.browserShortcut, keys),

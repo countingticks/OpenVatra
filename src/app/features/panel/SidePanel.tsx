@@ -24,6 +24,7 @@ import { tabId } from './tabNames'
 import { TabStrip } from './TabStrip'
 import { Toolbar } from './Toolbar'
 import { usePanelMotion } from './usePanelMotion'
+import { WebFileView } from './WebFileView'
 
 const panelId = 'side-panel'
 
@@ -129,6 +130,7 @@ export function SidePanel({
   const tab = shown?.panel.tabs.find((candidate) => candidate.key === shown.panel.active)
   if (!shown || tab === undefined) return null
   const resting = !open && !motion.moving
+  const webFile = tab.page?.failure === 'file'
   // Its tab was closed too: nothing to come back to.
   if (resting && !panel.tabs.some(({ id }) => id === tab.id)) return null
   const wide = shown.panel.expanded
@@ -217,16 +219,26 @@ export function SidePanel({
             'relative min-h-0 flex-1 overflow-auto',
             !tab.file && !tab.page && 'side-panel-fit p-3',
             // A container, so a page of a device's size can be fitted to it.
-            tab.page && 'overflow-hidden [container-type:size]',
+            tab.page && !webFile && 'overflow-hidden [container-type:size]',
             // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
             // own the bar would come and go without end where only the narrower page fits.
-            tab.file?.pdf && '[scrollbar-gutter:stable]'
+            (tab.file?.pdf || webFile) && '[scrollbar-gutter:stable]'
           )}
         >
           {tab.file ? (
             // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
             !(tab.file.pdf && resting) && (
               <FileView tab={tab} file={tab.file} scrolls={scrolls} sliding={motion.moving} />
+            )
+          ) : tab.page && webFile ? (
+            !resting && (
+              <WebFileView
+                key={tab.page.url}
+                tab={tab}
+                page={tab.page}
+                scrolls={scrolls}
+                sliding={motion.moving}
+              />
             )
           ) : tab.page ? (
             tab.page.failure !== null || tab.page.opened === '' ? (

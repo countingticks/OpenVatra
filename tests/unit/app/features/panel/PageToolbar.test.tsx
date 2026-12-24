@@ -476,8 +476,8 @@ describe('where a web page would be', () => {
   it('a file can be opened in the browser, which can fail too', async () => {
     quiet()
     const shown = show()
-    say(shown, { url: 'https://a.test/paper.pdf', title: '', failure: 'file' })
-    expect(screen.getByRole('alert')).toHaveTextContent('This is a file, not a web page.')
+    say(shown, { url: 'https://a.test/setup.exe', title: 'setup.exe', failure: 'file' })
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load this file.")
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     const { openInBrowser } = shown.platform.browser
 

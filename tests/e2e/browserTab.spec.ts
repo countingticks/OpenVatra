@@ -8,6 +8,7 @@ import { join } from 'path'
 import { promisify } from 'util'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
+import { minimalPdf } from './pdfFixture'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
 const run = promisify(execFile)
@@ -30,6 +31,17 @@ let server: Server
 
 test.beforeAll(async () => {
   server = createServer((request, response) => {
+    if (request.url === '/paper.pdf') {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' })
+      return void response.end(minimalPdf(['A paper from the web', 'Its second page']))
+    }
+    if (request.url === '/table') {
+      response.writeHead(200, {
+        'Content-Type': 'text/csv',
+        'Content-Disposition': 'attachment; filename="prices.csv"'
+      })
+      return void response.end('Name,Price\nTea,3\n')
+    }
     const body = pages[request.url ?? '']
     response.writeHead(body === undefined ? 404 : 200, { 'Content-Type': 'text/html' })
     response.end(`<!doctype html>${body ?? 'nothing here'}`)
@@ -365,6 +377,24 @@ test('a web page opens in the side panel, is steered from there and goes under t
     await expect(tab('Its own window')).toHaveAttribute('aria-selected', 'true')
     await expect(address).toHaveValue(`${site}/window`)
     await expect(tab('First page')).toBeVisible()
+  })
+
+  await test.step('a PDF and a table open in the tab, and a page after them', async () => {
+    await address.fill(`${site}/paper.pdf`)
+    await address.press('Enter')
+    await expect(tab('paper.pdf')).toBeVisible()
+    await expect(panel.getByRole('group', { name: 'Page 1 of 2' })).toContainText('A paper from the web')
+    await expect(address).toHaveValue(`${site}/paper.pdf`)
+    expect((await layers()).layers).toHaveLength(1)
+
+    await address.fill(`${site}/table`)
+    await address.press('Enter')
+    await expect(tab('prices.csv')).toBeVisible()
+    await expect(panel.getByRole('cell', { name: 'Tea' })).toBeVisible()
+
+    await address.fill(`${site}/window`)
+    await address.press('Enter')
+    await expect(tab('Its own window')).toBeVisible()
   })
 
   await test.step('a site that is not there says so', async () => {
