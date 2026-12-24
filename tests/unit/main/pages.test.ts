@@ -288,6 +288,17 @@ describe('open', () => {
     expect(states.at(-1)?.failure).toBeNull()
   })
 
+  it('says so again when the same address is opened again and fails the same way', async () => {
+    const { pages, states, start } = setup()
+    start.mockRejectedValue(new Error('no core'))
+
+    await pages.open(1, a)
+    await pages.open(1, a)
+
+    const failed = expect.objectContaining({ tab: 1, url: a, failure: 'unreachable' })
+    expect(states).toEqual([failed, failed])
+  })
+
   it('stops when the tab is closed while it connects', async () => {
     const { pages, contents, states } = setup()
 
