@@ -76,6 +76,16 @@ func TestExtractText(t *testing.T) {
 	}
 }
 
+func TestExtractDeepNesting(t *testing.T) {
+	page := func(depth int) string { return "<title>Deep</title><body>" + strings.Repeat("<div>", depth) + "hello" }
+	if title, text := Extract(page(100)); title != "Deep" || text != "hello" {
+		t.Errorf("100 deep: title = %q, text = %q", title, text)
+	}
+	if title, text := Extract(page(600)); title != "" || text != "" {
+		t.Errorf("600 deep: title = %q, text = %q, want both empty", title, text)
+	}
+}
+
 // long returns a sentence-like text of 220 runes made of one word.
 func long(word string) string {
 	return strings.Repeat(word, 220/len(word)+1)[:220]

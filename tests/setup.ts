@@ -34,9 +34,11 @@ afterEach(() => {
 // The store tells its subscribers on the next frame, with a timer as a fallback, and RTK Query dispatches from timers
 // of its own up to a minute later. One that fires after the file's jsdom is gone throws, which fails the whole run.
 // So when a file ends, let the last frame run and cancel the timers still waiting. The frame function is taken here,
-// before a test can put its own in place.
+// before a test can put its own in place. A frame asked for under fake timers and never run leaves jsdom's frames
+// stopped for the rest of the file, so a timer, later than any frame that still comes, ends the wait too.
 if (typeof window !== 'undefined') {
   const nextFrame = window.requestAnimationFrame.bind(window)
+  const realSetTimeout = globalThis.setTimeout
   const timers = new Set<ReturnType<typeof setTimeout>>()
   globalThis.setTimeout = new Proxy(globalThis.setTimeout, {
     apply(target, self, args) {
@@ -46,7 +48,10 @@ if (typeof window !== 'undefined') {
     }
   })
   afterAll(async () => {
-    await new Promise((done) => nextFrame(done))
+    await new Promise<void>((done) => {
+      nextFrame(() => done())
+      realSetTimeout(done, 100)
+    })
     for (const timer of timers) clearTimeout(timer)
   })
 }

@@ -21,9 +21,12 @@ var blocks = map[string]bool{
 
 var headings = map[string]string{"h1": "# ", "h2": "## ", "h3": "### ", "h4": "#### ", "h5": "##### ", "h6": "###### "}
 
-// Extract reads an HTML page: its <title> and its readable text.
+// Extract reads an HTML page: its <title> and its readable text, both empty when the page can't be parsed.
 func Extract(page string) (title, text string) {
-	doc, _ := html.Parse(strings.NewReader(strings.ToValidUTF8(page, string(utf8.RuneError)))) // a strings.Reader never fails
+	doc, err := html.Parse(strings.NewReader(strings.ToValidUTF8(page, string(utf8.RuneError))))
+	if err != nil { // the parser refuses elements nested too deep (over 512) and returns no document
+		return "", ""
+	}
 	root, keepChrome := pickRoot(doc)
 	text = render(root, keepChrome, true)
 	// the rules can empty a page whose text sits in a block they distrust; then the old whole-page text is better
