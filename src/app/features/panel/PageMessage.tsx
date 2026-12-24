@@ -10,12 +10,21 @@ const reasons: Record<PageFailure, (host: string) => string> = {
   unreachable: (host) => `${host} didn't answer.`,
   local: () => "Pages on this PC or your own network can't be opened here.",
   certificate: (host) => `The certificate of ${host} isn't valid.`,
-  file: () => 'This is a file, not a web page.',
+  file: () => "This kind of file can't be shown here.",
   crashed: () => 'This page stopped working.'
 }
 
 /** What stands in the page's place when there is none: an empty tab, or why it failed. */
-export function PageMessage({ tab, page }: { tab: PanelTab; page: PanelPage }): React.JSX.Element {
+export function PageMessage({
+  tab,
+  page,
+  reason
+}: {
+  tab: PanelTab
+  page: PanelPage
+  /** Says more than the failure's own words. */
+  reason?: string
+}): React.JSX.Element {
   const { browser } = usePlatform()
   const [stuck, setStuck] = useState(false)
   const { failure } = page
@@ -40,8 +49,10 @@ export function PageMessage({ tab, page }: { tab: PanelTab; page: PanelPage }): 
       ) : (
         <>
           <div role="alert" className="flex max-w-full flex-col gap-1">
-            <h2 className="text-sm font-medium text-foreground">Couldn&apos;t open this page</h2>
-            <p className="wrap-anywhere">{reasons[failure](pageHost(page.url || page.opened))}</p>
+            <h2 className="text-sm font-medium text-foreground">
+              Couldn&apos;t open this {failure === 'file' ? 'file' : 'page'}
+            </h2>
+            <p className="wrap-anywhere">{reason ?? reasons[failure](pageHost(page.url || page.opened))}</p>
           </div>
           {failure === 'file' ? (
             <Button variant="outline" onClick={handOver}>

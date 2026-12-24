@@ -55,7 +55,8 @@ function fakePages(): Pages {
     keepCookies: vi.fn<Pages['keepCookies']>(async () => undefined),
     clearData: vi.fn<Pages['clearData']>(async () => undefined),
     addressOf: vi.fn<Pages['addressOf']>(() => address),
-    fileAnswered: vi.fn<Pages['fileAnswered']>()
+    fileAnswered: vi.fn<Pages['fileAnswered']>(),
+    readFile: vi.fn<Pages['readFile']>(async () => new ArrayBuffer(3))
   }
 }
 
@@ -101,6 +102,7 @@ const calls: { channel: string; method: keyof Pages; args: unknown[] }[] = [
   { channel: 'browser:reload', method: 'reload', args: [1] },
   { channel: 'browser:stop', method: 'stop', args: [1] },
   { channel: 'browser:open-in-browser', method: 'addressOf', args: [1] },
+  { channel: 'browser:read-file', method: 'readFile', args: [1] },
   { channel: 'browser:save-screenshot', method: 'capture', args: [1] },
   { channel: 'browser:set-muted', method: 'setMuted', args: [1, true] },
   { channel: 'browser:set-zoom', method: 'setZoom', args: [1, 0.5] },
@@ -222,6 +224,12 @@ describe('save a screenshot', () => {
     expect(await invoke('browser:save-screenshot', [1])).toBe(false)
     expect(writeFile).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('says nothing of the address when a file cannot be loaded', async () => {
+    vi.mocked(pages.readFile).mockRejectedValue(new Error(`No file at ${address}`))
+    await expect(invoke('browser:read-file', [1])).rejects.toThrow(/^The file of a page could not be loaded$/)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('example')
   })
 
   it('opens no dialog when there is no picture', async () => {

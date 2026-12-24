@@ -132,6 +132,8 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   keeps cookies (the installed app encrypts them for the Windows user, by the fuse in `electron-builder.yml`), sandboxed,
   no preload, no Node, no permissions, no downloads, http and https only. Every page and frame gets a CSP `sandbox`
   without dialogs; service workers and Chromium's PDF viewer are refused.
+- A file such a page's address answers with is loaded again through that session into memory (`browser/webFile.ts`),
+  never to disk, and shown by the panel's own views: a PDF by pdf.js, text as text. Everything else is refused.
 - That session's only way out is core's relay on `127.0.0.1`, never a direct connection.
 - Services listen on `127.0.0.1` only. `core` also requires its token on every request; never log the token.
 - Core may open a third listener on `127.0.0.1`, the relay of the side panel's browser, only while main asks for it,

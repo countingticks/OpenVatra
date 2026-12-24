@@ -27,6 +27,7 @@ import type { AppWindow } from '../window'
 import { pageKey } from './pageKeys'
 import { createPopupTurn } from './popupTurn'
 import type { BrowserSession } from './session'
+import type { AnsweredFile } from './webFile'
 
 export const maxPages = 10
 
@@ -35,6 +36,8 @@ const barsHeight = 78
 const maxTitleLength = 200
 const captureLimitMs = 5000
 const closeLimitMs = 2000
+/** Files whose bytes are held, over all tabs; the others are loaded again when they are shown. */
+const maxHeldFiles = 3
 
 export interface Pages {
   /** Loads the address in the tab's page, made if needed, and gives it the focus once it is placed. */
@@ -63,13 +66,17 @@ export interface Pages {
   /** For *Open in your browser*; null for a tab without a page. */
   addressOf(tab: number): string | null
   /** The page of the session's onFile. */
-  fileAnswered(contentsId: number, url: string): void
+  fileAnswered(contentsId: number, file: AnsweredFile): void
+  /** The bytes of the file the tab's address answered with. Rejects for a tab without one, or when it can't be loaded. */
+  readFile(tab: number): Promise<ArrayBuffer>
 }
 
 interface PagesDeps {
   appWindow: AppWindow
   session: BrowserSession
   makeView(): WebContentsView
+  /** Loads the file again, through the session's way out. */
+  readFile(file: AnsweredFile, signal: AbortSignal): Promise<ArrayBuffer>
   onState(state: PageState): void
   onNewTab(opened: NewTab): void
   /** One of the app's shortcuts was pressed in a page; the app has the focus by then. */
@@ -93,6 +100,8 @@ interface Page {
   /** The address asked for that hasn't arrived yet. */
   wanted: string | null
   failure: Failure | null
+  /** What a failure of the kind `file` is about. */
+  file: PageFile | null
   /** Goes up with every load asked for, so an older one that was still waiting does nothing more. */
   asked: number
   /** Which open or placing was the last: the page with the lowest number is put away first. */
@@ -101,6 +110,14 @@ interface Page {
   sent: PageState | null
   /** The UI dropped the failure it was told when it asked for an address: the next state is told even if it is the same. */
   tellAgain: boolean
+}
+
+interface PageFile {
+  answered: AnsweredFile
+  /** Null until it is asked for, and once it isn't held any more. */
+  bytes: Promise<ArrayBuffer> | null
+  /** Ends the loading. */
+  leaving: AbortController
 }
 
 interface Failure {
@@ -142,6 +159,8 @@ export function createPages(deps: PagesDeps): Pages {
   let lastChange = Promise.resolve()
   /** Views that were closed but are not gone yet. */
   const closing = new Set<Promise<void>>()
+  /** The files that were asked for, the last one at the end. */
+  let held: PageFile[] = []
 
   /** Tells the UI how the page is now, unless it knows. */
   const report = (page: Page): void => {
@@ -152,7 +171,34 @@ export function createPages(deps: PagesDeps): Pages {
     deps.onState(state)
   }
 
+  const letGo = (file: PageFile): void => {
+    file.leaving.abort()
+    file.leaving = new AbortController()
+    file.bytes = null
+    held = held.filter((other) => other !== file)
+  }
+
+  const dropFile = (page: Page): void => {
+    if (page.file) letGo(page.file)
+    page.file = null
+  }
+
+  const clearFailure = (page: Page): void => {
+    page.failure = null
+    dropFile(page)
+  }
+
+  const readFile = async (file: PageFile): Promise<ArrayBuffer> => {
+    const { signal } = file.leaving
+    // The pages' data may be on its way to another session.
+    await lastChange
+    await session.connect()
+    signal.throwIfAborted()
+    return deps.readFile(file.answered, signal)
+  }
+
   const fail = (page: Page, failure: Failure): void => {
+    if (failure.kind !== 'file') dropFile(page)
     page.failure = failure
     page.wanted = null
     report(page)
@@ -241,6 +287,7 @@ export function createPages(deps: PagesDeps): Pages {
       try {
         for (const page of pages.values()) {
           putAway(page)
+          if (page.file) letGo(page.file)
           afterPutAway?.(page)
         }
         await within(Promise.all(closing), closeLimitMs).catch(ignore)
@@ -319,7 +366,7 @@ export function createPages(deps: PagesDeps): Pages {
       'did-start-navigation',
       whileOpen(({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => {
         if (!isMainFrame || isSameDocument || !page.failure) return
-        page.failure = null
+        clearFailure(page)
         report(page)
       })
     )
@@ -397,7 +444,7 @@ export function createPages(deps: PagesDeps): Pages {
       return
     }
     if (asked !== page.asked) return
-    page.failure = null
+    clearFailure(page)
     act(view.webContents)
   }
 
@@ -466,6 +513,7 @@ export function createPages(deps: PagesDeps): Pages {
   const drop = (page: Page): void => {
     if (placed?.page === page) hide()
     pages.delete(page.tab)
+    dropFile(page)
     page.asked++
     const { view } = page
     page.view = null
@@ -547,7 +595,7 @@ export function createPages(deps: PagesDeps): Pages {
       // The page to go back to never left the view.
       if (page.failure?.keptPage && !page.saved) {
         if (!hasOldPage(page)) return
-        page.failure = null
+        clearFailure(page)
         report(page)
         return
       }
@@ -623,9 +671,28 @@ export function createPages(deps: PagesDeps): Pages {
       return isPageUrl(url) ? url : null
     },
 
-    fileAnswered(contentsId, url) {
+    fileAnswered(contentsId, answered) {
       const page = [...pages.values()].find(({ view }) => view?.webContents.id === contentsId)
-      if (page) fail(page, { kind: 'file', url, keptPage: true })
+      if (!page) return
+      dropFile(page)
+      page.file = { answered, bytes: null, leaving: new AbortController() }
+      fail(page, { kind: 'file', url: answered.url, keptPage: true })
+    },
+
+    async readFile(tab) {
+      const file = pages.get(tab)?.file
+      if (!file) throw new Error('There is no file')
+      held = [...held.filter((other) => other !== file), file]
+      const [oldest] = held
+      if (oldest && held.length > maxHeldFiles) letGo(oldest)
+      if (file.bytes) return file.bytes
+      const bytes = readFile(file)
+      file.bytes = bytes
+      return bytes.catch((error: unknown) => {
+        // The next one to ask tries again.
+        if (file.bytes === bytes) file.bytes = null
+        throw error
+      })
     }
   }
   return pageCalls
@@ -649,6 +716,7 @@ function newPage(tab: number): Page {
     saved: null,
     wanted: null,
     failure: null,
+    file: null,
     asked: 0,
     used: 0,
     focusWhenPlaced: false,
@@ -658,7 +726,7 @@ function newPage(tab: number): Page {
 }
 
 function stateOf(page: Page): PageState {
-  const { tab, view, saved, failure } = page
+  const { tab, view, saved, failure, file } = page
   const contents = view?.webContents
   const history = contents?.navigationHistory
   const title = saved ? saved.entries[saved.index]?.title : contents?.getTitle()
@@ -666,7 +734,7 @@ function stateOf(page: Page): PageState {
     tab,
     url: shownAddress(addressIn(page)),
     // A page that failed has none; the view's is the old page's, or made up from the address.
-    title: failure && failure.kind !== 'crashed' ? '' : oneLine(title ?? ''),
+    title: oneLine((file ? file.answered.name : failure && failure.kind !== 'crashed' ? '' : title) ?? ''),
     loading: contents?.isLoading() ?? false,
     canGoBack: failure?.keptPage
       ? hasOldPage(page)

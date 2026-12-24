@@ -216,8 +216,11 @@ export const panelSlice = createSlice({
     pageChanged(state, action: PayloadAction<PageState>) {
       const { tab: id, ...said } = action.payload
       for (const { tabs } of Object.values(state.chats)) {
-        const page = tabs.find((tab) => tab.id === id)?.page
-        if (page) Object.assign(page, said)
+        const tab = tabs.find((candidate) => candidate.id === id)
+        if (!tab?.page) continue
+        // Another file starts at its top, not where the one before was left.
+        if (said.url !== tab.page.url) tab.asked += 1
+        Object.assign(tab.page, said)
       }
     },
     tabAdded(state, action: PayloadAction<{ chat: string }>) {

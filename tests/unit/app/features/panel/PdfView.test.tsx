@@ -260,6 +260,11 @@ describe('a PDF in the panel', () => {
     expect(pdf.current.workersEnded).toBe(1)
 
     act(() => void store.dispatch(panelToggled({ chat })))
+    // Chromium tells only now that the view, without its pages, went to the top.
+    act(() => {
+      view().scrollTop = 0
+      view().dispatchEvent(new Event('scroll'))
+    })
     await pass(1_000)
     expect(pdf.current.calls).toHaveLength(2)
     expect(view().scrollTop).toBe(12 + 9 * 910)

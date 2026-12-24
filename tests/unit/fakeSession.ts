@@ -185,7 +185,7 @@ export function createFakeSession(): FakeSession {
       session.emit(
         'will-download',
         event,
-        { getURL: () => url },
+        { getURL: () => url, getFilename: () => 'named by the site.zip' },
         contentsId === null ? undefined : { id: contentsId }
       )
       return prevented

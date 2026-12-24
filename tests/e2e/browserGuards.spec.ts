@@ -333,15 +333,36 @@ test('a page opens one tab for a click, and none without', async () => {
   expect(await added()).toEqual([{ tab, url: `${origin}/popup?0` }])
 })
 
-test('a file is neither downloaded nor drawn', async () => {
+test('a file is neither downloaded nor drawn by the browser, and its bytes are there for the panel', async () => {
   const { tab, page } = await openPage(`${origin}/`)
 
   await page.getByRole('link', { name: 'download' }).click()
   await expect.poll(() => site.requests.some(({ path }) => path === '/file.bin')).toBe(true)
   await expect(page.getByRole('heading', { name: 'Hostile page' })).toBeVisible()
 
-  for (const path of ['/file.bin', '/attachment', '/typed.pdf'])
+  const read = (): Promise<string> =>
+    mainWindow.evaluate(
+      async (tab) => new TextDecoder('latin1').decode(await window.api.browser.readFile(tab)),
+      tab
+    )
+  const files = { '/file.bin': 'a file', '/attachment': '<h1>Attached</h1>', '/typed.pdf': '%PDF-1.4' }
+  for (const [path, content] of Object.entries(files)) {
     expect(await open(tab, origin + path)).toMatchObject({ url: origin + path, failure: 'file' })
+    expect(await read()).toContain(content)
+    const asked = site.requests.filter((request) => request.path === path).at(-1)
+    expect(JSON.stringify(asked?.headers)).not.toMatch(/openvatra|electron/i)
+  }
+
+  // A link that worked once.
+  expect(await open(tab, `${origin}/turning.pdf`)).toMatchObject({ failure: 'file' })
+  await expect(read()).rejects.toThrow('could not be loaded')
+  // Not even the second time can it lead to this PC.
+  const before = site.local.connections
+  expect(await open(tab, `${origin}/turning.pdf?to=http://127.0.0.1:${site.local.port}/`)).toMatchObject({
+    failure: 'file'
+  })
+  await expect(read()).rejects.toThrow('could not be loaded')
+  expect(site.local.connections).toBe(before)
 
   // Read as the text of a page.
   expect(await open(tab, `${origin}/untyped.pdf`)).toMatchObject({ failure: null })

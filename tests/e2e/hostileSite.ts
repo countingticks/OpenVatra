@@ -90,6 +90,9 @@ function stop(server: Server): Promise<void> {
   })
 }
 
+/** The addresses that change their answer after the first time. */
+const asked = new Set<string>()
+
 function answer(request: IncomingMessage, response: ServerResponse): void {
   const { pathname, searchParams } = new URL(request.url ?? '/', origin)
   const pdf = minimalPdf(['A PDF from the web'])
@@ -117,6 +120,15 @@ function answer(request: IncomingMessage, response: ServerResponse): void {
     case '/typed.pdf':
       response.writeHead(200, { 'Content-Type': 'application/pdf' })
       return void response.end(pdf)
+    // A PDF the first time; then a page, or a way elsewhere.
+    case '/turning.pdf': {
+      const to = searchParams.get('to')
+      const again = asked.has(request.url ?? '')
+      asked.add(request.url ?? '')
+      if (again && to === null) return html('<h1>Sign in first</h1>')
+      response.writeHead(again ? 302 : 200, { 'Content-Type': 'application/pdf', Location: to ?? '/' })
+      return void response.end(pdf)
+    }
     case '/untyped.pdf':
       return void response.end(pdf)
     case '/frames':

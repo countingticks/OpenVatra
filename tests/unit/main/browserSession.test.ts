@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { Cookie } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { createBrowserSession, type BrowserSession } from '../../../src/main/browser/session'
+import type { AnsweredFile } from '../../../src/main/browser/webFile'
 import type { RelayClient } from '../../../src/main/core/relayClient'
 import type { KeepCookies } from '../../../src/shared/browser'
 import { createFakeSession, type FakeSession } from '../fakeSession'
@@ -21,7 +22,7 @@ interface Setup {
   browser: BrowserSession
   start: ReturnType<typeof vi.fn<RelayClient['start']>>
   stop: ReturnType<typeof vi.fn<RelayClient['stop']>>
-  onFile: ReturnType<typeof vi.fn<(contentsId: number, url: string) => void>>
+  onFile: ReturnType<typeof vi.fn<(contentsId: number, file: AnsweredFile) => void>>
   /** The port of the proxy that is set now. */
   port(of?: FakeSession): number
 }
@@ -37,7 +38,7 @@ function setup(keep: KeepCookies = 'quit'): Setup {
     return { port: 5000 + started, password: `pw${started}` }
   })
   const stop = vi.fn<RelayClient['stop']>(async () => undefined)
-  const onFile = vi.fn<(contentsId: number, url: string) => void>()
+  const onFile = vi.fn<(contentsId: number, file: AnsweredFile) => void>()
   const browser = createBrowserSession({
     keep,
     makeSession: (kind) => {
@@ -200,6 +201,20 @@ describe('answers', () => {
     })
   })
 
+  it.each([
+    ['image/png', true],
+    ['video/mp4', true],
+    ['image/svg+xml', false],
+    ['text/html', false],
+    ['application/zip', false]
+  ])('shows %s offered as a download: %j', (type, shown) => {
+    const { responseHeaders } = typeOf({
+      'content-type': [type],
+      'content-disposition': ['attachment; filename="x"']
+    }) as { responseHeaders: Record<string, string[]> }
+    expect('content-disposition' in responseHeaders).toBe(!shown)
+  })
+
   it('sandboxes a frame too', () => {
     const answer = setup().fake.headersReceived({
       resourceType: 'subFrame',
@@ -228,19 +243,36 @@ describe.each(kinds)('files in the session kept until %s', (keep) => {
     const answer = fake.headersReceived({
       resourceType: 'mainFrame',
       webContentsId: 7,
-      url,
+      url: 'https://example.com/docs/My%20paper.pdf?v=1',
+      method: 'GET',
       responseHeaders: pdf
     })
     expect(answer).toEqual({ cancel: true })
-    expect(onFile).toHaveBeenCalledExactlyOnceWith(7, url)
+    expect(onFile).toHaveBeenCalledExactlyOnceWith(7, {
+      url: 'https://example.com/docs/My%20paper.pdf?v=1',
+      name: 'My paper.pdf',
+      type: 'application/pdf',
+      repeatable: true
+    })
   })
 
   it("prevents a download and reports it when it answered the page's main frame", async () => {
     const { fake, onFile } = await changedTo(keep)
 
-    fake.headersReceived({ resourceType: 'mainFrame', webContentsId: 7, url, responseHeaders: attachment })
+    fake.headersReceived({
+      resourceType: 'mainFrame',
+      webContentsId: 7,
+      url,
+      method: 'POST',
+      responseHeaders: attachment
+    })
     expect(fake.download(url, 7)).toBe(true)
-    expect(onFile).toHaveBeenCalledExactlyOnceWith(7, url)
+    expect(onFile).toHaveBeenCalledExactlyOnceWith(7, {
+      url,
+      name: 'named by the site.zip',
+      type: 'application/zip',
+      repeatable: false
+    })
   })
 
   it('prevents every other download without a word', async () => {
