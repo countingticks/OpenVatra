@@ -140,6 +140,14 @@ func TestExtractExcelDates(t *testing.T) {
 	}
 }
 
+func TestExtractExcelIgnoresConditionalFormats(t *testing.T) {
+	files := workbookFiles(testSheet{name: "S", rows: `<row><c s="0"><v>45992</v></c></row>`})
+	files["xl/styles.xml"] = `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0.00"/></numFmts>` +
+		`<cellXfs><xf numFmtId="164"/></cellXfs>` +
+		`<dxfs><dxf><numFmt numFmtId="164" formatCode="yyyy"/></dxf></dxfs></styleSheet>`
+	wantText(t, zipOf(t, files), "## S\n45992")
+}
+
 func TestExtractExcelSkipsChartSheetsAndReadsHiddenOnes(t *testing.T) {
 	wantText(t, xlsx(t,
 		testSheet{name: "Chart", kind: "chartsheet", rows: `<row>` + inline("A1", "no") + `</row>`},

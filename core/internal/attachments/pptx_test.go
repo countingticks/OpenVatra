@@ -58,6 +58,17 @@ func TestExtractSlidesInTheShowsOrder(t *testing.T) {
 		testSlide{shapes: shape("", line("first"))}, testSlide{shapes: shape("", line("second"))})
 }
 
+func TestExtractSlidesWithSections(t *testing.T) {
+	files := presentationFiles(testSlide{shapes: shape("", line("first"))}, testSlide{shapes: shape("", line("second"))})
+	files["ppt/presentation.xml"] = strings.Replace(files["ppt/presentation.xml"], `</p:sldIdLst>`,
+		`</p:sldIdLst><p:extLst><p:ext><p14:sectionLst><p14:section name="A"><p14:sldIdLst>`+
+			`<p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst>`, 1)
+	got, err := Extract("slides.pptx", zipOf(t, files), "")
+	if want := "## Slide 1\nfirst\n\n## Slide 2\nsecond"; err != nil || got.Text != want {
+		t.Fatalf("Extract = %q, %v; want %q", got.Text, err, want)
+	}
+}
+
 func TestExtractSlideTitleGroupAndTable(t *testing.T) {
 	cell := func(paragraphs ...string) string {
 		return `<a:tc><a:txBody>` + strings.Join(paragraphs, "") + `</a:txBody></a:tc>`

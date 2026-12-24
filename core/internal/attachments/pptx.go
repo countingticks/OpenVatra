@@ -14,7 +14,8 @@ func pptxText(p *parts) (string, error) {
 	}
 	var ids []string
 	err = walkXML(body, func(t xml.StartElement) {
-		if t.Name.Local == "sldId" {
+		// the sections in extLst list the slides again, as sldId elements without a relation id
+		if t.Name.Local == "sldId" && relationID(t) != "" {
 			ids = append(ids, relationID(t))
 		}
 	}, nil, nil)

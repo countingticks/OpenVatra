@@ -162,12 +162,17 @@ func cellStyles(p *parts) ([]numberKind, error) {
 	}
 	codes := map[int]string{}
 	var ids []int
-	inXfs := false
+	// dxfs, the conditional formats, have numFmt and xf elements of their own
+	inFmts, inXfs := false, false
 	err = walkXML(body, func(t xml.StartElement) {
 		id, _ := strconv.Atoi(attrOf(t, "numFmtId"))
 		switch t.Name.Local {
+		case "numFmts":
+			inFmts = true
 		case "numFmt":
-			codes[id] = attrOf(t, "formatCode")
+			if inFmts {
+				codes[id] = attrOf(t, "formatCode")
+			}
 		case "cellXfs":
 			inXfs = true
 		case "xf":
@@ -176,7 +181,10 @@ func cellStyles(p *parts) ([]numberKind, error) {
 			}
 		}
 	}, func(n xml.Name) {
-		if n.Local == "cellXfs" {
+		switch n.Local {
+		case "numFmts":
+			inFmts = false
+		case "cellXfs":
 			inXfs = false
 		}
 	}, nil)
