@@ -276,3 +276,21 @@ test("dragging the side panel's edge leaves the focus in the message box", async
   expect(await width()).toBe(before - 20)
   await expect(message).toBeFocused()
 })
+
+test("a key pressed with the focus in the side panel doesn't hide the line beside it", async () => {
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  const { x, y, height } = (await panel.boundingBox())!
+  const line = (): Promise<Buffer> =>
+    mainWindow.screenshot({ clip: { x: x - 2, y: y + height / 2, width: 5, height: 1 } })
+  // Off the panel's edge, which has a highlight of its own.
+  await mainWindow.getByRole('textbox', { name: 'Message' }).click()
+  const before = await line()
+
+  await panel.getByRole('tabpanel').focus()
+  await mainWindow.keyboard.press('Shift')
+
+  expect(await panel.getByRole('tabpanel').evaluate((content) => content.matches(':focus-visible'))).toBe(
+    true
+  )
+  expect((await line()).equals(before)).toBe(true)
+})
