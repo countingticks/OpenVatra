@@ -16,15 +16,16 @@ import (
 // llmTimeout is long because a model may have to load before it answers.
 const llmTimeout = 120 * time.Second
 
-// llmClient asks a local OpenAI-compatible server (llama-swap) for the queries a chat would write.
+// llmClient asks a local OpenAI-compatible server (OpenVatra's local API, llama-swap) for the queries a chat would write.
 type llmClient struct {
 	base, model string // base without /v1
+	key         string // "" = the server asks for none
 	http        *http.Client
 }
 
-func newLLM(base, model string) *llmClient {
+func newLLM(base, model, key string) *llmClient {
 	base = strings.TrimSuffix(strings.TrimSuffix(base, "/"), "/v1")
-	return &llmClient{base: base, model: model, http: &http.Client{Timeout: llmTimeout}}
+	return &llmClient{base: base, model: model, key: key, http: &http.Client{Timeout: llmTimeout}}
 }
 
 type chatMessage struct {
@@ -32,17 +33,18 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
-// queries is the queries for text: the model's, or what a chat falls back to when it gives none or fails.
-func (c *llmClient) queries(ctx context.Context, history []turn, text string) []string {
+// queries is the queries for text: the model's, or what a chat falls back to when its answer has none. A call that
+// fails is an error, unlike in a chat: a recorded fallback would look like the model's own query.
+func (c *llmClient) queries(ctx context.Context, history []turn, text string) ([]string, error) {
 	turns := make([]runpkg.QueryTurn, len(history))
 	for i, t := range history {
 		turns[i] = runpkg.QueryTurn{Role: t.Role, Text: t.Text}
 	}
 	answer, err := c.complete(ctx, runpkg.QueriesRequest(c.model, time.Now(), turns, text))
 	if err != nil {
-		answer = ""
+		return nil, fmt.Errorf("the model gave no queries: %w", err)
 	}
-	return runpkg.QueriesFrom(answer, text)
+	return runpkg.QueriesFrom(answer, text), nil
 }
 
 func (c *llmClient) complete(ctx context.Context, req provider.Request) (string, error) {
@@ -75,6 +77,9 @@ func (c *llmClient) complete(ctx context.Context, req provider.Request) (string,
 		return "", err
 	}
 	hr.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		hr.Header.Set("Authorization", "Bearer "+c.key)
+	}
 	resp, err := c.http.Do(hr)
 	if err != nil {
 		return "", err

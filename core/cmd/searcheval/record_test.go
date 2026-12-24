@@ -19,12 +19,13 @@ import (
 	"github.com/countingticks/openvatra/core/internal/web"
 )
 
-// fakeLLM answers every request with answer (HTTP status status) and keeps the last request body.
+// fakeLLM answers every request with answer (HTTP status status) and keeps the last request.
 type fakeLLM struct {
 	srv    *httptest.Server
 	answer string
 	status int
 	last   []byte
+	auth   string // the last request's Authorization
 	calls  atomic.Int32
 }
 
@@ -34,6 +35,7 @@ func newFakeLLM(t *testing.T, answer string) *fakeLLM {
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls.Add(1)
 		f.last, _ = io.ReadAll(r.Body)
+		f.auth = r.Header.Get("Authorization")
 		if f.status != http.StatusOK {
 			w.WriteHeader(f.status)
 			return
@@ -156,9 +158,8 @@ func TestRecordWritesTheRecording(t *testing.T) {
 	}
 }
 
-func TestRecordFallsBackWhenTheModelFails(t *testing.T) {
-	llm := newFakeLLM(t, "")
-	llm.status = http.StatusInternalServerError
+func TestRecordFallsBackWhenTheAnswerHasNoQueries(t *testing.T) {
+	llm := newFakeLLM(t, "no list")
 	dir := writeFixture(t, fixture{questions: []question{recordQuestion("a")}})
 	s := &fakeSearcher{results: map[string][]web.Result{"question a": hits(u1)}}
 	g := fakeGet{raws: map[string]web.Raw{u1: htmlRaw("<p>one</p>")}}
@@ -169,6 +170,37 @@ func TestRecordFallsBackWhenTheModelFails(t *testing.T) {
 	fx, _ := loadFixtures(dir)
 	if got := fx.questions[0].Queries; len(got) != 1 || got[0] != "question a" {
 		t.Errorf("queries = %v", got)
+	}
+}
+
+func TestAFailedModelCallEndsTheRun(t *testing.T) {
+	for _, mode := range [][]string{{"--record"}, {"--queries", "live"}} {
+		llm := newFakeLLM(t, "")
+		llm.status = http.StatusUnauthorized
+		dir := writeFixture(t, fixture{questions: []question{recordQuestion("a"), recordQuestion("b")}})
+		s := &fakeSearcher{}
+		var errOut bytes.Buffer
+		code := runWith(append(mode, recordArgs(dir, llm)...), io.Discard, &errOut, fakeGet{}.env(s))
+		if code != 1 || !strings.Contains(errOut.String(), "status 401") || llm.calls.Load() != 1 || len(s.calls) != 0 {
+			t.Errorf("%v: code %d, %q, %d model calls, searches %v", mode, code, errOut.String(), llm.calls.Load(), s.calls)
+		}
+		if fx, _ := loadFixtures(dir); len(fx.questions[0].Queries) != 0 {
+			t.Errorf("%v: recorded %v", mode, fx.questions[0].Queries)
+		}
+	}
+}
+
+func TestTheKeyIsSent(t *testing.T) {
+	for key, want := range map[string]string{"": "", "k1": "Bearer k1"} {
+		t.Setenv(keyVar, key)
+		llm := newFakeLLM(t, `["q"]`)
+		dir := writeFixture(t, fixture{questions: []question{recordQuestion("a")}})
+		if code := runWith(recordArgs(dir, llm, "--queries", "live"), io.Discard, io.Discard, fakeGet{}.env(&fakeSearcher{})); code != 0 {
+			t.Fatalf("code %d", code)
+		}
+		if llm.auth != want {
+			t.Errorf("key %q: Authorization = %q, want %q", key, llm.auth, want)
+		}
 	}
 }
 
