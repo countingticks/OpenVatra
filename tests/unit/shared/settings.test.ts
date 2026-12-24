@@ -20,6 +20,7 @@ describe('defaultSettings', () => {
       closeAction: 'tray',
       sidebarOpen: true,
       motion: 'system',
+      browser: { keepCookies: 'quit' },
       showAdvancedModels: false,
       closeToTrayNoticeShown: false
     })
@@ -32,25 +33,26 @@ describe('defaultSettings', () => {
 
 describe('settingsFileSchema', () => {
   it('fills in the file defaults: the view flags at the top level and no models', () => {
-    expect(settingsFileSchema.parse({ schemaVersion: 9 })).toEqual({
-      schemaVersion: 9,
+    expect(settingsFileSchema.parse({ schemaVersion: 10 })).toEqual({
+      schemaVersion: 10,
       theme: 'system',
       startWithWindows: false,
       lastRoute: 'chat',
       closeAction: 'tray',
       sidebarOpen: true,
       motion: 'system',
+      browser: { keepCookies: 'quit' },
       closeToTrayNoticeShown: false,
       showAdvancedModels: false
     })
-    expect(defaultSettingsFile).toEqual(settingsFileSchema.parse({ schemaVersion: 9 }))
+    expect(defaultSettingsFile).toEqual(settingsFileSchema.parse({ schemaVersion: 10 }))
     expect(Object.isFrozen(defaultSettingsFile)).toBe(true)
   })
 
   it('strips a legacyModels key a file still has', () => {
-    const parsed = settingsFileSchema.parse({ schemaVersion: 9, legacyModels: { modelsDir: 'D:/models' } })
+    const parsed = settingsFileSchema.parse({ schemaVersion: 10, legacyModels: { modelsDir: 'D:/models' } })
     expect(parsed).not.toHaveProperty('legacyModels')
-    expect(parsed).toEqual(settingsFileSchema.parse({ schemaVersion: 9 }))
+    expect(parsed).toEqual(settingsFileSchema.parse({ schemaVersion: 10 }))
   })
 })
 
@@ -72,6 +74,18 @@ describe('settingsPatchSchema', () => {
     expect(settingsPatchSchema.safeParse({ lastRoute: 'chat/abc' }).success).toBe(true)
   })
 
+  it.each(['quit', 'clear'])('accepts cookies kept until %s', (keepCookies) => {
+    expect(settingsPatchSchema.parse({ browser: { keepCookies } })).toEqual({ browser: { keepCookies } })
+  })
+
+  it.each([
+    ['another value', { keepCookies: 'always' }],
+    ['no value', {}],
+    ['another key', { keepCookies: 'quit', partition: 'persist:x' }]
+  ])('rejects browser settings with %s', (_case, browser) => {
+    expect(settingsPatchSchema.safeParse({ browser }).success).toBe(false)
+  })
+
   it.each([
     ['a path that starts with no tab', { lastRoute: 'settings' }],
     ['a path over 512 characters', { lastRoute: 'chat'.padEnd(513, 'x') }],
@@ -82,7 +96,7 @@ describe('settingsPatchSchema', () => {
 
   it.each([
     ['not an object', null],
-    ['schemaVersion', { schemaVersion: 9 }],
+    ['schemaVersion', { schemaVersion: 10 }],
     ['window bounds', { window: { x: 0, y: 0, width: 1280, height: 800 } }],
     ['the close-to-tray notice flag', { closeToTrayNoticeShown: true }],
     ['an unknown key', { theme: 'dark', admin: true }],
