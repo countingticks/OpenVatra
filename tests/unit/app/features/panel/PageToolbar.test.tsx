@@ -226,15 +226,44 @@ describe('the address of a web page', () => {
 })
 
 describe('the menu of a web page', () => {
-  const items = async (): Promise<(string | null)[]> => {
+  /** The rows from the top, '—' for a line between them. */
+  const rows = async (): Promise<(string | null)[]> => {
     fireEvent.click(button('More'))
-    return (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    const menu = await screen.findByRole('menu')
+    return [...menu.querySelectorAll('[role="menuitem"], [role="separator"], [role="group"]')]
+      .filter((row) => !row.parentElement?.closest('[role="group"]'))
+      .map((row) => {
+        const role = row.getAttribute('role')
+        if (role === 'separator') return '—'
+        return role === 'group' ? row.getAttribute('aria-label') : row.textContent
+      })
   }
+  const pageRows = [
+    'Copy link',
+    'Save screenshot',
+    'Open file…',
+    'Open in your browser',
+    'Mute tab',
+    '—',
+    'Zoom'
+  ]
+
+  it('has the rows of a page', async () => {
+    say(show())
+
+    expect(await rows()).toEqual(pageRows)
+  })
+
+  it('has no screenshot of a failed page', async () => {
+    say(show(), { failure: 'unreachable' })
+
+    expect(await rows()).toEqual(pageRows.filter((row) => row !== 'Save screenshot'))
+  })
 
   it('has only Open file… in an empty tab', async () => {
     show(null)
 
-    expect(await items()).toEqual(['Open file…'])
+    expect(await rows()).toEqual(['Open file…'])
   })
 
   it('copies the link and opens it in the browser', async () => {
@@ -242,15 +271,67 @@ describe('the menu of a web page', () => {
     say(shown, { url: b })
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
-    expect(await items()).toEqual(['Copy link', 'Open file…', 'Open in your browser'])
 
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    await choose('Copy link')
     expect(writeText.mock.calls).toEqual([[b]])
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 
     await choose('Open in your browser')
     expect(shown.platform.browser.openInBrowser.mock.calls).toEqual([[1]])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('saves a screenshot, says nothing when cancelled and says when it fails', async () => {
+    quiet()
+    const shown = show()
+    say(shown)
+    const { saveScreenshot } = shown.platform.browser
+
+    await choose('Save screenshot')
+    saveScreenshot.mockResolvedValueOnce(false)
+    await choose('Save screenshot')
+    await act(async () => undefined)
+    expect(saveScreenshot.mock.calls).toEqual([[1], [1]])
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    saveScreenshot.mockRejectedValueOnce(new Error('Unknown page'))
+    await choose('Save screenshot')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't save the screenshot.")
+  })
+
+  it('mutes the tab, then offers to unmute it', async () => {
+    const shown = show()
+    say(shown)
+
+    await choose('Mute tab')
+    expect(shown.platform.browser.setMuted.mock.calls).toEqual([[1, true]])
+
+    await choose('Unmute tab')
+    expect(shown.platform.browser.setMuted.mock.calls).toEqual([
+      [1, true],
+      [1, false]
+    ])
+  })
+
+  it('zooms to 200% and to 50% and stays open', async () => {
+    const shown = show()
+    say(shown)
+    await rows()
+    const zoom = (name: string): HTMLElement => screen.getByRole('menuitem', { name })
+    const press = async (name: string, times: number): Promise<void> => {
+      for (let i = 0; i < times; i++) await act(async () => void fireEvent.click(zoom(name)))
+    }
+
+    await press('Zoom in', 5)
+    expect(screen.getByRole('status')).toHaveTextContent('200%')
+    expect(zoom('Zoom in')).toHaveAttribute('aria-disabled', 'true')
+    expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 2])
+    expect(shown.platform.browser.setZoom).toHaveBeenCalledTimes(4)
+
+    await press('Zoom out', 7)
+    expect(screen.getByRole('status')).toHaveTextContent('50%')
+    expect(zoom('Zoom out')).toHaveAttribute('aria-disabled', 'true')
+    expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 0.5])
+    expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
   it('says what failed, until the next action', async () => {

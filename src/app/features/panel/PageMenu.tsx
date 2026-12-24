@@ -1,6 +1,6 @@
-import { Fragment } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { usePlatform } from '@app/platform/usePlatform'
+import { useAppDispatch } from '@app/store/hooks'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,8 +9,9 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
-import type { PanelPage, PanelTab } from './panelSlice'
+import { pageMuted, zoomed, type PanelPage, type PanelTab } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
+import { ZoomRow } from './ZoomRow'
 
 interface MenuAction {
   label: string
@@ -32,24 +33,34 @@ export function PageMenu({
   run(action: MenuAction['act'], message?: MenuAction['message']): void
 }): React.JSX.Element {
   const { browser } = usePlatform()
+  const dispatch = useAppDispatch()
   const openFile = useOpenFile(chat)
   const address = page.url || page.opened
 
-  const groups = [
-    [
-      address !== '' && {
-        label: 'Copy link',
-        act: () =>
-          navigator.clipboard
-            .writeText(address)
-            .catch((error: unknown) => console.error('Could not copy', error))
+  const items: MenuAction[] = [
+    address !== '' && {
+      label: 'Copy link',
+      act: () =>
+        navigator.clipboard
+          .writeText(address)
+          .catch((error: unknown) => console.error('Could not copy', error))
+    },
+    // A failed page leaves nothing on screen to save.
+    address !== '' &&
+      browser &&
+      page.failure === null && {
+        label: 'Save screenshot',
+        act: async () => void (await browser.saveScreenshot(tab.id)),
+        message: () => "Couldn't save the screenshot."
       },
-      openFile && { label: 'Open file…', act: openFile, message: openFileMessage }
-    ],
-    [address !== '' && browser && { label: 'Open in your browser', act: () => browser.openInBrowser(tab.id) }]
-  ]
-    .map((group): MenuAction[] => group.filter((item) => item !== false && item !== undefined))
-    .filter((group) => group.length > 0)
+    openFile && { label: 'Open file…', act: openFile, message: openFileMessage },
+    address !== '' && browser && { label: 'Open in your browser', act: () => browser.openInBrowser(tab.id) },
+    address !== '' &&
+      browser && {
+        label: page.muted ? 'Unmute tab' : 'Mute tab',
+        act: () => void dispatch(pageMuted({ chat, key: tab.key, muted: !page.muted }))
+      }
+  ].filter((item) => item !== false && item !== undefined)
 
   return (
     // Not modal, like the file's: a click on another button works at once.
@@ -63,16 +74,20 @@ export function PageMenu({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="end" className="w-56">
-        {groups.map((group, index) => (
-          <Fragment key={group[0].label}>
-            {index > 0 && <DropdownMenuSeparator />}
-            {group.map(({ label, act, message }) => (
-              <DropdownMenuItem key={label} className="h-7" onClick={() => run(act, message)}>
-                {label}
-              </DropdownMenuItem>
-            ))}
-          </Fragment>
+        {items.map(({ label, act, message }) => (
+          <DropdownMenuItem key={label} className="h-7" onClick={() => run(act, message)}>
+            {label}
+          </DropdownMenuItem>
         ))}
+        {address !== '' && (
+          <>
+            {items.length > 0 && <DropdownMenuSeparator />}
+            <ZoomRow
+              tab={tab}
+              onZoom={(zoom) => run(() => void dispatch(zoomed({ chat, key: tab.key, zoom })))}
+            />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
