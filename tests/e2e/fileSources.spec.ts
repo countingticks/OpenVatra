@@ -217,6 +217,35 @@ test('a PDF opens as its pages, or as its text once it changed, and a hostile on
     await new Promise((resolve) => server.close(resolve))
   })
 
+  await test.step('a page that fits only when a scroll bar makes it narrower stays drawn', async () => {
+    const failures: string[] = []
+    mainWindow.on('pageerror', (error) => failures.push(error.message))
+    const content = panel.getByRole('tabpanel')
+    /** How much higher the view is than the page would be over its whole width. */
+    const room = (): Promise<number> =>
+      content.evaluate((element: HTMLElement) => {
+        const width = Math.min(820, element.offsetWidth - 24)
+        return element.clientHeight - (Math.round((width * 792) / 612) + 24)
+      })
+    // The wider the panel, the higher the page: the window must not get to its least height.
+    await panel.getByRole('separator', { name: 'Resize side panel' }).focus()
+    for (let i = 0; i < 6; i++) await mainWindow.keyboard.press('ArrowLeft')
+    expect(failures).toEqual([])
+    // A little too low for that page, and high enough for the one a scroll bar leaves room for.
+    const extra = -6 - (await room())
+    await app.evaluate(({ BrowserWindow }, by) => {
+      const [window] = BrowserWindow.getAllWindows()
+      const [width, height] = window.getContentSize()
+      window.setContentSize(width, height + by)
+    }, extra)
+
+    await expect.poll(room).toBe(-6)
+    const page = panel.getByRole('group', { name: 'Page 1 of 1' })
+    await expect(page.getByText('a page that asks for more')).toBeVisible()
+    await expect.poll(() => isWritten(page.locator('canvas'))).toBe(true)
+    expect(failures).toEqual([])
+  })
+
   // pdf.js falls back to a worker in the page when its own can't start.
   expect(logged.filter((line) => /fake worker|Content Security Policy/i.test(line))).toEqual([])
 })

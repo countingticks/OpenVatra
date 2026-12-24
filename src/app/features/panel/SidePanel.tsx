@@ -198,7 +198,13 @@ export function SidePanel({
             if (resting) return
             scrolls.current.set(tab.id, { asked: tab.asked, top: event.currentTarget.scrollTop })
           }}
-          className={cn('relative min-h-0 flex-1 overflow-auto', !tab.file && 'side-panel-fit p-3')}
+          className={cn(
+            'relative min-h-0 flex-1 overflow-auto',
+            !tab.file && 'side-panel-fit p-3',
+            // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
+            // own the bar would come and go without end where only the narrower page fits.
+            tab.file?.pdf && '[scrollbar-gutter:stable]'
+          )}
         >
           {tab.file ? (
             // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
