@@ -18,11 +18,19 @@ import (
 type Searcher = search.Source
 
 const (
-	queriesPromptFormat = "Today is %s. Write 0 to 3 short web search queries that would find what is needed to answer " +
-		"the user's last message; use the conversation to resolve what it refers to. Use the language of the message, " +
-		"and today's date for anything recent. If the message needs nothing from the web (a greeting, rewriting or " +
-		"translating text it gives, a question about this conversation), reply []. Reply with a JSON array of " +
-		"strings and nothing else."
+	// The skip rule names what needs no search, because a model that is only asked whether the web is needed skips the
+	// facts it believes it knows, and short follow-up questions with them.
+	queriesPromptFormat = "Today is %s. Write 1 to 3 short web search queries that would find what is needed to answer " +
+		"the user's last message. A question about a fact always gets a query, even when you know the answer or the " +
+		"conversation already gave it. Each query must make sense on its own: put the name from the conversation in " +
+		"place of words like \"it\", \"he\" or \"there\". Use the language of the message, and today's date for anything " +
+		"recent.\n" +
+		"Reply [] only when the last message is a greeting or thanks, asks to write, rewrite, translate, explain or " +
+		"shorten text, is plain arithmetic, or asks about the conversation itself: what was said, asked or listed in it.\n" +
+		"Reply with a JSON array of strings and nothing else. Examples:\n" +
+		"After \"Who painted The Starry Night?\", \"where is it now?\" → [\"The Starry Night painting current location\"]\n" +
+		"After a list of tips, \"turn that into one sentence\" → []\n" +
+		"After a list of dog breeds, \"which one did you say last?\" → []"
 	queriesMaxOut     = 100
 	queriesTurns      = 4    // of the conversation the queries call sees
 	queriesTurnRunes  = 300  // of each of those turns
