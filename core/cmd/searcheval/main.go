@@ -17,6 +17,9 @@ import (
 
 const defaultContext = 32768
 
+// keyVar holds the key of the --llm server; a flag would leave it in the shell's history.
+const keyVar = "OPENVATRA_API_KEY"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -44,6 +47,7 @@ func runWith(args []string, stdout, stderr io.Writer, e env) int {
 	ctxSize := fs.Int("context", defaultContext, "context size in tokens; the block may use a fifth of it")
 	recordFlag := fs.Bool("record", false, "search the web for the questions without a recording and save it")
 	queriesMode := fs.String("queries", "", "live: print the queries the model writes now; nothing is searched or saved")
+	repeat := fs.Int("repeat", 1, "how often --queries live asks for each question; answers vary")
 	llmBase := fs.String("llm", "", "base URL of a local OpenAI-compatible server, without /v1")
 	model := fs.String("model", "", "model name to ask for queries")
 	if err := fs.Parse(args); err != nil {
@@ -53,10 +57,11 @@ func runWith(args []string, stdout, stderr io.Writer, e env) int {
 		return 2
 	}
 	live := *queriesMode == "live"
-	if (*queriesMode != "" && !live) || (*recordFlag && live) || ((*recordFlag || live) && (*llmBase == "" || *model == "")) {
+	if (*queriesMode != "" && !live) || (*recordFlag && live) || *repeat < 1 || ((*recordFlag || live) && (*llmBase == "" || *model == "")) {
 		fmt.Fprintln(stderr, "usage: searcheval [--fixtures dir] [--only ids] [--context n]\n"+
 			"       searcheval --record --llm <url> --model <name>\n"+
-			"       searcheval --queries live --llm <url> --model <name>")
+			"       searcheval --queries live [--repeat n] --llm <url> --model <name>\n"+
+			"the server's key, if it asks for one: "+keyVar)
 		return 2
 	}
 
@@ -80,10 +85,9 @@ func runWith(args []string, stdout, stderr io.Writer, e env) int {
 		questions = kept
 	}
 	if *recordFlag || live {
-		r := &recorder{llm: newLLM(*llmBase, *model), searcher: e.searcher, get: e.get, pause: e.pause}
+		r := &recorder{llm: newLLM(*llmBase, *model, os.Getenv(keyVar)), searcher: e.searcher, get: e.get, pause: e.pause}
 		if live {
-			r.live(context.Background(), questions, stdout)
-			return 0
+			return r.live(context.Background(), questions, *repeat, stdout, stderr)
 		}
 		return r.record(context.Background(), fx, questions, stderr)
 	}
