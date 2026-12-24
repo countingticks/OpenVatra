@@ -54,7 +54,7 @@ function Table({ table, text, place, asked, zoom }: FileViewProps & { table: Csv
     const passage = stretchOf(text, place)
     const shown = (cell: CsvCell): React.ReactNode =>
       passage && cell.from < passage.to && cell.to > passage.from && cell.text !== '' ? (
-        <mark className="bg-linked text-inherit">{cell.text}</mark>
+        <span data-place="">{cell.text}</span>
       ) : (
         cell.text
       )
@@ -112,7 +112,7 @@ function Table({ table, text, place, asked, zoom }: FileViewProps & { table: Csv
   )
 }
 
-/** A CSV or TSV file as a table, with the cells the passage touches in grey. */
+/** A CSV or TSV file as a table, at the first cell the passage touches. */
 export function TableView({ name, ...props }: FileViewProps & { name: string }): React.JSX.Element {
   const { text, place } = props
   const around = place?.at ?? null

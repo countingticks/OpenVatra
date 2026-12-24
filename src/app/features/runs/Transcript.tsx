@@ -45,7 +45,11 @@ interface TranscriptProps {
   /** Makes a new chat with the conversation up to this answer and opens it. */
   onBranch(seq: number): void
   /** Shows an attached text file, at a passage (UTF-16 units of its text) or as it is; `from` is what was clicked. */
-  onOpenFile(file: Attachment, place: { at: number; len: number } | null, from: HTMLElement): void
+  onOpenFile(
+    file: Attachment,
+    place: { at: number; len: number; page?: number } | null,
+    from: HTMLElement
+  ): void
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -213,7 +217,7 @@ export function Transcript({
               scroller,
               onOpen: (link, from) => {
                 const file = files.find((candidate) => candidate.id === link.attachmentId)
-                if (file) onOpenFile(file, { at: link.at ?? 0, len: link.len ?? 0 }, from)
+                if (file) onOpenFile(file, { at: link.at ?? 0, len: link.len ?? 0, page: link.page }, from)
               }
             }}
           >

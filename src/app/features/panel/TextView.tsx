@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { blockClass, blockGroups, marked, textBlocks } from '@app/ui/textBlocks'
 import { stretchOf, usePlaceInView, type FileViewProps } from './usePlaceInView'
 
-/** A file's text as it is, with the passage in grey. */
+/** A file's text as it is, at the passage. */
 export function TextView({ text, place, asked, zoom }: FileViewProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   usePlaceInView(root, place, asked, zoom)

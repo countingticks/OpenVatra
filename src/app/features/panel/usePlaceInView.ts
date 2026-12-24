@@ -4,7 +4,7 @@ import type { PanelPlace } from './panelSlice'
 /** What every view of a file's text takes. */
 export interface FileViewProps {
   text: string
-  /** The passage to mark and scroll to. */
+  /** The passage to scroll to. */
   place: PanelPlace | null
   /** Changes each time the place is asked for: it scrolls there again. */
   asked: number
@@ -21,15 +21,15 @@ export function stretchOf(text: string, place: PanelPlace | null): { from: numbe
 }
 
 /** The tab's content, which the views scroll in. */
-const scrollerOf = (element: Element | null): HTMLElement | null =>
+export const scrollerOf = (element: Element | null): HTMLElement | null =>
   element?.closest<HTMLElement>('[role="tabpanel"]') ?? null
 
 /**
- * How far down the scrolled content the first mark under `root` starts, or null without one. Table cells and what is
+ * How far down the scrolled content the place under `root` starts, or null without one. Table cells and what is
  * zoomed, among others, are an offsetParent of their own, and an offset is in the element's own zoomed pixels.
  */
-function markTop(scroller: HTMLElement, root: HTMLElement | null): number | null {
-  let at: Element | null = root?.querySelector('mark') ?? null
+function placeTop(scroller: HTMLElement, root: HTMLElement | null): number | null {
+  let at: Element | null = root?.querySelector('[data-place]') ?? null
   if (at === null) return null
   let top = 0
   while (at instanceof HTMLElement && at !== scroller) {
@@ -42,7 +42,7 @@ function markTop(scroller: HTMLElement, root: HTMLElement | null): number | null
 }
 
 /**
- * Keeps the first `<mark>` under `root` in view: scrolls to it each time it is asked for, and holds it when another
+ * Keeps the first `data-place` under `root` in view: scrolls to it each time it is asked for, and holds it when another
  * width or zoom moves it.
  */
 export function usePlaceInView(
@@ -53,14 +53,14 @@ export function usePlaceInView(
 ): void {
   const at = place?.at
   const len = place?.len
-  /** The last scroll, and how far below the view's top the mark was then. */
+  /** The last scroll, and how far below the view's top the place was then. */
   const seen = useRef<{ top: number; below: number | null }>({ top: 0, below: null })
   const zoomed = useRef(zoom)
 
   useLayoutEffect(() => {
     const scroller = scrollerOf(root.current)
     if (!scroller) return
-    const top = markTop(scroller, root.current)
+    const top = placeTop(scroller, root.current)
     // Set, not animated: the reader asked for this place.
     scroller.scrollTop = top === null ? 0 : top - scroller.clientHeight / 3
     scroller.scrollLeft = 0
@@ -73,7 +73,7 @@ export function usePlaceInView(
     const scroller = scrollerOf(root.current)
     if (!scroller || scale === 1) return
     const { top, below } = seen.current
-    const now = markTop(scroller, root.current)
+    const now = placeTop(scroller, root.current)
     scroller.scrollTop =
       now !== null && below !== null && below >= 0 && below < scroller.clientHeight
         ? now - below
@@ -84,7 +84,7 @@ export function usePlaceInView(
     const scroller = scrollerOf(root.current)
     if (!scroller) return
     const note = (): void => {
-      const top = markTop(scroller, root.current)
+      const top = placeTop(scroller, root.current)
       seen.current = { top: scroller.scrollTop, below: top === null ? null : top - scroller.scrollTop }
     }
     note()
@@ -97,7 +97,7 @@ export function usePlaceInView(
         : new ResizeObserver(() => {
             if (scroller.clientWidth === width) return
             width = scroller.clientWidth
-            const top = markTop(scroller, root.current)
+            const top = placeTop(scroller, root.current)
             const { below } = seen.current
             if (top !== null && below !== null && below >= 0 && below < scroller.clientHeight) {
               scroller.scrollTop = top - below

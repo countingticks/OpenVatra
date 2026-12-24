@@ -1,35 +1,56 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { FileText } from 'lucide-react'
+import { FileText, FolderOpen } from 'lucide-react'
 import type { Attachment } from '@app/core/generated'
 import { chatFiles, useRunView } from '@app/features/runs'
 import { useAppDispatch } from '@app/store/hooks'
 import { focusContent } from './panelFocus'
 import { fileShown, newChatKey, panelFile } from './panelSlice'
+import { openFileMessage, useOpenFile } from './useOpenFile'
 
-/** What a new tab shows: the chat's text files, to open one. */
+const rowClass =
+  'flex h-[34px] min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left outline-hidden hover:bg-accent focus-visible:bg-focus-fill'
+
+/** What a new tab shows: any file of the PC and the chat's text files, to open one. */
 export const StartPage = memo(function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const { view } = useRunView(chat === newChatKey ? undefined : chat)
+  const openFile = useOpenFile(chat)
+  const [failure, setFailure] = useState<string | null>(null)
   const files = chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')
-  if (files.length === 0) return null
+  if (files.length === 0 && !openFile) return null
 
   const open = (file: Attachment): void => {
     flushSync(() => dispatch(fileShown({ chat, file: panelFile(file), place: null })))
     // The button that had it is gone.
     focusContent()
   }
+  const pick = (): void => {
+    setFailure(null)
+    openFile?.().catch((error: unknown) => {
+      console.error('Could not open the file', error)
+      setFailure(openFileMessage(error))
+    })
+  }
 
   return (
     <div className="mx-auto flex max-w-[340px] flex-col gap-0.5 pt-12">
-      <h2 className="mt-[18px] mb-1 ml-2.5 text-xs font-medium text-muted-foreground">In this chat</h2>
+      {openFile && (
+        <button type="button" onClick={pick} className={rowClass}>
+          <FolderOpen aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          Open a file…
+        </button>
+      )}
+      {failure !== null && (
+        <p role="alert" className="px-2.5 py-1 text-[13px] text-destructive select-text">
+          {failure}
+        </p>
+      )}
+      {files.length > 0 && (
+        <h2 className="mt-[18px] mb-1 ml-2.5 text-xs font-medium text-muted-foreground">In this chat</h2>
+      )}
       {files.map((file) => (
-        <button
-          key={file.id}
-          type="button"
-          onClick={() => open(file)}
-          className="flex h-[34px] min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left outline-hidden hover:bg-accent focus-visible:bg-focus-fill"
-        >
+        <button key={file.id} type="button" onClick={() => open(file)} className={rowClass}>
           <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span title={file.name} className="truncate">
             {file.name}

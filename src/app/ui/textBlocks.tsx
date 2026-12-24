@@ -45,7 +45,10 @@ export function blockGroups(blocks: readonly ReactElement[], Group: 'div' | 'spa
   ))
 }
 
-/** A part of a text with the marked stretch of it in a `<mark>`; `at` is the part's place in the whole text. */
+/**
+ * A part of a text with the marked stretch of it in an element of its own (`data-place`), to scroll to: it looks like the
+ * text around it. `at` is the part's place in the whole text.
+ */
 export function marked(part: string, at: number, mark: Stretch | null): ReactNode {
   const from = Math.max(0, (mark?.from ?? 0) - at)
   const to = Math.min(part.length, (mark?.to ?? 0) - at)
@@ -53,7 +56,7 @@ export function marked(part: string, at: number, mark: Stretch | null): ReactNod
   return (
     <>
       {part.slice(0, from)}
-      <mark className="bg-linked text-inherit">{part.slice(from, to)}</mark>
+      <span data-place="">{part.slice(from, to)}</span>
       {part.slice(to)}
     </>
   )

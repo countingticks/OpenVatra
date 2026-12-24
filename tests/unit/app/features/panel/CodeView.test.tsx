@@ -38,7 +38,9 @@ describe('a file of code', () => {
     const view = show('main.py', 'def area(r):\n    return r', 'return r')
 
     expect(view.querySelector('.hljs-keyword')).toHaveTextContent('def')
-    expect(Array.from(view.querySelectorAll('mark'), (mark) => mark.textContent).join('')).toBe('return r')
+    expect(Array.from(view.querySelectorAll('[data-place]'), (part) => part.textContent).join('')).toBe(
+      'return r'
+    )
     expect(view.scrollTop).toBe(800)
     expect(scrolledTo).toHaveBeenCalledWith(0)
   })

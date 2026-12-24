@@ -31,7 +31,7 @@ describe('a long text in blocks', () => {
     const comments = Array.from(container.querySelectorAll('.hljs-comment'), (span) => span.textContent)
     expect(comments).toHaveLength(2)
     expect(comments.join('')).toBe(text.slice(0, text.indexOf('*/') + 2))
-    const marks = Array.from(container.querySelectorAll('mark'), (part) => part.textContent)
+    const marks = Array.from(container.querySelectorAll('[data-place]'), (part) => part.textContent)
     expect(marks).toHaveLength(2)
     expect(marks.join('')).toBe(text.slice(mark.from, mark.to))
     expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const')

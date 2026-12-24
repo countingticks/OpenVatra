@@ -173,7 +173,7 @@ describe('linked sentences', () => {
 
     fireEvent.keyDown(sentence, { key: 'Enter' })
 
-    expect(onOpenFile.mock.calls).toEqual([[report, place, sentence]])
+    expect(onOpenFile.mock.calls).toEqual([[report, { ...place, page: 12 }, sentence]])
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())
   })
 

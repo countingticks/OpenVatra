@@ -16,9 +16,42 @@ export function minimalPdf(pages: string[]): Buffer {
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`
     )
-    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
+    objects.push(streamOf(stream))
   })
+  return pdfOf(objects)
+}
 
+/**
+ * A page of text that asks for all a PDF can ask for: scripts when it opens, an XFA form, and links to a local server,
+ * a folder and a program. The links lie over the lines of text that name them.
+ */
+export function hostilePdf(port: number): Buffer {
+  const address = `http://127.0.0.1:${port}/`
+  const script = `app.alert('script'); app.launchURL('${address}script', true);`
+  const xfa = `<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form"><pageSet><pageArea><contentArea/><medium stock="a4"/></pageArea></pageSet><field name="name"><value><text>A form</text></value></field></subform></template></xdp:xdp>`
+  const lines = ['a page that asks for more', 'a web link', 'a file link', 'a launch action']
+  const text = lines.map((line, i) => `1 0 0 1 72 ${720 - i * 100} Tm (${line}) Tj`).join(' ')
+  const link = (line: number, action: string): string =>
+    `<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [60 ${700 - line * 100} 400 ${750 - line * 100}] /A ${action} >>`
+  return pdfOf([
+    `<< /Type /Catalog /Pages 2 0 R /OpenAction 6 0 R /AcroForm << /Fields [] /XFA 7 0 R >> >>`,
+    '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /AA << /O 6 0 R >> /Annots [${[
+      link(1, `<< /S /URI /URI (${address}) >>`),
+      link(2, '<< /S /URI /URI (file:///C:/Windows/) >>'),
+      link(3, '<< /S /Launch /F (C:/Windows/System32/calc.exe) >>')
+    ].join(' ')}] >>`,
+    streamOf(`BT /F1 12 Tf ${text} ET`),
+    `<< /S /JavaScript /JS (${script}) >>`,
+    streamOf(xfa)
+  ])
+}
+
+const streamOf = (content: string): string => `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+
+/** The file with these objects, numbered from 1; the first is the catalog. */
+function pdfOf(objects: string[]): Buffer {
   let out = '%PDF-1.4\n'
   const offsets: number[] = []
   objects.forEach((body, i) => {

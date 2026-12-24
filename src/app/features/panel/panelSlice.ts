@@ -17,6 +17,8 @@ export interface PanelFile {
 export interface PanelPlace {
   at: number
   len: number
+  /** In a PDF: the page (from 1) to open at. The passage can start on an earlier one. */
+  page?: number
 }
 
 export interface PanelStep {
@@ -38,6 +40,8 @@ export interface PanelTab {
   asked: number
   /** How large its content is drawn. */
   zoom: number
+  /** Grows each time its file is to be read again. */
+  reloads: number
 }
 
 export interface ChatPanel {
@@ -78,7 +82,7 @@ export const panelFile = ({ id, name, mime }: Attachment): PanelFile => ({
 })
 
 const samePlace = (a: PanelPlace | null, b: PanelPlace | null): boolean =>
-  a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len)
+  a === b || (a !== null && b !== null && a.at === b.at && a.len === b.len && a.page === b.page)
 
 function panelOf(state: PanelState, chat: string): ChatPanel {
   state.chats[chat] ??= { tabs: [], active: null, open: false, expanded: false }
@@ -91,7 +95,16 @@ function activeTab(panel: ChatPanel | undefined): PanelTab | undefined {
 
 function showStart(state: PanelState, panel: ChatPanel): void {
   if (!panel.tabs.some((tab) => tab.key === startKey)) {
-    panel.tabs.push({ id: state.nextId++, key: startKey, file: null, steps: [], step: 0, asked: 0, zoom: 1 })
+    panel.tabs.push({
+      id: state.nextId++,
+      key: startKey,
+      file: null,
+      steps: [],
+      step: 0,
+      asked: 0,
+      zoom: 1,
+      reloads: 0
+    })
   }
   panel.active = startKey
   panel.open = true
@@ -120,7 +133,8 @@ export const panelSlice = createSlice({
           steps: [{ place }],
           step: 0,
           asked: 1,
-          zoom: 1
+          zoom: 1,
+          reloads: 0
         }
         const at = panel.tabs.findIndex((candidate) => candidate.key === panel.active)
         if (panel.tabs[at]?.file === null) panel.tabs[at] = added
@@ -162,6 +176,11 @@ export const panelSlice = createSlice({
       const { chat, key, zoom } = action.payload
       const tab = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)
       if (tab) tab.zoom = Math.min(zoomSteps.max, Math.max(zoomSteps.min, zoom))
+    },
+    reloaded(state, action: PayloadAction<{ chat: string; key: string }>) {
+      const { chat, key } = action.payload
+      const tab = state.chats[chat]?.tabs.find((candidate) => candidate.key === key)
+      if (tab) tab.reloads += 1
     },
     panelToggled(state, action: PayloadAction<{ chat: string }>) {
       const panel = panelOf(state, action.payload.chat)
@@ -206,6 +225,7 @@ export const {
   tabClosed,
   stepped,
   zoomed,
+  reloaded,
   panelToggled,
   panelClosed,
   panelExpanded,

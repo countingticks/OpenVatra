@@ -8,7 +8,7 @@ import { stretchOf, usePlaceInView, type FileViewProps } from './usePlaceInView'
 const noLinks: readonly string[] = []
 
 function Mark({ children }: { children: ReactNode }): React.JSX.Element {
-  return <mark className="bg-linked text-inherit">{children}</mark>
+  return <span data-place="">{children}</span>
 }
 
 function Formatted({ text, place, asked, zoom }: FileViewProps): React.JSX.Element {
@@ -30,8 +30,8 @@ function Formatted({ text, place, asked, zoom }: FileViewProps): React.JSX.Eleme
 }
 
 /**
- * A Markdown file, formatted, with the passage in grey. A place that is only in a code block is shown in the plain text,
- * and so is a long file.
+ * A Markdown file, formatted, at the passage. A place that is only in a code block can be found in the plain text only, so
+ * that is shown, as for a long file.
  */
 export function MarkdownView(props: FileViewProps): React.JSX.Element {
   const { text, place } = props

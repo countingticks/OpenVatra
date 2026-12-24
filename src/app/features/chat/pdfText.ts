@@ -1,4 +1,4 @@
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { isPasswordError, openPdf, pageText } from '@app/lib/pdf'
 
 export const PDF_MAX_PAGES = 500
 
@@ -11,26 +11,13 @@ const MIN_CHARS_PER_PAGE = 20
 let queue: Promise<unknown> = Promise.resolve()
 
 async function read(data: ArrayBuffer): Promise<PdfText> {
-  // Loaded here, never at the top of the file, so pdf.js stays out of the startup bundle.
-  const pdfjs = await import('pdfjs-dist')
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
-  // pdf.js 6 dropped the option from its types; passing it keeps eval off should a build still read it (CSP has no
-  // 'unsafe-eval' either way).
-  const params = { data: new Uint8Array(data), isEvalSupported: false }
-  const task = pdfjs.getDocument(params)
+  const { doc, close } = await openPdf(data)
   try {
-    const doc = await task.promise
     const count = Math.min(doc.numPages, PDF_MAX_PAGES)
     const pages: string[] = []
     for (let n = 1; n <= count; n++) {
       const content = await (await doc.getPage(n)).getTextContent()
-      let text = ''
-      for (const item of content.items) {
-        if (!('str' in item)) continue
-        text += item.str + (item.hasEOL ? '\n' : '')
-      }
-      // Some PDFs map their space glyph to U+FFFF, which is no character at all.
-      pages.push(text.replaceAll('\uffff', ' ').trim())
+      pages.push(pageText(content.items).text)
     }
     const chars = pages.reduce((sum, page) => sum + page.replace(/\s/g, '').length, 0)
     if (count === 0 || chars / count < MIN_CHARS_PER_PAGE) return { ok: false, error: SCANNED }
@@ -40,7 +27,7 @@ async function read(data: ArrayBuffer): Promise<PdfText> {
     }
     return { ok: true, text }
   } finally {
-    await task.destroy()
+    await close()
   }
 }
 
@@ -50,10 +37,7 @@ export function readPdfText(data: ArrayBuffer): Promise<PdfText> {
     .then(() => read(data))
     .catch((error: unknown): PdfText => ({
       ok: false,
-      error:
-        error instanceof Error && error.name === 'PasswordException'
-          ? 'This PDF is password-protected.'
-          : "This file couldn't be read."
+      error: isPasswordError(error) ? 'This PDF is password-protected.' : "This file couldn't be read."
     }))
   queue = run
   return run

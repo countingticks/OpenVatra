@@ -15,6 +15,9 @@ vi.mock('pdfjs-dist', () => ({
       pdf.current.module.GlobalWorkerOptions.workerSrc = value
     }
   },
+  get PDFWorker() {
+    return pdf.current.module.PDFWorker
+  },
   getDocument(params: unknown) {
     seen.workerSrc.push(pdf.current.module.GlobalWorkerOptions.workerSrc)
     seen.destroyed.push(pdf.current.destroyed)
@@ -105,7 +108,9 @@ describe('readPdfText', () => {
   it('opens the document without eval, after the worker is set', async () => {
     pdf.current.next([pageOf(30)])
     await readPdfText(data)
-    expect(pdf.current.calls).toEqual([{ data: expect.any(Uint8Array), isEvalSupported: false }])
+    expect(pdf.current.calls).toEqual([
+      expect.objectContaining({ data: expect.any(Uint8Array), isEvalSupported: false })
+    ])
     expect(seen.workerSrc[0]).not.toBe('')
   })
 

@@ -23,15 +23,15 @@ function show(text: string, first?: string, last = first): HTMLElement {
   return screen.getByRole('tabpanel')
 }
 
-const marks = (): (string | null)[] =>
-  Array.from(document.querySelectorAll('mark'), (mark) => mark.textContent)
+const placed = (): (string | null)[] =>
+  Array.from(document.querySelectorAll('[data-place]'), (part) => part.textContent)
 
 describe('a Markdown file', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('is formatted, with a passage over a heading and two paragraphs marked in each', () => {
+  it('is formatted, with a passage over a heading and two paragraphs placed in each', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
     const view = show(
@@ -41,7 +41,7 @@ describe('a Markdown file', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'The tower' })).toBeInTheDocument()
-    expect(marks()).toEqual(['The tower', 'Opened in 1889.', 'Still open.'])
+    expect(placed()).toEqual(['The tower', 'Opened in 1889.', 'Still open.'])
     expect(view.scrollTop).toBe(800)
   })
 
@@ -51,7 +51,7 @@ describe('a Markdown file', () => {
     const view = show(text, 'npm start')
 
     expect(view.textContent).toBe(text)
-    expect(marks()).toEqual(['npm start'])
+    expect(placed()).toEqual(['npm start'])
     expect(screen.queryByRole('heading')).toBeNull()
   })
 
@@ -80,7 +80,7 @@ describe('a Markdown file', () => {
     expect(view.textContent === text).toBe(true)
     // By tag: a role query would print the long text too.
     expect(view.querySelector('h1')).toBeNull()
-    expect(marks()).toEqual(['The passage.'])
+    expect(placed()).toEqual(['The passage.'])
     expect(view.scrollTop).toBe(800)
     expect(ReactMarkdown).not.toHaveBeenCalled()
   })
