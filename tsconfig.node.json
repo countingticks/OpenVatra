@@ -10,7 +10,8 @@
     "src/shared/**/*",
     "tests/e2e/**/*",
     "tests/perf/**/*",
-    "tests/unit/main/**/*"
+    "tests/unit/main/**/*",
+    "tests/unit/fakeSession.ts"
   ],
   "compilerOptions": {
     "composite": true,
