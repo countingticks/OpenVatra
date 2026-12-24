@@ -15,7 +15,7 @@ import {
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
-import { newChatKey, panelMoved, useShowFile } from '@app/features/panel'
+import { newChatKey, panelMoved, useShowFile, useShowPage } from '@app/features/panel'
 import {
   FindBar,
   lastAnswerSeq,
@@ -107,6 +107,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
   const showFile = useShowFile(chatId)
+  const showPage = useShowPage(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const { model, loading, pick: pickModel } = useChatModel(chatId)
@@ -480,6 +481,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 onRewind={rewind}
                 onBranch={(seq) => void branch(seq)}
                 onOpenFile={showFile}
+                onOpenPage={showPage}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }

@@ -8,6 +8,7 @@ import {
   fileShown,
   newChatKey,
   pageOpened,
+  pageShown,
   panelMoved,
   selectChatPanel,
   tabClosed
@@ -52,6 +53,24 @@ describe('the pages in main follow the tabs', () => {
     expect(browser.open.mock.calls).toEqual([
       [1, a],
       [2, b]
+    ])
+  })
+
+  it('opens a shown passage in the reused tab, again for each click', async () => {
+    const { store, browser } = app()
+    const passage = `${a}#:~:text=one`
+    open(store, 'c1', a)
+    open(store, 'c1', b)
+
+    store.dispatch(pageShown({ chat: 'c1', url: passage }))
+    store.dispatch(pageShown({ chat: 'c1', url: passage }))
+    await settle()
+
+    expect(browser.open.mock.calls).toEqual([
+      [1, a],
+      [2, b],
+      [1, passage],
+      [1, passage]
     ])
   })
 

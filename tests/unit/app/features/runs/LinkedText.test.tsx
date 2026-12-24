@@ -71,7 +71,9 @@ const chat = (links?: AnswerLink[], pages?: (typeof towerPage)[]): Wire => {
 
 type OpenFile = React.ComponentProps<typeof Transcript>['onOpenFile']
 
-const drawn = (wire: Wire, onOpenFile: OpenFile): React.JSX.Element => (
+type OpenPage = NonNullable<React.ComponentProps<typeof Transcript>['onOpenPage']>
+
+const drawn = (wire: Wire, onOpenFile: OpenFile, onOpenPage?: OpenPage): React.JSX.Element => (
   <Transcript
     view={runView(wire)}
     model="tiny"
@@ -83,21 +85,23 @@ const drawn = (wire: Wire, onOpenFile: OpenFile): React.JSX.Element => (
     onRewind={vi.fn()}
     onBranch={vi.fn()}
     onOpenFile={onOpenFile}
+    onOpenPage={onOpenPage}
   />
 )
 
 function show(
-  wire: Wire
+  wire: Wire,
+  onOpenPage?: OpenPage
 ): ReturnType<typeof renderWithStore> & { update(wire: Wire): void; onOpenFile: Mock<OpenFile> } {
   const onOpenFile = vi.fn<OpenFile>()
-  const shown = renderWithStore(drawn(wire, onOpenFile))
+  const shown = renderWithStore(drawn(wire, onOpenFile, onOpenPage))
   return {
     ...shown,
     onOpenFile,
     update: (next) =>
       shown.rerender(
         <PlatformProvider platform={shown.platform.platform}>
-          <Provider store={shown.store}>{drawn(next, onOpenFile)}</Provider>
+          <Provider store={shown.store}>{drawn(next, onOpenFile, onOpenPage)}</Provider>
         </PlatformProvider>
       )
   }
@@ -197,8 +201,11 @@ describe('linked sentences', () => {
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())
   })
 
-  it('show no pop-up when the focus comes back to them from the file', async () => {
-    show(chat(both))
+  it.each([
+    ['the file', chat(both)],
+    ['the page', chat([webLink(tower)], [towerPage])]
+  ])('show no pop-up when the focus comes back to them from %s', async (_name, wire) => {
+    show(wire, vi.fn<OpenPage>())
     const [sentence] = sentences()
     tabTo(sentence)
     fireEvent.keyDown(sentence, { key: 'Enter' })
@@ -209,6 +216,10 @@ describe('linked sentences', () => {
 
     expect(sentence).toHaveFocus()
     expect(popUp(/The tower/)).toBeNull()
+
+    act(() => sentence.blur())
+    tabTo(sentence)
+    expect(popUp(/The tower/)).toBeInTheDocument()
   })
 
   it("the file's chip opens it without a place", () => {
@@ -328,15 +339,28 @@ describe('linked sentences', () => {
     ['a click on the pop-up', () => fireEvent.click(popUp(/The tower/)!)]
   ])('open the page at the passage once on %s', async (_name, press) => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const { onOpenFile } = show(chat([webLink(tower)], [towerPage]))
+    const onOpenPage = vi.fn<OpenPage>()
+    const { onOpenFile } = show(chat([webLink(tower)], [towerPage]), onOpenPage)
     const [sentence] = sentences()
     tabTo(sentence)
 
     press(sentence)
 
-    expect(open.mock.calls).toEqual([[opensAt, '_blank', 'noreferrer']])
+    expect(onOpenPage.mock.calls).toEqual([[opensAt, sentence]])
+    expect(open).not.toHaveBeenCalled()
     expect(onOpenFile).not.toHaveBeenCalled()
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())
+  })
+
+  it('open the page in the default browser when nothing else shows pages', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    show(chat([webLink(tower)], [towerPage]))
+    const [sentence] = sentences()
+    tabTo(sentence)
+
+    fireEvent.keyDown(sentence, { key: 'Enter' })
+
+    expect(open.mock.calls).toEqual([[opensAt, '_blank', 'noreferrer']])
   })
 
   it.each([
@@ -351,31 +375,19 @@ describe('linked sentences', () => {
 
   it('to a file and to a page in one answer each open their own', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const { onOpenFile } = show(chat([link(tower), webLink(floors)], [towerPage]))
+    const onOpenPage = vi.fn<OpenPage>()
+    const { onOpenFile } = show(chat([link(tower), webLink(floors)], [towerPage]), onOpenPage)
     const [file, page] = sentences()
 
     tabTo(file)
     fireEvent.keyDown(file, { key: 'Enter' })
     expect(onOpenFile.mock.calls).toEqual([[report, { at: 0, len: 5, page: 12 }, file]])
-    expect(open).not.toHaveBeenCalled()
+    expect(onOpenPage).not.toHaveBeenCalled()
 
     tabTo(page)
     fireEvent.keyDown(page, { key: 'Enter' })
-    expect(open.mock.calls).toEqual([[opensAt, '_blank', 'noreferrer']])
+    expect(onOpenPage.mock.calls).toEqual([[opensAt, page]])
+    expect(open).not.toHaveBeenCalled()
     expect(onOpenFile).toHaveBeenCalledTimes(1)
-  })
-
-  it('show the pop-up again when Tab comes back to a sentence whose page was opened', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null)
-    show(chat([webLink(tower)], [towerPage]))
-    const [sentence] = sentences()
-    tabTo(sentence)
-    fireEvent.keyDown(sentence, { key: 'Enter' })
-    act(() => sentence.blur())
-    await waitFor(() => expect(popUp(/The tower/)).toBeNull())
-
-    tabTo(sentence)
-
-    expect(popUp(/The tower/)).toBeInTheDocument()
   })
 })

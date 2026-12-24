@@ -10,3 +10,4 @@ export {
 } from './panelSlice'
 export { SidePanel } from './SidePanel'
 export { useShowFile } from './useShowFile'
+export { useShowPage } from './useShowPage'

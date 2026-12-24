@@ -8,6 +8,7 @@ import {
   newChatKey,
   pageChanged,
   pageOpened,
+  pageShown,
   panelClosed,
   panelExpanded,
   panelMoved,
@@ -175,6 +176,46 @@ describe('web pages', () => {
 
     expect(panelSlice.reducer(state, said(9))).toBe(state)
     expect(panelSlice.reducer(state, said(1))).toBe(state)
+  })
+
+  const passage = (text: string, url = 'https://a.test/'): UnknownAction =>
+    pageShown({ chat, url: `${url}#:~:text=${text}` })
+
+  it('a second passage of an open page reuses its tab', () => {
+    const before = [passage('one'), said(1, { failure: 'unreachable' }), show('b'), panelClosed({ chat })]
+    const panel = after(...before, passage('two'))
+
+    expect(addresses(panel)).toEqual(['https://a.test/#:~:text=two', 'b'])
+    expect(panel).toMatchObject({ active: 'page-1', open: true })
+    expect(active(panel)?.page).toMatchObject({ failure: null })
+  })
+
+  it('a page that moved on from there is reused too, by the address it was opened with', () => {
+    const moved = said(1, { url: 'https://a.test/elsewhere' })
+    const panel = after(passage('one'), moved, passage('two'))
+
+    expect(addresses(panel)).toEqual(['https://a.test/#:~:text=two'])
+  })
+
+  it('a tab that is at the address wins over one that was opened with it', () => {
+    const before = [passage('one'), said(1, { url: 'https://b.test/' }), page('https://c.test/'), said(2)]
+    const panel = after(...before, passage('two'))
+
+    expect(addresses(panel)).toEqual(['https://a.test/#:~:text=one', 'https://a.test/#:~:text=two'])
+    expect(panel.active).toBe('page-2')
+  })
+
+  it("the same page in another chat doesn't reuse its tab", () => {
+    const actions = [pageShown({ chat: 'c2', url: 'https://a.test/' }), passage('one')]
+    const { chats } = actions.reduce(panelSlice.reducer, panelSlice.getInitialState())
+
+    expect(chats.c2.tabs[0].page?.opened).toBe('https://a.test/')
+    expect(addresses(chats[chat])).toEqual(['https://a.test/#:~:text=one'])
+  })
+
+  it('a shown page replaces an active start page, and not an active file', () => {
+    expect(addresses(after(tabAdded({ chat }), passage('one')))).toEqual(['https://a.test/#:~:text=one'])
+    expect(addresses(after(show('a'), passage('one')))).toEqual(['a', 'https://a.test/#:~:text=one'])
   })
 
   it('a file never takes the place of a page', () => {
