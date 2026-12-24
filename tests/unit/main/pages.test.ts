@@ -5,6 +5,7 @@ import {
   type NavigationEntry,
   type Parameters,
   type Rectangle,
+  type Session,
   type WebContentsView
 } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,8 +14,8 @@ import { createBrowserSession } from '../../../src/main/browser/session'
 import type { RelayClient } from '../../../src/main/core/relayClient'
 import { followThemeBackground } from '../../../src/main/theme'
 import type { AppWindow } from '../../../src/main/window'
-import type { AppShortcut, PageState } from '../../../src/shared/browser'
-import { createFakeSession } from '../fakeSession'
+import type { AppShortcut, KeepCookies, PageState } from '../../../src/shared/browser'
+import { createFakeSession, type FakeSession } from '../fakeSession'
 
 // Electron isn't there in a unit test; the theme's background needs this much of it.
 vi.mock('electron', async () => {
@@ -96,7 +97,17 @@ class FakeContents extends EventEmitter {
   enableDeviceEmulation = ({ viewSize, scale }: Parameters): void => this.emulate({ ...viewSize, scale })
   disableDeviceEmulation = (): void => this.emulate('off')
   focus = (): void => void this.focused++
-  close = (): void => void (this.closed = true)
+  /** Set by a test: the view never says that it is gone. */
+  hangs = false
+  gone = false
+  close = (): void => {
+    this.closed = true
+    if (this.hangs) return
+    setImmediate(() => {
+      this.gone = true
+      this.emit('destroyed')
+    })
+  }
   insertCSS = async (css: string): Promise<string> => {
     this.css.push(css)
     return 'key'
@@ -148,12 +159,15 @@ interface Setup {
   pages: Pages
   /** The views made so far, in order. */
   views: FakeView[]
+  sessions: Record<KeepCookies, FakeSession>
   /** The contents of the view made as the nth, from 0. */
   contents(nth?: number): FakeContents
   /** The app's view (`app`) and the pages' (their place in `views`), from the lowest. */
   layers(): (number | 'app')[]
   background(): string | undefined
   states: PageState[]
+  /** The session in use when each view was made. */
+  madeIn: Session[]
   onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
   onShortcut: ReturnType<typeof vi.fn<(keys: AppShortcut) => void>>
   /** The app's own page. */
@@ -170,6 +184,7 @@ interface Setup {
 function setup({ quiet = false, height = 700 } = {}): Setup {
   const views: FakeView[] = []
   const states: PageState[] = []
+  const madeIn: Session[] = []
   const appView = {
     background: white,
     setBackgroundColor: (color: string) => void (appView.background = color)
@@ -195,8 +210,10 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
 
   const start = vi.fn<RelayClient['start']>(async () => ({ port: 5001, password: 'pw' }))
   const stop = vi.fn<RelayClient['stop']>(async () => undefined)
+  const sessions = { quit: createFakeSession(), clear: createFakeSession() }
   const session = createBrowserSession({
-    session: createFakeSession().session,
+    keep: 'quit',
+    makeSession: (keep) => sessions[keep].session,
     relay: { start, stop },
     userAgent: 'Mozilla/5.0',
     onFile: () => undefined
@@ -208,6 +225,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
     appWindow,
     session,
     makeView: () => {
+      madeIn.push(session.session)
       const view = new FakeView()
       views.push(view)
       return view as unknown as WebContentsView
@@ -226,10 +244,12 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
   return {
     pages,
     views,
+    sessions,
     contents,
     layers: () => children.map((view) => (view === appView ? 'app' : views.indexOf(view as FakeView))),
     background: () => appView.background,
     states,
+    madeIn,
     onNewTab,
     onShortcut,
     app,
@@ -1147,5 +1167,208 @@ describe('focus', () => {
     pages.place(1, rect)
     await pages.open(1, b)
     expect(page.focused).toBe(0)
+  })
+})
+
+describe('the data of the pages', () => {
+  const c = 'https://example.com/c'
+  const lastState = ({ states }: Setup, tab: number): PageState | undefined =>
+    states.filter((state) => state.tab === tab).at(-1)
+
+  /** Tab 1 is placed and has a page before and one after, tab 2 has one before, tab 3 never arrived. */
+  async function three(): Promise<Setup> {
+    const all = setup()
+    const first = await all.opened(1, a, 'A')
+    first.entries = [
+      { url: b, title: 'B', pageState: 'typed' },
+      { url: a, title: 'A', pageState: 'typed' },
+      { url: c, title: 'C', pageState: 'typed' }
+    ]
+    first.index = 1
+    const second = await all.opened(2, a, 'A')
+    second.arrive(b, 'B')
+    await all.pages.open(3, c)
+    all.pages.place(1, rect)
+    return all
+  }
+
+  /** `three()`, in the middle of a clearData() that ends with `release`. */
+  async function paused(): Promise<Setup & { release: () => Promise<void> }> {
+    const all = await three()
+    const { quit } = all.sessions
+    let letGo = (): void => undefined
+    quit.held = new Promise((resolve) => (letGo = resolve))
+    const done = all.pages.clearData()
+    await vi.waitFor(() => expect(quit.calls).toContain('clearData'))
+    return {
+      ...all,
+      async release() {
+        letGo()
+        await done
+        await settled()
+      }
+    }
+  }
+
+  it('is deleted only when every view is gone; then the placed page loads again, without its history', async () => {
+    const all = await three()
+    const { pages, sessions, views, contents, layers } = all
+    let gone: boolean[] = []
+    sessions.quit.onCall = (call) => {
+      if (call === 'clearData') gone = views.map((view) => view.webContents.gone)
+    }
+
+    await pages.clearData()
+    await settled()
+    expect(gone).toEqual([true, true, true])
+    expect(views).toHaveLength(4)
+    expect(views[3]?.bounds).toEqual(rect)
+    expect(layers()).toEqual(['app', 3])
+    expect(contents(3).asked).toEqual(['restore 0'])
+    expect(contents(3).entries).toEqual([{ url: a, title: 'A' }])
+    expect(lastState(all, 1)).toMatchObject({ url: a, canGoBack: false, canGoForward: false })
+    expect(lastState(all, 2)).toMatchObject({ url: b, title: 'B', canGoBack: false })
+
+    pages.place(2, rect)
+    await settled()
+    expect(contents(4).entries).toEqual([{ url: b, title: 'B' }])
+    pages.place(3, rect)
+    await settled()
+    expect(contents(5).asked).toEqual([c])
+  })
+
+  it('leaves a page that failed only its address, and forgets the history of one put away before', async () => {
+    const all = setup()
+    const { pages, contents, opened } = all
+    const failed = await opened(1, a)
+    await pages.open(1, b)
+    failed.fail(-105, b)
+    const early = await opened(2, a)
+    early.arrive(b, 'B')
+    for (let tab = 3; tab <= maxPages + 2; tab++) await opened(tab, c)
+    expect([failed.closed, early.closed]).toEqual([true, true])
+
+    await pages.clearData()
+    expect(lastState(all, 1)).toMatchObject({ url: b, failure: 'unreachable', canGoBack: false })
+    expect(lastState(all, 2)).toMatchObject({ url: b, title: 'B', canGoBack: false })
+    pages.place(1, rect)
+    await settled()
+    expect(contents(maxPages + 2).asked).toEqual([b])
+    pages.place(2, rect)
+    await settled()
+    expect(contents(maxPages + 3).entries).toEqual([{ url: b, title: 'B' }])
+  })
+
+  it('goes to the other session with the pages and their history', async () => {
+    const all = await three()
+    const { pages, contents, madeIn, sessions } = all
+    const { entries } = contents(0)
+
+    await pages.keepCookies('clear')
+    await settled()
+    expect(madeIn).toEqual([...Array(3).fill(sessions.quit.session), sessions.clear.session])
+    expect(contents(3).asked).toEqual(['restore 1'])
+    expect(contents(3).entries).toEqual(entries)
+    expect(lastState(all, 1)).toMatchObject({ canGoBack: true, canGoForward: true })
+    expect(lastState(all, 2)).toMatchObject({ canGoBack: true })
+  })
+
+  it('waits also for a page that was closed just before', async () => {
+    const { pages, opened, sessions } = setup()
+    const page = await opened(1, a)
+    let gone = false
+    sessions.quit.onCall = () => void (gone = page.gone)
+    pages.close(1)
+    await pages.clearData()
+    expect(gone).toBe(true)
+  })
+
+  it.each<{ name: string; act: (pages: Pages) => unknown; shown: number | null; asked?: string[] }>([
+    { name: 'open of a new tab', act: (pages) => pages.open(4, b), shown: 1, asked: ['restore 0'] },
+    { name: 'open of the placed tab', act: (pages) => pages.open(1, b), shown: 1, asked: ['restore 0', b] },
+    { name: 'place of another tab', act: (pages) => pages.place(2, rect), shown: 2, asked: ['restore 0'] },
+    { name: 'hide', act: (pages) => pages.hide(), shown: null },
+    { name: 'close of the placed tab', act: (pages) => pages.close(1), shown: null },
+    { name: 'close of another tab', act: (pages) => pages.close(2), shown: 1, asked: ['restore 0'] },
+    { name: 'closeAll', act: (pages) => pages.closeAll(), shown: null },
+    { name: 'reload', act: (pages) => pages.reload(1), shown: 1, asked: ['restore 0'] },
+    { name: 'back', act: (pages) => pages.back(1), shown: 1, asked: ['restore 0'] },
+    { name: 'forward', act: (pages) => pages.forward(1), shown: 1, asked: ['restore 0'] }
+  ])('makes no view for $name until it is done', async ({ act, shown, asked }) => {
+    const all = await paused()
+    const { pages, views, contents, layers, release } = all
+    act(pages)
+    await settled()
+    expect(views).toHaveLength(3)
+    expect(layers()).toEqual(['app'])
+
+    await release()
+    if (shown === null) {
+      expect(views).toHaveLength(3)
+      expect(layers()).toEqual(['app'])
+      return
+    }
+    expect(views).toHaveLength(4)
+    expect(layers()).toEqual(['app', 3])
+    expect(contents(3).asked).toEqual(asked)
+    contents(3).arrive(c)
+    expect(lastState(all, shown)?.url).toBe(c)
+  })
+
+  it('loads an address opened meanwhile when its tab is placed, with the focus', async () => {
+    const { pages, contents, release } = await paused()
+    await pages.open(4, b)
+    pages.place(4, rect)
+    await release()
+    expect(contents(3).asked).toEqual([b])
+    expect(contents(3).focused).toBe(1)
+  })
+
+  it('forgets an address opened meanwhile that is stopped, and gives no picture', async () => {
+    const { pages, contents, release } = await paused()
+    await pages.open(1, c)
+    pages.stop(1)
+    await expect(pages.capture(1)).rejects.toThrow('not on screen')
+    await release()
+    expect(contents(3).asked).toEqual(['restore 0'])
+  })
+
+  it('does not wait longer than 2 s for a view that never goes', async () => {
+    const { pages, contents, sessions } = await three()
+    contents(1).hangs = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const done = pages.clearData()
+      await settled()
+      await settled()
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(sessions.quit.calls).not.toContain('clearData')
+      await vi.advanceTimersByTimeAsync(1)
+      await done
+      expect(sessions.quit.calls).toContain('clearData')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('brings the page back also when it cannot be deleted', async () => {
+    const { pages, contents, sessions, layers } = await three()
+    sessions.quit.failing.add('clearData')
+    await expect(pages.clearData()).rejects.toThrow(/^The browsing data could not be cleared$/)
+    await settled()
+    expect(contents(3).asked).toEqual(['restore 0'])
+    expect(layers()).toEqual(['app', 3])
+  })
+
+  it('is moved and deleted one after the other', async () => {
+    const { pages, sessions, views, layers, contents } = await three()
+    await Promise.all([pages.keepCookies('clear'), pages.clearData()])
+    await settled()
+    // The memory session was emptied by the move, the disk one by the deletion.
+    expect(sessions.quit.calls.filter((call) => call === 'clearData')).toHaveLength(1)
+    expect(sessions.clear.calls.filter((call) => call === 'clearData')).toHaveLength(1)
+    expect(views.filter((view) => !view.webContents.closed)).toHaveLength(1)
+    expect(layers()).toEqual(['app', views.length - 1])
+    expect(contents(views.length - 1).asked.at(-1)).toBe(a)
   })
 })

@@ -22,6 +22,10 @@ export interface PageState {
   failure: PageFailure | null
 }
 
+/** Until when cookies are kept: in memory until the app quits, or on disk until the user clears them. */
+export const cookieKeeping = ['quit', 'clear'] as const
+export type KeepCookies = (typeof cookieKeeping)[number]
+
 /** What a page is laid out for: the size of its place, or that of a device. */
 export const viewports = ['responsive', 'phone', 'tablet', 'desktop'] as const
 export type Viewport = (typeof viewports)[number]

@@ -1,10 +1,21 @@
-// The session the side panel's web pages live in. Its pages are treated as hostile: core's relay, which reaches public
-// addresses only, is the one way out, and nothing on this PC is offered. Nothing here logs an address.
-import type { Session } from 'electron'
+// The session the side panel's web pages live in: one in memory, or one on disk while the user keeps cookies. Its pages
+// are treated as hostile: core's relay, which reaches public addresses only, is the one way out, and nothing on this PC
+// is offered. Nothing here logs an address or a cookie.
+import type { Cookie, CookiesSetDetails, Session } from 'electron'
+import type { KeepCookies } from '../../shared/browser'
 import type { RelayClient } from '../core/relayClient'
 
 export interface BrowserSession {
+  /** The one new pages are made in; another one after use(). */
   readonly session: Session
+  /** Whether this is a session of web pages, the one in use or the one from before. */
+  owns(session: Session): boolean
+  /** Changes to the other session and takes the cookies along; what the old one held is deleted. No page may be open. */
+  use(keep: KeepCookies): Promise<void>
+  /** Deletes everything the pages stored. No page may be open. */
+  clear(): Promise<void>
+  /** Writes to disk what is still only in memory, when cookies are kept. */
+  save(): Promise<void>
   /** The session's way out is open. Rejects when core can't open it; pages then fail, they never go direct. */
   connect(): Promise<void>
   disconnect(): Promise<void>
@@ -18,7 +29,9 @@ export interface BrowserSession {
 }
 
 interface SessionDeps {
-  session: Session
+  keep: KeepCookies
+  /** Asked at most once for each kind, and only when that kind is first needed. */
+  makeSession(keep: KeepCookies): Session
   relay: RelayClient
   /** Electron's own; what names this app is cut from it. */
   userAgent: string
@@ -27,20 +40,25 @@ interface SessionDeps {
 }
 
 export function createBrowserSession(deps: SessionDeps): BrowserSession {
-  const { session, userAgent } = deps
-  refusePermissions(session)
-  filterRequests(deps)
-  session.setUserAgent(plainUserAgent(userAgent))
-  // It would download a dictionary, past the relay.
-  session.setSpellCheckerEnabled(false)
-  return { session, ...createWayOut(deps) }
-}
+  const { relay, userAgent, onFile } = deps
+  const made = new Map<KeepCookies, Session>()
+  /** The session of this kind, guarded. Whoever makes it sets its proxy at once. */
+  const sessionFor = (keep: KeepCookies): Session => {
+    const known = made.get(keep)
+    if (known) return known
+    const session = deps.makeSession(keep)
+    made.set(keep, session)
+    refusePermissions(session)
+    filterRequests(session, onFile)
+    session.setUserAgent(plainUserAgent(userAgent))
+    // It would download a dictionary, past the relay.
+    session.setSpellCheckerEnabled(false)
+    return session
+  }
 
-/** A port where nobody listens: without a relay a page fails, where "direct" would let it reach this PC. */
-const closedPort = 1
+  let current = { keep: deps.keep, session: sessionFor(deps.keep) }
 
-/** Opens and closes the relay and keeps the session's proxy in step with it. */
-function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'session'> {
+  // The way out: opens and closes the relay and keeps the proxy of the session in use in step with it.
   type Kind = 'connect' | 'disconnect'
   let open: { port: number; password: string } | null = null
   // Raised by forget(): a relay asked for before that may belong to the core that is gone.
@@ -48,17 +66,12 @@ function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'se
   /** The last change under way. Changes run one after the other; `kind` is null once it can't be shared any more. */
   let last: { kind: Kind | null; done: Promise<void> } | null = null
 
-  const setProxy = (port: number): Promise<void> =>
-    session.setProxy({
-      proxyRules: `http=127.0.0.1:${port};https=127.0.0.1:${port}`,
-      // Without this rule Chromium connects to local addresses by itself.
-      proxyBypassRules: '<-loopback>'
-    })
   // Every connect() sets the proxy again and reports a failure then.
-  const closeProxy = (): Promise<void> => setProxy(closedPort).catch(() => undefined)
+  const closeProxy = (): Promise<void> => setProxy(current.session, closedPort).catch(() => undefined)
 
-  const change = (kind: Kind, run: () => Promise<void>): Promise<void> => {
-    if (last?.kind === kind) return last.done
+  /** Runs after the changes before it. One without a kind is never shared. */
+  const change = (kind: Kind | null, run: () => Promise<void>): Promise<void> => {
+    if (kind && last?.kind === kind) return last.done
     const before = last?.done.catch(() => undefined) ?? Promise.resolve()
     const done = before.then(run).finally(() => {
       if (last?.done === done) last = null
@@ -76,7 +89,7 @@ function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'se
     const started = await relay.start()
     assertSameCore()
     try {
-      await setProxy(started.port)
+      await setProxy(current.session, started.port)
     } catch (error) {
       await closeProxy()
       throw error
@@ -84,7 +97,7 @@ function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'se
     assertSameCore()
     open = started
     // Connections of an earlier relay would be used again.
-    await session.closeAllConnections()
+    await current.session.closeAllConnections()
   }
 
   const stop = async (): Promise<void> => {
@@ -95,8 +108,38 @@ function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'se
     await relay.stop().catch(() => undefined)
   }
 
+  const changeTo = async (keep: KeepCookies): Promise<void> => {
+    if (keep === current.keep) return
+    await stop()
+    const old = current.session
+    await withoutDetails(async () => {
+      const session = sessionFor(keep)
+      await setProxy(session, closedPort)
+      await copyCookies(old, session)
+      if (keep === 'clear') await session.cookies.flushStore()
+      current = { keep, session }
+    })
+    await empty(old)
+  }
+
   void closeProxy()
   return {
+    get session() {
+      return current.session
+    },
+    owns: (session) => [...made.values()].includes(session),
+    use: (keep) => change(null, () => changeTo(keep)),
+    clear: () =>
+      change(null, async () => {
+        await stop()
+        await empty(current.session)
+      }),
+    save: () =>
+      withoutDetails(async () => {
+        if (current.keep !== 'clear') return
+        current.session.flushStorageData()
+        await current.session.cookies.flushStore()
+      }),
     connect: () => (open && !last ? Promise.resolve() : change('connect', start)),
     disconnect: () => change('disconnect', stop),
     forget() {
@@ -110,6 +153,63 @@ function createWayOut({ session, relay }: SessionDeps): Omit<BrowserSession, 'se
       // The relay takes any user name.
       return { user: 'page', password: open.password }
     }
+  }
+}
+
+/** A port where nobody listens: without a relay a page fails, where "direct" would let it reach this PC. */
+const closedPort = 1
+
+const setProxy = (session: Session, port: number): Promise<void> =>
+  session.setProxy({
+    proxyRules: `http=127.0.0.1:${port};https=127.0.0.1:${port}`,
+    // Without this rule Chromium connects to local addresses by itself.
+    proxyBypassRules: '<-loopback>'
+  })
+
+/** Electron's own error may hold an address or a cookie. */
+async function withoutDetails(run: () => Promise<void>): Promise<void> {
+  try {
+    await run()
+  } catch {
+    throw new Error('The browsing data could not be cleared')
+  }
+}
+
+/** Deletes all that the session's pages left, as much of it as can be when a part fails. */
+function empty(session: Session): Promise<void> {
+  const steps = [
+    () => session.clearData(),
+    () => session.clearAuthCache(),
+    () => session.clearHostResolverCache(),
+    () => session.clearCodeCaches({}),
+    () => session.closeAllConnections()
+  ]
+  return withoutDetails(async () => {
+    const results = await Promise.allSettled(steps.map(async (step) => step()))
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
+  })
+}
+
+async function copyCookies(from: Session, to: Session): Promise<void> {
+  const cookies = await from.cookies.get({})
+  // One that is refused is left out.
+  await Promise.all(cookies.map((cookie) => to.cookies.set(detailsOf(cookie)).catch(() => undefined)))
+}
+
+function detailsOf(cookie: Cookie): CookiesSetDetails {
+  const { name, value, domain = '', path = '/', secure, httpOnly, sameSite } = cookie
+  return {
+    url: `${secure ? 'https' : 'http'}://${domain.replace(/^\./, '')}${path}`,
+    name,
+    value,
+    path,
+    secure,
+    httpOnly,
+    sameSite,
+    // With a domain it would also go to the site's subdomains.
+    ...(cookie.hostOnly ? {} : { domain }),
+    ...(cookie.session ? {} : { expirationDate: cookie.expirationDate })
   }
 }
 
@@ -127,7 +227,7 @@ const sandboxPolicy =
   'sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-top-navigation-by-user-activation'
 
 /** What a page may ask for and what it may be answered with. A session takes one listener for each of these events. */
-function filterRequests({ session, onFile }: SessionDeps): void {
+function filterRequests(session: Session, onFile: SessionDeps['onFile']): void {
   /** The address that last answered each page's main frame. */
   const answered = new Map<number, string>()
 

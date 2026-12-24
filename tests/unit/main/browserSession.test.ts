@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
+import type { Cookie } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { createBrowserSession, type BrowserSession } from '../../../src/main/browser/session'
 import type { RelayClient } from '../../../src/main/core/relayClient'
+import type { KeepCookies } from '../../../src/shared/browser'
 import { createFakeSession, type FakeSession } from '../fakeSession'
 
 const electronUserAgent =
@@ -11,18 +13,24 @@ const electronUserAgent =
 type Relay = Awaited<ReturnType<RelayClient['start']>>
 
 interface Setup {
+  /** The one in use at first. */
   fake: FakeSession
+  fakes: Record<KeepCookies, FakeSession>
+  /** The kinds of session made so far. */
+  made: KeepCookies[]
   browser: BrowserSession
   start: ReturnType<typeof vi.fn<RelayClient['start']>>
   stop: ReturnType<typeof vi.fn<RelayClient['stop']>>
   onFile: ReturnType<typeof vi.fn<(contentsId: number, url: string) => void>>
   /** The port of the proxy that is set now. */
-  port(): number
+  port(of?: FakeSession): number
 }
 
 /** Every start gives another relay: port 5001 with `pw1`, then 5002 with `pw2`. */
-function setup(): Setup {
-  const fake = createFakeSession()
+function setup(keep: KeepCookies = 'quit'): Setup {
+  const fakes = { quit: createFakeSession(), clear: createFakeSession() }
+  const fake = fakes[keep]
+  const made: KeepCookies[] = []
   let started = 0
   const start = vi.fn<RelayClient['start']>(async () => {
     started++
@@ -31,18 +39,31 @@ function setup(): Setup {
   const stop = vi.fn<RelayClient['stop']>(async () => undefined)
   const onFile = vi.fn<(contentsId: number, url: string) => void>()
   const browser = createBrowserSession({
-    session: fake.session,
+    keep,
+    makeSession: (kind) => {
+      made.push(kind)
+      return fakes[kind].session
+    },
     relay: { start, stop },
     userAgent: electronUserAgent,
     onFile
   })
-  const port = (): number => {
-    const rules = fake.proxies.at(-1)?.proxyRules ?? ''
+  const port = (of = fake): number => {
+    const rules = of.proxies.at(-1)?.proxyRules ?? ''
     const [, http, https] = /^http=127\.0\.0\.1:(\d+);https=127\.0\.0\.1:(\d+)$/.exec(rules) ?? []
     expect(http).toBe(https)
     return Number(http)
   }
-  return { fake, browser, start, stop, onFile, port }
+  return { fake, fakes, made, browser, start, stop, onFile, port }
+}
+
+const kinds = ['quit', 'clear'] as const
+
+/** The session of this kind, in use after a change to it from the other one. */
+async function changedTo(keep: KeepCookies): Promise<Setup> {
+  const all = setup(keep === 'quit' ? 'clear' : 'quit')
+  await all.browser.use(keep)
+  return { ...all, fake: all.fakes[keep] }
 }
 
 /** A promise a test settles itself. */
@@ -52,7 +73,7 @@ function later<T>(): { promise: Promise<T>; resolve(value: T): void } {
   return { promise, resolve }
 }
 
-describe('permissions', () => {
+describe.each(kinds)('permissions of the session kept until %s', (keep) => {
   // Read from Electron's types, so a permission that is new in an update can't be missed.
   const types = readFileSync(
     new URL('../../../node_modules/electron/electron.d.ts', import.meta.url),
@@ -70,20 +91,20 @@ describe('permissions', () => {
     expect(devices).toEqual(expect.arrayContaining(['hid', 'serial', 'usb']))
   })
 
-  it.each(requested)('refuses a request for %s', (permission) => {
-    expect(setup().fake.requestPermission(permission)).toBe(false)
+  it.each(requested)('refuses a request for %s', async (permission) => {
+    expect((await changedTo(keep)).fake.requestPermission(permission)).toBe(false)
   })
 
-  it.each(checked)('refuses a check for %s', (permission) => {
-    expect(setup().fake.checkPermission(permission)).toBe(false)
+  it.each(checked)('refuses a check for %s', async (permission) => {
+    expect((await changedTo(keep)).fake.checkPermission(permission)).toBe(false)
   })
 
-  it.each(devices)('refuses a %s device', (deviceType) => {
-    expect(setup().fake.checkDevice(deviceType)).toBe(false)
+  it.each(devices)('refuses a %s device', async (deviceType) => {
+    expect((await changedTo(keep)).fake.checkDevice(deviceType)).toBe(false)
   })
 
-  it('gives no source to a page that wants to record the screen', () => {
-    expect(setup().fake.displayMedia()).toBeNull()
+  it('gives no source to a page that wants to record the screen', async () => {
+    expect((await changedTo(keep)).fake.displayMedia()).toBeNull()
   })
 })
 
@@ -194,30 +215,36 @@ describe('answers', () => {
   })
 })
 
-describe('files', () => {
+describe.each(kinds)('files in the session kept until %s', (keep) => {
   const pdf = { 'content-type': ['application/pdf'] }
   const attachment = { 'content-type': ['application/zip'] }
 
-  it("reports a PDF in a page's main frame, and not one in a frame", () => {
-    const { fake, onFile } = setup()
+  it("reports a PDF in a page's main frame, and not one in a frame", async () => {
+    const { fake, onFile } = await changedTo(keep)
 
     fake.headersReceived({ resourceType: 'subFrame', webContentsId: 7, url, responseHeaders: pdf })
     expect(onFile).not.toHaveBeenCalled()
 
-    fake.headersReceived({ resourceType: 'mainFrame', webContentsId: 7, url, responseHeaders: pdf })
+    const answer = fake.headersReceived({
+      resourceType: 'mainFrame',
+      webContentsId: 7,
+      url,
+      responseHeaders: pdf
+    })
+    expect(answer).toEqual({ cancel: true })
     expect(onFile).toHaveBeenCalledExactlyOnceWith(7, url)
   })
 
-  it("prevents a download and reports it when it answered the page's main frame", () => {
-    const { fake, onFile } = setup()
+  it("prevents a download and reports it when it answered the page's main frame", async () => {
+    const { fake, onFile } = await changedTo(keep)
 
     fake.headersReceived({ resourceType: 'mainFrame', webContentsId: 7, url, responseHeaders: attachment })
     expect(fake.download(url, 7)).toBe(true)
     expect(onFile).toHaveBeenCalledExactlyOnceWith(7, url)
   })
 
-  it('prevents every other download without a word', () => {
-    const { fake, onFile } = setup()
+  it('prevents every other download without a word', async () => {
+    const { fake, onFile } = await changedTo(keep)
     const file = 'https://example.com/file.zip'
 
     fake.headersReceived({ resourceType: 'mainFrame', webContentsId: 7, url, responseHeaders: {} })
@@ -377,12 +404,172 @@ describe('sign-in', () => {
   })
 })
 
-describe('traces', () => {
-  it("sends plain Chrome's user agent and loads no dictionary", () => {
-    const { fake } = setup()
+it.each(kinds)(
+  "sends plain Chrome's user agent and loads no dictionary, with cookies kept until %s",
+  async (keep) => {
+    const { fake } = await changedTo(keep)
     expect(fake.userAgent).toBe(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.46 Safari/537.36'
     )
     expect(fake.spellChecker).toBe(false)
+  }
+)
+
+const emptied = [
+  'clearData',
+  'clearAuthCache',
+  'clearHostResolverCache',
+  'clearCodeCaches',
+  'closeAllConnections'
+] as const
+/** The one error there is; Electron's own, which may hold an address, isn't in it. */
+const isNotCleared = (error: Error): boolean =>
+  error.message === 'The browsing data could not be cleared' && !('cause' in error)
+
+const cookie = { path: '/', secure: false, httpOnly: false, sameSite: 'lax', session: true } as const
+const cookies: Cookie[] = [
+  { ...cookie, name: 'host', value: '1', domain: 'example.com', hostOnly: true, path: '/shop' },
+  { ...cookie, name: 'domain', value: '2', domain: '.example.com', hostOnly: false, secure: true },
+  { ...cookie, name: 'session', value: '3', domain: 'a.example', hostOnly: true, httpOnly: true },
+  {
+    ...cookie,
+    name: 'expiring',
+    value: '4',
+    domain: 'a.example',
+    hostOnly: true,
+    sameSite: 'strict',
+    session: false,
+    expirationDate: 1_900_000_000
+  }
+]
+
+describe('another way of keeping cookies', () => {
+  it('makes a session only when it is needed, and once', async () => {
+    const { browser, made } = setup()
+    expect(made).toEqual(['quit'])
+    await browser.use('clear')
+    await browser.use('quit')
+    await browser.use('clear')
+    expect(made).toEqual(['quit', 'clear'])
+  })
+
+  it.each([
+    { from: 'quit', to: 'clear' },
+    { from: 'clear', to: 'quit' }
+  ] as const)('takes the cookies from $from to $to and leaves nothing behind', async ({ from, to }) => {
+    const { browser, fakes, stop, port } = setup(from)
+    const [old, next] = [fakes[from], fakes[to]]
+    old.cookies = [...cookies]
+    await browser.connect()
+    old.calls = []
+    // The old session is emptied only once the new one is there with its cookies.
+    old.onCall = (call) => {
+      if (call !== 'clearData') return
+      expect(browser.session).toBe(next.session)
+      expect(next.cookies).toEqual(cookies)
+    }
+
+    await browser.use(to)
+    expect(stop).toHaveBeenCalledOnce()
+    expect(browser.session).toBe(next.session)
+    expect(next.cookies).toEqual(cookies)
+    expect(next.calls).toEqual(to === 'clear' ? ['cookies.flushStore'] : [])
+    expect(old.calls).toEqual(['cookies.get', ...emptied])
+    expect(old.cookies).toEqual([])
+    expect([port(old), port(next)]).toEqual([1, 1])
+
+    await browser.connect()
+    expect([port(old), port(next)]).toEqual([1, 5002])
+  })
+
+  it('does nothing when it is the one in use', async () => {
+    const { browser, fake, stop, port } = setup()
+    await browser.connect()
+    fake.calls = []
+    await browser.use('quit')
+    expect(fake.calls).toEqual([])
+    expect(stop).not.toHaveBeenCalled()
+    expect(port()).toBe(5001)
+  })
+
+  it('leaves out a cookie that is refused', async () => {
+    const { browser, fake, fakes } = setup()
+    fake.cookies = [...cookies]
+    fakes.clear.refusedCookie = 'domain'
+    await browser.use('clear')
+    expect(fakes.clear.cookies.map(({ name }) => name)).toEqual(['host', 'session', 'expiring'])
+  })
+
+  it('is in use also when the old session cannot be emptied, and says so', async () => {
+    const { browser, fake, fakes } = setup()
+    fake.failing.add('clearData')
+    await expect(browser.use('clear')).rejects.toSatisfy(isNotCleared)
+    expect(browser.session).toBe(fakes.clear.session)
+  })
+
+  it('stays with the old session when the new one has no closed proxy or gets no cookies', async () => {
+    const { browser, fake, fakes } = setup()
+    fake.cookies = [...cookies]
+    fakes.clear.proxyError = new Error('no proxy')
+    await expect(browser.use('clear')).rejects.toSatisfy(isNotCleared)
+    fakes.clear.proxyError = null
+    fake.failing.add('cookies.get')
+    await expect(browser.use('clear')).rejects.toSatisfy(isNotCleared)
+    expect(browser.session).toBe(fake.session)
+    expect(fake.cookies).toEqual(cookies)
+  })
+
+  it('connects the new session when a page asks meanwhile', async () => {
+    const { browser, fake, fakes, port } = setup()
+    await Promise.all([browser.use('clear'), browser.connect()])
+    expect([port(fake), port(fakes.clear)]).toEqual([1, 5001])
+  })
+
+  it('knows its own sessions, also the one from before', async () => {
+    const { browser, fakes } = setup()
+    expect(browser.owns(fakes.quit.session)).toBe(true)
+    expect(browser.owns(fakes.clear.session)).toBe(false)
+    await browser.use('clear')
+    expect(browser.owns(fakes.quit.session)).toBe(true)
+    expect(browser.owns(fakes.clear.session)).toBe(true)
+    expect(browser.owns(createFakeSession().session)).toBe(false)
+  })
+})
+
+describe('clear', () => {
+  it.each(kinds)('empties the session in use, kept until %s, and no other', async (keep) => {
+    const { browser, fake, fakes, stop, port } = await changedTo(keep)
+    const other = fakes[keep === 'quit' ? 'clear' : 'quit']
+    await browser.connect()
+    fake.cookies = [...cookies]
+    fake.calls = []
+    other.calls = []
+
+    await browser.clear()
+    expect(fake.calls).toEqual(emptied)
+    expect(fake.cookies).toEqual([])
+    expect(other.calls).toEqual([])
+    expect(stop).toHaveBeenCalledOnce()
+    expect(port(fake)).toBe(1)
+  })
+
+  it.each(emptied)('goes on when %s fails, and tells nothing of it', async (call) => {
+    const { browser, fake } = setup()
+    fake.failing.add(call)
+    await expect(browser.clear()).rejects.toSatisfy(isNotCleared)
+    expect(fake.calls).toEqual(emptied)
+  })
+})
+
+describe('save', () => {
+  it('writes what is kept on disk, and nothing of a session in memory', async () => {
+    const { browser, fake, fakes } = setup()
+    await browser.save()
+    expect(fake.calls).toEqual([])
+
+    await browser.use('clear')
+    fakes.clear.calls = []
+    await browser.save()
+    expect(fakes.clear.calls.toSorted()).toEqual(['cookies.flushStore', 'flushStorageData'])
   })
 })

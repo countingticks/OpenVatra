@@ -191,7 +191,8 @@ function start(): void {
     // Every change, wherever it came from, reaches the window.
     settings.onChange((value) => sendToWindow(ipcChannels.settingsChanged, value))
     const browserSession = createBrowserSession({
-      session: pageSession,
+      keep: 'quit',
+      makeSession: (keep) => (keep === 'quit' ? pageSession : session.fromPartition('persist:browser')),
       relay: createRelayClient(request),
       userAgent: pageSession.getUserAgent(),
       onFile: (contentsId, url) => pages?.fileAnswered(contentsId, url)

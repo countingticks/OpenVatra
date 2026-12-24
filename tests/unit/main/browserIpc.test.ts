@@ -43,6 +43,8 @@ function fakePages(): Pages {
     setZoom: vi.fn<Pages['setZoom']>(),
     setViewport: vi.fn<Pages['setViewport']>(),
     capture: vi.fn<Pages['capture']>(async () => Buffer.from('png')),
+    keepCookies: vi.fn<Pages['keepCookies']>(async () => undefined),
+    clearData: vi.fn<Pages['clearData']>(async () => undefined),
     addressOf: vi.fn<Pages['addressOf']>(() => address),
     fileAnswered: vi.fn<Pages['fileAnswered']>()
   }
