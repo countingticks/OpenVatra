@@ -119,6 +119,34 @@ function addTab(panel: ChatPanel, tab: PanelTab): void {
   else panel.tabs.push(tab)
 }
 
+/** A new web page's tab, shown in an open panel. */
+function addPage(state: PanelState, panel: ChatPanel, opened: string): void {
+  const id = state.nextId++
+  const page: PanelPage = {
+    opened,
+    url: '',
+    title: '',
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    failure: null
+  }
+  const added = { ...newTab(id, `page-${id}`), page }
+  addTab(panel, added)
+  panel.active = added.key
+  panel.open = true
+}
+
+/** Shows the address in this page tab. */
+function goTo(panel: ChatPanel, tab: PanelTab, page: PanelPage, opened: string): void {
+  page.opened = opened
+  page.failure = null
+  panel.active = tab.key
+  panel.open = true
+}
+
+const withoutFragment = (url: string): string => url.split('#', 1)[0]
+
 function showStart(state: PanelState, panel: ChatPanel): void {
   if (!panel.tabs.some((tab) => tab.key === startKey)) panel.tabs.push(newTab(state.nextId++, startKey))
   panel.active = startKey
@@ -158,29 +186,22 @@ export const panelSlice = createSlice({
       const opened = url ?? ''
       if (key !== undefined) {
         const panel = state.chats[chat]
-        const page = panel?.tabs.find((tab) => tab.key === key)?.page
-        if (!panel || !page) return
-        page.opened = opened
-        page.failure = null
-        panel.active = key
-        panel.open = true
+        const tab = panel?.tabs.find((candidate) => candidate.key === key)
+        if (panel && tab?.page) goTo(panel, tab, tab.page, opened)
         return
       }
+      addPage(state, panelOf(state, chat), opened)
+    },
+    /** The page tab that has this address, fragment aside, goes there; else a new one. */
+    pageShown(state, action: PayloadAction<{ chat: string; url: string }>) {
+      const { chat, url } = action.payload
       const panel = panelOf(state, chat)
-      const id = state.nextId++
-      const page: PanelPage = {
-        opened,
-        url: '',
-        title: '',
-        loading: false,
-        canGoBack: false,
-        canGoForward: false,
-        failure: null
-      }
-      const added = { ...newTab(id, `page-${id}`), page }
-      addTab(panel, added)
-      panel.active = added.key
-      panel.open = true
+      const address = withoutFragment(url)
+      const tab =
+        panel.tabs.find(({ page }) => page && withoutFragment(page.url) === address) ??
+        panel.tabs.find(({ page }) => page && withoutFragment(page.opened) === address)
+      if (tab?.page) goTo(panel, tab, tab.page, url)
+      else addPage(state, panel, url)
     },
     /** What main says about a page, whichever chat has it. */
     pageChanged(state, action: PayloadAction<PageState>) {
@@ -262,6 +283,7 @@ declare module '@app/store/store' {
 export const {
   fileShown,
   pageOpened,
+  pageShown,
   pageChanged,
   tabAdded,
   tabSelected,
@@ -311,10 +333,14 @@ export function registerPanel(startListening: AppStartListening): void {
 
   // Main's web pages follow the tabs. What main says about a refused call holds no address.
   startListening({
-    actionCreator: pageOpened,
-    effect: async ({ payload: { chat, url, key } }, api) => {
+    predicate: (action) => pageOpened.match(action) || pageShown.match(action),
+    effect: async (action, api) => {
+      const { payload } = action as ReturnType<typeof pageOpened> | ReturnType<typeof pageShown>
+      const { chat, url } = payload
       const { browser } = api.extra.platform
       const panel = selectChatPanel(api.getState(), chat)
+      // pageShown, and pageOpened without a key, leave their tab the active one.
+      const key = 'key' in payload ? payload.key : undefined
       const tab = panel.tabs.find((candidate) => candidate.key === (key ?? panel.active))
       if (!browser || !url || !tab?.page) return
       await browser.open(tab.id, url).catch((error: unknown) => console.error('Could not open a page', error))
