@@ -294,6 +294,24 @@ func TestQueriesLive(t *testing.T) {
 	}
 }
 
+func TestQueriesLiveRepeats(t *testing.T) {
+	llm := newFakeLLM(t, `["one"]`)
+	skip := question{ID: "chat", Category: "talk", Text: "hello", Search: false}
+	dir := writeFixture(t, fixture{questions: []question{recordQuestion("a"), skip}})
+	var out bytes.Buffer
+	if code := runWith(recordArgs(dir, llm, "--queries", "live", "--repeat", "3"), &out, io.Discard, fakeGet{}.env(&fakeSearcher{})); code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	if n := llm.calls.Load(); n != 6 {
+		t.Errorf("%d model calls, want 6", n)
+	}
+	for _, want := range []string{"3/3  one\n", "0/3  one\n", "searched 3/3 of the search questions, skipped 0/3 of the no-search ones"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestRecordNeedsTheModel(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := run([]string{"--record", "--llm", "http://127.0.0.1:1"}, io.Discard, &errOut); code != 2 || !strings.Contains(errOut.String(), "usage") {
