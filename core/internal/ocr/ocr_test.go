@@ -386,6 +386,35 @@ func TestReadNamesAPageWithTextThatWasNotRead(t *testing.T) {
 	wantResult(t, got, err, Result{Texts: []string{read.Text}, Language: "ron", Unsure: []int{0}})
 }
 
+// A page waits for its turn while others use the slots; the end of the request ends the wait.
+func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		img, _ := textPage(16)
+		page := pngOf(t, img)
+		f := finder{slots: make(chan struct{}, 1)}
+		f.slots <- struct{}{}
+		ctx, cancel := context.WithCancel(t.Context())
+		var err error
+		ended := false
+		go func() {
+			_, err = unsurePages(ctx, f, [][]byte{page, page}, []*found{{}, {}})
+			ended = true
+		}()
+		synctest.Wait()
+		if ended {
+			t.Fatal("it didn't wait for a slot")
+		}
+		cancel()
+		synctest.Wait()
+		if !ended || !errors.Is(err, context.Canceled) {
+			t.Errorf("ended %v with %v, want it ended with context.Canceled", ended, err)
+		}
+		if len(f.slots) != 1 {
+			t.Errorf("%d slots are taken, want the one of before", len(f.slots))
+		}
+	})
+}
+
 func TestReadGivesFailedPagesToWindows(t *testing.T) {
 	good := fakePage{reads: map[string]reading{"ron": longSays(95, "ro")}}
 	pages := widePages(t, 3)
