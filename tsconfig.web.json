@@ -7,6 +7,7 @@
     "src/preload/*.d.ts",
     "src/shared/**/*",
     "tests/setup.ts",
+    "tests/e2e/pdfFixture.ts",
     "tests/unit/**/*"
   ],
   "exclude": ["tests/unit/main/**/*", "tests/unit/fakeSession.ts"],

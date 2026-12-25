@@ -36,3 +36,17 @@ func TestLanguagesOf(t *testing.T) {
 		})
 	}
 }
+
+func TestLanguageOf(t *testing.T) {
+	tests := []struct{ name, want string }{
+		{"ron", "ron"}, {"ro", "ron"}, {"RO-md", "ron"}, {"sr-Latn", "srp_latn"}, {"zh-Hans", "chi_sim"},
+		{"nb", "nor"}, {"osd", ""}, {"xx", ""}, {"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := LanguageOf(tt.name); got != tt.want {
+				t.Errorf("LanguageOf(%q) = %q, want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}

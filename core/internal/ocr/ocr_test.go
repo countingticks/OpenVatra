@@ -596,6 +596,36 @@ func TestReadPutsTheTextsOfFailedPagesInTheirPlaces(t *testing.T) {
 	wantResult(t, got, err, Result{Texts: []string{"first", text, "third", text}, Language: "ron"})
 }
 
+func TestReadSaysHowItReadEachPage(t *testing.T) {
+	romanian := fakePage{reads: map[string]reading{"eng": longSays(90, "ro"), "ron": longSays(95, "ro")}}
+	english := fakePage{reads: map[string]reading{"eng": longSays(96, "en"), "ron": longSays(75, "en")}}
+	wantPages := func(t *testing.T, got Result, err error, want ...Page) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Pages, want) {
+			t.Errorf("pages = %+v, want %+v", got.Pages, want)
+		}
+	}
+	t.Run("a second page in its own language", func(t *testing.T) {
+		r, _ := tesseractReader(noWindows(t), romanian, english)
+		got, err := r.Read(t.Context(), widePages(t, 2), "")
+		wantPages(t, got, err, Page{"ron", 95, 1}, Page{"eng", 96, 1})
+	})
+	t.Run("a failed page that Windows reads", func(t *testing.T) {
+		r, _ := tesseractReader(answers(recognized{Language: "en-US", Texts: []string{"by windows"}}),
+			romanian, fakePage{}, romanian)
+		got, err := r.Read(t.Context(), widePages(t, 3), "ron")
+		wantPages(t, got, err, Page{"ron", 95, 1}, Page{}, Page{"ron", 95, 1})
+	})
+	t.Run("without Tesseract", func(t *testing.T) {
+		r := fakeReader(answers(recognized{Language: "ro-RO", Texts: []string{"a", "b"}}))
+		got, err := r.Read(t.Context(), widePages(t, 2), "")
+		wantPages(t, got, err, Page{}, Page{})
+	})
+}
+
 func TestReadNeverLogsTheText(t *testing.T) {
 	var log bytes.Buffer
 	r := New("", slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))

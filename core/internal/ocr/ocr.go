@@ -32,10 +32,18 @@ var (
 	ErrImage       = errors.New("not a page image")
 )
 
+// Page is how Tesseract read one page; the zero value when it didn't.
+type Page struct {
+	Language   string  // the file it was read with, e.g. "ron"
+	Confidence float64 // 0 to 100; 0 without words
+	Words      int
+}
+
 type Result struct {
 	Texts    []string // one per page, in order
 	Language string   // "ron", or a Windows tag such as "ro-RO" when Windows read; "" = not known yet
 	Unsure   []int    // the pages whose text may be wrong or incomplete, by position from 0, ascending
+	Pages    []Page   // one per page, in order
 }
 
 // recognized is one recogniser's reading of all pages. The user's own first language comes first.
@@ -102,13 +110,14 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Texts: make([]string, len(pages)), Language: group, Unsure: unsure}
+	result := Result{Texts: make([]string, len(pages)), Language: group, Unsure: unsure, Pages: make([]Page, len(pages))}
 	var failed []int
 	for i, one := range read {
 		if one == nil {
 			failed = append(failed, i)
 		} else {
 			result.Texts[i] = one.Text
+			result.Pages[i] = Page{Language: one.Language, Confidence: one.Confidence, Words: one.Words}
 		}
 	}
 	byWindows := 0
