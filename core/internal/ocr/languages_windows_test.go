@@ -69,3 +69,24 @@ func TestReadReadsPagesInTwoLanguages(t *testing.T) {
 	wantText(t, "ron", "ron", got.Texts[0])
 	wantText(t, "rus", "rus", got.Texts[1])
 }
+
+func TestReadFindsPagesInAnotherLanguageThanTheOthers(t *testing.T) {
+	r := New(bundleDir(t), nil)
+	for _, tt := range []struct{ group, page string }{
+		{"eng", "ron"}, // read in English it has 90, and no diacritics
+		{"tha", "rus"}, // read in Thai it has 76, and its text is named Thai
+		{"tha", "ron"},
+	} {
+		t.Run(tt.page+" in "+tt.group, func(t *testing.T) {
+			got, err := r.Read(t.Context(), [][]byte{testPage(t, tt.page), testPage(t, tt.group)}, tt.group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Language != tt.group {
+				t.Errorf("language = %q, want that of the others, %s", got.Language, tt.group)
+			}
+			wantText(t, tt.page, tt.page, got.Texts[0])
+			wantText(t, tt.group, tt.group, got.Texts[1])
+		})
+	}
+}

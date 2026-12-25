@@ -271,9 +271,31 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 			page: fakePage{reads: map[string]reading{"ron": says(75, "en"), "eng": says(96, "en")}},
 			read: "ron", want: "eng", asked: []string{"eng"},
 		},
-		"one that is 2 points surer": {
-			page: fakePage{reads: map[string]reading{"ron": says(80, "en"), "eng": says(82, "en")}},
+		"one that is 2 points surer, but not named as its language": {
+			page: fakePage{reads: map[string]reading{"ron": says(80, "en"), "eng": says(82, "fr")}},
 			read: "ron", want: "ron",
+		},
+		"one that is 2 points surer after a reading whose name says nothing": {
+			page: fakePage{reads: map[string]reading{"ron": says(65, "en"), "eng": says(67, "en")}},
+			read: "ron", want: "ron",
+		},
+		"a Romanian page, which Hungarian reads a little surer": {
+			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
+				"ita": says(92.2, "ro")}},
+			read: "hun", want: "ron", asked: []string{"ita", "ron"},
+		},
+		"a Danish page, named as Norwegian": {
+			page: fakePage{reads: map[string]reading{"dan": says(92, "nb"), "nor": says(90.5, "nb")}},
+			read: "dan", want: "dan",
+		},
+		"a Russian page, whose Thai letters are named Thai": {
+			page: fakePage{script: "Cyrillic", reads: map[string]reading{"tha": says(76, "th"), "eng": says(48, ""),
+				"rus": says(96, "ru")}},
+			read: "tha", want: "rus", asked: []string{"eng", "rus", "script"},
+		},
+		"a bad Thai page": {
+			page: fakePage{script: "Thai", reads: map[string]reading{"tha": says(76, "th"), "eng": says(5, "")}},
+			read: "tha", want: "tha", asked: []string{"eng", "script"},
 		},
 		"a page read in English": {
 			page: fakePage{reads: map[string]reading{"eng": says(80, "fr"), "fra": says(95, "fr")}},
@@ -297,6 +319,28 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 			slices.Sort(e.asked)
 			if tt.asked != nil && !slices.Equal(e.asked, tt.asked) {
 				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestForeignIsAPageThatMayBeInAnotherLanguage(t *testing.T) {
+	tests := map[string]struct {
+		read reading
+		want bool
+	}{
+		"read badly":                         {says(84, "ro"), true},
+		"named as its language":              {longSays(85, "ro"), false},
+		"named as another":                   {longSays(85, "en"), true},
+		"named as another, surely read":      {longSays(94, "en"), false},
+		"named as another, with little text": {says(85, "en"), false},
+		"without names":                      {longSays(85, ""), false},
+		"without words":                      {reading{}, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := fakeFinder(nil).foreign(found{tt.read, "ron"}); got != tt.want {
+				t.Errorf("foreign = %v, want %v", got, tt.want)
 			}
 		})
 	}

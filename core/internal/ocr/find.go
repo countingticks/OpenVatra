@@ -11,10 +11,10 @@ import (
 const (
 	enoughLetters = 300 // less text doesn't settle a language
 	lostUnder     = 70  // a reading below it is probably in another script
-	sureFrom      = 94  // from here on the languages Windows can't name aren't tried
+	sureFrom      = 94  // from here on no other language is tried
 	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
 	ownName       = 1   // what a reading gains when its text is named as its own language
-	ownUnder      = 85  // a page below it may be in another language than the others
+	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
 	findTimeout   = 30 * time.Second
 
 	maxNames = 3 // how many of the names of a text are tried
@@ -101,28 +101,55 @@ func (f finder) best(ctx context.Context, page []byte, from found) (found, error
 	return won, nil
 }
 
-// other looks for the language of a page that was read badly in the language of the others. It never tries otherScripts
-// or unnamed: a long bad scan would take minutes.
+// foreign tells whether a page read in the language of the others may be in another one: it was read badly, or its text is
+// named as another language. A Romanian page read in English has 90, with every tenth character wrong.
+func (f finder) foreign(read found) bool {
+	if read.Words == 0 || read.Confidence >= sureFrom {
+		return false
+	}
+	if read.Confidence < ownUnder {
+		return true
+	}
+	return letters(read.Text) >= enoughLetters && f.believes(read) && !f.namedAsRead(read)
+}
+
+// believes tells whether the name of a reading's text says something about the page. It doesn't when the page is probably
+// in another script: an Arabic page read in Romanian is named Romanian. And Thai letters are always named Thai, while the
+// Thai reader has up to 79 on pages in any other script.
+func (f finder) believes(read found) bool {
+	return read.Confidence >= lostUnder && read.Language != "tha" && len(f.names(read.Text)) > 0
+}
+
+// other looks for the language of a foreign page. It never tries otherScripts or unnamed: a long bad scan would take
+// minutes.
 func (f finder) other(ctx context.Context, page []byte, read found) (found, error) {
-	// A lower confidence says nothing about the name: an Arabic page read in Romanian is named Romanian.
-	if read.Confidence >= lostUnder && f.namedAsRead(read) {
+	believed := f.believes(read)
+	if believed && f.namedAsRead(read) {
 		return read, nil // only a bad page
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, findTimeout, errFindTime)
 	defer cancel()
 
-	from, err := f.firstAfter(ctx, page, read)
-	if err = stops(ctx, err); err != nil {
-		return found{}, err
-	}
-	if from.Words == 0 {
-		return read, nil
+	from := read
+	if !believed {
+		var err error
+		from, err = f.firstAfter(ctx, page, read)
+		if err = stops(ctx, err); err != nil {
+			return found{}, err
+		}
+		if from.Words == 0 {
+			return read, nil
+		}
 	}
 	won, _, err := f.compareNames(ctx, page, from, []found{read, from})
 	if err != nil {
 		return found{}, err
 	}
-	if won.Confidence >= read.Confidence+clearly {
+	lead := float64(clearly)
+	if believed && f.namedAsRead(won) {
+		lead = -ownName // both texts name this language, as in compareNames
+	}
+	if won.Confidence >= read.Confidence+lead {
 		return won, nil
 	}
 	return read, nil

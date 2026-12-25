@@ -252,7 +252,7 @@ func findLanguage(ctx context.Context, f finder, cleaned [][]byte) ([]*found, st
 	return read, best.Language, best.Language, nil
 }
 
-// readRest reads the pages that cleaned still has in the language of the group, or in their own when that goes badly.
+// readRest reads the pages that cleaned still has in the language of the group, or in their own when they are in another.
 func readRest(ctx context.Context, f finder, cleaned [][]byte, read []*found, language string) error {
 	return together(ctx, len(cleaned), func(ctx context.Context, i int) error {
 		if cleaned[i] == nil {
@@ -267,7 +267,7 @@ func readRest(ctx context.Context, f finder, cleaned [][]byte, read []*found, la
 			}
 			made = &again
 		}
-		if made.Words > 0 && made.Confidence < ownUnder {
+		if f.foreign(*made) {
 			own, err := f.other(ctx, cleaned[i], *made)
 			if err != nil {
 				return stops(ctx, err)
