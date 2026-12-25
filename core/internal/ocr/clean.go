@@ -293,13 +293,20 @@ func soften(img *image.Gray) {
 	}
 }
 
-// slant is how far the page has to be turned to be straight, in degrees, counter-clockwise, -5 to 5. On a straight page
+// slant is how far the page has to be turned to be straight, in degrees, counter-clockwise, -20 to 20. On a straight page
 // the rows of text and the gaps between them differ most.
 func slant(img *image.Gray) float64 {
 	const (
 		scale  = 2
-		strip  = 4 // columns that move together; at 5 degrees their ends are a third of a pixel apart
+		strip  = 4 // columns that move together; at 20 degrees their ends are one and a half pixels apart
 		margin = 0.12
+
+		// In tenths of a degree.
+		near = 50
+		far  = 200
+		// How much better than the best angle up to near one beyond it has to be: on a page with one number the search to
+		// far finds nonsense with 1.24 times the score, real slants of 8 degrees and more have at least 1.68.
+		clearlyBetter = 1.5
 	)
 	small := shrink(img, scale)
 	width, height := small.Rect.Dx(), small.Rect.Dy()
@@ -316,11 +323,16 @@ func slant(img *image.Gray) float64 {
 		}
 	}
 
-	// Moving the strips up and down stands for turning the page: within 5 degrees the rows come out the same.
+	// Moving the strips up and down stands for turning the page: within 5 degrees the rows come out the same, up to 20
+	// nearly so.
 	sums := make([]int32, height)
-	score := func(degrees float64) float64 {
+	made := make(map[int]float64) // the scores so far, by tenths of a degree
+	score := func(tenths int) float64 {
+		if s, ok := made[tenths]; ok {
+			return s
+		}
 		clear(sums)
-		slope := math.Tan(degrees * math.Pi / 180)
+		slope := math.Tan(float64(tenths) / 10 * math.Pi / 180)
 		for s := range count {
 			up := int(math.Round((float64(s) - float64(count-1)/2) * strip * slope))
 			from := ink[s*height:][:height]
@@ -338,28 +350,37 @@ func slant(img *image.Gray) float64 {
 			d := float64(sums[y] - sums[y-1])
 			total += d * d
 		}
+		made[tenths] = total
 		return total
 	}
 
-	// In tenths of a degree, from the middle outwards, so with equal scores the angle nearest 0 wins.
-	best, bestScore := 0, score(0)
-	try := func(tenths int) {
-		if tenths < -50 || tenths > 50 {
-			return
+	// search is the best angle up to end tenths of a degree either way, with its score. It goes from the middle outwards,
+	// so with equal scores the angle nearest 0 wins.
+	search := func(end int) (int, float64) {
+		best, bestScore := 0, score(0)
+		try := func(tenths int) {
+			if tenths < -end || tenths > end {
+				return
+			}
+			s := score(tenths)
+			if s > bestScore || s == bestScore && max(tenths, -tenths) < max(best, -best) {
+				best, bestScore = tenths, s
+			}
 		}
-		s := score(float64(tenths) / 10)
-		if s > bestScore || s == bestScore && max(tenths, -tenths) < max(best, -best) {
-			best, bestScore = tenths, s
+		for tenths := 5; tenths <= end; tenths += 5 {
+			try(tenths)
+			try(-tenths)
 		}
+		middle := best
+		for tenths := 1; tenths <= 5; tenths++ {
+			try(middle + tenths)
+			try(middle - tenths)
+		}
+		return best, bestScore
 	}
-	for tenths := 5; tenths <= 50; tenths += 5 {
-		try(tenths)
-		try(-tenths)
-	}
-	middle := best
-	for tenths := 1; tenths <= 5; tenths++ {
-		try(middle + tenths)
-		try(middle - tenths)
+	best, bestScore := search(near)
+	if wide, wideScore := search(far); wideScore >= clearlyBetter*bestScore {
+		best = wide
 	}
 	return float64(best) / 10
 }

@@ -182,15 +182,34 @@ func TestCleanSoftensOnlyGrainyPages(t *testing.T) {
 }
 
 func TestSlantFindsHowFarToTurnBack(t *testing.T) {
-	for _, degrees := range []float64{3, -1.5, 0.5} {
+	for _, degrees := range []float64{3, -1.5, 0.5, 8, -13, 19} {
 		if got := slant(drawn(degrees, flat(255), 60)); math.Abs(got+degrees) > 0.2 {
 			t.Errorf("a page turned by %.1f has %.1f, want %.1f", degrees, got, -degrees)
 		}
 	}
 }
 
+func TestSlantOverFiveDegreesHasToBeClearlyBetter(t *testing.T) {
+	// A page with one block of this size, turned by 12 degrees.
+	block := func(width, height int) *image.Gray {
+		img := image.NewGray(image.Rect(0, 0, drawnWidth, drawnHeight))
+		fill(img, img.Rect, 255)
+		left, top := (drawnWidth-width)/2, (drawnHeight-height)/2
+		fill(img, image.Rect(left, top, left+width, top+height), 30)
+		return turn(img, 12)
+	}
+	// The best angle up to 20 degrees is -7.2, with 1.15 times the score of the best up to 5.
+	if got := slant(block(16, 16)); math.Abs(got) > 5 {
+		t.Errorf("a page with a small block has %.1f, want at most 5 either way", got)
+	}
+	// Here it has 2.16 times the score.
+	if got := slant(block(60, 16)); math.Abs(got+12) > 0.5 {
+		t.Errorf("a page with a long block has %.1f, want about -12", got)
+	}
+}
+
 func TestCleanTurnsASlantedPageStraight(t *testing.T) {
-	for _, degrees := range []float64{3, -1.5, 0.5} {
+	for _, degrees := range []float64{3, -1.5, 0.5, 8, -13} {
 		out := cleaned(t, drawn(degrees, flat(255), 60))
 		if got := slant(out); math.Abs(got) > 0.2 {
 			t.Errorf("a page turned by %.1f still has %.1f", degrees, got)
