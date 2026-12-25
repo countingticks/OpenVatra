@@ -4,10 +4,13 @@ package ocr
 
 import (
 	"bytes"
+	"fmt"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -106,6 +109,54 @@ func TestReadReadsPagesInTwoLanguages(t *testing.T) {
 	}
 	wantText(t, "ron", "ron", got.Texts[0])
 	wantText(t, "rus", "rus", got.Texts[1])
+}
+
+// The JPEG of the contents page is read with more confidence in Spanish, which loses the Romanian letters.
+func TestReadFindsRomanianInAPageThatSpanishReadsMoreSurely(t *testing.T) {
+	r, english := New(bundleDir(t), nil), testPage(t, "eng")
+	img, err := png.Decode(bytes.NewReader(testPage(t, "contents")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, quality := range []int{92, 95} {
+		var contents bytes.Buffer
+		if err := jpeg.Encode(&contents, img, &jpeg.Options{Quality: quality}); err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range []struct {
+			name, group string
+			pages       [][]byte
+			at          int // which page has the contents
+			want        string
+		}{
+			{"alone", "", [][]byte{contents.Bytes()}, 0, "ron"},
+			{"before an English page", "", [][]byte{contents.Bytes(), english}, 0, "ron"},
+			{"after an English page", "", [][]byte{english, contents.Bytes()}, 1, "eng"},
+			{"in an English group", "eng", [][]byte{english, contents.Bytes()}, 1, "eng"},
+		} {
+			t.Run(fmt.Sprintf("%s, quality %d", tt.name, quality), func(t *testing.T) {
+				got, err := r.Read(t.Context(), tt.pages, tt.group)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Language != tt.want {
+					t.Errorf("language = %q, want %q", got.Language, tt.want)
+				}
+				for i, text := range got.Texts {
+					if i != tt.at {
+						wantText(t, "eng", "eng", text)
+						continue
+					}
+					wantText(t, "contents", "ron", text)
+					for _, word := range []string{"asociației", "25"} {
+						if !slices.Contains(strings.Fields(text), word) {
+							t.Errorf("%q isn't in the text: %q", word, text)
+						}
+					}
+				}
+			})
+		}
+	}
 }
 
 func TestReadFindsPagesInAnotherLanguageThanTheOthers(t *testing.T) {

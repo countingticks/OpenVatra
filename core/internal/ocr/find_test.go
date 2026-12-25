@@ -3,12 +3,14 @@ package ocr
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode"
 )
 
 // fakePage is what the engine finds on a page: its script, and its reading per language. Any other language fails.
@@ -20,6 +22,20 @@ type fakePage struct {
 // says is a reading whose text fakeDetect names as names, e.g. "ro fr it".
 func says(confidence float64, names string) reading {
 	return reading{Text: names + "\nwords", Confidence: confidence, Words: 1}
+}
+
+// spelled is a reading whose text fakeDetect names as names. It has all letters, the names' own counted, of which own
+// are "ă" and the rest ASCII.
+func spelled(confidence float64, names string, own, all int) reading {
+	read := says(confidence, names)
+	ascii := 0
+	for _, r := range read.Text {
+		if unicode.IsLetter(r) {
+			ascii++
+		}
+	}
+	read.Text += strings.Repeat("x", all-ascii-own) + strings.Repeat("ă", own)
+	return read
 }
 
 func fakeDetect(text string) []string {
@@ -159,6 +175,7 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		page  fakePage
 		want  string
 		never []string // languages that aren't read
+		asked []string // languages that are, besides others
 	}{
 		"Romanian, though Italian is a little surer": {
 			page: fakePage{reads: map[string]reading{"eng": says(90.5, "ro fr it"), "ron": says(92.1, "ro"),
@@ -195,6 +212,32 @@ func TestBestFindsTheLanguage(t *testing.T) {
 				"est": says(90, "ro"), "fin": says(88, "ro"), "cym": says(97, "ro")}},
 			want: "cym",
 		},
+		"Welsh, though Gaelic reads it too": {
+			page: fakePage{reads: map[string]reading{"eng": says(91, "ro"), "ron": says(91, "ro"), "cym": says(97, "ro"),
+				"gla": says(94, "ro")}},
+			want: "cym",
+		},
+		"a poor English page, which two languages read about as well": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "en"), "ton": says(93.5, "en"), "gla": says(92.8, "en")}},
+			want: "eng",
+		},
+		"Tongan, just far enough surer than the next": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "en"), "ton": says(93.5, "en"), "gla": says(92.5, "en")}},
+			want: "ton",
+		},
+		"Sanskrit, which Nepali reads about as well": {
+			page: fakePage{script: "Devanagari", reads: map[string]reading{"eng": says(20, ""), "hin": says(74, "hi"),
+				"san": says(83, "hi"), "nep": says(82.8, "hi")}},
+			want: "san",
+		},
+		"formulas, which Latin reads badly too": {
+			page: fakePage{reads: map[string]reading{"eng": says(70, "en"), "lat": says(76.9, "en")}},
+			want: "eng",
+		},
+		"Latin, just sure enough": {
+			page: fakePage{reads: map[string]reading{"eng": says(70, "en"), "lat": says(77, "en")}},
+			want: "lat",
+		},
 		"French, sure enough": {
 			page: fakePage{reads: map[string]reading{"eng": says(90, "fr"), "fra": says(95, "fr"), "oci": says(96, "fr")}},
 			want: "fra", never: []string{"oci"},
@@ -226,6 +269,76 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		"a bad Latin page": {
 			page: fakePage{reads: map[string]reading{"eng": says(75, "en"), "kat": says(96, "ka")}},
 			want: "eng", never: otherScripts,
+		},
+		"Romanian by its letters, though Spanish is surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es ca"), "spa": says(92.9, "ro"),
+				"ron": spelled(90.8, "ro", 3, 100)}},
+			want: "ron",
+		},
+		"Spanish, with too few letters of Romanian": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es ca"), "spa": says(92.9, "ro"),
+				"ron": spelled(90.8, "ro", 2, 100)}},
+			want: "spa",
+		},
+		"Spanish, with a Romanian reading named as Spanish": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es ca"), "spa": says(92.9, "ro"),
+				"ron": spelled(90.8, "es", 3, 100)}},
+			want: "spa",
+		},
+		"Romanian by its letters, just near enough": {
+			page: fakePage{reads: map[string]reading{"eng": says(85, "ro es"), "spa": says(94.9, "ro"),
+				"ron": spelled(90, "ro", 3, 100)}},
+			want: "ron",
+		},
+		"Spanish, just far enough surer than the letters": {
+			page: fakePage{reads: map[string]reading{"eng": says(85, "ro es"), "spa": says(95, "ro"),
+				"ron": spelled(90, "ro", 3, 100)}},
+			want: "spa",
+		},
+		"a faint page, whose letters are noise": {
+			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(20, ""), "ara": says(63, "ar ps"),
+				"pus": spelled(61, "ps", 3, 100)}},
+			want: "ara",
+		},
+		"Romanian by its letters, with the names of Windows Server": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ca es fr ro"), "cat": says(92.9, "ca"),
+				"ron": spelled(90.8, "ro", 3, 100)}},
+			want: "ron",
+		},
+		"three languages whose letters beat each other in a circle": {
+			page: fakePage{reads: map[string]reading{
+				"eng": says(85, "ro es ca"),
+				"ron": {Text: "ro\n" + strings.Repeat("ă", 5) + "ț" + strings.Repeat("x", 92), Confidence: 90, Words: 1},
+				"spa": {Text: "es\n" + strings.Repeat("ș", 5) + "ă" + strings.Repeat("x", 92), Confidence: 91, Words: 1},
+				"cat": {Text: "ca\n" + strings.Repeat("ț", 5) + "ș" + strings.Repeat("x", 92), Confidence: 92, Words: 1},
+			}},
+			want: "cat",
+		},
+		"Romanian, clearly surer than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(88, "ro")}},
+			want: "ron", never: []string{"cym", "lat"},
+		},
+		"Romanian, not clearly surer than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(84.9, "ro")}},
+			want: "ron", asked: []string{"lat"},
+		},
+		"Romanian, not clearly surer, but clear by its letters": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": spelled(84.9, "ro", 3, 100)}},
+			want: "ron", never: []string{"lat"},
+		},
+		"Romanian, clearly surer, but named as Italian": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(88, "it")}},
+			want: "ron", asked: []string{"lat"},
+		},
+		"Icelandic, which Danish reads far better than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(77, "da nb nl"), "dan": spelled(89, "da", 3, 100),
+				"isl": says(94.5, "da"), "fao": says(91, "da")}},
+			want: "isl",
+		},
+		"Kazakh, which is only clear when English was read first": {
+			page: fakePage{script: "Cyrillic", reads: map[string]reading{"eng": says(20, ""), "rus": says(78, "kk"),
+				"kaz": says(90, "kk")}},
+			want: "kaz", asked: []string{"kir"},
 		},
 		"traditional Chinese, named as simplified": {
 			page: fakePage{script: "Han", reads: map[string]reading{"eng": says(20, ""), "chi_sim": says(70, "zh-Hans"),
@@ -259,6 +372,11 @@ func TestBestFindsTheLanguage(t *testing.T) {
 			for _, language := range tt.never {
 				if e.count(language) > 0 {
 					t.Errorf("%s was asked for", language)
+				}
+			}
+			for _, language := range tt.asked {
+				if e.count(language) == 0 {
+					t.Errorf("%s wasn't asked for", language)
 				}
 			}
 			for language := range tt.page.reads {
@@ -311,7 +429,7 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a Romanian page, which Hungarian reads a little surer": {
 			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
 				"ita": says(92.2, "ro")}},
-			read: "hun", want: "ron", asked: []string{"ron"},
+			read: "hun", want: "ron", asked: []string{"ita", "ron"},
 		},
 		"a page read a little worse, with three names": {
 			page: fakePage{reads: map[string]reading{"ron": says(84, "it es fr"), "ita": says(95, "it"),
@@ -330,6 +448,31 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a bad Thai page": {
 			page: fakePage{script: "Thai", reads: map[string]reading{"tha": says(76, "th"), "eng": says(5, "")}},
 			read: "tha", want: "tha", asked: []string{"eng", "script"},
+		},
+		"a Romanian page by its letters, though Spanish is surer": {
+			page: fakePage{reads: map[string]reading{"spa": says(91, "ro"), "ron": spelled(88, "ro", 3, 100)}},
+			read: "spa", want: "ron",
+		},
+		"a page with too few letters of Romanian": {
+			page: fakePage{reads: map[string]reading{"spa": says(91, "ro"), "ron": spelled(88, "ro", 2, 100)}},
+			read: "spa", want: "spa",
+		},
+		"a Romanian page, named Catalan first": {
+			page: fakePage{reads: map[string]reading{"eng": longSays(90, "ca es fr ro"), "cat": says(91, "ca"),
+				"spa": says(91, "ca"), "fra": says(90, "ca"), "ron": spelled(91, "ro", 3, 100)}},
+			read: "eng", want: "ron", asked: []string{"cat", "fra", "ron", "spa"},
+		},
+		"a Romanian page, which its reader is just enough surer of": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es"), "ron": says(92, "ro"), "spa": says(80, "ro")}},
+			read: "eng", want: "ron", asked: []string{"ron"},
+		},
+		"a Romanian page, which its reader is hardly surer of": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es"), "ron": says(91.9, "ro"), "spa": says(80, "ro")}},
+			read: "eng", want: "ron", asked: []string{"ron", "spa"},
+		},
+		"a page whose first name can't be read": { // Catalan has no reading; it isn't tried twice
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ca ro"), "ron": says(93, "ro")}},
+			read: "eng", want: "ron", asked: []string{"cat", "ron"},
 		},
 		"a page read in English": {
 			page: fakePage{reads: map[string]reading{"eng": says(80, "fr"), "fra": says(95, "fr")}},
@@ -353,6 +496,29 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 			slices.Sort(e.asked)
 			if tt.asked != nil && !slices.Equal(e.asked, tt.asked) {
 				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestOwnLettersAreThoseTheOtherTextLacks(t *testing.T) {
+	plain := strings.Repeat("x", 97)
+	romanian := plain + "ăăă"
+	tests := map[string]struct {
+		text, other string
+		want        float64
+	}{
+		"three of a hundred":      {romanian, plain, 0.03},
+		"the other way round":     {plain, romanian, -0.03},
+		"in both":                 {romanian, plain + "ă", 0},
+		"no letters":              {"12 %", "", 0},
+		"no letters in the other": {romanian, "12 %", 0.03},
+		"capitals":                {plain + "ĂĂĂ", plain + "ă", 0},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := ownLetters(tt.text, tt.other); math.Abs(got-tt.want) > 1e-9 {
+				t.Errorf("ownLetters = %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -4,24 +4,36 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
-	enoughLetters = 300 // less text doesn't settle a language
-	lostUnder     = 70  // a reading below it is probably in another script
-	sureFrom      = 94  // from here on no other language is tried
-	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
-	farSurer      = 20  // how much surer the reader of a script that the detection can't name has to be
-	ownName       = 1   // what a reading gains when its text is named as its own language
-	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
+	enoughLetters = 300  // less text doesn't settle a language
+	lostUnder     = 70   // a reading below it is probably in another script
+	sureFrom      = 94   // from here on no other language is tried
+	clearly       = 3    // how much surer a language Windows can't name, or another language, has to be
+	standsOut     = 1    // how much surer the surest of many unnamed languages has to be than the next one
+	manyLanguages = 5    // a list of unnamed languages longer than this has many
+	soundFrom     = 77   // a page really in an unnamed language has at least 80; a poor one in another language 75 or less
+	farSurer      = 20   // how much surer the reader of a script that the detection can't name has to be
+	ownName       = 1    // what a reading gains when its text is named as its own language
+	ownUnder      = 85   // a page below it may be in another language than the others, whatever its text is named
+	itsLetters    = 0.03 // the share of its own letters from which a reading shows what language the page is in
+	lettersLead   = 5    // how much surer another reading may be and still lose to it
+	gains         = 4    // how much surer than English the reader of the named language is on a page that is really in it
+	worthIt       = 2    // how much surer the first name's reading has to be, or the other names are tried too
 	findTimeout   = 30 * time.Second
 
 	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
 	// contents read in English as Catalan, Spanish, French and only then Romanian.
 	maxNames = 4
 )
+
+// nordic are the languages Icelandic is taken for: their readers gain 12 to 18 points on it, with letters of their own.
+var nordic = []string{"dan", "nor", "swe"}
 
 // errFindTime is why a search ended that took too long; the surest reading so far is its answer.
 var errFindTime = errors.New("finding the language took too long")
@@ -94,17 +106,41 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 		}
 	}
 	won, made, err := f.compareNames(ctx, page, from, made, maxNames)
-	if err != nil || won.Confidence >= sureFrom {
+	if err != nil || won.Confidence >= sureFrom || f.clearlyRight(won, from) {
 		return won, err
 	}
-	read, err := f.readAll(ctx, page, unnamed[from.Language], made)
+	languages := unnamed[from.Language]
+	read, err := f.readAll(ctx, page, languages, made)
 	if err != nil {
 		return found{}, err
 	}
-	if other := surest(found{}, read); other.Confidence >= won.Confidence+clearly {
-		return other, nil
+	for _, one := range made {
+		if slices.Contains(languages, one.Language) {
+			read = append(read, one)
+		}
 	}
-	return won, nil
+	other := surest(found{}, read)
+	if other.Confidence < max(won.Confidence+clearly, soundFrom) {
+		return won, nil
+	}
+	// A page really in one of many languages is read well by its own reader only, a poor page in another language about
+	// equally by several. In a short list they are close on a page that is right: Nepali and Sanskrit by 0.4.
+	if len(languages) > manyLanguages {
+		next := surest(found{}, slices.DeleteFunc(read, func(one found) bool { return one.Language == other.Language }))
+		if other.Confidence < next.Confidence+standsOut {
+			return won, nil
+		}
+	}
+	return other, nil
+}
+
+// clearlyRight tells whether the winner of the names gains so much on the English reading that the page can't be in a
+// language Windows can't name. Only on English: Tatar read as Kazakh gains 5 on Russian, and the other lists are short.
+func (f finder) clearlyRight(won, from found) bool {
+	if from.Language != "eng" || !f.namedAsRead(won) || slices.Contains(nordic, won.Language) {
+		return false
+	}
+	return won.Confidence >= from.Confidence+gains || ownLetters(won.Text, from.Text) >= itsLetters
 }
 
 // foreign tells whether a page read in the language of the others may be in another one: it was read badly, or its text is
@@ -149,17 +185,24 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	}
 	most := maxNames
 	if believed && read.Confidence >= ownUnder {
-		most = 1 // more names gave the same choice on all of 83 such pages, for a reading each
+		most = 1 // enough on nearly all such pages, and every other name costs a reading
 	}
-	won, _, err := f.compareNames(ctx, page, from, []found{read, from}, most)
+	won, made, err := f.compareNames(ctx, page, from, []found{read, from}, most)
 	if err != nil {
 		return found{}, err
+	}
+	// The right language is 2 points surer or more on nearly every page; where the first name is wrong, its reading hardly
+	// helps: a Romanian page of contents may be named Catalan first.
+	if most < maxNames && (!f.namedAsRead(won) || won.Confidence < read.Confidence+worthIt) {
+		if won, _, err = f.compareNames(ctx, page, from, made, maxNames); err != nil {
+			return found{}, err
+		}
 	}
 	lead := float64(clearly)
 	if believed && f.namedAsRead(won) {
 		lead = -ownName // both texts name this language, as in compareNames
 	}
-	if won.Confidence >= read.Confidence+lead {
+	if won.Confidence >= read.Confidence+lead || f.beats(won, read) {
 		return won, nil
 	}
 	return read, nil
@@ -188,8 +231,17 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 			candidates = append(candidates, made[at])
 		}
 	}
-	won, highest := from, 0.0
+	var left []found
 	for _, one := range candidates {
+		if !slices.ContainsFunc(candidates, func(by found) bool { return f.beats(by, one) }) {
+			left = append(left, one)
+		}
+	}
+	if len(left) == 0 {
+		left = candidates // three can beat each other in a circle
+	}
+	won, highest := from, 0.0
+	for _, one := range left {
 		sure := one.Confidence
 		if f.namedAsRead(one) {
 			sure += ownName
@@ -199,6 +251,43 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 		}
 	}
 	return won, made, nil
+}
+
+// beats tells whether the letters of one settle the language against other, though other may be surer. Two languages with
+// about the same letters, such as Croatian and Serbian in Latin ones, are left to the names. The letters of a reading under
+// lostUnder are noise: a faint Arabic page became Pashto by them.
+func (f finder) beats(one, other found) bool {
+	return one.Language != other.Language && one.Confidence >= lostUnder && other.Confidence < one.Confidence+lettersLead &&
+		ownLetters(one.Text, other.Text) >= itsLetters && f.namedAsRead(one)
+}
+
+// ownLetters is the share of text's letters that are beyond ASCII and nowhere in other, less the same share of other
+// against text. A Spanish reading of a Romanian page has 4%, the Romanian one 8%: 0.04 for the Romanian one.
+func ownLetters(text, other string) float64 {
+	text, other = strings.ToLower(text), strings.ToLower(other)
+	return shareBeyond(text, other) - shareBeyond(other, text)
+}
+
+// shareBeyond is the share of text's letters that are beyond ASCII and nowhere in other; both are in lower case.
+func shareBeyond(text, other string) float64 {
+	known := map[rune]bool{}
+	for _, r := range other {
+		known[r] = true
+	}
+	own, all := 0, 0
+	for _, r := range text {
+		if !unicode.IsLetter(r) {
+			continue
+		}
+		all++
+		if r > unicode.MaxASCII && !known[r] {
+			own++
+		}
+	}
+	if all == 0 {
+		return 0
+	}
+	return float64(own) / float64(all)
 }
 
 // names are the languages a text may be in, best first.
@@ -222,8 +311,8 @@ func surest(from found, others []found) found {
 	return from
 }
 
-// readAll reads the page in each of the languages that made lacks, at the same time. Readings that failed or have no
-// words are left out; the order stays.
+// readAll reads the page in each of the languages that made lacks, at the same time, and keeps their order. A reading that
+// failed or has no words comes without text and confidence, so that it never wins and isn't made again.
 func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []string, made []found) ([]found, error) {
 	read, errs := make([]found, len(languages)), make([]error, len(languages))
 	var wg sync.WaitGroup
@@ -231,13 +320,18 @@ func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []stri
 		if slices.ContainsFunc(made, func(one found) bool { return one.Language == language }) {
 			continue
 		}
-		wg.Go(func() { read[i], errs[i] = f.read(ctx, page, language) })
+		wg.Go(func() {
+			read[i], errs[i] = f.read(ctx, page, language)
+			if read[i].Words == 0 {
+				read[i] = found{Language: language}
+			}
+		})
 	}
 	wg.Wait()
 	if err := stops(ctx, errors.Join(errs...)); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(read, func(one found) bool { return one.Words == 0 }), nil
+	return slices.DeleteFunc(read, func(one found) bool { return one.Language == "" }), nil
 }
 
 // read reads the page in one language once a process may run.
