@@ -76,3 +76,27 @@ func TestWindowsReadEndsWithItsContext(t *testing.T) {
 		t.Errorf("ended while reading: err = %v, want DeadlineExceeded", err)
 	}
 }
+
+func TestDetectLanguages(t *testing.T) {
+	tests := map[string]string{ // text as a recogniser of another language damages it -> its language
+		"Aceastä ma$nä intelege cand cum trebuie sä räceascä apä in tarä, intelegeti?": "ro",
+		"The coolant is circulated through it, and naive cafe users wait":              "en",
+		"Die Kiihlfliissigkeit flieflt stândig durch grofle Rôhren.":                   "de",
+	}
+	for text, want := range tests {
+		if got := detectLanguages(text); len(got) == 0 || got[0] != want {
+			t.Errorf("%q = %v, want %s first", text, got, want)
+		}
+	}
+	if got := detectLanguages(""); got != nil {
+		t.Errorf("no text = %v, want nil", got)
+	}
+}
+
+func TestDetectLanguagesManyTimes(t *testing.T) {
+	for i := range 1000 {
+		if got := detectLanguages("The coolant is circulated through it, and naive cafe users wait"); len(got) == 0 || got[0] != "en" {
+			t.Fatalf("call %d = %v, want en first", i+1, got)
+		}
+	}
+}

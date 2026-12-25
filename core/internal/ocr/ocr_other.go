@@ -10,3 +10,5 @@ import (
 func recognize(context.Context, *slog.Logger, [][]byte, string) ([]recognized, error) {
 	return nil, ErrUnavailable
 }
+
+func detectLanguages(string) []string { return nil }

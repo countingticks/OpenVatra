@@ -10,6 +10,8 @@ import (
 	"image/color/palette"
 	"image/gif"
 	"image/png"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -175,5 +177,76 @@ func TestReadChecksTheAnswer(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestReadPicksTheLanguageOfThePages(t *testing.T) {
+	en := recognized{Language: "en-US", Texts: []string{"english", "one"}}
+	ro := recognized{Language: "ro-RO", Texts: []string{"romanian", "two"}}
+	nb := recognized{Language: "nb-NO", Texts: []string{"norwegian", "three"}}
+	tests := map[string]struct {
+		read   []recognized
+		detect []string // for every reading
+		want   Result
+	}{
+		"both named ro":            {[]recognized{en, ro}, []string{"ro"}, Result{ro.Texts, "ro-RO"}},
+		"both named en":            {[]recognized{en, ro}, []string{"en"}, Result{en.Texts, "en-US"}},
+		"no recogniser for de":     {[]recognized{en, ro}, []string{"de"}, Result{en.Texts, ""}},
+		"no language named":        {[]recognized{en, ro}, nil, Result{en.Texts, ""}},
+		"nn first, nb installed":   {[]recognized{en, nb}, []string{"nn", "nb"}, Result{nb.Texts, "nb-NO"}},
+		"named with another shape": {[]recognized{en, ro}, []string{"RO-md"}, Result{ro.Texts, "ro-RO"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			r := fakeReader(answers(tt.read...))
+			r.detect = func(text string) []string {
+				asked = append(asked, text)
+				return tt.detect
+			}
+			got, err := r.Read(t.Context(), [][]byte{pngPage(t, 10, 10), pngPage(t, 10, 10)}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Language != tt.want.Language || !slices.Equal(got.Texts, tt.want.Texts) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+			if asked[0] != "english\none" {
+				t.Errorf("detect got %q, want the pages joined by a line break", asked[0])
+			}
+		})
+	}
+}
+
+func TestReadDetectsFromTheFirstCharacters(t *testing.T) {
+	long := strings.Repeat("ă", detectChars+5)
+	r := fakeReader(answers(recognized{"en-US", []string{long}}, recognized{"ro-RO", []string{long}}))
+	r.detect = func(text string) []string {
+		if text != long[:detectChars*len("ă")] {
+			t.Errorf("detect got %d bytes", len(text))
+		}
+		return nil
+	}
+	if _, err := r.Read(t.Context(), [][]byte{pngPage(t, 10, 10)}, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadWithOneRecogniserDetectsNothing(t *testing.T) {
+	var handed string
+	r := fakeReader(func(_ context.Context, _ [][]byte, language string) ([]recognized, error) {
+		handed = language
+		return []recognized{{Language: "ro-RO", Texts: []string{"a"}}}, nil
+	})
+	r.detect = func(string) []string {
+		t.Error("detect was called")
+		return nil
+	}
+	got, err := r.Read(t.Context(), [][]byte{pngPage(t, 10, 10)}, "ro-RO")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if handed != "ro-RO" || got.Language != "ro-RO" || !slices.Equal(got.Texts, []string{"a"}) {
+		t.Errorf("handed %q, got %+v", handed, got)
 	}
 }

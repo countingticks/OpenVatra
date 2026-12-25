@@ -10,12 +10,15 @@ import (
 	_ "image/png"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 )
 
 const (
 	MaxPages     = 5
 	MaxPageBytes = 8 << 20
 	maxSide      = 10_000 // what Windows' recogniser takes
+	detectChars  = 10_000 // how much of a reading its language is detected from
 )
 
 var (
@@ -40,6 +43,8 @@ type Reader struct {
 	busy chan struct{} // holds one value while a call runs
 	// recognize reads all pages with the recogniser of language, or with every installed one. Replaced in tests.
 	recognize func(ctx context.Context, pages [][]byte, language string) ([]recognized, error)
+	// detect names the languages a text may be in, best first, e.g. ["ro","it"]. Replaced in tests.
+	detect func(text string) []string
 }
 
 // New makes a Reader; a nil logger discards.
@@ -52,6 +57,7 @@ func New(logger *slog.Logger) *Reader {
 		recognize: func(ctx context.Context, pages [][]byte, language string) ([]recognized, error) {
 			return recognize(ctx, logger, pages, language)
 		},
+		detect: detectLanguages,
 	}
 }
 
@@ -88,7 +94,45 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 			return Result{}, ErrFailed
 		}
 	}
-	return Result{Texts: read[0].Texts, Language: read[0].Language}, nil
+	return r.choose(read), nil
+}
+
+// choose picks the recogniser that read the pages in their own language: the wrong one damages the text. Damaged text
+// still tells its language, so each reading is asked, and the one that names its own recogniser's language wins.
+func (r *Reader) choose(read []recognized) Result {
+	if len(read) == 1 {
+		return Result{Texts: read[0].Texts, Language: read[0].Language}
+	}
+	installed := make([]string, len(read))
+	for i, one := range read {
+		installed[i] = primaryTag(one.Language)
+	}
+	for i, one := range read {
+		names := r.detect(firstChars(strings.Join(one.Texts, "\n"), detectChars))
+		known := slices.IndexFunc(names, func(name string) bool { return slices.Contains(installed, primaryTag(name)) })
+		if known >= 0 && primaryTag(names[known]) == installed[i] {
+			return Result{Texts: one.Texts, Language: one.Language}
+		}
+	}
+	// No language, so the next pages are tried in every one again.
+	return Result{Texts: read[0].Texts}
+}
+
+// primaryTag is the language of a tag without its region: "ro" of "ro-RO".
+func primaryTag(tag string) string {
+	primary, _, _ := strings.Cut(tag, "-")
+	return strings.ToLower(primary)
+}
+
+// firstChars is s cut to its first n characters.
+func firstChars(s string, n int) string {
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
 }
 
 // isPage tells whether data is a PNG or JPEG of a size Windows takes, from its header only.
