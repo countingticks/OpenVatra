@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	// errNotStarted: Tesseract is missing or Windows didn't start it, so no other page will do better.
+	// errNotStarted: Tesseract or a DLL it needs is missing or broken, or Windows didn't start it, so no other page will
+	// do better.
 	errNotStarted = errors.New("tesseract could not be started")
 	// errPage: Tesseract ran and gave no answer for this page.
 	errPage = errors.New("tesseract could not read the page")

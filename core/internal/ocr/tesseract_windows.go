@@ -53,9 +53,23 @@ func (p tesseract) start(ctx context.Context, page []byte, args ...string) ([]by
 		exit := -1 // not started, or killed
 		if cmd.ProcessState != nil {
 			exit = cmd.ProcessState.ExitCode()
+			if notLoaded(exit) {
+				failed = errNotStarted
+			}
 		}
 		p.warn(exit, err, end)
 		return nil, "", failed
 	}
 	return stdout.Bytes(), end, nil
+}
+
+// notLoaded tells whether a process ended because Windows couldn't load the program, such as when an antivirus took one
+// of its DLLs: the process starts and ends with one of these codes before the program runs.
+func notLoaded(exit int) bool {
+	switch windows.NTStatus(uint32(exit)) {
+	case windows.STATUS_DLL_NOT_FOUND, windows.STATUS_ENTRYPOINT_NOT_FOUND, windows.STATUS_ORDINAL_NOT_FOUND,
+		windows.STATUS_INVALID_IMAGE_FORMAT, windows.STATUS_DLL_INIT_FAILED:
+		return true
+	}
+	return false
 }

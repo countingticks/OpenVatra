@@ -3,8 +3,10 @@
 package ocr
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,9 +149,10 @@ func TestTesseractReadsAWhitePageAsNothing(t *testing.T) {
 	}
 }
 
-// The app installs under the user's folder, whose name may have letters outside the PC's old code page.
-func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
-	bundle, dir := bundleDir(t), filepath.Join(t.TempDir(), "Ștefan 日本")
+// copiedBundle copies the program and its English into dir.
+func copiedBundle(t *testing.T, dir string) {
+	t.Helper()
+	bundle := bundleDir(t)
 	if err := os.CopyFS(filepath.Join(dir, "bin"), os.DirFS(filepath.Join(bundle, "bin"))); err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +167,12 @@ func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "tessdata", language), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The app installs under the user's folder, whose name may have letters outside the PC's old code page.
+func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Ștefan 日本")
+	copiedBundle(t, dir)
 	got, err := tesseract{dir: dir}.read(t.Context(), cleanedPage(t, "columns.png"), "eng")
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +189,47 @@ func TestTesseractThatIsMissing(t *testing.T) {
 				t.Errorf("err = %v, want errNotStarted", err)
 			}
 		})
+	}
+}
+
+// An antivirus may take one: Windows then starts the process and ends it before the program runs.
+func TestTesseractWithoutOneOfItsDLLs(t *testing.T) {
+	dir := t.TempDir()
+	copiedBundle(t, dir)
+	if err := os.Remove(filepath.Join(dir, "bin", "libtesseract-5.dll")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (tesseract{dir: dir}).read(t.Context(), pngPage(t, 100, 100), "eng"); !errors.Is(err, errNotStarted) {
+		t.Errorf("err = %v, want errNotStarted", err)
+	}
+}
+
+func TestTesseractLogsAFailedPage(t *testing.T) {
+	var log bytes.Buffer
+	program := tesseract{dir: bundleDir(t), logger: slog.New(slog.NewTextHandler(&log, nil))}
+	page := pngPage(t, 100, 100)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := program.read(ended, page, "eng"); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want Canceled", err)
+	}
+	if log.Len() > 0 {
+		t.Errorf("an ended context logged %q", log.String())
+	}
+
+	if _, err := program.read(t.Context(), page, "xxx"); !errors.Is(err, errPage) {
+		t.Errorf("err = %v, want errPage", err)
+	}
+	got := log.String()
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("logged %q, want one line", got)
+	}
+	// The missing file's name comes from stderr only.
+	for _, part := range []string{"level=WARN", "exit=1 ", "xxx.traineddata"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("logged %q, want %q in it", got, part)
+		}
 	}
 }
 
