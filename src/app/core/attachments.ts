@@ -14,6 +14,8 @@ export interface UploadArg {
 export interface RecognizedPages {
   texts: string[]
   language: string
+  /** Positions in `texts` of pages whose text may be wrong or incomplete. */
+  unsure: number[]
 }
 
 // Not FileReader: the answer's Blob is the platform's own, which that reader refuses in tests.

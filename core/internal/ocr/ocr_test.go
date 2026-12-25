@@ -192,12 +192,12 @@ func TestReadPicksTheLanguageOfThePages(t *testing.T) {
 		detect []string // for every reading
 		want   Result
 	}{
-		"both named ro":            {[]recognized{en, ro}, []string{"ro"}, Result{ro.Texts, "ro-RO"}},
-		"both named en":            {[]recognized{en, ro}, []string{"en"}, Result{en.Texts, "en-US"}},
-		"no recogniser for de":     {[]recognized{en, ro}, []string{"de"}, Result{en.Texts, ""}},
-		"no language named":        {[]recognized{en, ro}, nil, Result{en.Texts, ""}},
-		"nn first, nb installed":   {[]recognized{en, nb}, []string{"nn", "nb"}, Result{nb.Texts, "nb-NO"}},
-		"named with another shape": {[]recognized{en, ro}, []string{"RO-md"}, Result{ro.Texts, "ro-RO"}},
+		"both named ro":            {[]recognized{en, ro}, []string{"ro"}, Result{Texts: ro.Texts, Language: "ro-RO"}},
+		"both named en":            {[]recognized{en, ro}, []string{"en"}, Result{Texts: en.Texts, Language: "en-US"}},
+		"no recogniser for de":     {[]recognized{en, ro}, []string{"de"}, Result{Texts: en.Texts, Language: ""}},
+		"no language named":        {[]recognized{en, ro}, nil, Result{Texts: en.Texts, Language: ""}},
+		"nn first, nb installed":   {[]recognized{en, nb}, []string{"nn", "nb"}, Result{Texts: nb.Texts, Language: "nb-NO"}},
+		"named with another shape": {[]recognized{en, ro}, []string{"RO-md"}, Result{Texts: ro.Texts, Language: "ro-RO"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -298,8 +298,8 @@ func wantResult(t *testing.T, got Result, err error, want Result) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Language != want.Language || !slices.Equal(got.Texts, want.Texts) {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Language != want.Language || !slices.Equal(got.Texts, want.Texts) || !slices.Equal(got.Unsure, want.Unsure) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestReadFindsTheLanguageOnThePageWithEnoughText(t *testing.T) {
 	last := fakePage{reads: map[string]reading{"eng": says(90, "en"), "ron": says(97, "ro")}}
 	r, e := tesseractReader(noWindows(t), few, enough, last)
 	got, err := r.Read(t.Context(), widePages(t, 3), "")
-	wantResult(t, got, err, Result{[]string{few.reads["ron"].Text, enough.reads["ron"].Text, last.reads["ron"].Text}, "ron"})
+	wantResult(t, got, err, Result{Texts: []string{few.reads["ron"].Text, enough.reads["ron"].Text, last.reads["ron"].Text}, Language: "ron"})
 	if eng, ron := e.count("eng"), e.count("ron"); eng != 3 || ron != 3 {
 		t.Errorf("read %d times in English and %d in Romanian, want 3 and 3", eng, ron)
 	}
@@ -319,14 +319,14 @@ func TestReadNamesNoLanguageForLittleText(t *testing.T) {
 	page := fakePage{reads: map[string]reading{"eng": says(90, "ro"), "ron": says(95, "ro")}}
 	r, _ := tesseractReader(noWindows(t), page, page)
 	got, err := r.Read(t.Context(), widePages(t, 2), "")
-	wantResult(t, got, err, Result{[]string{page.reads["ron"].Text, page.reads["ron"].Text}, ""})
+	wantResult(t, got, err, Result{Texts: []string{page.reads["ron"].Text, page.reads["ron"].Text}, Language: ""})
 }
 
 func TestReadAnswersWhitePagesWithoutText(t *testing.T) {
 	white := fakePage{reads: map[string]reading{"eng": {}}}
 	r, _ := tesseractReader(noWindows(t), white, white)
 	got, err := r.Read(t.Context(), widePages(t, 2), "")
-	wantResult(t, got, err, Result{[]string{"", ""}, ""})
+	wantResult(t, got, err, Result{Texts: []string{"", ""}, Language: ""})
 }
 
 func TestReadInAGivenLanguage(t *testing.T) {
@@ -339,7 +339,7 @@ func TestReadInAGivenLanguage(t *testing.T) {
 		t.Run(tt.language, func(t *testing.T) {
 			r, e := tesseractReader(noWindows(t), page)
 			got, err := r.Read(t.Context(), widePages(t, 1), tt.language)
-			wantResult(t, got, err, Result{[]string{page.reads["ron"].Text}, "ron"})
+			wantResult(t, got, err, Result{Texts: []string{page.reads["ron"].Text}, Language: "ron"})
 			if english := e.count("eng") > 0; english != tt.found {
 				t.Errorf("read in English: %v, want %v", english, tt.found)
 			}
@@ -355,16 +355,74 @@ func TestReadReadsAPageInItsOwnLanguage(t *testing.T) {
 	english := fakePage{reads: map[string]reading{"eng": longSays(96, "en"), "ron": longSays(75, "en")}}
 	r, _ := tesseractReader(noWindows(t), romanian, english)
 	got, err := r.Read(t.Context(), widePages(t, 2), "")
-	wantResult(t, got, err, Result{[]string{romanian.reads["ron"].Text, english.reads["eng"].Text}, "ron"})
+	wantResult(t, got, err, Result{Texts: []string{romanian.reads["ron"].Text, english.reads["eng"].Text}, Language: "ron"})
+}
+
+func TestReadNamesPagesWithALowConfidence(t *testing.T) {
+	page := func(confidence float64) fakePage {
+		return fakePage{reads: map[string]reading{"ron": longSays(confidence, "ro")}}
+	}
+	r, _ := tesseractReader(noWindows(t), page(95), page(84.9), page(85))
+	got, err := r.Read(t.Context(), widePages(t, 3), "ron")
+	text := page(95).reads["ron"].Text
+	wantResult(t, got, err, Result{Texts: []string{text, text, text}, Language: "ron", Unsure: []int{1}})
+}
+
+func TestReadNamesThePageTheLanguageIsFoundOn(t *testing.T) {
+	page := fakePage{reads: map[string]reading{"eng": longSays(80, "en")}}
+	r, _ := tesseractReader(noWindows(t), page)
+	got, err := r.Read(t.Context(), widePages(t, 1), "")
+	wantResult(t, got, err, Result{Texts: []string{page.reads["eng"].Text}, Language: "eng", Unsure: []int{0}})
+}
+
+func TestReadNamesAPageWithTextThatWasNotRead(t *testing.T) {
+	img, words := textPage(16)
+	read := longSays(95, "ro")
+	read.Boxes = allOf(words[2:])
+	read.Words = len(read.Boxes)
+	r, e := tesseractReader(noWindows(t))
+	e.page = func([]byte) fakePage { return fakePage{reads: map[string]reading{"ron": read}} }
+	got, err := r.Read(t.Context(), [][]byte{pngOf(t, img)}, "ron")
+	wantResult(t, got, err, Result{Texts: []string{read.Text}, Language: "ron", Unsure: []int{0}})
+}
+
+// A page waits for its turn while others use the slots; the end of the request ends the wait.
+func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		img, _ := textPage(16)
+		page := pngOf(t, img)
+		f := finder{slots: make(chan struct{}, 1)}
+		f.slots <- struct{}{}
+		ctx, cancel := context.WithCancel(t.Context())
+		var err error
+		ended := false
+		go func() {
+			_, err = unsurePages(ctx, f, [][]byte{page, page}, []*found{{}, {}})
+			ended = true
+		}()
+		synctest.Wait()
+		if ended {
+			t.Fatal("it didn't wait for a slot")
+		}
+		cancel()
+		synctest.Wait()
+		if !ended || !errors.Is(err, context.Canceled) {
+			t.Errorf("ended %v with %v, want it ended with context.Canceled", ended, err)
+		}
+		if len(f.slots) != 1 {
+			t.Errorf("%d slots are taken, want the one of before", len(f.slots))
+		}
+	})
 }
 
 func TestReadGivesFailedPagesToWindows(t *testing.T) {
 	good := fakePage{reads: map[string]reading{"ron": longSays(95, "ro")}}
 	pages := widePages(t, 3)
 	tests := map[string]struct {
-		text string
-		err  error
-	}{"Windows reads it": {"by windows", nil}, "Windows can't either": {"", ErrFailed}}
+		text   string
+		err    error
+		unsure []int
+	}{"Windows reads it": {"by windows", nil, nil}, "Windows can't either": {"", ErrFailed, []int{1}}}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
@@ -377,7 +435,7 @@ func TestReadGivesFailedPagesToWindows(t *testing.T) {
 			}, good, fakePage{}, good)
 			got, err := r.Read(t.Context(), pages, "ron")
 			text := good.reads["ron"].Text
-			wantResult(t, got, err, Result{[]string{text, tt.text, text}, "ron"})
+			wantResult(t, got, err, Result{Texts: []string{text, tt.text, text}, Language: "ron", Unsure: tt.unsure})
 			if calls != 1 {
 				t.Errorf("Windows was asked %d times, want once", calls)
 			}
@@ -395,7 +453,7 @@ func TestReadWithoutTesseractGivesAllPagesToWindows(t *testing.T) {
 	})
 	e.err = errNotStarted
 	got, err := r.Read(t.Context(), pages, "")
-	wantResult(t, got, err, Result{[]string{"a", "b", "c"}, "ro-RO"})
+	wantResult(t, got, err, Result{Texts: []string{"a", "b", "c"}, Language: "ro-RO"})
 	if len(e.asked) != 1 {
 		t.Errorf("Tesseract was tried %d times, want once", len(e.asked))
 	}
@@ -508,7 +566,7 @@ func TestReadGivesAllPagesToWindowsWhenTesseractBreaksLater(t *testing.T) {
 		return nil
 	}
 	got, err := r.Read(t.Context(), pages, "")
-	wantResult(t, got, err, Result{[]string{"a", "b", "c", "d"}, "ro-RO"})
+	wantResult(t, got, err, Result{Texts: []string{"a", "b", "c", "d"}, Language: "ro-RO"})
 	if calls != 1 {
 		t.Errorf("Windows was asked %d times, want once", calls)
 	}
@@ -535,7 +593,7 @@ func TestReadPutsTheTextsOfFailedPagesInTheirPlaces(t *testing.T) {
 	}, fakePage{}, good, fakePage{}, good)
 	got, err := r.Read(t.Context(), pages, "ron")
 	text := good.reads["ron"].Text
-	wantResult(t, got, err, Result{[]string{"first", text, "third", text}, "ron"})
+	wantResult(t, got, err, Result{Texts: []string{"first", text, "third", text}, Language: "ron"})
 }
 
 func TestReadNeverLogsTheText(t *testing.T) {
@@ -562,7 +620,7 @@ func TestReadNeverLogsTheText(t *testing.T) {
 	if strings.Contains(log.String(), "secret") {
 		t.Errorf("the log has the text: %s", log.String())
 	}
-	for _, part := range []string{"level=INFO", "tesseract=1", "windows=1", "language=ron"} {
+	for _, part := range []string{"level=INFO", "tesseract=1", "windows=1", "unsure=0", "language=ron"} {
 		if !strings.Contains(log.String(), part) {
 			t.Errorf("logged %q, want %q in it", log.String(), part)
 		}

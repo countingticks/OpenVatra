@@ -77,14 +77,23 @@ func recognizeOn(t *testing.T, reader PageReader, contentType string, body *byte
 }
 
 func TestRecognizeHandsThePagesOnAndAnswersTheirTexts(t *testing.T) {
-	reader := &pageReader{result: ocr.Result{Texts: []string{"a", ""}, Language: "ro-RO"}}
+	reader := &pageReader{result: ocr.Result{Texts: []string{"a", ""}, Language: "ro-RO", Unsure: []int{1}}}
 	contentType, body := pagesForm(t, []string{"first", "second"}, []string{"en-US"})
 	rec := recognizeOn(t, reader, contentType, body)
-	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != `{"texts":["a",""],"language":"ro-RO"}` {
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != `{"texts":["a",""],"language":"ro-RO","unsure":[1]}` {
 		t.Errorf("answer = %d %s", rec.Code, got)
 	}
 	if !slices.Equal(reader.pages, []string{"first", "second"}) || reader.language != "en-US" {
 		t.Errorf("the reader got %q, language %q", reader.pages, reader.language)
+	}
+}
+
+func TestRecognizeAnswersNoUnsurePagesAsAnEmptyArray(t *testing.T) {
+	reader := &pageReader{result: ocr.Result{Texts: []string{"a"}}}
+	contentType, body := pagesForm(t, []string{"first"}, nil)
+	rec := recognizeOn(t, reader, contentType, body)
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || !strings.Contains(got, `"unsure":[]`) {
+		t.Errorf("answer = %d %s", rec.Code, got)
 	}
 }
 

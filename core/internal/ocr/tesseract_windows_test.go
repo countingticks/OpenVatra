@@ -144,7 +144,7 @@ func TestTesseractReadsAWhitePageAsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := tesseract{dir: bundleDir(t)}.read(t.Context(), page, "eng")
-	if err != nil || got != (reading{}) {
+	if err != nil || got.Text != "" || got.Confidence != 0 || got.Words != 0 || got.Boxes != nil {
 		t.Errorf("got %+v, %v, want nothing", got, err)
 	}
 }

@@ -23,6 +23,7 @@ const (
 	MaxPageBytes = 8 << 20
 	maxSide      = 10_000 // what Windows' recogniser takes
 	detectChars  = 10_000 // how much of a reading its language is detected from
+	unsureUnder  = 85     // a page with words below it probably has wrong text
 )
 
 var (
@@ -34,6 +35,7 @@ var (
 type Result struct {
 	Texts    []string // one per page, in order
 	Language string   // "ron", or a Windows tag such as "ro-RO" when Windows read; "" = not known yet
+	Unsure   []int    // the pages whose text may be wrong or incomplete, by position from 0, ascending
 }
 
 // recognized is one recogniser's reading of all pages. The user's own first language comes first.
@@ -96,11 +98,11 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 	}
 
 	start := time.Now()
-	read, group, err := r.readPages(ctx, pages, language)
+	read, unsure, group, err := r.readPages(ctx, pages, language)
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Texts: make([]string, len(pages)), Language: group}
+	result := Result{Texts: make([]string, len(pages)), Language: group, Unsure: unsure}
 	var failed []int
 	for i, one := range read {
 		if one == nil {
@@ -122,6 +124,8 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 			return Result{}, err
 		case err != nil:
 			r.logger.Warn("no text recognition could read some pages", "pages", len(failed), "err", err)
+			result.Unsure = append(result.Unsure, failed...)
+			slices.Sort(result.Unsure)
 		default:
 			byWindows = len(failed)
 			for i, page := range failed {
@@ -134,22 +138,24 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 	}
 	// Never the text.
 	r.logger.Info("read page images", "tesseract", len(pages)-len(failed), "windows", byWindows,
-		"language", result.Language, "took", time.Since(start).Round(time.Millisecond))
+		"unsure", len(result.Unsure), "language", result.Language, "took", time.Since(start).Round(time.Millisecond))
 	return result, nil
 }
 
-// readPages reads the pages with Tesseract. A page it couldn't read is nil; the language is that of the group, "" when it
-// isn't known yet. The errors are ErrImage and the end of ctx.
-func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string) ([]*found, string, error) {
+// readPages reads the pages with Tesseract. A page it couldn't read is nil; the numbers are the positions of the read
+// ones that are unsure; the language is that of the group, "" when it isn't known yet. The errors are ErrImage and the
+// end of ctx.
+func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string) ([]*found, []int, string, error) {
 	none := make([]*found, len(pages))
 	if r.engine == nil {
-		return none, "", nil
+		return none, nil, "", nil
 	}
 	f := finder{engine: r.engine, detect: r.detect, slots: r.slots}
 	cleaned, err := cleanAll(ctx, f, pages)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
+	kept := slices.Clone(cleaned) // findLanguage sets entries of cleaned to nil
 	read, group := make([]*found, len(pages)), language
 	if !isLanguage(language) {
 		read, language, group, err = findLanguage(ctx, f, cleaned)
@@ -158,12 +164,49 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 		err = readRest(ctx, f, cleaned, read, language)
 	}
 	if ctx.Err() != nil {
-		return nil, "", ctx.Err()
+		return nil, nil, "", ctx.Err()
 	}
 	if err != nil { // errNotStarted
-		return none, "", nil
+		return none, nil, "", nil
 	}
-	return read, group, nil
+	unsure, err := unsurePages(ctx, f, kept, read)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return read, unsure, group, nil
+}
+
+// unsurePages are the positions of the read pages whose text may be wrong, by its confidence, or incomplete, by what
+// missed sees on the cleaned page. The only error is the end of ctx.
+func unsurePages(ctx context.Context, f finder, cleaned [][]byte, read []*found) ([]int, error) {
+	unsure := make([]bool, len(read))
+	err := together(ctx, len(read), func(ctx context.Context, i int) error {
+		one := read[i]
+		if one == nil {
+			return nil
+		}
+		if one.Words > 0 && one.Confidence < unsureUnder {
+			unsure[i] = true
+			return nil
+		}
+		if err := f.take(ctx); err != nil {
+			return stops(ctx, err)
+		}
+		defer f.free()
+		missing, err := missed(cleaned[i], one.Boxes)
+		unsure[i] = err == nil && missing
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var positions []int
+	for i, is := range unsure {
+		if is {
+			positions = append(positions, i)
+		}
+	}
+	return positions, nil
 }
 
 // cleanAll cleans the pages, several at a time; one that is too large is nil.

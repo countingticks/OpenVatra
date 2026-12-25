@@ -27,6 +27,7 @@ type RecognizeForm struct {
 type RecognizedPages struct {
 	Texts    []string `json:"texts" doc:"one per page; empty when it has no text"`
 	Language string   `json:"language" doc:"for the next pages; empty when it isn't known yet"`
+	Unsure   []int    `json:"unsure" doc:"positions in texts, from 0, of pages whose text may be wrong or incomplete"`
 }
 
 // recognizeCap is the largest body: the pages plus room for the multipart framing and the language.
@@ -52,7 +53,8 @@ func ocrRoutes(reader PageReader) []Route {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(RecognizedPages{Texts: read.Texts, Language: read.Language})
+				_ = json.NewEncoder(w).Encode(RecognizedPages{Texts: read.Texts, Language: read.Language,
+					Unsure: append([]int{}, read.Unsure...)}) // an array, never null
 			}).
 			WithDoc(reflect.TypeFor[RecognizeForm](), reflect.TypeFor[RecognizedPages](), "").
 			WithBody("multipart/form-data").

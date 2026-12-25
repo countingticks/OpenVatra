@@ -36,14 +36,27 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
   })
 }
 
-/** Replaces the text of the pages at `indexes` with the recognised one, and says what it couldn't read. */
+function unsureSentence(numbers: number[]): string {
+  if (numbers.length > 5) {
+    return `The text of ${numbers.length} pages may be wrong or incomplete; the first is page ${numbers[0]}.`
+  }
+  const last = numbers[numbers.length - 1]
+  const named = numbers.length === 1 ? `page ${last}` : `pages ${numbers.slice(0, -1).join(', ')} and ${last}`
+  return `The text of ${named} may be wrong or incomplete.`
+}
+
+/**
+ * Replaces the text of the pages at `indexes` with the recognised one, and says what it couldn't read and, by page
+ * number, what it may have read badly.
+ */
 async function recognizeScans(
   doc: Awaited<ReturnType<typeof openPdf>>['doc'],
   pages: string[],
   indexes: number[],
   { recognize, onPage, signal }: PdfReading
-): Promise<{ failed: boolean; rejected?: { error: unknown } }> {
+): Promise<{ failed: boolean; unsure: number[]; rejected?: { error: unknown } }> {
   let failed = false
+  const unsure: number[] = []
   let language: string | undefined
   onPage?.(0, indexes.length)
   for (let at = 0; at < indexes.length; at += GROUP) {
@@ -72,17 +85,19 @@ async function recognizeScans(
         )
       } catch (error) {
         signal?.throwIfAborted()
-        return { failed: true, rejected: { error } }
+        return { failed: true, unsure, rejected: { error } }
       }
       language = answer.language || undefined
       images.forEach(({ index }, i) => {
         const found = (answer.texts[i] ?? '').trim()
         if (countChars(found) > countChars(pages[index])) pages[index] = found
       })
+      // A position is one of the images sent, not a page.
+      unsure.push(...answer.unsure.map((position) => images[position].index + 1))
     }
     onPage?.(Math.min(at + GROUP, indexes.length), indexes.length)
   }
-  return { failed }
+  return { failed, unsure }
 }
 
 const isUnavailable = (error: unknown): boolean =>
@@ -102,8 +117,8 @@ async function read(data: ArrayBuffer, reading: PdfReading): Promise<PdfText> {
     }
     const scans = pages.flatMap((page, i) => (countChars(page) < MIN_CHARS_PER_PAGE ? [i] : []))
     const sent = scans.slice(0, SCAN_MAX_PAGES)
-    const { failed, rejected } =
-      sent.length > 0 ? await recognizeScans(doc, pages, sent, reading) : { failed: false }
+    const { failed, unsure, rejected } =
+      sent.length > 0 ? await recognizeScans(doc, pages, sent, reading) : { failed: false, unsure: [] }
     signal?.throwIfAborted()
     if (rejected && pages.every((page) => countChars(page) < MIN_CHARS_PER_PAGE)) {
       return { ok: false, error: sendErrorMessage(rejected.error) }
@@ -127,6 +142,7 @@ async function read(data: ArrayBuffer, reading: PdfReading): Promise<PdfText> {
           : "Some pages without text couldn't be read."
       )
     }
+    if (unsure.length > 0) notes.push(unsureSentence(unsure))
     let text = pages.map((page, i) => `--- Page ${i + 1} ---\n${page}`).join('\n\n')
     if (notes.length === 0) return { ok: true, text }
     text += `\n\n${notes.map((note) => `(${note})`).join('\n')}`

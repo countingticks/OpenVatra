@@ -67,7 +67,7 @@ describe('recognizePages', () => {
     ['with an empty one', '', {}]
   ])('sends the pages as files in order, %s', async (_, language, fields) => {
     const { store, coreHttp } = await ready()
-    const read = { texts: ['one', 'two'], language: 'ro-RO' }
+    const read = { texts: ['one', 'two'], language: 'ro-RO', unsure: [1] }
     coreHttp.respond('POST', '/api/attachments/ocr', () => ({ status: 200, body: read }))
     const result = await store
       .dispatch(
