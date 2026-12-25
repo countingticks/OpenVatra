@@ -197,6 +197,7 @@ type SendInput struct {
 	Quotes                         []event.Quote      // what the user quoted, sent above Text; nil = none
 	Attachments                    []string           // attachment ids, at most 10, each once; Text may be blank with any
 	Options                        *event.ChatOptions // a new chat's options; ignored with ChatID; nil = from lastOptions
+	Search                         string             // "always" = search the web for this message; "" = as the options say
 }
 
 // Service is the chats API over the store, the engine and the config.
@@ -221,7 +222,8 @@ func New(c Config) *Service {
 // Send starts a run for the input, or adds it to the chat's active run.
 func (s *Service) Send(ctx context.Context, in SendInput) (run.Ref, error) {
 	spec := run.Spec{ChatID: in.ChatID, Text: in.Text, Quotes: in.Quotes, Attachments: in.Attachments,
-		RequestID: in.RequestID, Replace: in.Replace, ReplaceFrom: in.ReplaceFrom}
+		RequestID: in.RequestID, Replace: in.Replace, ReplaceFrom: in.ReplaceFrom,
+		Search: in.Search}
 	// A new chat's model is picked below; a placeholder lets the engine check the rest of the send first.
 	check := spec
 	if check.ChatID == "" {

@@ -928,6 +928,24 @@ func TestOptionsInstructionsAreStoredTrimmed(t *testing.T) {
 	}
 }
 
+func TestASendThatAsksForASearchLeavesTheOptions(t *testing.T) {
+	f := newFixture(t, installed, answer, answer)
+	options := event.DefaultChatOptions() // search off
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", Options: &options})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+	before, last := f.chatOptions(ref.ChatID), *config.Get[Settings](f.cfg, ID).LastOptions
+
+	again := f.send(SendInput{RequestID: "r2", ChatID: ref.ChatID, Text: "look it up", Search: "always"})
+	f.waitFor("run.finished", "run:"+again.RunID)
+
+	if got := f.chatOptions(ref.ChatID); got != before {
+		t.Errorf("options = %+v, want %+v", got, before)
+	}
+	if got := *config.Get[Settings](f.cfg, ID).LastOptions; got != last {
+		t.Errorf("lastOptions = %+v, want %+v", got, last)
+	}
+}
+
 func TestNewChatSentWithOptionsStartsWithThemAndRemembersThem(t *testing.T) {
 	f := newFixture(t, installed, answer)
 	want := event.ChatOptions{Thinking: false, Effort: "low", Preset: "creative", Instructions: "Be brief."}

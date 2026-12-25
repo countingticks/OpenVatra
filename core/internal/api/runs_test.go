@@ -360,9 +360,27 @@ func TestStartRunErrors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { wantErrorCode(t, f.call(http.MethodPost, "/api/runs", body), 400, "bad_request") })
 	}
+	// The route's enum check answers before the handler, with its own code.
+	t.Run("a search that is not always", func(t *testing.T) {
+		rec := f.call(http.MethodPost, "/api/runs", `{"requestId":"r1","text":"hi","search":"never"}`)
+		wantErrorCode(t, rec, 400, "invalid_request")
+	})
 
 	g := newRunsFixture(t, []provider.Model{{ID: "e1", Kind: provider.ModelEmbedding}})
 	wantErrorCode(t, g.call(http.MethodPost, "/api/runs", `{"requestId":"r1","text":"hi"}`), 409, "no_chat_model")
+}
+
+func TestStartRunStoresTheSearchItAsksFor(t *testing.T) {
+	f := newRunsFixture(t, chatModels, providertest.Turn{Text: []string{"ok"}})
+	ref := f.start(`{"requestId":"r1","text":"hello","search":"always"}`)
+	var got event.InputReceived
+	if err := json.Unmarshal(f.waitFor("input.received", ref.RunID).Data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Search != "always" {
+		t.Errorf("input.received = %+v, want search always", got)
+	}
+	f.waitFor("run.finished", ref.RunID)
 }
 
 func TestListChatsShowsTheActiveRunWhileItAnswers(t *testing.T) {
