@@ -9,13 +9,14 @@ Automations tabs. It runs everything on the user's own PC. Nothing is hosted.
 
 It is built from these parts; only core and llama-server listen, both on `127.0.0.1` only:
 
-| Part                     | Role                                                                                                                                                                    |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| core (`core.exe`, Go)    | The local program the window talks to: chats, models, downloads, web search, the HTTP API and, opt-in, a local OpenAI API; keeps running when the window closes         |
-| llama-server (llama.cpp) | Runs the GGUF models; core keeps at most one chat model and one embedding model loaded (pinned build in `resources/llama/llama.json`, Vulkan by default, CUDA optional) |
-| SQLite (`openvatra.db`)  | Core's store in its data folder: chats, model settings and fit measurements                                                                                             |
-| Hugging Face             | Model search and downloads over HTTPS                                                                                                                                   |
-| Search providers         | Web search in chats: DuckDuckGo by default; Brave, Serper (Google) and Tavily with a key; a SearXNG the user runs                                                       |
+| Part                     | Role                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| core (`core.exe`, Go)    | The local program the window talks to: chats, models, downloads, web search, the HTTP API and, opt-in, a local OpenAI API; keeps running when the window closes           |
+| llama-server (llama.cpp) | Runs the GGUF models; core keeps at most one chat model and one embedding model loaded (pinned build in `resources/llama/llama.json`, Vulkan by default, CUDA optional)   |
+| Tesseract                | Reads the text of scanned pages: core starts one hidden process per page; Windows' own recognition is the fallback (pinned build in `resources/tesseract/tesseract.json`) |
+| SQLite (`openvatra.db`)  | Core's store in its data folder: chats, model settings and fit measurements                                                                                               |
+| Hugging Face             | Model search and downloads over HTTPS                                                                                                                                     |
+| Search providers         | Web search in chats: DuckDuckGo by default; Brave, Serper (Google) and Tavily with a key; a SearXNG the user runs                                                         |
 
 **Status:** early development; the shell, Chat and model management work (see README), Code and Automations are
 placeholders.
@@ -146,7 +147,9 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - core's page fetcher follows the same address rule; a local SearXNG the user set is the one exception.
 - Core reads a user's file again only by id, from the path main registered, while its SHA-256 matches; never from a
   network path. A file opened with _Open file…_ has no SHA-256: its id lasts until core stops.
-- Core starts Windows PowerShell only for text recognition (`core/internal/ocr`), from the system folder, with its own
+- Core starts the bundled `tesseract.exe` only for text recognition (`core/internal/ocr`), by its full path, with its own
+  fixed arguments; it gets pages that core drew anew, through stdin, and nothing is written to disk or logged.
+- Core starts Windows PowerShell only as the fallback of that (`core/internal/ocr`), from the system folder, with its own
   fixed script; page images go through stdin and are never written to disk or logged.
 - A model's llama-server arguments can't carry a flag that reads or writes a file, serves files, downloads or opens a
   network address (`config.ReservedFlags`, the same list as `src/shared/args.ts`); a pin bump updates the committed

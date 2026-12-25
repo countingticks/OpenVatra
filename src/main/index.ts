@@ -71,6 +71,13 @@ function llamaManifestPath(): string {
     : join(app.getAppPath(), 'resources', 'llama', 'llama.json')
 }
 
+/** The bundled Tesseract: bin/ and tessdata/ lie side by side in the repo and in the installed app. */
+function tesseractDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'tesseract')
+    : join(app.getAppPath(), 'resources', 'tesseract')
+}
+
 // core learns which CUDA build is pinned from the same llama.json the bundled build is checked against.
 // The order is fixed: these arguments are part of the fingerprint a running core is compared with.
 function coreArgs(): string[] {
@@ -84,6 +91,9 @@ function coreArgs(): string[] {
     // Core resolves the default llama-server from it when no path is chosen.
     '--llama-dir',
     bundledLlamaDir(),
+    // Core reads scanned pages with it.
+    '--tesseract-dir',
+    tesseractDir(),
     // Chats, attachments and documents: next to settings.json, so one folder holds the user's data.
     '--data-dir',
     join(app.getPath('userData'), 'data')
