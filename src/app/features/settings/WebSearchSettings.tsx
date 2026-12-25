@@ -15,6 +15,7 @@ import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
+import { BlockedSites } from './BlockedSites'
 
 type Provider = SearchSettings['provider']
 type KeyedProvider = Extract<Provider, 'brave' | 'google' | 'tavily'>
@@ -280,6 +281,7 @@ export function WebSearchSettings(): React.JSX.Element {
               {testing ? 'Testing…' : 'Test'}
             </Button>
           </SettingRow>
+          <BlockedSites sites={saved.blockedDomains ?? []} />
         </>
       )}
     </SettingGroup>
