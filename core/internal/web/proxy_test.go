@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -238,4 +240,77 @@ func TestFetchIgnoresTheEnvironmentsProxy(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestProxySearch(t *testing.T) {
+	brave := func(base, proxyURL string) error {
+		client := NewClient(mustURL(t, proxyURL))
+		t.Cleanup(client.CloseIdleConnections)
+		_, err := NewBrave(KeyedConfig{BaseURL: base, Key: testKey, Client: client}).
+			Search(context.Background(), testQuery, MaxResults)
+		return err
+	}
+
+	t.Run("goes through the proxy", func(t *testing.T) {
+		var last atomic.Pointer[http.Request]
+		p := newFakeProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			last.Store(r)
+			fmt.Fprint(w, `{"web":{"results":[]}}`)
+		})
+		if err := brave("http://api.example", p.URL); err != nil {
+			t.Fatal(err)
+		}
+		r := last.Load()
+		if r == nil || r.URL.Host != "api.example" || r.URL.Query().Get("q") != testQuery ||
+			r.Header.Get("X-Subscription-Token") != testKey {
+			t.Errorf("the proxy saw %q, want the search with its key in the header", p.requests())
+		}
+	})
+
+	failures := []struct{ name, base, proxy string }{
+		{"closed port", "http://api.example", closedServer(t)},
+		{"407", "http://api.example", newFakeProxy(t, status(http.StatusProxyAuthRequired)).URL},
+		{"refused CONNECT", "https://api.example", newFakeProxy(t, status(http.StatusForbidden)).URL},
+	}
+	for _, c := range failures {
+		t.Run(c.name, func(t *testing.T) {
+			err := brave(c.base, c.proxy)
+			if !errors.Is(err, ErrProxy) {
+				t.Fatalf("err = %v, want ErrProxy", err)
+			}
+			if text := err.Error(); strings.Contains(text, "secret-query") || strings.Contains(text, testKey) {
+				t.Errorf("the error holds the query or the key: %s", text)
+			}
+		})
+	}
+}
+
+func TestSearchIgnoresTheEnvironmentsProxy(t *testing.T) {
+	withEnvironmentProxy(t, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		if _, err := NewBrave(KeyedConfig{BaseURL: testNet, Key: testKey}).Search(ctx, testQuery, 1); err == nil {
+			t.Error("the search was answered")
+		}
+	})
+}
+
+func TestLocal(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost": true, "nas": true, "127.0.0.1": true, "192.168.1.5": true, "searx.local": true,
+		"93.184.216.34": false,
+	} {
+		t.Run(host, func(t *testing.T) {
+			if got := Local(context.Background(), host); got != want {
+				t.Errorf("Local = %v, want %v", got, want)
+			}
+		})
+	}
+	for host, want := range map[string]bool{"inner.example": true, "news.example": false, "missing.example": false} {
+		t.Run(host, func(t *testing.T) {
+			if got := local(context.Background(), lookupNames, host); got != want {
+				t.Errorf("local = %v, want %v", got, want)
+			}
+		})
+	}
 }

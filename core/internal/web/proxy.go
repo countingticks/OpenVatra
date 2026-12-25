@@ -8,9 +8,12 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
+
+const searchDialTimeout = 5 * time.Second
 
 // ErrProxy: the proxy couldn't be reached or refused to pass a request on.
 var ErrProxy = errors.New("proxy unavailable")
@@ -53,6 +56,35 @@ func (p *publicOnly) public(ctx context.Context, lookup lookupFunc, host string)
 		return ErrBlocked
 	}
 	return nil
+}
+
+var localAddresses = newPublicOnly(nil)
+
+// Local reports whether host is on this PC or its network: a local name, an address that isn't public, or a name
+// with such an address. A name that can't be looked up isn't.
+func Local(ctx context.Context, host string) bool {
+	return local(ctx, lookupIP, host)
+}
+
+func local(ctx context.Context, lookup lookupFunc, host string) bool {
+	return errors.Is(localAddresses.public(ctx, lookup, host), ErrBlocked)
+}
+
+// NewClient is the client the searchers use: 10 s for a whole search, through proxy when it isn't nil, and never
+// through a proxy of the environment.
+func NewClient(proxy *url.URL) *http.Client {
+	return &http.Client{
+		Timeout: defaultSearchTimeout,
+		Transport: throughProxy(&http.Transport{
+			Proxy: nil,
+			// Shorter than the whole search, to tell a proxy that doesn't answer from a search service that doesn't.
+			DialContext:         (&net.Dialer{Timeout: searchDialTimeout}).DialContext,
+			ForceAttemptHTTP2:   true,
+			TLSHandshakeTimeout: defaultSearchTimeout,
+			MaxIdleConns:        10,
+			IdleConnTimeout:     90 * time.Second,
+		}, proxy),
+	}
 }
 
 // throughProxy makes t send every request to proxy, with ErrProxy for what the proxy itself does wrong. Without a
