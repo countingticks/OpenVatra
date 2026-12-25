@@ -13,6 +13,7 @@ const (
 	lostUnder     = 70  // a reading below it is probably in another script
 	sureFrom      = 94  // from here on no other language is tried
 	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
+	farSurer      = 20  // how much surer the reader of a script that the detection can't name has to be
 	ownName       = 1   // what a reading gains when its text is named as its own language
 	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
 	findTimeout   = 30 * time.Second
@@ -85,9 +86,12 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 			return found{}, err
 		}
 		made = append(made, read...)
-		from = surest(from, read)
+		// Pages really in these scripts lead by 42 and more, a bad Latin page by as little as 1.
+		if other := surest(found{}, read); other.Confidence >= from.Confidence+farSurer {
+			from = other
+		}
 	}
-	won, made, err := f.compareNames(ctx, page, from, made)
+	won, made, err := f.compareNames(ctx, page, from, made, maxNames)
 	if err != nil || won.Confidence >= sureFrom {
 		return won, err
 	}
@@ -141,7 +145,11 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 			return read, nil
 		}
 	}
-	won, _, err := f.compareNames(ctx, page, from, []found{read, from})
+	most := maxNames
+	if believed && read.Confidence >= ownUnder {
+		most = 1 // three names gave the same choice on all of 83 such pages, for up to three readings
+	}
+	won, _, err := f.compareNames(ctx, page, from, []found{read, from}, most)
 	if err != nil {
 		return found{}, err
 	}
@@ -155,11 +163,11 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	return read, nil
 }
 
-// compareNames reads the page in the languages the text of from is named as, and answers the surest reading. made are
-// the page's readings so far; they are answered with the new ones.
-func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found, made []found) (found, []found, error) {
+// compareNames reads the page in the first most languages the text of from is named as, and answers the surest reading.
+// made are the page's readings so far; they are answered with the new ones.
+func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found, made []found, most int) (found, []found, error) {
 	names := f.names(from.Text)
-	names = names[:min(len(names), maxNames)]
+	names = names[:min(len(names), most)]
 	read, err := f.readAll(ctx, page, names, made)
 	if err != nil {
 		return found{}, nil, err
@@ -178,14 +186,14 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 			candidates = append(candidates, made[at])
 		}
 	}
-	won, most := from, 0.0
+	won, highest := from, 0.0
 	for _, one := range candidates {
 		sure := one.Confidence
 		if f.namedAsRead(one) {
 			sure += ownName
 		}
-		if sure > most {
-			won, most = one, sure
+		if sure > highest {
+			won, highest = one, sure
 		}
 	}
 	return won, made, nil

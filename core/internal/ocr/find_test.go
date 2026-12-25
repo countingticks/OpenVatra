@@ -202,6 +202,22 @@ func TestBestFindsTheLanguage(t *testing.T) {
 			page: fakePage{script: "Latin", reads: map[string]reading{"eng": says(17, ""), "kat": says(96, "ka")}},
 			want: "kat",
 		},
+		"a blurred English page, which Thaana's reader is a little surer of": {
+			page: fakePage{script: "Latin", reads: map[string]reading{"eng": says(48, "en"), "div": says(66, "dv")}},
+			want: "eng",
+		},
+		"Khmer": {
+			page: fakePage{reads: map[string]reading{"eng": says(16, ""), "khm": says(59, "km")}},
+			want: "khm",
+		},
+		"Georgian, just far enough surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(40, "en"), "kat": says(60, "ka")}},
+			want: "kat",
+		},
+		"English, with Georgian not far enough surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(40, "en"), "kat": says(59.9, "ka")}},
+			want: "eng",
+		},
 		"a bad Latin page": {
 			page: fakePage{reads: map[string]reading{"eng": says(75, "en"), "kat": says(96, "ka")}},
 			want: "eng", never: otherScripts,
@@ -290,7 +306,12 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a Romanian page, which Hungarian reads a little surer": {
 			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
 				"ita": says(92.2, "ro")}},
-			read: "hun", want: "ron", asked: []string{"ita", "ron"},
+			read: "hun", want: "ron", asked: []string{"ron"},
+		},
+		"a page read a little worse, with three names": {
+			page: fakePage{reads: map[string]reading{"ron": says(84, "it es fr"), "ita": says(95, "it"),
+				"spa": says(80, "it"), "fra": says(82, "it")}},
+			read: "ron", want: "ita", asked: []string{"fra", "ita", "spa"},
 		},
 		"a Danish page, named as Norwegian": {
 			page: fakePage{reads: map[string]reading{"dan": says(92, "nb"), "nor": says(90.5, "nb")}},
