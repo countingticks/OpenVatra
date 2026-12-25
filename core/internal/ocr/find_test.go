@@ -366,7 +366,7 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := onePage(tt.page)
 			got := firstAndBest(t, fakeFinder(e))
-			if want := (found{tt.page.reads[tt.want], tt.want}); !same(got, want) {
+			if want := (found{tt.page.reads[tt.want], tt.want, nil}); !same(got, want) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 			for _, language := range tt.never {
@@ -486,11 +486,11 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			e := onePage(tt.page)
-			got, err := fakeFinder(e).other(t.Context(), nil, found{tt.page.reads[tt.read], tt.read})
+			got, err := fakeFinder(e).other(t.Context(), nil, found{tt.page.reads[tt.read], tt.read, nil})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := (found{tt.page.reads[tt.want], tt.want}); !same(got, want) {
+			if want := (found{tt.page.reads[tt.want], tt.want, nil}); !same(got, want) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 			slices.Sort(e.asked)
@@ -539,7 +539,7 @@ func TestForeignIsAPageThatMayBeInAnotherLanguage(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if got := fakeFinder(nil).foreign(found{tt.read, "ron"}); got != tt.want {
+			if got := fakeFinder(nil).foreign(found{tt.read, "ron", nil}); got != tt.want {
 				t.Errorf("foreign = %v, want %v", got, tt.want)
 			}
 		})
@@ -549,7 +549,7 @@ func TestForeignIsAPageThatMayBeInAnotherLanguage(t *testing.T) {
 func TestFindingEndsWithoutTesseract(t *testing.T) {
 	e := onePage(fakePage{})
 	e.err = errNotStarted
-	f, read := fakeFinder(e), found{says(60, "fr"), "ron"}
+	f, read := fakeFinder(e), found{says(60, "fr"), "ron", nil}
 	if _, err := f.first(t.Context(), nil); !errors.Is(err, errNotStarted) {
 		t.Errorf("first: err = %v, want errNotStarted", err)
 	}
@@ -564,7 +564,7 @@ func TestFindingEndsWithoutTesseract(t *testing.T) {
 func TestFindingEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	f, read := fakeFinder(onePage(fakePage{})), found{says(60, "fr"), "ron"}
+	f, read := fakeFinder(onePage(fakePage{})), found{says(60, "fr"), "ron", nil}
 	if _, err := f.first(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("first: err = %v, want Canceled", err)
 	}
@@ -604,10 +604,10 @@ func TestFindingStopsAfterItsTime(t *testing.T) {
 	}
 	searches := map[string]func(ctx context.Context, f finder) (found, error){
 		"best": func(ctx context.Context, f finder) (found, error) {
-			return f.best(ctx, nil, found{reads["eng"], "eng"})
+			return f.best(ctx, nil, found{reads["eng"], "eng", nil})
 		},
 		"other": func(ctx context.Context, f finder) (found, error) {
-			return f.other(ctx, nil, found{reads["ron"], "ron"})
+			return f.other(ctx, nil, found{reads["ron"], "ron", nil})
 		},
 	}
 	for name, search := range searches {
@@ -617,7 +617,7 @@ func TestFindingStopsAfterItsTime(t *testing.T) {
 				e.hold = hold
 				start := time.Now()
 				got, err := search(t.Context(), fakeFinder(e))
-				if want := (found{reads["fra"], "fra"}); err != nil || !same(got, want) {
+				if want := (found{reads["fra"], "fra", nil}); err != nil || !same(got, want) {
 					t.Errorf("got %+v, %v, want %+v", got, err, want)
 				}
 				if took := time.Since(start); took != findTimeout {

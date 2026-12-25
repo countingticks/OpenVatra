@@ -95,7 +95,17 @@ func encoded(t *testing.T, img image.Image) []byte {
 // cleaned is what clean makes of img; it must be a grey PNG of the same size.
 func cleaned(t *testing.T, img *image.Gray) *image.Gray {
 	t.Helper()
-	page, err := clean(t.Context(), encoded(t, img))
+	return cleanedTurned(t, img, 0)
+}
+
+// cleanedTurned is what clean makes of img turned by quarters; it must be a grey PNG of the size of img lying that way.
+func cleanedTurned(t *testing.T, img *image.Gray, quarters int) *image.Gray {
+	t.Helper()
+	size := img.Rect
+	if quarters%2 == 1 {
+		size = image.Rect(0, 0, size.Dy(), size.Dx())
+	}
+	page, err := clean(t.Context(), encoded(t, img), quarters)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,10 +114,45 @@ func cleaned(t *testing.T, img *image.Gray) *image.Gray {
 		t.Fatal(err)
 	}
 	out, ok := decoded.(*image.Gray)
-	if !ok || out.Rect != img.Rect {
-		t.Fatalf("got a %T of %v, want a grey page of %v", decoded, decoded.Bounds(), img.Rect)
+	if !ok || out.Rect != size {
+		t.Fatalf("got a %T of %v, want a grey page of %v", decoded, decoded.Bounds(), size)
 	}
 	return out
+}
+
+func TestCleanTurnsAPageByQuarters(t *testing.T) {
+	page := image.NewGray(image.Rect(0, 0, 1000, 600))
+	fill(page, page.Rect, 255)
+	fill(page, image.Rect(40, 50, 140, 90), 30)
+	for quarters, want := range map[int]image.Rectangle{
+		1: image.Rect(510, 40, 550, 140), // the upper right
+		2: image.Rect(860, 510, 960, 550),
+		3: image.Rect(50, 860, 90, 960), // the lower left
+	} {
+		out := cleanedTurned(t, page, quarters)
+		var block image.Rectangle
+		for y := range out.Rect.Dy() {
+			for x := range out.Rect.Dx() {
+				if out.Pix[y*out.Stride+x] < 128 {
+					block = block.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+		if block != want {
+			t.Errorf("after %d quarters the block is at %v, want %v", quarters, block, want)
+		}
+	}
+}
+
+func TestCleanStraightensAPageThatLayOnItsSide(t *testing.T) {
+	page := drawn(3, flat(255), 60)
+	out := cleanedTurned(t, turnQuarters(page, 1), 3)
+	if got := slant(out); math.Abs(got) > 0.2 {
+		t.Errorf("the page still has a slant of %.1f", got)
+	}
+	if !bytes.Equal(out.Pix, cleaned(t, page).Pix) {
+		t.Error("it isn't the page that came in upright")
+	}
 }
 
 func TestEvenPaperWhitensASlopeOfGrey(t *testing.T) {
@@ -253,7 +298,7 @@ func TestCleanLeavesAStraightPage(t *testing.T) {
 func TestCleanClearsTheDotsOfAPageOfContents(t *testing.T) {
 	made := func(img *image.Gray) *cleanedPage {
 		t.Helper()
-		page, err := clean(t.Context(), encoded(t, img))
+		page, err := clean(t.Context(), encoded(t, img), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +318,7 @@ func TestCleanClearsTheDotsOfAPageOfContents(t *testing.T) {
 }
 
 func TestCleanPutsATransparentPageOnWhite(t *testing.T) {
-	page, err := clean(t.Context(), encoded(t, image.NewNRGBA(image.Rect(0, 0, 100, 100))))
+	page, err := clean(t.Context(), encoded(t, image.NewNRGBA(image.Rect(0, 0, 100, 100))), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +347,7 @@ func TestCleanRefusesWhatItCannotRead(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if _, err := clean(t.Context(), tt.page); !errors.Is(err, tt.want) {
+			if _, err := clean(t.Context(), tt.page, 0); !errors.Is(err, tt.want) {
 				t.Errorf("err = %v, want %v", err, tt.want)
 			}
 		})
@@ -310,7 +355,7 @@ func TestCleanRefusesWhatItCannotRead(t *testing.T) {
 }
 
 func TestCleanTakesATinyPage(t *testing.T) {
-	page, err := clean(t.Context(), pngPage(t, 10, 10))
+	page, err := clean(t.Context(), pngPage(t, 10, 10), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +368,7 @@ func TestCleanTakesATinyPage(t *testing.T) {
 func TestCleanEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := clean(ctx, pngPage(t, 100, 100)); !errors.Is(err, context.Canceled) {
+	if _, err := clean(ctx, pngPage(t, 100, 100), 0); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want Canceled", err)
 	}
 }

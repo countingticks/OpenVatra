@@ -390,14 +390,14 @@ func TestReadNamesAPageWithTextThatWasNotRead(t *testing.T) {
 func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		img, _ := textPage(16)
-		page := pngOf(t, img)
+		page := &cleanedPage{png: pngOf(t, img)}
 		f := finder{slots: make(chan struct{}, 1)}
 		f.slots <- struct{}{}
 		ctx, cancel := context.WithCancel(t.Context())
 		var err error
 		ended := false
 		go func() {
-			_, err = unsurePages(ctx, f, []*cleanedPage{{png: page}, {png: page}}, []*found{{}, {}})
+			_, err = unsurePages(ctx, f, []*found{{Page: page}, {Page: page}})
 			ended = true
 		}()
 		synctest.Wait()
@@ -575,7 +575,7 @@ func TestReadGivesAllPagesToWindowsWhenTesseractBreaksLater(t *testing.T) {
 // cleanPage is a page as clean leaves it.
 func cleanPage(t *testing.T, page []byte) []byte {
 	t.Helper()
-	cleaned, err := clean(t.Context(), page)
+	cleaned, err := clean(t.Context(), page, 0)
 	if err != nil {
 		t.Error(err)
 	}

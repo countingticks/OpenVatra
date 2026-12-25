@@ -164,7 +164,6 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	kept := slices.Clone(cleaned) // findLanguage sets entries of cleaned to nil
 	read, group := make([]*found, len(pages)), language
 	if !isLanguage(language) {
 		read, language, group, err = findLanguage(ctx, f, cleaned)
@@ -178,7 +177,7 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 	if err != nil { // errNotStarted
 		return none, nil, "", nil
 	}
-	unsure, err := unsurePages(ctx, f, kept, read)
+	unsure, err := unsurePages(ctx, f, read)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -186,8 +185,8 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 }
 
 // unsurePages are the positions of the read pages whose text may be wrong, by its confidence, or incomplete, by what
-// missed sees on the cleaned page. The only error is the end of ctx.
-func unsurePages(ctx context.Context, f finder, cleaned []*cleanedPage, read []*found) ([]int, error) {
+// missed sees on the page they were made of. The only error is the end of ctx.
+func unsurePages(ctx context.Context, f finder, read []*found) ([]int, error) {
 	unsure := make([]bool, len(read))
 	err := together(ctx, len(read), func(ctx context.Context, i int) error {
 		one := read[i]
@@ -202,7 +201,7 @@ func unsurePages(ctx context.Context, f finder, cleaned []*cleanedPage, read []*
 			return stops(ctx, err)
 		}
 		defer f.free()
-		missing, err := missed(cleaned[i].png, one.Boxes)
+		missing, err := missed(one.Page.png, one.Boxes)
 		unsure[i] = err == nil && missing
 		return nil
 	})
@@ -228,7 +227,7 @@ func cleanAll(ctx context.Context, f finder, pages [][]byte) ([]*cleanedPage, er
 				return
 			}
 			defer f.free()
-			cleaned[i], errs[i] = clean(ctx, page)
+			cleaned[i], errs[i] = clean(ctx, page, 0)
 		})
 	}
 	wg.Wait()

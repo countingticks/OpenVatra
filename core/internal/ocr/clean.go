@@ -24,11 +24,14 @@ var errPixels = errors.New("the page is too large to clean")
 type cleanedPage struct {
 	png  []byte
 	list bool // read line by line: Tesseract would take the numbers of a contents page for a column of their own
+	// source is the page as it came in, to clean it again the other way up.
+	source []byte
 }
 
-// clean decodes a PNG or JPEG page and answers it as a new grey PNG: even white paper, no grain, straight lines, no rows
-// of dots beside text. ErrImage when it can't be decoded, errPixels when it is too large.
-func clean(ctx context.Context, page []byte) (*cleanedPage, error) {
+// clean decodes a PNG or JPEG page and answers it as a new grey PNG: turned clockwise by quarters times 90 degrees first,
+// 0 to 3, then with even white paper, no grain, straight lines and no rows of dots beside text. ErrImage when it can't be
+// decoded, errPixels when it is too large.
+func clean(ctx context.Context, page []byte, quarters int) (*cleanedPage, error) {
 	c, format, err := image.DecodeConfig(bytes.NewReader(page))
 	if err != nil || format != "png" && format != "jpeg" || c.Width < 1 || c.Height < 1 {
 		return nil, ErrImage
@@ -43,7 +46,8 @@ func clean(ctx context.Context, page []byte) (*cleanedPage, error) {
 	if err != nil {
 		return nil, ErrImage
 	}
-	img, list := toGray(decoded), false
+	// Before anything is measured: the slant and the rows of dots can only be found on the upright page.
+	img, list := turnQuarters(toGray(decoded), quarters), false
 	if c.Width >= minSide && c.Height >= minSide {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -78,7 +82,7 @@ func clean(ctx context.Context, page []byte) (*cleanedPage, error) {
 	if err := encoder.Encode(&out, img); err != nil {
 		return nil, err
 	}
-	return &cleanedPage{png: out.Bytes(), list: list}, nil
+	return &cleanedPage{png: out.Bytes(), list: list, source: page}, nil
 }
 
 // toGray is a picture in grey levels, on white where it is transparent.
@@ -393,6 +397,35 @@ func slant(img *image.Gray) float64 {
 		best = wide
 	}
 	return float64(best) / 10
+}
+
+// turnQuarters turns a page clockwise by quarters times 90 degrees, 0 to 3, pixel for pixel.
+func turnQuarters(img *image.Gray, quarters int) *image.Gray {
+	width, height := img.Rect.Dx(), img.Rect.Dy()
+	// Where the new page's first pixel is in img, and how far it is from there to the next one right and down.
+	var first, right, down int
+	switch quarters {
+	case 1:
+		first, right, down = (height-1)*img.Stride, -img.Stride, 1
+	case 2:
+		first, right, down = (height-1)*img.Stride+width-1, -1, -img.Stride
+	case 3:
+		first, right, down = width-1, img.Stride, -1
+	default:
+		return img
+	}
+	if quarters != 2 {
+		width, height = height, width
+	}
+	out := image.NewGray(image.Rect(0, 0, width, height))
+	for y := range height {
+		row, from := out.Pix[y*out.Stride:][:width], first+y*down
+		for x := range row {
+			row[x] = img.Pix[from]
+			from += right
+		}
+	}
+	return out
 }
 
 // turn turns a page counter-clockwise around its middle, with white in the corners. The size stays.

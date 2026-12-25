@@ -31,7 +31,7 @@ func testdataPage(t *testing.T, name string) *cleanedPage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := clean(t.Context(), data)
+	page, err := clean(t.Context(), data, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestTesseractReadsPages(t *testing.T) {
 }
 
 func TestTesseractReadsAWhitePageAsNothing(t *testing.T) {
-	page, err := clean(t.Context(), pngPage(t, 1240, 1754))
+	page, err := clean(t.Context(), pngPage(t, 1240, 1754), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

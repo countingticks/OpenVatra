@@ -55,6 +55,7 @@ type finder struct {
 type found struct {
 	reading
 	Language string
+	Page     *cleanedPage // the page it was made of
 }
 
 // first is the English reading, or that of the script's own reader when English can't read the page.
@@ -323,7 +324,7 @@ func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []stri
 		wg.Go(func() {
 			read[i], errs[i] = f.read(ctx, page, language)
 			if read[i].Words == 0 {
-				read[i] = found{Language: language}
+				read[i] = found{Language: language, Page: page}
 			}
 		})
 	}
@@ -344,7 +345,7 @@ func (f finder) read(ctx context.Context, page *cleanedPage, language string) (f
 	if err != nil {
 		return found{}, err
 	}
-	return found{read, language}, nil
+	return found{read, language, page}, nil
 }
 
 // script is the page's script once a process may run; "" when it isn't known.
