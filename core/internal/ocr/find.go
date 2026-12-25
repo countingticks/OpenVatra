@@ -254,9 +254,10 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 }
 
 // beats tells whether the letters of one settle the language against other, though other may be surer. Two languages with
-// about the same letters, such as Croatian and Serbian in Latin ones, are left to the names.
+// about the same letters, such as Croatian and Serbian in Latin ones, are left to the names. The letters of a reading under
+// lostUnder are noise: a faint Arabic page became Pashto by them.
 func (f finder) beats(one, other found) bool {
-	return one.Language != other.Language && other.Confidence < one.Confidence+lettersLead &&
+	return one.Language != other.Language && one.Confidence >= lostUnder && other.Confidence < one.Confidence+lettersLead &&
 		ownLetters(one.Text, other.Text) >= itsLetters && f.namedAsRead(one)
 }
 

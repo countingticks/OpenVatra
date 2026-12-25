@@ -295,6 +295,11 @@ func TestBestFindsTheLanguage(t *testing.T) {
 				"ron": spelled(90, "ro", 3, 100)}},
 			want: "spa",
 		},
+		"a faint page, whose letters are noise": {
+			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(20, ""), "ara": says(63, "ar ps"),
+				"pus": spelled(61, "ps", 3, 100)}},
+			want: "ara",
+		},
 		"Romanian by its letters, with the names of Windows Server": {
 			page: fakePage{reads: map[string]reading{"eng": says(90, "ca es fr ro"), "cat": says(92.9, "ca"),
 				"ron": spelled(90.8, "ro", 3, 100)}},
