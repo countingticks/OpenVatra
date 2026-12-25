@@ -2835,11 +2835,19 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "unsure": {
+            "description": "positions in texts, from 0, of pages whose text may be wrong or incomplete",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
           "texts",
-          "language"
+          "language",
+          "unsure"
         ],
         "type": "object"
       },

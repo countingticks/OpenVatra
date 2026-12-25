@@ -3,8 +3,11 @@
 package ocr
 
 import (
+	"bytes"
+	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -54,7 +57,25 @@ func TestReadFindsTheLanguageOfRealPages(t *testing.T) {
 				t.Errorf("language = %q, want %q", got.Language, language)
 			}
 			wantText(t, name, language, got.Texts[0])
+			if len(got.Unsure) != 0 {
+				t.Errorf("unsure = %v, want none", got.Unsure)
+			}
 		})
+	}
+}
+
+// Straightening ends at 5 degrees, so Tesseract reads nothing on it.
+func TestReadNamesASlantedPageWithoutWords(t *testing.T) {
+	img, err := png.Decode(bytes.NewReader(testPage(t, "ron")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(bundleDir(t), nil).Read(t.Context(), [][]byte{pngOf(t, turn(toGray(img), 10))}, "ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Texts[0] != "" || !slices.Equal(got.Unsure, []int{0}) {
+		t.Errorf("got %+v, want no text and page 0 unsure", got)
 	}
 }
 
