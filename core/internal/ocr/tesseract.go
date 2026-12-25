@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"time"
 )
 
@@ -19,9 +18,6 @@ var (
 
 const pageTimeout = 30 * time.Second
 
-// languageName is the shape of the names in tessdata. A name is an argument and part of a path, so nothing else passes.
-var languageName = regexp.MustCompile(`^[a-z]+(_[a-z]+)?$`)
-
 // tesseract is the bundled program: dir has bin/tesseract.exe and tessdata/.
 type tesseract struct {
 	dir    string
@@ -30,8 +26,9 @@ type tesseract struct {
 
 // read reads a page that clean made, in one language of tessdata, e.g. "ron".
 func (p tesseract) read(ctx context.Context, page []byte, language string) (reading, error) {
-	if !languageName.MatchString(language) {
-		return reading{}, fmt.Errorf("not a language name: %q", language)
+	// A name is an argument and part of a path, so nothing else passes.
+	if !isLanguage(language) {
+		return reading{}, fmt.Errorf("not a language: %q", language)
 	}
 	// The data folder is relative to the working folder, which keeps the user's own folder out of the arguments.
 	// Mode 3 finds columns.
