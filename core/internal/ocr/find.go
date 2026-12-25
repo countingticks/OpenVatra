@@ -24,6 +24,7 @@ const (
 	itsLetters    = 0.03 // the share of its own letters from which a reading shows what language the page is in
 	lettersLead   = 5    // how much surer another reading may be and still lose to it
 	gains         = 4    // how much surer than English the reader of the named language is on a page that is really in it
+	worthIt       = 2    // how much surer the first name's reading has to be, or the other names are tried too
 	findTimeout   = 30 * time.Second
 
 	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
@@ -184,11 +185,18 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	}
 	most := maxNames
 	if believed && read.Confidence >= ownUnder {
-		most = 1 // more names gave the same choice on all of 83 such pages, for a reading each
+		most = 1 // enough on nearly all such pages, and every other name costs a reading
 	}
-	won, _, err := f.compareNames(ctx, page, from, []found{read, from}, most)
+	won, made, err := f.compareNames(ctx, page, from, []found{read, from}, most)
 	if err != nil {
 		return found{}, err
+	}
+	// The right language is 2 points surer or more on nearly every page; where the first name is wrong, its reading hardly
+	// helps: a Romanian page of contents may be named Catalan first.
+	if most < maxNames && (!f.namedAsRead(won) || won.Confidence < read.Confidence+worthIt) {
+		if won, _, err = f.compareNames(ctx, page, from, made, maxNames); err != nil {
+			return found{}, err
+		}
 	}
 	lead := float64(clearly)
 	if believed && f.namedAsRead(won) {
@@ -302,8 +310,8 @@ func surest(from found, others []found) found {
 	return from
 }
 
-// readAll reads the page in each of the languages that made lacks, at the same time. Readings that failed or have no
-// words are left out; the order stays.
+// readAll reads the page in each of the languages that made lacks, at the same time, and keeps their order. A reading that
+// failed or has no words comes without text and confidence, so that it never wins and isn't made again.
 func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []string, made []found) ([]found, error) {
 	read, errs := make([]found, len(languages)), make([]error, len(languages))
 	var wg sync.WaitGroup
@@ -311,13 +319,18 @@ func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []stri
 		if slices.ContainsFunc(made, func(one found) bool { return one.Language == language }) {
 			continue
 		}
-		wg.Go(func() { read[i], errs[i] = f.read(ctx, page, language) })
+		wg.Go(func() {
+			read[i], errs[i] = f.read(ctx, page, language)
+			if read[i].Words == 0 {
+				read[i] = found{Language: language}
+			}
+		})
 	}
 	wg.Wait()
 	if err := stops(ctx, errors.Join(errs...)); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(read, func(one found) bool { return one.Words == 0 }), nil
+	return slices.DeleteFunc(read, func(one found) bool { return one.Language == "" }), nil
 }
 
 // read reads the page in one language once a process may run.

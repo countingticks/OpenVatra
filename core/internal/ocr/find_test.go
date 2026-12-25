@@ -424,7 +424,7 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a Romanian page, which Hungarian reads a little surer": {
 			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
 				"ita": says(92.2, "ro")}},
-			read: "hun", want: "ron", asked: []string{"ron"},
+			read: "hun", want: "ron", asked: []string{"ita", "ron"},
 		},
 		"a page read a little worse, with three names": {
 			page: fakePage{reads: map[string]reading{"ron": says(84, "it es fr"), "ita": says(95, "it"),
@@ -451,6 +451,23 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a page with too few letters of Romanian": {
 			page: fakePage{reads: map[string]reading{"spa": says(91, "ro"), "ron": spelled(88, "ro", 2, 100)}},
 			read: "spa", want: "spa",
+		},
+		"a Romanian page, named Catalan first": {
+			page: fakePage{reads: map[string]reading{"eng": longSays(90, "ca es fr ro"), "cat": says(91, "ca"),
+				"spa": says(91, "ca"), "fra": says(90, "ca"), "ron": spelled(91, "ro", 3, 100)}},
+			read: "eng", want: "ron", asked: []string{"cat", "fra", "ron", "spa"},
+		},
+		"a Romanian page, which its reader is just enough surer of": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es"), "ron": says(92, "ro"), "spa": says(80, "ro")}},
+			read: "eng", want: "ron", asked: []string{"ron"},
+		},
+		"a Romanian page, which its reader is hardly surer of": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ro es"), "ron": says(91.9, "ro"), "spa": says(80, "ro")}},
+			read: "eng", want: "ron", asked: []string{"ron", "spa"},
+		},
+		"a page whose first name can't be read": { // Catalan has no reading; it isn't tried twice
+			page: fakePage{reads: map[string]reading{"eng": says(90, "ca ro"), "ron": says(93, "ro")}},
+			read: "eng", want: "ron", asked: []string{"cat", "ron"},
 		},
 		"a page read in English": {
 			page: fakePage{reads: map[string]reading{"eng": says(80, "fr"), "fra": says(95, "fr")}},
