@@ -18,7 +18,7 @@ const outFile = path.join(coreDir, 'generated.ts')
 const normalize = (text) => text.replaceAll('\r\n', '\n')
 
 // Routes the renderer never calls through RTK Query: the OpenAI proxy, the chat streams (slice 5), shutdown, token
-// issuing and the paths of the user's files (main), files' bytes and the document itself.
+// issuing and the paths of the user's files (main), files' and page images' bytes, and the document itself.
 const skipped = [
   'openaiModels',
   'openaiChatCompletions',
@@ -29,6 +29,7 @@ const skipped = [
   'issueToken',
   'getOpenapi',
   'uploadAttachment',
+  'recognizePages',
   'getAttachmentContent',
   'linkSource',
   'openSource',

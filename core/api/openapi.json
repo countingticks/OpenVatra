@@ -2806,6 +2806,43 @@
         ],
         "type": "object"
       },
+      "RecognizeForm": {
+        "properties": {
+          "file": {
+            "description": "a page as PNG or JPEG, at most 8 MB; 1 to 5 of them, in order",
+            "format": "binary",
+            "type": "string"
+          },
+          "language": {
+            "description": "the language an earlier answer named; left out = find it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
+      "RecognizedPages": {
+        "properties": {
+          "language": {
+            "description": "for the next pages; empty when it isn't known yet",
+            "type": "string"
+          },
+          "texts": {
+            "description": "one per page; empty when it has no text",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "texts",
+          "language"
+        ],
+        "type": "object"
+      },
       "RefreshResult": {
         "properties": {
           "updated": {
@@ -4430,6 +4467,48 @@
           }
         },
         "summary": "Upload a file to attach to a message; answers its metadata",
+        "tags": [
+          "attachments"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/attachments/ocr": {
+      "post": {
+        "operationId": "recognizePages",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/RecognizeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecognizedPages"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: bad_request, attachment_too_large, attachment_unreadable, ocr_unavailable, ocr_failed."
+          }
+        },
+        "summary": "Read the text in images of pages; stores nothing",
         "tags": [
           "attachments"
         ],

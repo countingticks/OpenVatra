@@ -38,6 +38,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/hw"
 	"github.com/countingticks/openvatra/core/internal/logs"
 	"github.com/countingticks/openvatra/core/internal/models"
+	"github.com/countingticks/openvatra/core/internal/ocr"
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
@@ -551,7 +552,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, OCR: ocr.New(logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).

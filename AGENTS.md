@@ -141,6 +141,8 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
 - core's page fetcher follows the same address rule; a local SearXNG the user set is the one exception.
 - Core reads a user's file again only by id, from the path main registered, while its SHA-256 matches; never from a
   network path. A file opened with _Open file…_ has no SHA-256: its id lasts until core stops.
+- Core starts Windows PowerShell only for text recognition (`core/internal/ocr`), from the system folder, with its own
+  fixed script; page images go through stdin and are never written to disk or logged.
 - A model's llama-server arguments can't carry a flag that reads or writes a file, serves files, downloads or opens a
   network address (`config.ReservedFlags`, the same list as `src/shared/args.ts`); a pin bump updates the committed
   `--help` the list is tested against.
