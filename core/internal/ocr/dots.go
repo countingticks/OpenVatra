@@ -36,10 +36,16 @@ const (
 	aroundDot = 2 // cleared with each dot, for its soft edges
 
 	// A page of contents. Reading it line by line mixes columns, so nearly all rows must stand between a title and a number,
-	// and none beside another one.
+	// none beside another one, and the page may have no columns of other text.
 	listRows  = 5
 	listShare = 80 // percent of all rows
 	listApart = 4  // rows closer than this in height stand side by side
+
+	// Text in columns, beside the contents or elsewhere on the page: read line by line, 11 to 72% of such a page is wrong,
+	// by columns at most 8%.
+	columnGap   = 24 // joins the words of a line
+	columnPart  = 6  // a line of a column is at least 1/6 of the page wide; a number of a chapter or a page isn't
+	columnLines = 3  // beside a line of contents or right of another one
 )
 
 // dotRow is a row of dots, as between a title and its page number or in an empty field of a form.
@@ -70,11 +76,41 @@ func clearDots(img *image.Gray) (list bool) {
 		})
 		between = append(between, row.box)
 	}
-	return len(between) >= listRows && 100*len(between) >= listShare*len(rows) && !sideBySide
+	return len(between) >= listRows && 100*len(between) >= listShare*len(rows) && !sideBySide && !columns(img, between)
 }
 
-// dotRows are the rows of dots on a clean and straight page.
-func dotRows(img *image.Gray) []dotRow {
+// columns tells whether a page has text in columns, once its dots are cleared; between are the rows of dots that stood
+// between two texts.
+func columns(img *image.Gray, between []image.Rectangle) bool {
+	sameLine := func(a, b image.Rectangle) bool {
+		return 2*(min(a.Max.Y, b.Max.Y)-max(a.Min.Y, b.Min.Y)) >= min(a.Dy(), b.Dy())
+	}
+	// The wide texts that aren't the title before a row's dots or a name after them.
+	var texts []image.Rectangle
+	for _, s := range spots(inkOf(img), img.Rect.Dx(), img.Rect.Dy(), columnGap, minLetter, maxLetter) {
+		if columnPart*s.box.Dx() >= img.Rect.Dx() && !slices.ContainsFunc(between, func(row image.Rectangle) bool {
+			before, after := row.Min.X-s.box.Max.X, s.box.Min.X-row.Max.X
+			// Nearer than letterTo after the dots, a column may follow a short page number.
+			return sameLine(row, s.box) && before <= letterTo && after <= columnGap
+		}) {
+			texts = append(texts, s.box)
+		}
+	}
+	// A row stands for its whole line, as its title may be short.
+	beside := 0
+	for _, text := range texts {
+		if slices.ContainsFunc(between, func(row image.Rectangle) bool { return sameLine(row, text) }) ||
+			slices.ContainsFunc(texts, func(left image.Rectangle) bool {
+				return left.Max.X <= text.Min.X && sameLine(left, text)
+			}) {
+			beside++
+		}
+	}
+	return beside >= columnLines
+}
+
+// inkOf tells which pixels of a page are ink.
+func inkOf(img *image.Gray) []bool {
 	width, height := img.Rect.Dx(), img.Rect.Dy()
 	ink := make([]bool, width*height)
 	for y := range height {
@@ -82,8 +118,14 @@ func dotRows(img *image.Gray) []dotRow {
 			ink[y*width+x] = v < inkUnder
 		}
 	}
+	return ink
+}
+
+// dotRows are the rows of dots on a clean and straight page.
+func dotRows(img *image.Gray) []dotRow {
+	width, height := img.Rect.Dx(), img.Rect.Dy()
 	var dots, letters []image.Rectangle
-	for _, s := range spots(ink, width, height, 0, minDot, maxLetter) {
+	for _, s := range spots(inkOf(img), width, height, 0, minDot, maxLetter) {
 		if s.box.Dy() <= maxDot && s.box.Dx() >= minDot && s.box.Dx() <= maxDot {
 			dots = append(dots, s.box)
 		} else if s.box.Dy() >= minLetter {

@@ -35,6 +35,15 @@ func drawContents(words, dots *image.Gray, left, from, lines, count, after int) 
 	}
 }
 
+// drawText draws lines of three words, 254 wide.
+func drawText(img *image.Gray, left, from, lines int) {
+	for l := from; l < from+lines; l++ {
+		for w := range 3 {
+			drawWord(img, left+90*w, lineTop(l))
+		}
+	}
+}
+
 // dottedPage is a white page of 1000 x 900 as draw makes it, with its dots and without them.
 func dottedPage(draw func(words, dots *image.Gray)) (whole, words *image.Gray) {
 	whole = image.NewGray(image.Rect(0, 0, 1000, 900))
@@ -73,6 +82,38 @@ func TestClearDots(t *testing.T) {
 				drawContents(words, dots, 550, 0, 6, 25, 900)
 			},
 			cleared: true,
+		},
+		"contents beside a column of text are no list": {
+			draw: func(words, dots *image.Gray) {
+				drawContents(words, dots, 100, 0, 12, 25, 450)
+				drawText(words, 600, 0, 12)
+			},
+			cleared: true,
+		},
+		"a column of text beside contents is no list": {
+			draw: func(words, dots *image.Gray) {
+				drawText(words, 100, 0, 12)
+				drawContents(words, dots, 500, 0, 12, 25, 850)
+			},
+			cleared: true,
+		},
+		"contents above two columns of text are no list": {
+			draw: func(words, dots *image.Gray) {
+				drawContents(words, dots, 100, 0, 6, 50, 700)
+				drawText(words, 100, 8, 8)
+				drawText(words, 500, 8, 8)
+			},
+			cleared: true,
+		},
+		"a list with long names after the dots": {
+			draw: func(words, dots *image.Gray) {
+				for l := range 8 {
+					drawText(words, 100, l, 1)
+					drawDots(dots, 370, lineTop(l)+12, 20, 4, 10)
+					drawText(words, 580, l, 1)
+				}
+			},
+			cleared: true, list: true,
 		},
 		"rows of dots without words": {
 			draw: func(_, dots *image.Gray) {
