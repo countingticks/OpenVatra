@@ -73,6 +73,20 @@ func TestQuotesOf(t *testing.T) {
 }
 
 func TestSearchShapes(t *testing.T) {
+	t.Run("input.received has a search key only when the input asks", func(t *testing.T) {
+		for _, tt := range []struct{ search, want string }{
+			{"", `{"chatId":"c1","text":"t","requestId":"r"}`},
+			{"always", `{"chatId":"c1","text":"t","requestId":"r","search":"always"}`},
+		} {
+			b, err := json.Marshal(InputReceived{ChatID: "c1", Text: "t", RequestID: "r", Search: tt.search})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tt.want {
+				t.Errorf("search %q: %s, want %s", tt.search, b, tt.want)
+			}
+		}
+	})
 	t.Run("chat.options without search decodes to false", func(t *testing.T) {
 		var got ChatOptions
 		if err := json.Unmarshal([]byte(`{"thinking":true,"effort":"medium","preset":"default","instructions":""}`), &got); err != nil {

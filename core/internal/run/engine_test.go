@@ -855,6 +855,7 @@ func TestStart(t *testing.T) {
 			{"new chat without a model", Spec{Text: "hi", RequestID: "r"}, ErrBadInput},
 			{"unknown profile", Spec{Model: "m1", Text: "hi", RequestID: "r", Profile: "nope"}, ErrBadInput},
 			{"unknown chat", Spec{ChatID: "missing", Text: "hi", RequestID: "r"}, store.ErrNotFound},
+			{"a search that is not always", Spec{Model: "m1", Text: "hi", RequestID: "r", Search: "never"}, ErrBadInput},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {

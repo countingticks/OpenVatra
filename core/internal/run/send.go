@@ -44,6 +44,7 @@ func (e *Engine) CheckSpec(s Spec) (Spec, error) {
 	if s.ReplaceFrom != "" {
 		bad = bad || s.ChatID == "" || s.Replace
 	}
+	bad = bad || (s.Search != "" && s.Search != "always")
 	if s.RequestID == "" || bad || (s.ChatID == "" && s.Model == "") {
 		return Spec{}, ErrBadInput
 	}
@@ -137,7 +138,8 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 		store.Batch{Stream: "chat:" + chatID, Payloads: head},
 		store.Batch{Stream: "run:" + runID, Payloads: []event.Payload{
 			event.RunQueued{ChatID: chatID, Profile: s.Profile, Model: model, Origin: "user", RequestID: s.RequestID},
-			event.InputReceived{ChatID: chatID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID}}})
+			event.InputReceived{ChatID: chatID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID,
+				Search: s.Search}}})
 	if err != nil {
 		return Ref{}, err
 	}
@@ -301,7 +303,8 @@ func (e *Engine) replaceFromLocked(ctx context.Context, chat store.ChatRow, s Sp
 	events, err := e.appendBatches(ctx, store.Batch{Stream: "chat:" + chat.ID, Payloads: append(head, retracted...)},
 		store.Batch{Stream: "run:" + runID, Payloads: []event.Payload{
 			event.RunQueued{ChatID: chat.ID, Profile: s.Profile, Model: model, Origin: "user", RequestID: s.RequestID},
-			event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID}}})
+			event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID,
+				Search: s.Search}}})
 	if err != nil {
 		return Ref{}, err
 	}
@@ -495,7 +498,7 @@ func (e *Engine) claimFiles(ctx context.Context, runID, chatID string, ids []str
 func (e *Engine) sendLocked(ctx context.Context, chat store.ChatRow, s Spec, sent []event.Attachment,
 	head []event.Payload) (Ref, error) {
 	payloads := []event.Payload{event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent,
-		RequestID: s.RequestID}}
+		RequestID: s.RequestID, Search: s.Search}}
 	resume := chat.ActiveState == string(Interrupted)
 	if resume {
 		payloads = append(payloads, event.RunResumed{ChatID: chat.ID})

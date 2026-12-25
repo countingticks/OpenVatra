@@ -87,6 +87,7 @@ type Spec struct {
 	ReplaceFrom string
 	// Options are a new chat's answer options; nil or the defaults append nothing.
 	Options *event.ChatOptions
+	Search  string // "always" = search the web for Text whatever the chat's options say; "" = as they say
 }
 
 // Ref names the run a send went to; Seq is the log position a client reads the run from.

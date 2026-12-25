@@ -117,7 +117,7 @@ func TestRecordWritesTheRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the tool dates the prompt with the day it runs, so compare what follows the date
-	queries := runpkg.QueriesRequest("m", time.Now(), nil, "question a")
+	queries := runpkg.QueriesRequest("m", time.Now(), nil, "question a", false)
 	_, wantRest, _ := strings.Cut(queries.Messages[0].Parts[0].Text, ". ")
 	_, gotRest, _ := strings.Cut(req.Messages[0].Content, ". ")
 	if req.MaxTokens != 100 || req.Kwargs.EnableThinking || req.Stream || len(req.Messages) != 2 ||

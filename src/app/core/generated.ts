@@ -1304,6 +1304,8 @@ export type InputReceived = {
   chatId: string
   quotes?: Quote[]
   requestId: string
+  /** always: search the web for it; absent = as the chat's options say */
+  search?: 'always'
   text: string
 }
 export type InputReceivedEvent = {
