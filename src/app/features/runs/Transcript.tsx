@@ -36,6 +36,8 @@ interface TranscriptProps {
   onOpenModelSettings(): void
   /** Answers the last turn again (also what Retry does). */
   onRegenerate(): void
+  /** Answers the last turn again with a web search; left out when none can run. */
+  onSearchWeb?(): void
   /**
    * Sends this run's first message again with this text, removing that run and every later one; rejects when
    * it could not be sent.
@@ -82,6 +84,7 @@ export function Transcript({
   onContinue,
   onOpenModelSettings,
   onRegenerate,
+  onSearchWeb,
   onEdit,
   onRewind,
   onBranch,
@@ -112,6 +115,11 @@ export function Transcript({
   )
   const idle = view.activeRun === null
   const starters = firstInputs(view.entries)
+  // A message of files or quotes alone has nothing to search for.
+  const searchable = (runId: string): boolean => {
+    const input = view.entries.findLast((entry) => entry.kind === 'input' && entry.runId === runId)
+    return input?.kind === 'input' && input.text.trim() !== ''
+  }
   const render = (entry: TranscriptEntry): React.JSX.Element | null => {
     switch (entry.kind) {
       case 'input':
@@ -265,6 +273,11 @@ export function Transcript({
               stats={entry.stats}
               time={entry.time}
               onRegenerate={idle && entry === last && !entry.failed ? onRegenerate : undefined}
+              onSearchWeb={
+                idle && entry === last && !entry.failed && !entry.search && searchable(entry.runId)
+                  ? onSearchWeb
+                  : undefined
+              }
               onBranch={entry.failed ? undefined : () => onBranch(entry.seq)}
             />
           </AnswerBlock>

@@ -112,6 +112,7 @@ function show(
     header?: React.ReactNode
     reveal?: string | null
     risingAfter?: number | null
+    onSearchWeb?: Mock<() => void>
     /** Platform members left out, as on a host without them. */
     omit?: readonly OptionalMember[]
   } = {}
@@ -135,6 +136,7 @@ function show(
       onContinue={onContinue}
       onOpenModelSettings={onOpenModelSettings}
       onRegenerate={onRegenerate}
+      onSearchWeb={options.onSearchWeb}
       onEdit={onEdit}
       onRewind={onRewind}
       onBranch={onBranch}
@@ -873,6 +875,67 @@ describe('Transcript', () => {
     expect(screen.queryByRole('button', { name: 'Regenerate answer' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(failed.onRegenerate).toHaveBeenCalled()
+  })
+
+  describe('searching the web for an answer', () => {
+    const globe = { name: 'Search the web for this answer' }
+
+    it('offers it under the last answer without a search only, and a click calls it once', () => {
+      const onSearchWeb = vi.fn<() => void>()
+      show(transcript([input(1, 'A'), answer(2), input(3, 'B'), answer(4)]), { onSearchWeb })
+
+      expect(screen.getAllByRole('button', globe)).toHaveLength(1)
+      const button = screen.getByRole('button', globe)
+      const regenerate = screen.getByRole('button', { name: 'Regenerate answer' })
+      expect(regenerate.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      fireEvent.click(button)
+      expect(onSearchWeb).toHaveBeenCalledTimes(1)
+    })
+
+    const running = run({ state: 'running' })
+    const withSearch = (search: object): Wire =>
+      transcript([input(1, 'Hi'), answer(2, { search: search as TranscriptItem['search'] })])
+    const filesOnly: TranscriptItem = {
+      ...input(1, ''),
+      attachments: [{ id: 'a1', name: 'notes.txt', kind: 'text', size: 3 } as Attachment]
+    }
+
+    it.each<[string, Wire]>([
+      ['while a run is active', transcript([input(1, 'A'), answer(2), input(3, 'B')], [running], running)],
+      ['when the answer has a search', withSearch({ queries: ['q'], sources: [] })],
+      ['when the search failed', withSearch({ queries: [], sources: [], failed: 'No key.' })],
+      ['when the message has only files', transcript([filesOnly, answer(2)])]
+    ])('offers none %s', (_name, wire) => {
+      show(wire, { onSearchWeb: vi.fn<() => void>() })
+
+      expect(screen.getByRole('button', { name: 'Copy answer' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', globe)).toBeNull()
+    })
+
+    it('offers none when no search can run', () => {
+      show(transcript([input(1, 'Hi'), answer(2)]))
+
+      expect(screen.getByRole('button', { name: 'Regenerate answer' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', globe)).toBeNull()
+    })
+
+    it('offers Retry and no search for a failed last turn', () => {
+      show(
+        transcript(
+          [input(1, 'Hi'), answer(2, { partial: true, failed: true })],
+          [
+            run({
+              state: 'failed',
+              error: { code: 'backend_failed', message: 'The model stopped answering.' }
+            })
+          ]
+        ),
+        { onSearchWeb: vi.fn<() => void>() }
+      )
+
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', globe)).toBeNull()
+    })
   })
 
   describe('a quoted message', () => {
