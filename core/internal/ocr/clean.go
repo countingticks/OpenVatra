@@ -26,6 +26,7 @@ type cleanedPage struct {
 	list bool // read line by line: Tesseract would take the numbers of a contents page for a column of their own
 	// source is the page as it came in, to clean it again the other way up.
 	source []byte
+	turned bool // clean turned it by quarters; that is done once at most
 }
 
 // clean decodes a PNG or JPEG page and answers it as a new grey PNG: turned clockwise by quarters times 90 degrees first,
@@ -82,7 +83,7 @@ func clean(ctx context.Context, page []byte, quarters int) (*cleanedPage, error)
 	if err := encoder.Encode(&out, img); err != nil {
 		return nil, err
 	}
-	return &cleanedPage{png: out.Bytes(), list: list, source: page}, nil
+	return &cleanedPage{png: out.Bytes(), list: list, source: page, turned: quarters > 0}, nil
 }
 
 // toGray is a picture in grey levels, on white where it is transparent.

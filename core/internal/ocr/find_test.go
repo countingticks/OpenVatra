@@ -1,8 +1,11 @@
 package ocr
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"image"
 	"math"
 	"slices"
 	"strings"
@@ -13,10 +16,13 @@ import (
 	"unicode"
 )
 
-// fakePage is what the engine finds on a page: its script, and its reading per language. Any other language fails.
+// fakePage is what the engine finds on a page: its script, the quarters that put it upright, its reading per language and,
+// once turned, what it finds then. Any other language fails.
 type fakePage struct {
-	script string
-	reads  map[string]reading
+	script   string
+	quarters int
+	reads    map[string]reading
+	turned   *fakePage
 }
 
 // says is a reading whose text fakeDetect names as names, e.g. "ro fr it".
@@ -50,7 +56,7 @@ type fakeEngine struct {
 	err  error                                                         // of every reading
 
 	mu            sync.Mutex
-	asked         []string // the languages read, and "script"
+	asked         []string // the languages read, with " turned" on a turned page, "script" and "turn" with the quarters
 	running, most int
 }
 
@@ -80,8 +86,28 @@ func pngIn(page *cleanedPage) []byte {
 	return page.png
 }
 
+// turnedMark begins the picture of a page that fakeFinder turned; the page as it came in follows.
+const turnedMark = "turned "
+
+// on is what the engine finds on page.
+func (e *fakeEngine) on(page *cleanedPage) fakePage {
+	source, turned := bytes.CutPrefix(pngIn(page), []byte(turnedMark))
+	finds := e.page(source)
+	if !turned {
+		return finds
+	}
+	if finds.turned == nil {
+		return fakePage{}
+	}
+	return *finds.turned
+}
+
 func (e *fakeEngine) read(ctx context.Context, page *cleanedPage, language string) (reading, error) {
-	defer e.started(language)()
+	what := language
+	if page != nil && page.turned {
+		what += " turned"
+	}
+	defer e.started(what)()
 	if e.hold != nil {
 		if err := e.hold(ctx, pngIn(page), language); err != nil {
 			return reading{}, err
@@ -90,15 +116,16 @@ func (e *fakeEngine) read(ctx context.Context, page *cleanedPage, language strin
 	if e.err != nil {
 		return reading{}, e.err
 	}
-	if read, ok := e.page(pngIn(page)).reads[language]; ok {
+	if read, ok := e.on(page).reads[language]; ok {
 		return read, nil
 	}
 	return reading{}, errPage
 }
 
-func (e *fakeEngine) script(_ context.Context, page *cleanedPage) string {
+func (e *fakeEngine) script(_ context.Context, page *cleanedPage) (string, int) {
 	defer e.started("script")()
-	return e.page(pngIn(page)).script
+	finds := e.on(page)
+	return finds.script, finds.quarters
 }
 
 // count is how often what was asked for.
@@ -115,17 +142,24 @@ func (e *fakeEngine) count(what string) int {
 }
 
 func fakeFinder(e *fakeEngine) finder {
-	return finder{engine: e, detect: fakeDetect, slots: make(chan struct{}, 4)}
+	turn := func(_ context.Context, page []byte, quarters int) (*cleanedPage, error) {
+		defer e.started(fmt.Sprintf("turn %d", quarters))()
+		return &cleanedPage{png: append([]byte(turnedMark), page...), source: page, turned: true}, nil
+	}
+	return finder{engine: e, detect: fakeDetect, slots: make(chan struct{}, 4), clean: turn}
 }
+
+// cameIn is a page as it came in.
+var cameIn = &cleanedPage{png: []byte("page"), source: []byte("page")}
 
 // firstAndBest is what Read does with a page whose language isn't known.
 func firstAndBest(t *testing.T, f finder) found {
 	t.Helper()
-	from, err := f.first(t.Context(), nil)
+	from, err := f.first(t.Context(), cameIn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.best(t.Context(), nil, from)
+	got, err := f.best(t.Context(), from)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +520,7 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			e := onePage(tt.page)
-			got, err := fakeFinder(e).other(t.Context(), nil, found{tt.page.reads[tt.read], tt.read, nil})
+			got, err := fakeFinder(e).other(t.Context(), found{tt.page.reads[tt.read], tt.read, nil})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,6 +529,123 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 			}
 			slices.Sort(e.asked)
 			if tt.asked != nil && !slices.Equal(e.asked, tt.asked) {
+				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestFirstTurnsAPageThatEnglishCantRead(t *testing.T) {
+	upsideDown := func(quarters int, turned float64) fakePage {
+		return fakePage{script: "Latin", quarters: quarters, reads: map[string]reading{"eng": says(30, "")},
+			turned: &fakePage{reads: map[string]reading{"eng": says(turned, "en")}}}
+	}
+	tests := map[string]struct {
+		page  fakePage
+		want  float64
+		asked []string
+	}{
+		"not surer enough":  {upsideDown(2, 49.9), 30, []string{"eng", "script", "turn 2", "eng turned"}},
+		"just surer enough": {upsideDown(2, 50), 50, []string{"eng", "script", "turn 2", "eng turned"}},
+		"upright":           {upsideDown(0, 90), 30, []string{"eng", "script"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := onePage(tt.page)
+			got, err := fakeFinder(e).first(t.Context(), cameIn)
+			if err != nil || got.Language != "eng" || got.Confidence != tt.want || got.Page.turned != (tt.want != 30) {
+				t.Errorf("got %+v, %v, want English with %v", got, err, tt.want)
+			}
+			if !slices.Equal(e.asked, tt.asked) {
+				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestFindingGoesOnWithTheTurnedPage(t *testing.T) {
+	tests := map[string]struct {
+		page  fakePage
+		want  string
+		asked []string
+	}{
+		"Romanian, upside down": {
+			page: fakePage{script: "Latin", quarters: 2, reads: map[string]reading{"eng": says(30, "")},
+				turned: &fakePage{reads: map[string]reading{"eng": says(90, "ro"), "ron": says(95, "ro")}}},
+			want: "ron", asked: []string{"eng", "script", "turn 2", "eng turned", "ron turned"},
+		},
+		"Russian, on its side": {
+			page: fakePage{script: "Cyrillic", quarters: 1, reads: map[string]reading{"eng": says(30, "")},
+				turned: &fakePage{reads: map[string]reading{"eng": says(40, ""), "rus": says(94, "ru")}}},
+			want: "rus", asked: []string{"eng", "script", "turn 1", "eng turned", "rus turned"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := onePage(tt.page)
+			got := firstAndBest(t, fakeFinder(e))
+			if want := (found{tt.page.turned.reads[tt.want], tt.want, nil}); !same(got, want) || !got.Page.turned {
+				t.Errorf("got %+v of a page turned: %v, want %+v of the turned page", got, got.Page.turned, want)
+			}
+			if !slices.Equal(e.asked, tt.asked) {
+				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestOtherReadsATurnedPageInTheLanguageOfTheGroupFirst(t *testing.T) {
+	page := fakePage{script: "Latin", quarters: 2, reads: map[string]reading{"ron": says(27, "ro"), "eng": says(30, "")},
+		turned: &fakePage{reads: map[string]reading{"eng": says(90, "ro it"), "ron": says(95, "ro"), "ita": says(97, "it")}}}
+	e := onePage(page)
+	got, err := fakeFinder(e).other(t.Context(), found{page.reads["ron"], "ron", cameIn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (found{page.turned.reads["ron"], "ron", nil}); !same(got, want) || !got.Page.turned {
+		t.Errorf("got %+v, want %+v of the turned page", got, want)
+	}
+	if want := []string{"eng", "script", "turn 2", "eng turned", "ron turned"}; !slices.Equal(e.asked, want) {
+		t.Errorf("asked for %v, want %v", e.asked, want)
+	}
+}
+
+func TestUprightTurnsAPageWhoseWordsStand(t *testing.T) {
+	// words is a reading with so many words, the first of them taller than wide.
+	words := func(confidence float64, tall, all int) reading {
+		read := says(confidence, "")
+		read.Words = all
+		for i := range all {
+			box := image.Rect(0, 0, 50, 20)
+			if i < tall {
+				box = image.Rect(0, 0, 20, 50)
+			}
+			read.Boxes = append(read.Boxes, box)
+		}
+		return read
+	}
+	tests := map[string]struct {
+		language  string
+		tall, all int
+		turned    float64 // the confidence of the turned page
+		want      float64
+		asked     []string
+	}{
+		"half of the words":              {"eng", 6, 12, 90, 90, []string{"turn 3", "eng turned"}},
+		"under half of the words":        {"eng", 5, 12, 90, 91, nil},
+		"too few words":                  {"eng", 9, 9, 90, 91, nil},
+		"Japanese, in single characters": {"jpn", 12, 12, 90, 91, nil},
+		"Thai, in single characters":     {"tha", 12, 12, 90, 91, nil},
+		"badly read once turned":         {"eng", 6, 12, 69, 91, []string{"turn 3", "eng turned"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := onePage(fakePage{turned: &fakePage{reads: map[string]reading{tt.language: says(tt.turned, "")}}})
+			got, err := fakeFinder(e).upright(t.Context(), found{words(91, tt.tall, tt.all), tt.language, cameIn})
+			if err != nil || got.Language != tt.language || got.Confidence != tt.want || got.Page.turned != (tt.want == 90) {
+				t.Errorf("got %+v, %v, want a reading with %v", got, err, tt.want)
+			}
+			if !slices.Equal(e.asked, tt.asked) {
 				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
 			}
 		})
@@ -553,10 +704,10 @@ func TestFindingEndsWithoutTesseract(t *testing.T) {
 	if _, err := f.first(t.Context(), nil); !errors.Is(err, errNotStarted) {
 		t.Errorf("first: err = %v, want errNotStarted", err)
 	}
-	if _, err := f.best(t.Context(), nil, read); !errors.Is(err, errNotStarted) {
+	if _, err := f.best(t.Context(), read); !errors.Is(err, errNotStarted) {
 		t.Errorf("best: err = %v, want errNotStarted", err)
 	}
-	if _, err := f.other(t.Context(), nil, read); !errors.Is(err, errNotStarted) {
+	if _, err := f.other(t.Context(), read); !errors.Is(err, errNotStarted) {
 		t.Errorf("other: err = %v, want errNotStarted", err)
 	}
 }
@@ -568,10 +719,10 @@ func TestFindingEndsWithItsContext(t *testing.T) {
 	if _, err := f.first(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("first: err = %v, want Canceled", err)
 	}
-	if _, err := f.best(ctx, nil, read); !errors.Is(err, context.Canceled) {
+	if _, err := f.best(ctx, read); !errors.Is(err, context.Canceled) {
 		t.Errorf("best: err = %v, want Canceled", err)
 	}
-	if _, err := f.other(ctx, nil, read); !errors.Is(err, context.Canceled) {
+	if _, err := f.other(ctx, read); !errors.Is(err, context.Canceled) {
 		t.Errorf("other: err = %v, want Canceled", err)
 	}
 }
@@ -604,10 +755,10 @@ func TestFindingStopsAfterItsTime(t *testing.T) {
 	}
 	searches := map[string]func(ctx context.Context, f finder) (found, error){
 		"best": func(ctx context.Context, f finder) (found, error) {
-			return f.best(ctx, nil, found{reads["eng"], "eng", nil})
+			return f.best(ctx, found{reads["eng"], "eng", nil})
 		},
 		"other": func(ctx context.Context, f finder) (found, error) {
-			return f.other(ctx, nil, found{reads["ron"], "ron", nil})
+			return f.other(ctx, found{reads["ron"], "ron", nil})
 		},
 	}
 	for name, search := range searches {
