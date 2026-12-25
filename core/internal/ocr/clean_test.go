@@ -99,7 +99,7 @@ func cleaned(t *testing.T, img *image.Gray) *image.Gray {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := png.Decode(bytes.NewReader(page))
+	decoded, err := png.Decode(bytes.NewReader(page.png))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +235,34 @@ func TestCleanLeavesAStraightPage(t *testing.T) {
 	}
 }
 
+func TestCleanClearsTheDotsOfAPageOfContents(t *testing.T) {
+	made := func(img *image.Gray) *cleanedPage {
+		t.Helper()
+		page, err := clean(t.Context(), encoded(t, img))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	whole, words := dottedPage(func(words, dots *image.Gray) { drawContents(words, dots, 100, 0, 12, 50, 700) })
+	got := made(whole)
+	if !got.list {
+		t.Error("the page is no list")
+	}
+	if !bytes.Equal(got.png, made(words).png) {
+		t.Error("the page isn't the one without dots")
+	}
+	if made(drawn(0, flat(255), 60)).list {
+		t.Error("a page of bars is a list")
+	}
+}
+
 func TestCleanPutsATransparentPageOnWhite(t *testing.T) {
 	page, err := clean(t.Context(), encoded(t, image.NewNRGBA(image.Rect(0, 0, 100, 100))))
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := png.Decode(bytes.NewReader(page))
+	img, err := png.Decode(bytes.NewReader(page.png))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +299,7 @@ func TestCleanTakesATinyPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := png.DecodeConfig(bytes.NewReader(page))
+	c, err := png.DecodeConfig(bytes.NewReader(page.png))
 	if err != nil || c.Width != 10 || c.Height != 10 {
 		t.Errorf("got %d x %d, %v, want 10 x 10", c.Width, c.Height, err)
 	}

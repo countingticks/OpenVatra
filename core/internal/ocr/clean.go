@@ -20,9 +20,15 @@ const (
 // errPixels: the page is larger than maxPixels.
 var errPixels = errors.New("the page is too large to clean")
 
-// clean decodes a PNG or JPEG page and answers it as a new grey PNG: even white paper, no grain, straight lines.
-// ErrImage when it can't be decoded, errPixels when it is too large.
-func clean(ctx context.Context, page []byte) ([]byte, error) {
+// cleanedPage is what clean makes of a page.
+type cleanedPage struct {
+	png  []byte
+	list bool // read line by line: Tesseract would take the numbers of a contents page for a column of their own
+}
+
+// clean decodes a PNG or JPEG page and answers it as a new grey PNG: even white paper, no grain, straight lines, no rows
+// of dots beside text. ErrImage when it can't be decoded, errPixels when it is too large.
+func clean(ctx context.Context, page []byte) (*cleanedPage, error) {
 	c, format, err := image.DecodeConfig(bytes.NewReader(page))
 	if err != nil || format != "png" && format != "jpeg" || c.Width < 1 || c.Height < 1 {
 		return nil, ErrImage
@@ -37,7 +43,7 @@ func clean(ctx context.Context, page []byte) ([]byte, error) {
 	if err != nil {
 		return nil, ErrImage
 	}
-	img := toGray(decoded)
+	img, list := toGray(decoded), false
 	if c.Width >= minSide && c.Height >= minSide {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -59,6 +65,10 @@ func clean(ctx context.Context, page []byte) ([]byte, error) {
 			}
 			img = turn(img, angle)
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		list = clearDots(img)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -68,7 +78,7 @@ func clean(ctx context.Context, page []byte) ([]byte, error) {
 	if err := encoder.Encode(&out, img); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	return &cleanedPage{png: out.Bytes(), list: list}, nil
 }
 
 // toGray is a picture in grey levels, on white where it is transparent.

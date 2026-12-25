@@ -26,15 +26,18 @@ type tesseract struct {
 }
 
 // read reads a page that clean made, in one language of tessdata, e.g. "ron".
-func (p tesseract) read(ctx context.Context, page []byte, language string) (reading, error) {
+func (p tesseract) read(ctx context.Context, page *cleanedPage, language string) (reading, error) {
 	// A name is an argument and part of a path, so nothing else passes.
 	if !isLanguage(language) {
 		return reading{}, fmt.Errorf("not a language: %q", language)
 	}
+	mode := "3" // finds columns
+	if page.list {
+		mode = "6" // takes the page as one block, line by line
+	}
 	// The data folder is relative to the working folder, which keeps the user's own folder out of the arguments.
-	// Mode 3 finds columns.
-	out, stderr, err := p.start(ctx, slog.LevelWarn, page, "stdin", "stdout", "--tessdata-dir", "tessdata",
-		"-l", language, "--dpi", "200", "--psm", "3", "-c", "tessedit_create_txt=1", "-c", "tessedit_create_tsv=1")
+	out, stderr, err := p.start(ctx, slog.LevelWarn, page.png, "stdin", "stdout", "--tessdata-dir", "tessdata",
+		"-l", language, "--dpi", "200", "--psm", mode, "-c", "tessedit_create_txt=1", "-c", "tessedit_create_tsv=1")
 	if err != nil {
 		return reading{}, err
 	}
@@ -47,9 +50,9 @@ func (p tesseract) read(ctx context.Context, page []byte, language string) (read
 }
 
 // script is the script of a page that clean made, as scriptReader names it, or "" when Tesseract can't tell.
-func (p tesseract) script(ctx context.Context, page []byte) string {
+func (p tesseract) script(ctx context.Context, page *cleanedPage) string {
 	// A page with too little text ends as a failure, which is no reason for a warning.
-	out, _, err := p.start(ctx, slog.LevelDebug, page, "stdin", "stdout", "--tessdata-dir", "tessdata",
+	out, _, err := p.start(ctx, slog.LevelDebug, page.png, "stdin", "stdout", "--tessdata-dir", "tessdata",
 		"--dpi", "200", "--psm", "0")
 	if err != nil {
 		return ""

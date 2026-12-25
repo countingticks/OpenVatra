@@ -25,8 +25,8 @@ var errFindTime = errors.New("finding the language took too long")
 
 // engine is what finding a language needs; tesseract implements it.
 type engine interface {
-	read(ctx context.Context, page []byte, language string) (reading, error)
-	script(ctx context.Context, page []byte) string // "" = not known
+	read(ctx context.Context, page *cleanedPage, language string) (reading, error)
+	script(ctx context.Context, page *cleanedPage) string // "" = not known
 }
 
 // finder reads pages without knowing their language.
@@ -43,12 +43,12 @@ type found struct {
 }
 
 // first is the English reading, or that of the script's own reader when English can't read the page.
-func (f finder) first(ctx context.Context, page []byte) (found, error) {
+func (f finder) first(ctx context.Context, page *cleanedPage) (found, error) {
 	return f.firstAfter(ctx, page, found{})
 }
 
 // firstAfter is first for a page that has a reading already, which isn't made again.
-func (f finder) firstAfter(ctx context.Context, page []byte, made found) (found, error) {
+func (f finder) firstAfter(ctx context.Context, page *cleanedPage, made found) (found, error) {
 	readIn := func(language string) (found, error) {
 		if language == made.Language {
 			return made, nil
@@ -71,7 +71,7 @@ func (f finder) firstAfter(ctx context.Context, page []byte, made found) (found,
 }
 
 // best compares languages, starting from what first gave.
-func (f finder) best(ctx context.Context, page []byte, from found) (found, error) {
+func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found, error) {
 	if from.Words == 0 {
 		return from, nil
 	}
@@ -122,7 +122,7 @@ func (f finder) believes(read found) bool {
 
 // other looks for the language of a foreign page. It never tries otherScripts or unnamed: a long bad scan would take
 // minutes.
-func (f finder) other(ctx context.Context, page []byte, read found) (found, error) {
+func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found, error) {
 	believed := f.believes(read)
 	if believed && f.namedAsRead(read) {
 		return read, nil // only a bad page
@@ -157,7 +157,7 @@ func (f finder) other(ctx context.Context, page []byte, read found) (found, erro
 
 // compareNames reads the page in the languages the text of from is named as, and answers the surest reading. made are
 // the page's readings so far; they are answered with the new ones.
-func (f finder) compareNames(ctx context.Context, page []byte, from found, made []found) (found, []found, error) {
+func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found, made []found) (found, []found, error) {
 	names := f.names(from.Text)
 	names = names[:min(len(names), maxNames)]
 	read, err := f.readAll(ctx, page, names, made)
@@ -214,7 +214,7 @@ func surest(from found, others []found) found {
 
 // readAll reads the page in each of the languages that made lacks, at the same time. Readings that failed or have no
 // words are left out; the order stays.
-func (f finder) readAll(ctx context.Context, page []byte, languages []string, made []found) ([]found, error) {
+func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []string, made []found) ([]found, error) {
 	read, errs := make([]found, len(languages)), make([]error, len(languages))
 	var wg sync.WaitGroup
 	for i, language := range languages {
@@ -231,7 +231,7 @@ func (f finder) readAll(ctx context.Context, page []byte, languages []string, ma
 }
 
 // read reads the page in one language once a process may run.
-func (f finder) read(ctx context.Context, page []byte, language string) (found, error) {
+func (f finder) read(ctx context.Context, page *cleanedPage, language string) (found, error) {
 	if err := f.take(ctx); err != nil {
 		return found{}, err
 	}
@@ -244,7 +244,7 @@ func (f finder) read(ctx context.Context, page []byte, language string) (found, 
 }
 
 // script is the page's script once a process may run; "" when it isn't known.
-func (f finder) script(ctx context.Context, page []byte) string {
+func (f finder) script(ctx context.Context, page *cleanedPage) string {
 	if f.take(ctx) != nil {
 		return ""
 	}

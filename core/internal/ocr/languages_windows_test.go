@@ -40,7 +40,9 @@ func wantText(t *testing.T, name, language, got string) {
 
 func TestReadFindsTheLanguageOfRealPages(t *testing.T) {
 	r := New(bundleDir(t), nil)
-	languages := map[string]string{"photocopy": "ron", "columns": "eng", "kor_long": "kor"} // page -> its language
+	languages := map[string]string{ // page -> its language
+		"photocopy": "ron", "columns": "eng", "kor_long": "kor", "contents": "ron", "form": "ron",
+	}
 	for _, name := range []string{"ron", "eng", "deu", "fra", "spa", "ita", "pol", "ces", "hun", "tur", "rus", "ukr",
 		"ell", "ara", "heb", "hin", "tha", "chi_sim", "jpn"} {
 		languages[name] = name

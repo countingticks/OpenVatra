@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +18,14 @@ import (
 
 const maxWrong = 5.0 // percent of the characters; the trial had at most 2.3
 
-// cleanedPage is a page of testdata as clean leaves it.
-func cleanedPage(t *testing.T, name string) []byte {
+// whitePage is a page without text.
+func whitePage(t *testing.T) *cleanedPage {
+	t.Helper()
+	return &cleanedPage{png: pngPage(t, 100, 100)}
+}
+
+// testdataPage is a page of testdata as clean leaves it.
+func testdataPage(t *testing.T, name string) *cleanedPage {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
@@ -110,10 +117,12 @@ func TestTesseractReadsPages(t *testing.T) {
 		{"ara.png", "ara"},
 		{"photocopy.jpg", "ron"}, // grey, noisy and turned by 3 degrees
 		{"columns.png", "eng"},   // the left column comes before the right one
+		{"contents.png", "ron"},  // dots between the titles and their page numbers
+		{"form.png", "ron"},      // dots in the empty fields
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
-			got, err := program.read(t.Context(), cleanedPage(t, tt.file), tt.language)
+			got, err := program.read(t.Context(), testdataPage(t, tt.file), tt.language)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,6 +141,12 @@ func TestTesseractReadsPages(t *testing.T) {
 				}
 				if got.Confidence <= 85 {
 					t.Errorf("confidence = %.1f, want over 85", got.Confidence)
+				}
+			}
+			if tt.file == "contents.png" {
+				const line = "3.2 Înlocuirea ferestrelor de pe casa scării 28" // the title with its page number
+				if !slices.Contains(strings.Split(got.Text, "\n"), line) {
+					t.Errorf("no line %q in %q", line, got.Text)
 				}
 			}
 		})
@@ -173,7 +188,7 @@ func copiedBundle(t *testing.T, dir string) {
 func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Ștefan 日本")
 	copiedBundle(t, dir)
-	got, err := tesseract{dir: dir}.read(t.Context(), cleanedPage(t, "columns.png"), "eng")
+	got, err := tesseract{dir: dir}.read(t.Context(), testdataPage(t, "columns.png"), "eng")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +200,7 @@ func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
 func TestTesseractThatIsMissing(t *testing.T) {
 	for name, dir := range map[string]string{"no folder": "", "a folder without the exe": t.TempDir()} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := (tesseract{dir: dir}).read(t.Context(), pngPage(t, 100, 100), "eng"); !errors.Is(err, errNotStarted) {
+			if _, err := (tesseract{dir: dir}).read(t.Context(), whitePage(t), "eng"); !errors.Is(err, errNotStarted) {
 				t.Errorf("err = %v, want errNotStarted", err)
 			}
 		})
@@ -199,7 +214,7 @@ func TestTesseractWithoutOneOfItsDLLs(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "bin", "libtesseract-5.dll")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (tesseract{dir: dir}).read(t.Context(), pngPage(t, 100, 100), "eng"); !errors.Is(err, errNotStarted) {
+	if _, err := (tesseract{dir: dir}).read(t.Context(), whitePage(t), "eng"); !errors.Is(err, errNotStarted) {
 		t.Errorf("err = %v, want errNotStarted", err)
 	}
 }
@@ -209,7 +224,7 @@ func TestTesseractLogsAFailedPage(t *testing.T) {
 	dir := t.TempDir()
 	copiedBundle(t, dir)
 	program := tesseract{dir: dir, logger: slog.New(slog.NewTextHandler(&log, nil))}
-	page := pngPage(t, 100, 100)
+	page := whitePage(t)
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -238,7 +253,7 @@ func TestTesseractLogsAFailedPage(t *testing.T) {
 func TestTesseractWithoutTheLanguage(t *testing.T) {
 	dir := t.TempDir()
 	copiedBundle(t, dir)
-	_, err := tesseract{dir: dir}.read(t.Context(), pngPage(t, 100, 100), "ron")
+	_, err := tesseract{dir: dir}.read(t.Context(), whitePage(t), "ron")
 	if !errors.Is(err, errPage) || errors.Is(err, errNotStarted) {
 		t.Errorf("err = %v, want errPage", err)
 	}
@@ -247,7 +262,7 @@ func TestTesseractWithoutTheLanguage(t *testing.T) {
 func TestTesseractRefusesWhatIsNotALanguage(t *testing.T) {
 	for _, language := range []string{"../eng", "eng+ron", "", "-l", "eng\n", "osd", "xxx"} {
 		// With no program, a name that isn't refused first would be errNotStarted.
-		_, err := tesseract{}.read(t.Context(), pngPage(t, 100, 100), language)
+		_, err := tesseract{}.read(t.Context(), whitePage(t), language)
 		if err == nil || errors.Is(err, errNotStarted) {
 			t.Errorf("%q: err = %v, want it refused", language, err)
 		}
@@ -255,7 +270,7 @@ func TestTesseractRefusesWhatIsNotALanguage(t *testing.T) {
 }
 
 func TestTesseractEndsWithItsContext(t *testing.T) {
-	program, page := tesseract{dir: bundleDir(t)}, cleanedPage(t, "photocopy.jpg")
+	program, page := tesseract{dir: bundleDir(t)}, testdataPage(t, "photocopy.jpg")
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := program.read(ended, page, "ron"); !errors.Is(err, context.Canceled) {

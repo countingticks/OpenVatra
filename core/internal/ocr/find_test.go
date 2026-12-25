@@ -56,25 +56,33 @@ func (e *fakeEngine) started(what string) func() {
 	}
 }
 
-func (e *fakeEngine) read(ctx context.Context, page []byte, language string) (reading, error) {
+// pngIn is the picture of a page; many tests have none.
+func pngIn(page *cleanedPage) []byte {
+	if page == nil {
+		return nil
+	}
+	return page.png
+}
+
+func (e *fakeEngine) read(ctx context.Context, page *cleanedPage, language string) (reading, error) {
 	defer e.started(language)()
 	if e.hold != nil {
-		if err := e.hold(ctx, page, language); err != nil {
+		if err := e.hold(ctx, pngIn(page), language); err != nil {
 			return reading{}, err
 		}
 	}
 	if e.err != nil {
 		return reading{}, e.err
 	}
-	if read, ok := e.page(page).reads[language]; ok {
+	if read, ok := e.page(pngIn(page)).reads[language]; ok {
 		return read, nil
 	}
 	return reading{}, errPage
 }
 
-func (e *fakeEngine) script(_ context.Context, page []byte) string {
+func (e *fakeEngine) script(_ context.Context, page *cleanedPage) string {
 	defer e.started("script")()
-	return e.page(page).script
+	return e.page(pngIn(page)).script
 }
 
 // count is how often what was asked for.

@@ -178,7 +178,7 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 
 // unsurePages are the positions of the read pages whose text may be wrong, by its confidence, or incomplete, by what
 // missed sees on the cleaned page. The only error is the end of ctx.
-func unsurePages(ctx context.Context, f finder, cleaned [][]byte, read []*found) ([]int, error) {
+func unsurePages(ctx context.Context, f finder, cleaned []*cleanedPage, read []*found) ([]int, error) {
 	unsure := make([]bool, len(read))
 	err := together(ctx, len(read), func(ctx context.Context, i int) error {
 		one := read[i]
@@ -193,7 +193,7 @@ func unsurePages(ctx context.Context, f finder, cleaned [][]byte, read []*found)
 			return stops(ctx, err)
 		}
 		defer f.free()
-		missing, err := missed(cleaned[i], one.Boxes)
+		missing, err := missed(cleaned[i].png, one.Boxes)
 		unsure[i] = err == nil && missing
 		return nil
 	})
@@ -210,8 +210,8 @@ func unsurePages(ctx context.Context, f finder, cleaned [][]byte, read []*found)
 }
 
 // cleanAll cleans the pages, several at a time; one that is too large is nil.
-func cleanAll(ctx context.Context, f finder, pages [][]byte) ([][]byte, error) {
-	cleaned, errs := make([][]byte, len(pages)), make([]error, len(pages))
+func cleanAll(ctx context.Context, f finder, pages [][]byte) ([]*cleanedPage, error) {
+	cleaned, errs := make([]*cleanedPage, len(pages)), make([]error, len(pages))
 	var wg sync.WaitGroup
 	for i, page := range pages {
 		wg.Go(func() {
@@ -238,7 +238,7 @@ func cleanAll(ctx context.Context, f finder, pages [][]byte) ([][]byte, error) {
 // It answers the readings of that page and of the others it read, the language to read the others in, "" without any
 // words, and the group's, which is "" too when the page has too little text to be sure. A page that failed is set to nil
 // in cleaned, so it isn't read again.
-func findLanguage(ctx context.Context, f finder, cleaned [][]byte) ([]*found, string, string, error) {
+func findLanguage(ctx context.Context, f finder, cleaned []*cleanedPage) ([]*found, string, string, error) {
 	read := make([]*found, len(cleaned))
 	// Each call writes only its own page's values.
 	first := func(ctx context.Context, i int) error {
@@ -250,7 +250,7 @@ func findLanguage(ctx context.Context, f finder, cleaned [][]byte) ([]*found, st
 		read[i] = &one
 		return nil
 	}
-	alone := slices.IndexFunc(cleaned, func(page []byte) bool { return page != nil })
+	alone := slices.IndexFunc(cleaned, func(page *cleanedPage) bool { return page != nil })
 	if alone < 0 {
 		return read, "", "", nil
 	}
@@ -296,7 +296,7 @@ func findLanguage(ctx context.Context, f finder, cleaned [][]byte) ([]*found, st
 }
 
 // readRest reads the pages that cleaned still has in the language of the group, or in their own when they are in another.
-func readRest(ctx context.Context, f finder, cleaned [][]byte, read []*found, language string) error {
+func readRest(ctx context.Context, f finder, cleaned []*cleanedPage, read []*found, language string) error {
 	return together(ctx, len(cleaned), func(ctx context.Context, i int) error {
 		if cleaned[i] == nil {
 			return nil
