@@ -2,7 +2,7 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { createHash, webcrypto } from 'node:crypto'
 import { createRef } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Provider } from 'react-redux'
 import type { Attachment } from '@app/core/generated'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
@@ -747,12 +747,54 @@ describe('Composer attachments', () => {
       expect(screen.queryByText(/couldn/)).toBeNull()
     })
 
+    /** jsdom draws nothing: a canvas that reads as two colours and encodes to a JPEG. */
+    const drawablePages = (): void => {
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]) })
+      } as unknown as ReturnType<HTMLCanvasElement['getContext']>)
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) =>
+        done(new NodeBlob(['jpeg']) as Blob)
+      )
+    }
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('uploads the recognised text of a scanned PDF, with source pdf', async () => {
+      const { coreHttp } = await showUploading()
+      drawablePages()
+      coreHttp.respond('POST', '/api/attachments/ocr', () => ({
+        body: { texts: ['what the scanned page says'], language: 'en-US' }
+      }))
+      pdfjs.current.next([page('x')])
+
+      pick(pdfFile())
+      await idle()
+
+      const upload = coreHttp.requests.find((r) => r.url.endsWith('/api/attachments'))
+      expect(upload?.files).toEqual([
+        { field: 'file', filename: 'paper.pdf', text: '--- Page 1 ---\nwhat the scanned page says' }
+      ])
+      expect(upload?.body).toEqual({ source: 'pdf', chatId: 'c1' })
+    })
+
+    it("shows core's sentence for a scan no language can read, and uploads nothing", async () => {
+      const { coreHttp } = await showUploading()
+      drawablePages()
+      const message = 'Install a Windows language with text recognition.'
+      coreHttp.respond('POST', '/api/attachments/ocr', () => ({
+        status: 422,
+        body: { error: 'ocr_unavailable', message }
+      }))
+      pdfjs.current.next([page('x')])
+
+      pick(pdfFile())
+
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(coreHttp.requests.filter((r) => r.url.endsWith('/api/attachments'))).toHaveLength(0)
+    })
+
     it.each([
-      [
-        'a scanned PDF',
-        [page('x')],
-        "This PDF has no text (it may be scanned). Text recognition isn't supported."
-      ],
       ['a password-protected PDF', { error: 'PasswordException' as const }, 'This PDF is password-protected.']
     ])('%s shows its sentence and uploads nothing', async (_, pages, sentence) => {
       const { coreHttp } = await showUploading()

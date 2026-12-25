@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useUploadAttachmentMutation } from '@app/core/attachments'
+import { useRecognizePagesMutation, useUploadAttachmentMutation } from '@app/core/attachments'
 import { useDeleteAttachmentMutation, type Attachment } from '@app/core/generated'
 import { sha256 } from '@app/lib/sha256'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -89,6 +89,7 @@ export function useComposerFiles(chatId: string | undefined): {
 } {
   const { storage, files: platformFiles } = usePlatform()
   const [upload] = useUploadAttachmentMutation()
+  const [recognizePages] = useRecognizePagesMutation()
   const [deleteAttachment] = useDeleteAttachmentMutation()
   // Chips removed while still uploading: their upload is deleted once it answers.
   const removed = useRef(new Set<string>())
@@ -154,7 +155,9 @@ export function useComposerFiles(chatId: string | undefined): {
       // Before the read: pdf.js moves the buffer to its worker and leaves it empty. A failure waits for `link`.
       const hash = platformFiles ? sha256(data) : undefined
       await hash?.catch(() => undefined)
-      const pdf = await readPdfText(data)
+      const pdf = await readPdfText(data, {
+        recognize: (pages, language) => recognizePages({ pages, language }).unwrap()
+      })
       if (!pdf.ok) return pdf.error
       const text = new Blob([pdf.text], { type: 'text/plain;charset=utf-8' })
       const attachment = await upload({ file: text, name: file.name, source: 'pdf', ...chat }).unwrap()
