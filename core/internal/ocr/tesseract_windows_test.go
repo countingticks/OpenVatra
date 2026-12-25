@@ -1,0 +1,266 @@
+//go:build windows
+
+package ocr
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+)
+
+const maxWrong = 5.0 // percent of the characters; the trial had at most 2.3
+
+// cleanedPage is a page of testdata as clean leaves it.
+func cleanedPage(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := clean(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+// pageText is what a page of testdata says.
+func pageText(t *testing.T, name string) string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join("testdata", name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// wrongPercent is how many characters have to change to make want of got, in percent of want. Line breaks count as
+// spaces, and marks that only steer the direction and the breaking of lines don't count.
+func wrongPercent(want, got string) float64 {
+	plain := func(text string) []rune {
+		text = strings.Map(func(r rune) rune {
+			if r >= 0x200b && r <= 0x200f || r >= 0x202a && r <= 0x202e {
+				return -1
+			}
+			return r
+		}, text)
+		return []rune(strings.Join(strings.Fields(text), " "))
+	}
+	a, b := plain(want), plain(got)
+	distances := make([]int, len(b)+1) // from the part of a so far to each start of b
+	for j := range distances {
+		distances[j] = j
+	}
+	for i, r := range a {
+		diagonal := distances[0]
+		distances[0] = i + 1
+		for j, s := range b {
+			change := diagonal
+			if r != s {
+				change++
+			}
+			diagonal = distances[j+1]
+			distances[j+1] = min(change, diagonal+1, distances[j]+1)
+		}
+	}
+	return 100 * float64(distances[len(b)]) / float64(len(a))
+}
+
+func withoutSpace(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+func TestWrongPercent(t *testing.T) {
+	tests := []struct {
+		want, got string
+		percent   float64
+	}{
+		{"one two", "one\n two\u200f", 0},
+		{"abcd", "abxd", 25},
+		{"abcd", "acd", 25},
+		{"abcd", "abcde", 25},
+		{"abcd", "", 100},
+	}
+	for _, tt := range tests {
+		if got := wrongPercent(tt.want, tt.got); got != tt.percent {
+			t.Errorf("%q for %q = %.1f%%, want %.1f%%", tt.got, tt.want, got, tt.percent)
+		}
+	}
+}
+
+func TestTesseractReadsPages(t *testing.T) {
+	program := tesseract{dir: bundleDir(t)}
+	tests := []struct{ file, language string }{
+		{"ron.png", "ron"},
+		{"kor.png", "kor"},
+		{"tha.png", "tha"},
+		{"jpn.png", "jpn"},
+		{"ara.png", "ara"},
+		{"photocopy.jpg", "ron"}, // grey, noisy and turned by 3 degrees
+		{"columns.png", "eng"},   // the left column comes before the right one
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			got, err := program.read(t.Context(), cleanedPage(t, tt.file), tt.language)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, text := pageText(t, strings.TrimSuffix(tt.file, filepath.Ext(tt.file))), got.Text
+			if tt.language == "jpn" {
+				want, text = withoutSpace(want), withoutSpace(text)
+			}
+			wrong := wrongPercent(want, text)
+			t.Logf("%.1f%% wrong, confidence %.1f", wrong, got.Confidence)
+			if wrong > maxWrong {
+				t.Errorf("%.1f%% wrong, want at most %.0f%%: %q", wrong, maxWrong, got.Text)
+			}
+			if tt.file == "ron.png" {
+				if strings.ContainsAny(got.Text, "şţ") {
+					t.Errorf("the text has letters with a cedilla: %q", got.Text)
+				}
+				if got.Confidence <= 85 {
+					t.Errorf("confidence = %.1f, want over 85", got.Confidence)
+				}
+			}
+		})
+	}
+}
+
+func TestTesseractReadsAWhitePageAsNothing(t *testing.T) {
+	page, err := clean(t.Context(), pngPage(t, 1240, 1754))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := tesseract{dir: bundleDir(t)}.read(t.Context(), page, "eng")
+	if err != nil || got != (reading{}) {
+		t.Errorf("got %+v, %v, want nothing", got, err)
+	}
+}
+
+// copiedBundle copies the program and its English into dir.
+func copiedBundle(t *testing.T, dir string) {
+	t.Helper()
+	bundle := bundleDir(t)
+	if err := os.CopyFS(filepath.Join(dir, "bin"), os.DirFS(filepath.Join(bundle, "bin"))); err != nil {
+		t.Fatal(err)
+	}
+	const language = "eng.traineddata"
+	data, err := os.ReadFile(filepath.Join(bundle, "tessdata", language))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "tessdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tessdata", language), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The app installs under the user's folder, whose name may have letters outside the PC's old code page.
+func TestTesseractRunsInAFolderOfAnyName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Ștefan 日本")
+	copiedBundle(t, dir)
+	got, err := tesseract{dir: dir}.read(t.Context(), cleanedPage(t, "columns.png"), "eng")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wrong := wrongPercent(pageText(t, "columns"), got.Text); wrong > maxWrong {
+		t.Errorf("%.1f%% wrong, want at most %.0f%%: %q", wrong, maxWrong, got.Text)
+	}
+}
+
+func TestTesseractThatIsMissing(t *testing.T) {
+	for name, dir := range map[string]string{"no folder": "", "a folder without the exe": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := (tesseract{dir: dir}).read(t.Context(), pngPage(t, 100, 100), "eng"); !errors.Is(err, errNotStarted) {
+				t.Errorf("err = %v, want errNotStarted", err)
+			}
+		})
+	}
+}
+
+// An antivirus may take one: Windows then starts the process and ends it before the program runs.
+func TestTesseractWithoutOneOfItsDLLs(t *testing.T) {
+	dir := t.TempDir()
+	copiedBundle(t, dir)
+	if err := os.Remove(filepath.Join(dir, "bin", "libtesseract-5.dll")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (tesseract{dir: dir}).read(t.Context(), pngPage(t, 100, 100), "eng"); !errors.Is(err, errNotStarted) {
+		t.Errorf("err = %v, want errNotStarted", err)
+	}
+}
+
+func TestTesseractLogsAFailedPage(t *testing.T) {
+	var log bytes.Buffer
+	program := tesseract{dir: bundleDir(t), logger: slog.New(slog.NewTextHandler(&log, nil))}
+	page := pngPage(t, 100, 100)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := program.read(ended, page, "eng"); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want Canceled", err)
+	}
+	if log.Len() > 0 {
+		t.Errorf("an ended context logged %q", log.String())
+	}
+
+	if _, err := program.read(t.Context(), page, "xxx"); !errors.Is(err, errPage) {
+		t.Errorf("err = %v, want errPage", err)
+	}
+	got := log.String()
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("logged %q, want one line", got)
+	}
+	// The missing file's name comes from stderr only.
+	for _, part := range []string{"level=WARN", "exit=1 ", "xxx.traineddata"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("logged %q, want %q in it", got, part)
+		}
+	}
+}
+
+func TestTesseractWithoutTheLanguage(t *testing.T) {
+	_, err := tesseract{dir: bundleDir(t)}.read(t.Context(), pngPage(t, 100, 100), "xxx")
+	if !errors.Is(err, errPage) || errors.Is(err, errNotStarted) {
+		t.Errorf("err = %v, want errPage", err)
+	}
+}
+
+func TestTesseractRefusesWhatIsNotALanguage(t *testing.T) {
+	for _, language := range []string{"../eng", "eng+ron", "", "-l", "eng\n"} {
+		// With no program, a name that isn't refused first would be errNotStarted.
+		_, err := tesseract{}.read(t.Context(), pngPage(t, 100, 100), language)
+		if err == nil || errors.Is(err, errNotStarted) {
+			t.Errorf("%q: err = %v, want it refused", language, err)
+		}
+	}
+}
+
+func TestTesseractEndsWithItsContext(t *testing.T) {
+	program, page := tesseract{dir: bundleDir(t)}, cleanedPage(t, "photocopy.jpg")
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := program.read(ended, page, "ron"); !errors.Is(err, context.Canceled) {
+		t.Errorf("ended before: err = %v, want Canceled", err)
+	}
+	// Shorter than a page takes, so the process is killed.
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := program.read(short, page, "ron"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("ended while reading: err = %v, want DeadlineExceeded", err)
+	}
+}
