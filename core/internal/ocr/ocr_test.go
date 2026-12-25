@@ -9,10 +9,13 @@ import (
 	"image"
 	"image/color/palette"
 	"image/gif"
+	"image/jpeg"
 	"image/png"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -22,7 +25,7 @@ type recognizeFunc = func(ctx context.Context, pages [][]byte, language string) 
 
 // fakeReader is a Reader whose recogniser is recognize.
 func fakeReader(recognize recognizeFunc) *Reader {
-	r := New(nil)
+	r := New("", nil)
 	r.recognize = recognize
 	return r
 }
@@ -248,5 +251,320 @@ func TestReadWithOneRecogniserDetectsNothing(t *testing.T) {
 	}
 	if handed != "ro-RO" || got.Language != "ro-RO" || !slices.Equal(got.Texts, []string{"a"}) {
 		t.Errorf("handed %q, got %+v", handed, got)
+	}
+}
+
+// longSays is says with enough letters to settle a language.
+func longSays(confidence float64, names string) reading {
+	read := says(confidence, names)
+	read.Text += strings.Repeat("x", enoughLetters)
+	return read
+}
+
+// tesseractReader is a Reader whose Tesseract finds pages[i] on a page 10+i wide, and whose Windows is recognize.
+func tesseractReader(recognize recognizeFunc, pages ...fakePage) (*Reader, *fakeEngine) {
+	e := &fakeEngine{page: func(data []byte) fakePage {
+		c, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil || c.Width < 10 || c.Width-10 >= len(pages) {
+			return fakePage{}
+		}
+		return pages[c.Width-10]
+	}}
+	r := fakeReader(recognize)
+	r.engine, r.detect = e, fakeDetect
+	return r, e
+}
+
+// widePages are count pages, each one wider than the one before, as tesseractReader tells them apart.
+func widePages(t *testing.T, count int) [][]byte {
+	t.Helper()
+	var pages [][]byte
+	for i := range count {
+		pages = append(pages, pngPage(t, 10+i, 10))
+	}
+	return pages
+}
+
+// noWindows is a recogniser that must not be called.
+func noWindows(t *testing.T) recognizeFunc {
+	return func(context.Context, [][]byte, string) ([]recognized, error) {
+		t.Error("Windows was asked")
+		return nil, ErrUnavailable
+	}
+}
+
+func wantResult(t *testing.T, got Result, err error, want Result) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Language != want.Language || !slices.Equal(got.Texts, want.Texts) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestReadFindsTheLanguageOnThePageWithEnoughText(t *testing.T) {
+	few := fakePage{reads: map[string]reading{"eng": says(90, "ro"), "ron": says(95, "ro")}}
+	enough := fakePage{reads: map[string]reading{"eng": longSays(90, "ro"), "ron": longSays(96, "ro")}}
+	last := fakePage{reads: map[string]reading{"eng": says(90, "en"), "ron": says(97, "ro")}}
+	r, e := tesseractReader(noWindows(t), few, enough, last)
+	got, err := r.Read(t.Context(), widePages(t, 3), "")
+	wantResult(t, got, err, Result{[]string{few.reads["ron"].Text, enough.reads["ron"].Text, last.reads["ron"].Text}, "ron"})
+	if eng, ron := e.count("eng"), e.count("ron"); eng != 3 || ron != 3 {
+		t.Errorf("read %d times in English and %d in Romanian, want 3 and 3", eng, ron)
+	}
+}
+
+func TestReadNamesNoLanguageForLittleText(t *testing.T) {
+	page := fakePage{reads: map[string]reading{"eng": says(90, "ro"), "ron": says(95, "ro")}}
+	r, _ := tesseractReader(noWindows(t), page, page)
+	got, err := r.Read(t.Context(), widePages(t, 2), "")
+	wantResult(t, got, err, Result{[]string{page.reads["ron"].Text, page.reads["ron"].Text}, ""})
+}
+
+func TestReadAnswersWhitePagesWithoutText(t *testing.T) {
+	white := fakePage{reads: map[string]reading{"eng": {}}}
+	r, _ := tesseractReader(noWindows(t), white, white)
+	got, err := r.Read(t.Context(), widePages(t, 2), "")
+	wantResult(t, got, err, Result{[]string{"", ""}, ""})
+}
+
+func TestReadInAGivenLanguage(t *testing.T) {
+	page := fakePage{reads: map[string]reading{"eng": longSays(90, "ro"), "ron": longSays(95, "ro")}}
+	tests := []struct {
+		language string
+		found    bool // the language is looked for
+	}{{"ron", false}, {"ro-RO", true}, {"../eng", true}}
+	for _, tt := range tests {
+		t.Run(tt.language, func(t *testing.T) {
+			r, e := tesseractReader(noWindows(t), page)
+			got, err := r.Read(t.Context(), widePages(t, 1), tt.language)
+			wantResult(t, got, err, Result{[]string{page.reads["ron"].Text}, "ron"})
+			if english := e.count("eng") > 0; english != tt.found {
+				t.Errorf("read in English: %v, want %v", english, tt.found)
+			}
+			if e.count("script") > 0 {
+				t.Error("the script was looked for")
+			}
+		})
+	}
+}
+
+func TestReadReadsAPageInItsOwnLanguage(t *testing.T) {
+	romanian := fakePage{reads: map[string]reading{"eng": longSays(90, "ro"), "ron": longSays(95, "ro")}}
+	english := fakePage{reads: map[string]reading{"eng": longSays(96, "en"), "ron": longSays(75, "en")}}
+	r, _ := tesseractReader(noWindows(t), romanian, english)
+	got, err := r.Read(t.Context(), widePages(t, 2), "")
+	wantResult(t, got, err, Result{[]string{romanian.reads["ron"].Text, english.reads["eng"].Text}, "ron"})
+}
+
+func TestReadGivesFailedPagesToWindows(t *testing.T) {
+	good := fakePage{reads: map[string]reading{"ron": longSays(95, "ro")}}
+	pages := widePages(t, 3)
+	tests := map[string]struct {
+		text string
+		err  error
+	}{"Windows reads it": {"by windows", nil}, "Windows can't either": {"", ErrFailed}}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			r, _ := tesseractReader(func(_ context.Context, handed [][]byte, language string) ([]recognized, error) {
+				calls++
+				if len(handed) != 1 || !bytes.Equal(handed[0], pages[1]) || language != "" {
+					t.Errorf("Windows got %d pages in %q, want the second page as it came in", len(handed), language)
+				}
+				return []recognized{{Language: "en-US", Texts: []string{tt.text}}}, tt.err
+			}, good, fakePage{}, good)
+			got, err := r.Read(t.Context(), pages, "ron")
+			text := good.reads["ron"].Text
+			wantResult(t, got, err, Result{[]string{text, tt.text, text}, "ron"})
+			if calls != 1 {
+				t.Errorf("Windows was asked %d times, want once", calls)
+			}
+		})
+	}
+}
+
+func TestReadWithoutTesseractGivesAllPagesToWindows(t *testing.T) {
+	pages := widePages(t, 3)
+	r, e := tesseractReader(func(_ context.Context, handed [][]byte, language string) ([]recognized, error) {
+		if !slices.EqualFunc(handed, pages, bytes.Equal) || language != "" {
+			t.Errorf("Windows got %d pages in %q, want all three as they came in", len(handed), language)
+		}
+		return []recognized{{Language: "ro-RO", Texts: []string{"a", "b", "c"}}}, nil
+	})
+	e.err = errNotStarted
+	got, err := r.Read(t.Context(), pages, "")
+	wantResult(t, got, err, Result{[]string{"a", "b", "c"}, "ro-RO"})
+	if len(e.asked) != 1 {
+		t.Errorf("Tesseract was tried %d times, want once", len(e.asked))
+	}
+
+	r, e = tesseractReader(answers())
+	e.err = errNotStarted
+	if _, err := r.Read(t.Context(), pages, ""); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("no recogniser: err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestReadRefusesACutPicture(t *testing.T) {
+	var whole bytes.Buffer
+	if err := jpeg.Encode(&whole, image.NewGray(image.Rect(0, 0, 200, 200)), nil); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := tesseractReader(noWindows(t))
+	pages := [][]byte{pngPage(t, 10, 10), whole.Bytes()[:whole.Len()-100]}
+	if _, err := r.Read(t.Context(), pages, ""); !errors.Is(err, ErrImage) {
+		t.Errorf("err = %v, want ErrImage", err)
+	}
+}
+
+func TestReadLooksAtAllPagesAtOnceWhenTheFirstHasLittleText(t *testing.T) {
+	little := fakePage{reads: map[string]reading{"eng": says(90, "ro"), "ron": says(95, "ro")}}
+	romanian := fakePage{reads: map[string]reading{"eng": longSays(90, "ro"), "ron": longSays(95, "ro")}}
+	french := fakePage{reads: map[string]reading{"eng": longSays(90, "fr"), "ron": longSays(90, "ro"),
+		"fra": longSays(95, "fr")}}
+	synctest.Test(t, func(t *testing.T) {
+		r, e := tesseractReader(noWindows(t), little, romanian, french, french, french)
+		r.slots = make(chan struct{}, 4)
+		most := 0 // readings at once while the language is looked for
+		e.hold = func(_ context.Context, page []byte, language string) error {
+			if language != "eng" {
+				return nil
+			}
+			c, err := png.DecodeConfig(bytes.NewReader(page))
+			if err != nil {
+				return err
+			}
+			// The later the page, the sooner it is read.
+			time.Sleep(time.Duration(20-c.Width) * time.Second)
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			most = max(most, e.most)
+			return nil
+		}
+		got, err := r.Read(t.Context(), widePages(t, 5), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Language != "ron" || got.Texts[1] != romanian.reads["ron"].Text {
+			t.Errorf("language = %q, want that of the second page, ron", got.Language)
+		}
+		if most != cap(r.slots) {
+			t.Errorf("%d pages were read at once, want %d", most, cap(r.slots))
+		}
+	})
+}
+
+func TestReadEndsWithEveryReading(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, e := tesseractReader(noWindows(t))
+		r.slots = make(chan struct{}, 4)
+		e.hold = func(ctx context.Context, _ []byte, _ string) error {
+			<-ctx.Done()
+			time.Sleep(time.Second) // a killed process takes a moment to end
+			return ctx.Err()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.Read(ctx, widePages(t, 5), "ron")
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.running != 0 {
+				t.Errorf("%d readings still run", e.running)
+			}
+			done <- err
+		}()
+		synctest.Wait()
+		e.mu.Lock()
+		if e.running != 4 {
+			t.Errorf("%d readings ran, want 4", e.running)
+		}
+		e.mu.Unlock()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want Canceled", err)
+		}
+	})
+}
+
+func TestReadGivesAllPagesToWindowsWhenTesseractBreaksLater(t *testing.T) {
+	little := fakePage{reads: map[string]reading{"eng": says(90, "ro")}}
+	pages := widePages(t, 4)
+	calls := 0
+	r, e := tesseractReader(func(_ context.Context, handed [][]byte, _ string) ([]recognized, error) {
+		calls++
+		if !slices.EqualFunc(handed, pages, bytes.Equal) {
+			t.Errorf("Windows got %d pages, want all four as they came in", len(handed))
+		}
+		return []recognized{{Language: "ro-RO", Texts: []string{"a", "b", "c", "d"}}}, nil
+	}, little, little, little, little)
+	e.hold = func(_ context.Context, page []byte, _ string) error {
+		if bytes.Equal(page, cleanPage(t, pages[2])) {
+			return errNotStarted
+		}
+		return nil
+	}
+	got, err := r.Read(t.Context(), pages, "")
+	wantResult(t, got, err, Result{[]string{"a", "b", "c", "d"}, "ro-RO"})
+	if calls != 1 {
+		t.Errorf("Windows was asked %d times, want once", calls)
+	}
+}
+
+// cleanPage is a page as clean leaves it.
+func cleanPage(t *testing.T, page []byte) []byte {
+	t.Helper()
+	cleaned, err := clean(t.Context(), page)
+	if err != nil {
+		t.Error(err)
+	}
+	return cleaned
+}
+
+func TestReadPutsTheTextsOfFailedPagesInTheirPlaces(t *testing.T) {
+	good := fakePage{reads: map[string]reading{"ron": longSays(95, "ro")}}
+	pages := widePages(t, 4)
+	r, _ := tesseractReader(func(_ context.Context, handed [][]byte, _ string) ([]recognized, error) {
+		if !slices.EqualFunc(handed, [][]byte{pages[0], pages[2]}, bytes.Equal) {
+			t.Errorf("Windows got %d pages, want the first and the third", len(handed))
+		}
+		return []recognized{{Language: "ro-RO", Texts: []string{"first", "third"}}}, nil
+	}, fakePage{}, good, fakePage{}, good)
+	got, err := r.Read(t.Context(), pages, "ron")
+	text := good.reads["ron"].Text
+	wantResult(t, got, err, Result{[]string{"first", text, "third", text}, "ron"})
+}
+
+func TestReadNeverLogsTheText(t *testing.T) {
+	var log bytes.Buffer
+	r := New("", slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	r.recognize = answers(recognized{Language: "ro-RO", Texts: []string{"secretwindows"}})
+	e := onePage(fakePage{})
+	e.page = func(page []byte) fakePage {
+		if !bytes.Equal(page, cleanPage(t, pngPage(t, 10, 10))) {
+			return fakePage{} // fails
+		}
+		read := longSays(95, "ro")
+		read.Text += "secrettesseract"
+		return fakePage{reads: map[string]reading{"ron": read}}
+	}
+	r.engine, r.detect = e, fakeDetect
+	got, err := r.Read(t.Context(), widePages(t, 2), "ron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(got.Texts[0], "secrettesseract") || got.Texts[1] != "secretwindows" {
+		t.Errorf("texts = %q", got.Texts)
+	}
+	if strings.Contains(log.String(), "secret") {
+		t.Errorf("the log has the text: %s", log.String())
+	}
+	for _, part := range []string{"level=INFO", "tesseract=1", "windows=1", "language=ron"} {
+		if !strings.Contains(log.String(), part) {
+			t.Errorf("logged %q, want %q in it", log.String(), part)
+		}
 	}
 }

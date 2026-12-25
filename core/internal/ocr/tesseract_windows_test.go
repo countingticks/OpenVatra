@@ -206,7 +206,9 @@ func TestTesseractWithoutOneOfItsDLLs(t *testing.T) {
 
 func TestTesseractLogsAFailedPage(t *testing.T) {
 	var log bytes.Buffer
-	program := tesseract{dir: bundleDir(t), logger: slog.New(slog.NewTextHandler(&log, nil))}
+	dir := t.TempDir()
+	copiedBundle(t, dir)
+	program := tesseract{dir: dir, logger: slog.New(slog.NewTextHandler(&log, nil))}
 	page := pngPage(t, 100, 100)
 
 	ended, cancel := context.WithCancel(t.Context())
@@ -218,7 +220,7 @@ func TestTesseractLogsAFailedPage(t *testing.T) {
 		t.Errorf("an ended context logged %q", log.String())
 	}
 
-	if _, err := program.read(t.Context(), page, "xxx"); !errors.Is(err, errPage) {
+	if _, err := program.read(t.Context(), page, "ron"); !errors.Is(err, errPage) {
 		t.Errorf("err = %v, want errPage", err)
 	}
 	got := log.String()
@@ -226,7 +228,7 @@ func TestTesseractLogsAFailedPage(t *testing.T) {
 		t.Errorf("logged %q, want one line", got)
 	}
 	// The missing file's name comes from stderr only.
-	for _, part := range []string{"level=WARN", "exit=1 ", "xxx.traineddata"} {
+	for _, part := range []string{"level=WARN", "exit=1 ", "ron.traineddata"} {
 		if !strings.Contains(got, part) {
 			t.Errorf("logged %q, want %q in it", got, part)
 		}
@@ -234,14 +236,16 @@ func TestTesseractLogsAFailedPage(t *testing.T) {
 }
 
 func TestTesseractWithoutTheLanguage(t *testing.T) {
-	_, err := tesseract{dir: bundleDir(t)}.read(t.Context(), pngPage(t, 100, 100), "xxx")
+	dir := t.TempDir()
+	copiedBundle(t, dir)
+	_, err := tesseract{dir: dir}.read(t.Context(), pngPage(t, 100, 100), "ron")
 	if !errors.Is(err, errPage) || errors.Is(err, errNotStarted) {
 		t.Errorf("err = %v, want errPage", err)
 	}
 }
 
 func TestTesseractRefusesWhatIsNotALanguage(t *testing.T) {
-	for _, language := range []string{"../eng", "eng+ron", "", "-l", "eng\n"} {
+	for _, language := range []string{"../eng", "eng+ron", "", "-l", "eng\n", "osd", "xxx"} {
 		// With no program, a name that isn't refused first would be errNotStarted.
 		_, err := tesseract{}.read(t.Context(), pngPage(t, 100, 100), language)
 		if err == nil || errors.Is(err, errNotStarted) {

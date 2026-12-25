@@ -188,8 +188,9 @@ var hexToken = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func TestRunWritesCoreJSONWithItsOwnToken(t *testing.T) {
 	dir := t.TempDir()
-	llama := t.TempDir()
-	d, done := startCoreWith(t, []string{"--data-dir", dir, "--port", "0", "--llama-dir", llama})
+	llama, tesseract := t.TempDir(), t.TempDir()
+	d, done := startCoreWith(t, []string{"--data-dir", dir, "--port", "0", "--llama-dir", llama,
+		"--tesseract-dir", tesseract})
 	port := d.Port
 	exe, err := exePath()
 	if err != nil {
@@ -202,7 +203,7 @@ func TestRunWritesCoreJSONWithItsOwnToken(t *testing.T) {
 	if !hexToken.MatchString(d.Token) {
 		t.Errorf("token is not 64 lowercase hex characters (length %d)", len(d.Token))
 	}
-	if want := []string{"--data-dir", dir, "--llama-dir", llama}; !reflect.DeepEqual(d.Args, want) {
+	if want := []string{"--data-dir", dir, "--llama-dir", llama, "--tesseract-dir", tesseract}; !reflect.DeepEqual(d.Args, want) {
 		t.Errorf("args = %v, want %v", d.Args, want)
 	}
 	shutdown(t, port, d.Token)

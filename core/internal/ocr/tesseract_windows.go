@@ -5,6 +5,7 @@ package ocr
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,17 +15,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// start runs the program and answers its stdout and the end of its stderr. Every failure is logged, but not the end of
-// ctx, which is no failure.
-func (p tesseract) start(ctx context.Context, page []byte, args ...string) ([]byte, string, error) {
+// start runs the program and answers its stdout and the end of its stderr. Every failure is logged at level, but not
+// the end of ctx, which is no failure.
+func (p tesseract) start(ctx context.Context, level slog.Level, page []byte, args ...string) ([]byte, string, error) {
 	if p.dir == "" {
-		p.warn(-1, errNotStarted, "")
+		p.failed(level, -1, errNotStarted, "")
 		return nil, "", errNotStarted
 	}
 	// The program's path must not be read from the working folder set below.
 	dir, err := filepath.Abs(p.dir)
 	if err != nil {
-		p.warn(-1, err, "")
+		p.failed(level, -1, err, "")
 		return nil, "", errNotStarted
 	}
 	runCtx, cancel := context.WithTimeout(ctx, pageTimeout)
@@ -39,9 +40,9 @@ func (p tesseract) start(ctx context.Context, page []byte, args ...string) ([]by
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
-	failed := errPage
+	answer := errPage
 	if err = cmd.Start(); err != nil {
-		failed = errNotStarted
+		answer = errNotStarted
 	} else {
 		err = cmd.Wait()
 	}
@@ -54,11 +55,11 @@ func (p tesseract) start(ctx context.Context, page []byte, args ...string) ([]by
 		if cmd.ProcessState != nil {
 			exit = cmd.ProcessState.ExitCode()
 			if notLoaded(exit) {
-				failed = errNotStarted
+				answer = errNotStarted
 			}
 		}
-		p.warn(exit, err, end)
-		return nil, "", failed
+		p.failed(level, exit, err, end)
+		return nil, "", answer
 	}
 	return stdout.Bytes(), end, nil
 }

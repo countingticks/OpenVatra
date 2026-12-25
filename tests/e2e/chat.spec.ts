@@ -531,12 +531,6 @@ test('a scanned PDF reaches the model as text', async () => {
   await expect(mainWindow.getByRole('status', { name: 'Uploading scan.pdf' })).toHaveCount(0, {
     timeout: 60_000
   })
-  const unavailable = 'Install a Windows language with text recognition.'
-  if (await mainWindow.getByText(unavailable).isVisible()) {
-    mainWindow.off('console', collect)
-    await mainWindow.getByRole('button', { name: 'Remove scan.pdf' }).click()
-    test.skip(true, 'No Windows language with text recognition is installed.')
-  }
   await box.fill('summarise the scan')
   await box.press('Enter')
   await expect(copies).toHaveCount(1, { timeout: 20_000 })
@@ -548,6 +542,31 @@ test('a scanned PDF reaches the model as text', async () => {
   expect(prompt).toContain('boiler')
   expect(logs.join('\n')).not.toContain('fake worker')
   expect(logs.join('\n')).not.toContain('Content Security Policy')
+})
+
+test('a Russian scan reaches the model in Russian', async () => {
+  const box = mainWindow.getByRole('textbox', { name: 'Message' })
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+  const picture = await readFile(join(__dirname, '../../core/internal/ocr/testdata/rus.jpg'))
+
+  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await expect(box).toHaveAttribute('placeholder', 'Ask anything…')
+  await mainWindow.locator('input[type="file"]').setInputFiles({
+    name: 'russian.pdf',
+    mimeType: 'application/pdf',
+    buffer: scannedPdf(picture, 1654, 2339)
+  })
+  await expect(mainWindow.getByRole('status', { name: 'Uploading russian.pdf' })).toHaveCount(0, {
+    timeout: 60_000
+  })
+  await box.fill('summarise the scan')
+  await box.press('Enter')
+  await expect(conversation.getByRole('button', { name: 'Copy answer' })).toHaveCount(1, { timeout: 20_000 })
+
+  const bodies = await sent()
+  const prompt = lastText(bodies[bodies.length - 1])
+  expect(prompt).toContain('Осмотр печи')
+  expect(prompt).toContain('отопительного сезона')
 })
 
 test('an attached picture reaches the model as an image part, scaled and re-encoded', async () => {

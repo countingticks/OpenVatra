@@ -1,0 +1,429 @@
+package ocr
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// fakePage is what the engine finds on a page: its script, and its reading per language. Any other language fails.
+type fakePage struct {
+	script string
+	reads  map[string]reading
+}
+
+// says is a reading whose text fakeDetect names as names, e.g. "ro fr it".
+func says(confidence float64, names string) reading {
+	return reading{Text: names + "\nwords", Confidence: confidence, Words: 1}
+}
+
+func fakeDetect(text string) []string {
+	names, _, _ := strings.Cut(text, "\n")
+	return strings.Fields(names)
+}
+
+// fakeEngine answers from page and records what it was asked. Every method may run at the same time as others.
+type fakeEngine struct {
+	page func(page []byte) fakePage
+	hold func(ctx context.Context, page []byte, language string) error // what a reading waits for; its error is the reading's
+	err  error                                                         // of every reading
+
+	mu            sync.Mutex
+	asked         []string // the languages read, and "script"
+	running, most int
+}
+
+// onePage is an engine that finds the same on every page.
+func onePage(page fakePage) *fakeEngine {
+	return &fakeEngine{page: func([]byte) fakePage { return page }}
+}
+
+func (e *fakeEngine) started(what string) func() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asked = append(e.asked, what)
+	e.running++
+	e.most = max(e.most, e.running)
+	return func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.running--
+	}
+}
+
+func (e *fakeEngine) read(ctx context.Context, page []byte, language string) (reading, error) {
+	defer e.started(language)()
+	if e.hold != nil {
+		if err := e.hold(ctx, page, language); err != nil {
+			return reading{}, err
+		}
+	}
+	if e.err != nil {
+		return reading{}, e.err
+	}
+	if read, ok := e.page(page).reads[language]; ok {
+		return read, nil
+	}
+	return reading{}, errPage
+}
+
+func (e *fakeEngine) script(_ context.Context, page []byte) string {
+	defer e.started("script")()
+	return e.page(page).script
+}
+
+// count is how often what was asked for.
+func (e *fakeEngine) count(what string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	count := 0
+	for _, one := range e.asked {
+		if one == what {
+			count++
+		}
+	}
+	return count
+}
+
+func fakeFinder(e *fakeEngine) finder {
+	return finder{engine: e, detect: fakeDetect, slots: make(chan struct{}, 4)}
+}
+
+// firstAndBest is what Read does with a page whose language isn't known.
+func firstAndBest(t *testing.T, f finder) found {
+	t.Helper()
+	from, err := f.first(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.best(t.Context(), nil, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestFirstLooksForTheScriptWhenEnglishCantReadThePage(t *testing.T) {
+	for confidence, want := range map[float64]int{70: 0, 69: 1} {
+		e := onePage(fakePage{script: "Latin", reads: map[string]reading{"eng": says(confidence, "en")}})
+		got, err := fakeFinder(e).first(t.Context(), nil)
+		if err != nil || got.Language != "eng" {
+			t.Errorf("%v: got %+v, %v, want the English reading", confidence, got, err)
+		}
+		if asked := e.count("script"); asked != want {
+			t.Errorf("%v: the script was looked for %d times, want %d", confidence, asked, want)
+		}
+	}
+}
+
+func TestFirstReadsWithTheReaderOfTheScript(t *testing.T) {
+	readers := map[string]string{
+		"Latin": "eng", "Fraktur": "deu", "Cyrillic": "rus", "Greek": "ell", "Arabic": "ara", "Hebrew": "heb",
+		"Devanagari": "hin", "Bengali": "ben", "Tamil": "tam", "Telugu": "tel", "Kannada": "kan", "Malayalam": "mal",
+		"Thai": "tha", "Han": "chi_sim", "Hiragana": "jpn", "Katakana": "jpn", "Japanese": "jpn", "Hangul": "kor",
+		"Korean": "kor",
+	}
+	if len(readers) != len(scriptReader) {
+		t.Errorf("%d scripts are tested, the table has %d", len(readers), len(scriptReader))
+	}
+	readers[""], readers["Common"] = "eng", "eng"
+	for script, want := range readers {
+		t.Run(script, func(t *testing.T) {
+			e := onePage(fakePage{script: script, reads: map[string]reading{"eng": says(40, ""), want: says(41, "")}})
+			got, err := fakeFinder(e).first(t.Context(), nil)
+			if err != nil || got.Language != want || got.Confidence != 41 {
+				t.Errorf("got %+v, %v, want the reading of %s", got, err, want)
+			}
+			if asked := e.count("eng"); asked != 1 {
+				t.Errorf("English was read %d times, want once", asked)
+			}
+		})
+	}
+}
+
+func TestBestFindsTheLanguage(t *testing.T) {
+	tests := map[string]struct {
+		page  fakePage
+		want  string
+		never []string // languages that aren't read
+	}{
+		"Romanian, though Italian is a little surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(90.5, "ro fr it"), "ron": says(92.1, "ro"),
+				"fra": says(90, "ro"), "ita": says(92.5, "ro")}},
+			want: "ron", never: []string{"script", "hin"},
+		},
+		"Ukrainian, named as Russian": {
+			page: fakePage{script: "Cyrillic", reads: map[string]reading{"eng": says(50, ""),
+				"rus": says(82.8, "ru uk bg"), "ukr": says(96, "uk")}},
+			want: "ukr", never: []string{"hin", "mon"},
+		},
+		"Danish, named as Norwegian": {
+			page: fakePage{reads: map[string]reading{"eng": says(92, "nb da sv"), "nor": says(94, "nb"),
+				"dan": says(95.5, "nb")}},
+			want: "dan", never: []string{"cym"},
+		},
+		"Persian, which Arabic reads with more confidence": {
+			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(30, ""), "ara": says(91, "fa ps"),
+				"fas": says(87, "fa")}},
+			want: "fas",
+		},
+		"Pashto, with Arabic among the other names": {
+			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(30, ""), "ara": says(92, "ps ar fa"),
+				"pus": says(85, "ps")}},
+			want: "pus",
+		},
+		"Welsh, which Windows can't name": {
+			page: fakePage{reads: map[string]reading{"eng": says(91, "ro et fi"), "ron": says(91, "ro"),
+				"est": says(90, "ro"), "fin": says(88, "ro"), "cym": says(97, "ro")}},
+			want: "cym",
+		},
+		"French, sure enough": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "fr"), "fra": says(95, "fr"), "oci": says(96, "fr")}},
+			want: "fra", never: []string{"oci"},
+		},
+		"Italian, with Latin not clearly surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "it"), "ita": says(92, "it"), "lat": says(94, "it")}},
+			want: "ita",
+		},
+		"Georgian, whose script isn't known": {
+			page: fakePage{script: "Latin", reads: map[string]reading{"eng": says(17, ""), "kat": says(96, "ka")}},
+			want: "kat",
+		},
+		"a bad Latin page": {
+			page: fakePage{reads: map[string]reading{"eng": says(75, "en"), "kat": says(96, "ka")}},
+			want: "eng", never: otherScripts,
+		},
+		"traditional Chinese, named as simplified": {
+			page: fakePage{script: "Han", reads: map[string]reading{"eng": says(20, ""), "chi_sim": says(70, "zh-Hans"),
+				"chi_tra": says(85, "zh-Hans")}},
+			want: "chi_tra",
+		},
+		"no names": {
+			page: fakePage{reads: map[string]reading{"eng": says(80, "")}},
+			want: "eng", never: []string{"ron"},
+		},
+		"no names, and a language Windows can't name": {
+			page: fakePage{reads: map[string]reading{"eng": says(80, ""), "isl": says(90, "")}},
+			want: "isl",
+		},
+		"one candidate fails": { // French has no reading
+			page: fakePage{reads: map[string]reading{"eng": says(90, "fr it"), "ita": says(92, "it")}},
+			want: "ita",
+		},
+		"every candidate fails": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "fr it")}},
+			want: "eng",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := onePage(tt.page)
+			got := firstAndBest(t, fakeFinder(e))
+			if want := (found{tt.page.reads[tt.want], tt.want}); got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			for _, language := range tt.never {
+				if e.count(language) > 0 {
+					t.Errorf("%s was asked for", language)
+				}
+			}
+			for language := range tt.page.reads {
+				if asked := e.count(language); asked > 1 {
+					t.Errorf("%s was read %d times", language, asked)
+				}
+			}
+		})
+	}
+}
+
+func TestBestOfAPageWithoutWords(t *testing.T) {
+	e := onePage(fakePage{script: "Cyrillic", reads: map[string]reading{"eng": {}, "rus": {}}})
+	if got := firstAndBest(t, fakeFinder(e)); got.Words != 0 || got.Text != "" {
+		t.Errorf("got %+v, want nothing", got)
+	}
+	if want := []string{"eng", "script", "rus"}; !slices.Equal(e.asked, want) {
+		t.Errorf("asked for %v, want %v", e.asked, want)
+	}
+}
+
+func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
+	tests := map[string]struct {
+		page  fakePage
+		read  string // the language of the group
+		want  string
+		asked []string // nil = not checked
+	}{
+		"only a bad page": {
+			page: fakePage{reads: map[string]reading{"ron": says(75, "ro"), "eng": says(95, "en")}},
+			read: "ron", want: "ron", asked: []string{},
+		},
+		"an Arabic page, named Romanian": {
+			page: fakePage{script: "Arabic", reads: map[string]reading{"ron": says(27, "ro"), "eng": says(30, ""),
+				"ara": says(92, "ar")}},
+			read: "ron", want: "ara", asked: []string{"ara", "eng", "script"},
+		},
+		"an English page": {
+			page: fakePage{reads: map[string]reading{"ron": says(75, "en"), "eng": says(96, "en")}},
+			read: "ron", want: "eng", asked: []string{"eng"},
+		},
+		"one that is 2 points surer, but not named as its language": {
+			page: fakePage{reads: map[string]reading{"ron": says(80, "en"), "eng": says(82, "fr")}},
+			read: "ron", want: "ron",
+		},
+		"one that is 2 points surer after a reading whose name says nothing": {
+			page: fakePage{reads: map[string]reading{"ron": says(65, "en"), "eng": says(67, "en")}},
+			read: "ron", want: "ron",
+		},
+		"a Romanian page, which Hungarian reads a little surer": {
+			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
+				"ita": says(92.2, "ro")}},
+			read: "hun", want: "ron", asked: []string{"ita", "ron"},
+		},
+		"a Danish page, named as Norwegian": {
+			page: fakePage{reads: map[string]reading{"dan": says(92, "nb"), "nor": says(90.5, "nb")}},
+			read: "dan", want: "dan",
+		},
+		"a Russian page, whose Thai letters are named Thai": {
+			page: fakePage{script: "Cyrillic", reads: map[string]reading{"tha": says(76, "th"), "eng": says(48, ""),
+				"rus": says(96, "ru")}},
+			read: "tha", want: "rus", asked: []string{"eng", "rus", "script"},
+		},
+		"a bad Thai page": {
+			page: fakePage{script: "Thai", reads: map[string]reading{"tha": says(76, "th"), "eng": says(5, "")}},
+			read: "tha", want: "tha", asked: []string{"eng", "script"},
+		},
+		"a page read in English": {
+			page: fakePage{reads: map[string]reading{"eng": says(80, "fr"), "fra": says(95, "fr")}},
+			read: "eng", want: "fra", asked: []string{"fra"},
+		},
+		"nothing else reads it": {
+			page: fakePage{reads: map[string]reading{"ron": says(60, "ro")}},
+			read: "ron", want: "ron", asked: []string{"eng"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := onePage(tt.page)
+			got, err := fakeFinder(e).other(t.Context(), nil, found{tt.page.reads[tt.read], tt.read})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := (found{tt.page.reads[tt.want], tt.want}); got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			slices.Sort(e.asked)
+			if tt.asked != nil && !slices.Equal(e.asked, tt.asked) {
+				t.Errorf("asked for %v, want %v", e.asked, tt.asked)
+			}
+		})
+	}
+}
+
+func TestForeignIsAPageThatMayBeInAnotherLanguage(t *testing.T) {
+	tests := map[string]struct {
+		read reading
+		want bool
+	}{
+		"read badly":                         {says(84, "ro"), true},
+		"named as its language":              {longSays(85, "ro"), false},
+		"named as another":                   {longSays(85, "en"), true},
+		"named as another, surely read":      {longSays(94, "en"), false},
+		"named as another, with little text": {says(85, "en"), false},
+		"without names":                      {longSays(85, ""), false},
+		"without words":                      {reading{}, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := fakeFinder(nil).foreign(found{tt.read, "ron"}); got != tt.want {
+				t.Errorf("foreign = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFindingEndsWithoutTesseract(t *testing.T) {
+	e := onePage(fakePage{})
+	e.err = errNotStarted
+	f, read := fakeFinder(e), found{says(60, "fr"), "ron"}
+	if _, err := f.first(t.Context(), nil); !errors.Is(err, errNotStarted) {
+		t.Errorf("first: err = %v, want errNotStarted", err)
+	}
+	if _, err := f.best(t.Context(), nil, read); !errors.Is(err, errNotStarted) {
+		t.Errorf("best: err = %v, want errNotStarted", err)
+	}
+	if _, err := f.other(t.Context(), nil, read); !errors.Is(err, errNotStarted) {
+		t.Errorf("other: err = %v, want errNotStarted", err)
+	}
+}
+
+func TestFindingEndsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f, read := fakeFinder(onePage(fakePage{})), found{says(60, "fr"), "ron"}
+	if _, err := f.first(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("first: err = %v, want Canceled", err)
+	}
+	if _, err := f.best(ctx, nil, read); !errors.Is(err, context.Canceled) {
+		t.Errorf("best: err = %v, want Canceled", err)
+	}
+	if _, err := f.other(ctx, nil, read); !errors.Is(err, context.Canceled) {
+		t.Errorf("other: err = %v, want Canceled", err)
+	}
+}
+
+func TestFindingRunsNoMoreProcessesThanSlots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := onePage(fakePage{script: "Latin", reads: map[string]reading{"eng": says(17, "")}})
+		e.hold = func(context.Context, []byte, string) error {
+			time.Sleep(time.Millisecond) // on the fake clock: every reading that may run has started by then
+			return nil
+		}
+		f := fakeFinder(e)
+		f.slots = make(chan struct{}, 3)
+		firstAndBest(t, f)
+		if e.most != 3 {
+			t.Errorf("%d readings ran at once, want 3", e.most)
+		}
+	})
+}
+
+func TestFindingStopsAfterItsTime(t *testing.T) {
+	// Only French is read in time; Italian hangs.
+	reads := map[string]reading{"eng": says(80, "fr it"), "fra": says(90, "fr"), "ita": says(99, "it"), "ron": says(60, "")}
+	hold := func(ctx context.Context, _ []byte, language string) error {
+		if language != "ita" {
+			return nil
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	searches := map[string]func(ctx context.Context, f finder) (found, error){
+		"best": func(ctx context.Context, f finder) (found, error) {
+			return f.best(ctx, nil, found{reads["eng"], "eng"})
+		},
+		"other": func(ctx context.Context, f finder) (found, error) {
+			return f.other(ctx, nil, found{reads["ron"], "ron"})
+		},
+	}
+	for name, search := range searches {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := onePage(fakePage{reads: reads})
+				e.hold = hold
+				start := time.Now()
+				got, err := search(t.Context(), fakeFinder(e))
+				if want := (found{reads["fra"], "fra"}); err != nil || got != want {
+					t.Errorf("got %+v, %v, want %+v", got, err, want)
+				}
+				if took := time.Since(start); took != findTimeout {
+					t.Errorf("it took %v, want %v", took, findTimeout)
+				}
+			})
+		})
+	}
+}

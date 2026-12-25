@@ -111,6 +111,18 @@ jobs:
       - name: Fetch llama.cpp
         run: npm run fetch:llama
 
+      # The same cache as the go job's: a scanned PDF is read with it.
+      - name: Cache Tesseract
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            resources/tesseract/bin
+            resources/tesseract/tessdata
+          key: tesseract-${{ hashFiles('resources/tesseract/tesseract.json', 'scripts/fetch-tesseract.mjs', 'scripts/packTessdata.mjs', 'resources/tesseract/tesseract.exe.manifest') }}
+
+      - name: Fetch Tesseract
+        run: npm run fetch:tesseract
+
       # Builds core.exe too, so a Go compile error fails CI.
       - name: Build
         run: npm run build:core && npx electron-vite build

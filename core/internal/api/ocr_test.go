@@ -136,7 +136,7 @@ func TestRecognizeAnswersTheReadersErrors(t *testing.T) {
 		message string
 	}{
 		{ocr.ErrUnavailable, 422, "ocr_unavailable", "Install a Windows language with text recognition."},
-		{ocr.ErrFailed, 500, "ocr_failed", "Windows couldn't read the text of this file."},
+		{ocr.ErrFailed, 500, "ocr_failed", "The text of this file couldn't be read."},
 		{ocr.ErrImage, 422, "attachment_unreadable", "This file couldn't be read."},
 	}
 	for _, tt := range tests {

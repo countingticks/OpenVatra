@@ -1,0 +1,92 @@
+//go:build windows
+
+package ocr
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// testPage is a page of testdata as it came in; most are a .png.
+func testPage(t *testing.T, name string) []byte {
+	t.Helper()
+	page, err := os.ReadFile(filepath.Join("testdata", name+".png"))
+	if os.IsNotExist(err) {
+		page, err = os.ReadFile(filepath.Join("testdata", name+".jpg"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+// wantText checks the text of a page of testdata, read in language.
+func wantText(t *testing.T, name, language, got string) {
+	t.Helper()
+	want, text := pageText(t, name), got
+	if language == "jpn" || language == "chi_sim" {
+		want, text = withoutSpace(want), withoutSpace(text)
+	}
+	wrong := wrongPercent(want, text)
+	t.Logf("%s: %.1f%% wrong", name, wrong)
+	if wrong > maxWrong {
+		t.Errorf("%s: %.1f%% wrong, want at most %.0f%%: %q", name, wrong, maxWrong, got)
+	}
+}
+
+func TestReadFindsTheLanguageOfRealPages(t *testing.T) {
+	r := New(bundleDir(t), nil)
+	languages := map[string]string{"photocopy": "ron", "columns": "eng", "kor_long": "kor"} // page -> its language
+	for _, name := range []string{"ron", "eng", "deu", "fra", "spa", "ita", "pol", "ces", "hun", "tur", "rus", "ukr",
+		"ell", "ara", "heb", "hin", "tha", "chi_sim", "jpn"} {
+		languages[name] = name
+	}
+	// Under enoughLetters: it is read in its language, but that is too little text to name one for the next pages.
+	languages["kor"] = ""
+	for name, language := range languages {
+		t.Run(name, func(t *testing.T) {
+			got, err := r.Read(t.Context(), [][]byte{testPage(t, name)}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Language != language {
+				t.Errorf("language = %q, want %q", got.Language, language)
+			}
+			wantText(t, name, language, got.Texts[0])
+		})
+	}
+}
+
+func TestReadReadsPagesInTwoLanguages(t *testing.T) {
+	got, err := New(bundleDir(t), nil).Read(t.Context(), [][]byte{testPage(t, "ron"), testPage(t, "rus")}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Language != "ron" {
+		t.Errorf("language = %q, want ron", got.Language)
+	}
+	wantText(t, "ron", "ron", got.Texts[0])
+	wantText(t, "rus", "rus", got.Texts[1])
+}
+
+func TestReadFindsPagesInAnotherLanguageThanTheOthers(t *testing.T) {
+	r := New(bundleDir(t), nil)
+	for _, tt := range []struct{ group, page string }{
+		{"eng", "ron"}, // read in English it has 90, and no diacritics
+		{"tha", "rus"}, // read in Thai it has 76, and its text is named Thai
+		{"tha", "ron"},
+	} {
+		t.Run(tt.page+" in "+tt.group, func(t *testing.T) {
+			got, err := r.Read(t.Context(), [][]byte{testPage(t, tt.page), testPage(t, tt.group)}, tt.group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Language != tt.group {
+				t.Errorf("language = %q, want that of the others, %s", got.Language, tt.group)
+			}
+			wantText(t, tt.page, tt.page, got.Texts[0])
+			wantText(t, tt.group, tt.group, got.Texts[1])
+		})
+	}
+}

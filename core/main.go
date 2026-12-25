@@ -96,6 +96,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	dataDir := fs.String("data-dir", "", "folder for chats, attachments and documents; created if missing")
 	// Without it core knows no default engine and runs no model until a path is chosen.
 	llamaDir := fs.String("llama-dir", "", "folder holding the bundled llama-server.exe")
+	// Without it Windows' own recognition reads scanned pages.
+	tesseractDir := fs.String("tesseract-dir", "", "folder holding the bundled Tesseract")
 	openapi := fs.Bool("openapi", false, "print the OpenAPI document to stdout and exit")
 	// So a killed e2e test leaves no orphan core behind.
 	parentPID := fs.Int("parent-pid", 0, "pid whose exit stops core (e2e tests)")
@@ -552,7 +554,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, OCR: ocr.New(logger), Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).
