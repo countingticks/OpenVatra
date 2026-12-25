@@ -19,13 +19,16 @@ import (
 // Result is one search hit; Snippet is plain text.
 type Result struct{ Title, URL, Snippet string }
 
-// Searcher finds pages for a query; n is how many results to ask for, 1..MaxResults.
+// Searcher finds pages for a query; n is how many results to ask for, 1..MaxAsked.
 type Searcher interface {
 	Search(ctx context.Context, query string, n int) ([]Result, error)
 }
 
-// MaxResults is the most results a search returns.
+// MaxResults is how many results a search step keeps.
 const MaxResults = 8
+
+// MaxAsked is the most results a Searcher returns. A provider that has fewer to give gives those.
+const MaxAsked = 20
 
 var (
 	ErrNoKey       = errors.New("no search key")
@@ -72,8 +75,9 @@ func keyedStatus(status int) error {
 	}
 }
 
-func clampResults(n int) int {
-	return min(max(n, 1), MaxResults)
+// clampResults is n held between 1 and most.
+func clampResults(n, most int) int {
+	return min(max(n, 1), most)
 }
 
 // getJSON sends a GET asking for JSON and returns the status and body. Its errors never carry the URL, which holds

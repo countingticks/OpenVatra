@@ -2,6 +2,7 @@ package search_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -57,6 +59,12 @@ func newFakeProvider(t *testing.T, body string) *fakeProvider {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+func (f *fakeProvider) setBody(body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.body = body
 }
 
 func (f *fakeProvider) setStatus(status int) {
@@ -122,6 +130,12 @@ func (f *fixture) current() search.SearchSettings {
 	return f.settings
 }
 
+func (f *fixture) block(sites ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.settings.BlockedDomains = sites
+}
+
 // setKey saves Brave's key, skipping on systems without DPAPI.
 func setKey(t *testing.T, svc *search.Service, key string) {
 	t.Helper()
@@ -140,6 +154,7 @@ func setProviderKey(t *testing.T, svc *search.Service, provider, key string) {
 func ptr(s string) *string { return &s }
 
 func TestValidate(t *testing.T) {
+	const blockedMessage = "blockedDomains must be site names such as example.com, at most 200"
 	cases := []struct {
 		name string
 		s    search.SearchSettings
@@ -160,6 +175,9 @@ func TestValidate(t *testing.T) {
 		{"fragment", search.SearchSettings{Provider: "duckduckgo", SearxngURL: ptr("http://localhost:8888/#top")}, "searxngUrl must be an http or https address"},
 		{"too long", search.SearchSettings{Provider: "duckduckgo", SearxngURL: ptr("http://localhost/" + strings.Repeat("a", 2000))}, "searxngUrl must be an http or https address"},
 		{"searxng without url", search.SearchSettings{Provider: "searxng"}, "searxngUrl is required for SearXNG"},
+		{"200 blocked sites", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: slices.Repeat([]string{"example.com"}, 200)}, ""},
+		{"201 blocked sites", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: slices.Repeat([]string{"example.com"}, 201)}, blockedMessage},
+		{"blocked address", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: []string{"https://example.com"}}, blockedMessage},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -384,4 +402,77 @@ func TestNothingLogsTheKeyOrQuery(t *testing.T) {
 			t.Errorf("the log contains %q:\n%s", s, f.log)
 		}
 	}
+}
+
+func TestBlockedSites(t *testing.T) {
+	// 12 results, those at places 1, 2 and 5 on the blocked site
+	blocked := map[int]string{1: "blocked.example", 2: "docs.blocked.example", 5: "www.blocked.example"}
+	var hits []string
+	for place := 1; place <= 12; place++ {
+		host := cmp.Or(blocked[place], "allowed.example")
+		hits = append(hits, fmt.Sprintf(`{"title":"Hit %d","url":"https://%s/%d","content":"text"}`, place, host, place))
+	}
+	body := `{"results":[` + strings.Join(hits, ",") + `]}`
+	// newBlockedFixture plays those results as the SearXNG the settings name.
+	newBlockedFixture := func(t *testing.T) *fixture {
+		f := newFixture(t, "searxng")
+		f.searxng.setBody(body)
+		return f
+	}
+	titles := func(res []web.Result) []string {
+		var out []string
+		for _, r := range res {
+			out = append(out, r.Title)
+		}
+		return out
+	}
+	ctx := context.Background()
+
+	t.Run("the next results take their places", func(t *testing.T) {
+		f := newBlockedFixture(t)
+		f.block("blocked.example")
+		res, err := f.svc.Search(ctx, "q", 8)
+		want := []string{"Hit 3", "Hit 4", "Hit 6", "Hit 7", "Hit 8", "Hit 9", "Hit 10", "Hit 11"}
+		if err != nil || !slices.Equal(titles(res), want) {
+			t.Errorf("Search = %v, %v; want %v", titles(res), err, want)
+		}
+	})
+
+	t.Run("Brave is asked for more only with a blocked site", func(t *testing.T) {
+		f := newFixture(t, "brave")
+		setKey(t, f.svc, "k")
+		if _, err := f.svc.Search(ctx, "q", 8); err != nil {
+			t.Fatal(err)
+		}
+		f.block("blocked.example")
+		if _, err := f.svc.Search(ctx, "q", 8); err != nil {
+			t.Fatal(err)
+		}
+		calls := f.brave.calls()
+		if len(calls) != 2 || calls[0].URL.Query().Get("count") != "8" || calls[1].URL.Query().Get("count") != "20" {
+			t.Errorf("%d calls, want counts 8 then 20", len(calls))
+		}
+	})
+
+	t.Run("all blocked", func(t *testing.T) {
+		f := newBlockedFixture(t)
+		f.block("blocked.example", "allowed.example")
+		res, err := f.svc.Search(ctx, "q", 8)
+		if err != nil || len(res) != 0 {
+			t.Errorf("Search = %v, %v; want no results and no error", titles(res), err)
+		}
+	})
+
+	t.Run("blocked after the service was made", func(t *testing.T) {
+		f := newBlockedFixture(t)
+		res, err := f.svc.Search(ctx, "q", 8)
+		if err != nil || len(res) != 8 || res[0].Title != "Hit 1" {
+			t.Fatalf("before: %v, %v", titles(res), err)
+		}
+		f.block("blocked.example")
+		res, err = f.svc.Search(ctx, "q", 8)
+		if err != nil || len(res) != 8 || res[0].Title != "Hit 3" {
+			t.Errorf("after: %v, %v", titles(res), err)
+		}
+	})
 }

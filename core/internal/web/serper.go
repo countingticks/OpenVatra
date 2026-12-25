@@ -9,6 +9,9 @@ import (
 
 const serperBase = "https://google.serper.dev"
 
+// serperMost is the most results asked of Serper: a search for more costs two credits.
+const serperMost = 10
+
 // Serper searches Google through the Serper API: Google's own JSON API takes no new customers.
 type Serper struct {
 	base, key, userAgent string
@@ -27,7 +30,7 @@ func (s *Serper) Search(ctx context.Context, query string, n int) ([]Result, err
 	if s.key == "" {
 		return nil, ErrNoKey
 	}
-	n = clampResults(n)
+	n = clampResults(n, serperMost)
 	header := http.Header{}
 	header.Set("X-API-KEY", s.key)
 	header.Set("User-Agent", s.userAgent)

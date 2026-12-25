@@ -93,8 +93,13 @@ func TestBraveCount(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Errorf("n = 2: %d results, %v", len(got), err)
 	}
-	if _, err := b.Search(context.Background(), testQuery, 20); err != nil || last.Load().URL.Query().Get("count") != "8" {
-		t.Errorf("n = 20: count = %s, %v", last.Load().URL.Query().Get("count"), err)
+	for _, c := range []struct {
+		asked int
+		count string
+	}{{20, "20"}, {50, "20"}} {
+		if _, err := b.Search(context.Background(), testQuery, c.asked); err != nil || last.Load().URL.Query().Get("count") != c.count {
+			t.Errorf("n = %d: count = %s, %v", c.asked, last.Load().URL.Query().Get("count"), err)
+		}
 	}
 }
 

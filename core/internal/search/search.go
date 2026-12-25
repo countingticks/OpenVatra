@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -26,8 +27,9 @@ const (
 
 // SearchSettings is the "search" config section.
 type SearchSettings struct {
-	Provider   string  `json:"provider" enum:"duckduckgo,brave,google,tavily,searxng"`
-	SearxngURL *string `json:"searxngUrl" doc:"your SearXNG's address, e.g. http://localhost:8888; null = none"`
+	Provider       string   `json:"provider" enum:"duckduckgo,brave,google,tavily,searxng"`
+	SearxngURL     *string  `json:"searxngUrl" doc:"your SearXNG's address, e.g. http://localhost:8888; null = none"`
+	BlockedDomains []string `json:"blockedDomains,omitempty" doc:"sites whose pages searches leave out, with their subdomains, e.g. example.com; at most 200"`
 }
 
 // DefaultSettings is DuckDuckGo: it needs no key, so the globe works without setup (decision 62).
@@ -47,7 +49,7 @@ func NeedsKey(provider string) bool {
 	return provider == "brave" || provider == "google" || provider == "tavily"
 }
 
-// Validate checks the provider and the SearXNG address.
+// Validate checks the provider, the SearXNG address and the blocked sites.
 func (s SearchSettings) Validate() error {
 	if _, ok := providerNames[s.Provider]; !ok {
 		return errors.New("provider must be duckduckgo, brave, google, tavily or searxng")
@@ -57,6 +59,10 @@ func (s SearchSettings) Validate() error {
 	}
 	if s.Provider == "searxng" && s.SearxngURL == nil {
 		return errors.New("searxngUrl is required for SearXNG")
+	}
+	if len(s.BlockedDomains) > maxBlocked ||
+		slices.ContainsFunc(s.BlockedDomains, func(d string) bool { return !siteName(d) }) {
+		return errors.New("blockedDomains must be site names such as example.com, at most 200")
 	}
 	return nil
 }
@@ -155,15 +161,24 @@ func (s *Service) settings() SearchSettings {
 }
 
 // Search runs one query with the configured provider; web's errors come back wrapped with the provider's name.
+// Results from blocked sites are left out, and those after them take their places.
 func (s *Service) Search(ctx context.Context, query string, n int) ([]web.Result, error) {
 	set := s.settings()
 	searcher, err := s.searcher(set)
 	if err != nil {
 		return nil, err
 	}
-	res, err := searcher.Search(ctx, query, n)
+	ask := n
+	if len(set.BlockedDomains) > 0 {
+		ask = web.MaxAsked
+	}
+	res, err := searcher.Search(ctx, query, ask)
 	if err != nil {
 		return nil, &providerError{provider: set.Provider, err: err}
+	}
+	if len(set.BlockedDomains) > 0 {
+		res = slices.DeleteFunc(res, func(r web.Result) bool { return fromBlocked(r.URL, set.BlockedDomains) })
+		res = res[:min(len(res), n)]
 	}
 	return res, nil
 }

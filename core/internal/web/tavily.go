@@ -27,7 +27,7 @@ func (t *Tavily) Search(ctx context.Context, query string, n int) ([]Result, err
 	if t.key == "" {
 		return nil, ErrNoKey
 	}
-	n = clampResults(n)
+	n = clampResults(n, MaxAsked)
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+t.key)
 	header.Set("User-Agent", t.userAgent)

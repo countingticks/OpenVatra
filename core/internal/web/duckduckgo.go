@@ -30,7 +30,7 @@ func NewDuckDuckGo(baseURL string, client *http.Client, userAgent string) *DuckD
 
 // Search posts the query to the results page and reads up to n results from it, ads left out.
 func (d *DuckDuckGo) Search(ctx context.Context, query string, n int) ([]Result, error) {
-	n = clampResults(n)
+	n = clampResults(n, MaxAsked)
 	header := http.Header{}
 	header.Set("User-Agent", d.userAgent)
 	header.Set("Accept", "text/html")
