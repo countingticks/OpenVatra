@@ -152,6 +152,9 @@ func TestEvenPaperKeepsAnEmptyPageWhite(t *testing.T) {
 	}
 }
 
+// slightNoise gives the drawn page a grain of 1.75, once its paper is even.
+const slightNoise = 5
+
 func TestGrainTellsNoisyPagesApart(t *testing.T) {
 	page := drawn(0, flat(230), 60)
 	if got := grain(page); got >= 0.8 {
@@ -159,6 +162,11 @@ func TestGrainTellsNoisyPagesApart(t *testing.T) {
 	}
 	if got := grain(noisy(page, 20)); got <= grainy {
 		t.Errorf("a noisy page has %.2f, want over %.1f", got, grainy)
+	}
+	slightly := noisy(page, slightNoise)
+	evenPaper(slightly) // as clean does before it measures
+	if got := grain(slightly); got <= grainy || got >= 2 {
+		t.Errorf("a slightly noisy page has %.2f, want over %.1f and under 2", got, grainy)
 	}
 	if got := grain(image.NewGray(image.Rect(0, 0, 100, 100))); got != 0 {
 		t.Errorf("a black page has %.2f, want 0", got)
@@ -172,6 +180,13 @@ func TestCleanSoftensOnlyGrainyPages(t *testing.T) {
 	evenPaper(grained)
 	if got, alone := grain(soft), grain(grained); got >= alone/2 {
 		t.Errorf("the noisy page has a grain of %.2f, want under half of %.2f", got, alone)
+	}
+
+	slightly := noisy(page, slightNoise)
+	soft = cleaned(t, slightly)
+	evenPaper(slightly)
+	if got, alone := grain(soft), grain(slightly); got >= alone {
+		t.Errorf("the slightly noisy page has a grain of %.2f, want under %.2f", got, alone)
 	}
 
 	sharp := cleaned(t, page)

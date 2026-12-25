@@ -14,7 +14,7 @@ const (
 	maxPixels = 20_000_000 // a page over it isn't cleaned: it would take hundreds of MB
 	minSide   = 64         // a smaller page has no lines to straighten and too little paper to measure
 	minSlant  = 0.2        // degrees; turning blurs a little, which less slant isn't worth
-	grainy    = 2.0        // clean and soft pages have at most 0.8, slightly grainy ones 1.9, noisy ones 2.6 and more
+	grainy    = 1.5        // soft pages, which lose lines when blurred, have at most 0.8; slightly grainy ones 1.5 to 2
 )
 
 // errPixels: the page is larger than maxPixels.
