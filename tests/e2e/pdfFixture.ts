@@ -48,6 +48,18 @@ export function hostilePdf(port: number): Buffer {
   ])
 }
 
+/** One A4 page that is only this JPEG, of the given size in pixels, as a scanner makes it. */
+export function scannedPdf(jpeg: Buffer, width: number, height: number): Buffer {
+  const picture = `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${jpeg.toString('latin1')}\nendstream`
+  return pdfOf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>',
+    picture,
+    streamOf('q 595 0 0 842 0 0 cm /Im1 Do Q')
+  ])
+}
+
 const streamOf = (content: string): string => `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
 
 /** The file with these objects, numbered from 1; the first is the catalog. */

@@ -49,7 +49,7 @@ _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 - Branch a conversation from any answer; branches nest under their source in the sidebar
 - A context meter that shows where the tokens go, with automatic and manual compaction (`/compact`)
 - Per-chat answer options and global instructions
-- Attach PDF, Word, Excel, PowerPoint, EPUB, text and code files
+- Attach PDF, Word, Excel, PowerPoint, EPUB, text and code files; scanned PDFs are read with Windows' text recognition
 - Files and web pages open in a panel beside the chat
 - Search across chats, find within a chat (Ctrl+F), rename and export
 

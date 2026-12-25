@@ -15,7 +15,7 @@ import {
   type Page
 } from '@playwright/test'
 import { ggufHeader } from './ggufHeader'
-import { minimalPdf } from './pdfFixture'
+import { minimalPdf, scannedPdf } from './pdfFixture'
 import { solidPng } from './pngFixture'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
@@ -506,6 +506,46 @@ test('an attached PDF reaches the model as its text, read in a worker', async ()
     'File: paper.pdf\n````\n--- Page 1 ---\nfirst page of the paper itself\n\n--- Page 2 ---\nsecond page of the paper itself\n````\n\nsummarise'
   )
   // pdf.js falls back to the main thread when its worker doesn't start, and says so.
+  expect(logs.join('\n')).not.toContain('fake worker')
+  expect(logs.join('\n')).not.toContain('Content Security Policy')
+})
+
+test('a scanned PDF reaches the model as text', async () => {
+  const box = mainWindow.getByRole('textbox', { name: 'Message' })
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+  const copies = conversation.getByRole('button', { name: 'Copy answer' })
+  const picture = await readFile(join(__dirname, '../../core/internal/ocr/testdata/page.jpg'))
+  const logs: string[] = []
+  const collect = (message: ConsoleMessage): void => {
+    logs.push(message.text())
+  }
+  mainWindow.on('console', collect)
+
+  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await expect(box).toHaveAttribute('placeholder', 'Ask anything…')
+  await mainWindow.locator('input[type="file"]').setInputFiles({
+    name: 'scan.pdf',
+    mimeType: 'application/pdf',
+    buffer: scannedPdf(picture, 1240, 1754)
+  })
+  await expect(mainWindow.getByRole('status', { name: 'Uploading scan.pdf' })).toHaveCount(0, {
+    timeout: 60_000
+  })
+  const unavailable = 'Install a Windows language with text recognition.'
+  if (await mainWindow.getByText(unavailable).isVisible()) {
+    mainWindow.off('console', collect)
+    await mainWindow.getByRole('button', { name: 'Remove scan.pdf' }).click()
+    test.skip(true, 'No Windows language with text recognition is installed.')
+  }
+  await box.fill('summarise the scan')
+  await box.press('Enter')
+  await expect(copies).toHaveCount(1, { timeout: 20_000 })
+  mainWindow.off('console', collect)
+
+  const bodies = await sent()
+  const prompt = lastText(bodies[bodies.length - 1])
+  expect(prompt).toContain('--- Page 1 ---')
+  expect(prompt).toContain('boiler')
   expect(logs.join('\n')).not.toContain('fake worker')
   expect(logs.join('\n')).not.toContain('Content Security Policy')
 })
