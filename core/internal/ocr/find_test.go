@@ -180,6 +180,11 @@ func TestBestFindsTheLanguage(t *testing.T) {
 				"fas": says(87, "fa")}},
 			want: "fas",
 		},
+		"Romanian, named only fourth": {
+			page: fakePage{reads: map[string]reading{"eng": says(91.1, "ca es fr ro it"), "cat": says(91.4, "ca"),
+				"spa": says(93.4, "ca"), "fra": says(92.2, "ca"), "ron": says(92.8, "ro")}},
+			want: "ron", never: []string{"ita"},
+		},
 		"Pashto, with Arabic among the other names": {
 			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(30, ""), "ara": says(92, "ps ar fa"),
 				"pus": says(85, "ps")}},

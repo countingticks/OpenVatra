@@ -18,7 +18,9 @@ const (
 	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
 	findTimeout   = 30 * time.Second
 
-	maxNames = 3 // how many of the names of a text are tried
+	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
+	// contents read in English as Catalan, Spanish, French and only then Romanian.
+	maxNames = 4
 )
 
 // errFindTime is why a search ended that took too long; the surest reading so far is its answer.
@@ -147,7 +149,7 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	}
 	most := maxNames
 	if believed && read.Confidence >= ownUnder {
-		most = 1 // three names gave the same choice on all of 83 such pages, for up to three readings
+		most = 1 // more names gave the same choice on all of 83 such pages, for a reading each
 	}
 	won, _, err := f.compareNames(ctx, page, from, []found{read, from}, most)
 	if err != nil {
