@@ -13,6 +13,6 @@ func recognize(context.Context, *slog.Logger, [][]byte, string) ([]recognized, e
 
 func detectLanguages(string) []string { return nil }
 
-func (p tesseract) start(context.Context, []byte, ...string) ([]byte, string, error) {
+func (p tesseract) start(context.Context, slog.Level, []byte, ...string) ([]byte, string, error) {
 	return nil, "", errNotStarted
 }
