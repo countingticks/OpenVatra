@@ -1,4 +1,5 @@
-// Package ocr reads the text in page images with Windows' own text recognition.
+// Package ocr reads the text in page images with the bundled Tesseract, and with Windows' own text recognition where that
+// can't.
 package ocr
 
 import (
@@ -10,8 +11,11 @@ import (
 	_ "image/png"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 const (
@@ -22,14 +26,14 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("no Windows language with text recognition is installed")
-	ErrFailed      = errors.New("windows could not read the text")
+	ErrUnavailable = errors.New("nothing on this PC can read text in pictures")
+	ErrFailed      = errors.New("the text could not be read")
 	ErrImage       = errors.New("not a page image")
 )
 
 type Result struct {
 	Texts    []string // one per page, in order
-	Language string   // the recogniser to use for the next pages, e.g. "ro-RO"; "" = not known yet
+	Language string   // "ron", or a Windows tag such as "ro-RO" when Windows read; "" = not known yet
 }
 
 // recognized is one recogniser's reading of all pages. The user's own first language comes first.
@@ -38,27 +42,36 @@ type recognized struct {
 	Texts    []string `json:"texts"`
 }
 
-// Reader reads one call's pages at a time: each call starts a process that can use hundreds of MB.
+// Reader reads one call's pages at a time: each call starts processes that can use hundreds of MB.
 type Reader struct {
-	busy chan struct{} // holds one value while a call runs
+	busy   chan struct{} // holds one value while a call runs
+	slots  chan struct{} // one value per page that is cleaned or read by Tesseract
+	engine engine        // nil = only Windows reads. Replaced in tests.
+	logger *slog.Logger
 	// recognize reads all pages with the recogniser of language, or with every installed one. Replaced in tests.
 	recognize func(ctx context.Context, pages [][]byte, language string) ([]recognized, error)
 	// detect names the languages a text may be in, best first, e.g. ["ro","it"]. Replaced in tests.
 	detect func(text string) []string
 }
 
-// New makes a Reader; a nil logger discards.
-func New(logger *slog.Logger) *Reader {
+// New makes a Reader; tesseractDir has bin and tessdata, "" = only Windows reads. A nil logger discards.
+func New(tesseractDir string, logger *slog.Logger) *Reader {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Reader{
-		busy: make(chan struct{}, 1),
+	r := &Reader{
+		busy:   make(chan struct{}, 1),
+		slots:  make(chan struct{}, min(max(runtime.NumCPU()/2, 1), 4)),
+		logger: logger,
 		recognize: func(ctx context.Context, pages [][]byte, language string) ([]recognized, error) {
 			return recognize(ctx, logger, pages, language)
 		},
 		detect: detectLanguages,
 	}
+	if tesseractDir != "" {
+		r.engine = tesseract{dir: tesseractDir, logger: logger}
+	}
+	return r
 }
 
 // Read recognises up to MaxPages PNG or JPEG pages; language is what an earlier Result named, or "".
@@ -82,7 +95,215 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 		return Result{}, err
 	}
 
-	read, err := r.recognize(ctx, pages, language)
+	start := time.Now()
+	read, group, err := r.readPages(ctx, pages, language)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{Texts: make([]string, len(pages)), Language: group}
+	var failed []int
+	for i, one := range read {
+		if one == nil {
+			failed = append(failed, i)
+		} else {
+			result.Texts[i] = one.Text
+		}
+	}
+	byWindows := 0
+	if len(failed) > 0 {
+		if isLanguage(language) {
+			language = "" // Windows has other names
+		}
+		windows, err := r.readWithWindows(ctx, pages, failed, language)
+		switch {
+		case ctx.Err() != nil:
+			return Result{}, ctx.Err()
+		case err != nil && len(failed) == len(pages):
+			return Result{}, err
+		case err != nil:
+			r.logger.Warn("no text recognition could read some pages", "pages", len(failed), "err", err)
+		default:
+			byWindows = len(failed)
+			for i, page := range failed {
+				result.Texts[page] = windows.Texts[i]
+			}
+			if len(failed) == len(pages) {
+				result.Language = windows.Language
+			}
+		}
+	}
+	// Never the text.
+	r.logger.Info("read page images", "tesseract", len(pages)-len(failed), "windows", byWindows,
+		"language", result.Language, "took", time.Since(start).Round(time.Millisecond))
+	return result, nil
+}
+
+// readPages reads the pages with Tesseract. A page it couldn't read is nil; the language is that of the group, "" when it
+// isn't known yet. The errors are ErrImage and the end of ctx.
+func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string) ([]*found, string, error) {
+	none := make([]*found, len(pages))
+	if r.engine == nil {
+		return none, "", nil
+	}
+	f := finder{engine: r.engine, detect: r.detect, slots: r.slots}
+	cleaned, err := cleanAll(ctx, f, pages)
+	if err != nil {
+		return nil, "", err
+	}
+	read, group := make([]*found, len(pages)), language
+	if !isLanguage(language) {
+		read, language, group, err = findLanguage(ctx, f, cleaned)
+	}
+	if err == nil && language != "" {
+		err = readRest(ctx, f, cleaned, read, language)
+	}
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	if err != nil { // errNotStarted
+		return none, "", nil
+	}
+	return read, group, nil
+}
+
+// cleanAll cleans the pages, several at a time; one that is too large is nil.
+func cleanAll(ctx context.Context, f finder, pages [][]byte) ([][]byte, error) {
+	cleaned, errs := make([][]byte, len(pages)), make([]error, len(pages))
+	var wg sync.WaitGroup
+	for i, page := range pages {
+		wg.Go(func() {
+			if errs[i] = f.take(ctx); errs[i] != nil {
+				return
+			}
+			defer f.free()
+			cleaned[i], errs[i] = clean(ctx, page)
+		})
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if errors.Is(errors.Join(errs...), ErrImage) {
+		return nil, ErrImage
+	}
+	return cleaned, nil
+}
+
+// findLanguage finds the language of the group on the first page with enough text for it, else on the one with the most.
+// The first page is read alone: mostly it has enough, and a Tesseract that can't start is tried once. If it hasn't, all
+// others are read at the same time, as with little text on every page one after the other takes long.
+// It answers the readings of that page and of the others it read, the language to read the others in, "" without any
+// words, and the group's, which is "" too when the page has too little text to be sure. A page that failed is set to nil
+// in cleaned, so it isn't read again.
+func findLanguage(ctx context.Context, f finder, cleaned [][]byte) ([]*found, string, string, error) {
+	read := make([]*found, len(cleaned))
+	// Each call writes only its own page's values.
+	first := func(ctx context.Context, i int) error {
+		one, err := f.first(ctx, cleaned[i])
+		if err != nil {
+			cleaned[i] = nil
+			return stops(ctx, err)
+		}
+		read[i] = &one
+		return nil
+	}
+	alone := slices.IndexFunc(cleaned, func(page []byte) bool { return page != nil })
+	if alone < 0 {
+		return read, "", "", nil
+	}
+	if err := first(ctx, alone); err != nil {
+		return nil, "", "", err
+	}
+	if read[alone] == nil || letters(read[alone].Text) < enoughLetters {
+		err := together(ctx, len(cleaned), func(ctx context.Context, i int) error {
+			if i == alone || cleaned[i] == nil {
+				return nil
+			}
+			return first(ctx, i)
+		})
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	chosen, most := -1, 0
+	for i, one := range read {
+		if one == nil {
+			continue
+		}
+		if count := letters(one.Text); count > most {
+			chosen, most = i, count
+		}
+		if most >= enoughLetters {
+			break
+		}
+	}
+	if chosen < 0 {
+		return read, "", "", nil
+	}
+	best, err := f.best(ctx, cleaned[chosen], *read[chosen])
+	if err != nil {
+		return nil, "", "", err
+	}
+	// Marks the page as done: a page in another language is looked for only among the others.
+	cleaned[chosen], read[chosen] = nil, &best
+	if letters(best.Text) < enoughLetters {
+		return read, best.Language, "", nil
+	}
+	return read, best.Language, best.Language, nil
+}
+
+// readRest reads the pages that cleaned still has in the language of the group, or in their own when that goes badly.
+func readRest(ctx context.Context, f finder, cleaned [][]byte, read []*found, language string) error {
+	return together(ctx, len(cleaned), func(ctx context.Context, i int) error {
+		if cleaned[i] == nil {
+			return nil
+		}
+		made := read[i]
+		read[i] = nil
+		if made == nil || made.Language != language {
+			again, err := f.read(ctx, cleaned[i], language)
+			if err != nil {
+				return stops(ctx, err)
+			}
+			made = &again
+		}
+		if made.Words > 0 && made.Confidence < ownUnder {
+			own, err := f.other(ctx, cleaned[i], *made)
+			if err != nil {
+				return stops(ctx, err)
+			}
+			made = &own
+		}
+		read[i] = made
+		return nil
+	})
+}
+
+// together runs do for 0 to count-1 at the same time and answers once all have ended. Its error is errNotStarted, which
+// ends the others, as no other page would do better, or the end of ctx.
+func together(ctx context.Context, count int, do func(ctx context.Context, i int) error) error {
+	all, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make([]error, count)
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Go(func() {
+			if errs[i] = do(all, i); errors.Is(errs[i], errNotStarted) {
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+	return stops(ctx, errors.Join(errs...))
+}
+
+// readWithWindows reads the numbered pages with Windows' recognition, as they came in.
+func (r *Reader) readWithWindows(ctx context.Context, pages [][]byte, numbers []int, language string) (Result, error) {
+	chosen := make([][]byte, len(numbers))
+	for i, number := range numbers {
+		chosen[i] = pages[number]
+	}
+	read, err := r.recognize(ctx, chosen, language)
 	if err != nil {
 		return Result{}, err
 	}
@@ -90,7 +311,7 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 		return Result{}, ErrUnavailable
 	}
 	for _, one := range read {
-		if len(one.Texts) != len(pages) {
+		if len(one.Texts) != len(chosen) {
 			return Result{}, ErrFailed
 		}
 	}

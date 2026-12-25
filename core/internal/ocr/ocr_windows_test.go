@@ -24,7 +24,7 @@ func printedPage(t *testing.T) []byte {
 // windowsRead reads pages with the real Windows; a PC without a recogniser skips the test.
 func windowsRead(t *testing.T, pages ...[]byte) Result {
 	t.Helper()
-	got, err := New(nil).Read(t.Context(), pages, "")
+	got, err := New("", nil).Read(t.Context(), pages, "")
 	if errors.Is(err, ErrUnavailable) {
 		t.Skip(err)
 	}
@@ -66,13 +66,13 @@ func TestWindowsReadEndsWithItsContext(t *testing.T) {
 	pages := [][]byte{printedPage(t)}
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := New(nil).Read(ended, pages, ""); !errors.Is(err, context.Canceled) {
+	if _, err := New("", nil).Read(ended, pages, ""); !errors.Is(err, context.Canceled) {
 		t.Errorf("ended before: err = %v, want Canceled", err)
 	}
 	// Shorter than PowerShell takes to start, so the process is killed.
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := New(nil).Read(short, pages, ""); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := New("", nil).Read(short, pages, ""); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("ended while reading: err = %v, want DeadlineExceeded", err)
 	}
 }

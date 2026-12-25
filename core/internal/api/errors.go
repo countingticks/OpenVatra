@@ -90,7 +90,7 @@ var errorTable = []mapped{
 		"This file is too large to open."},
 	{ocr.ErrUnavailable, http.StatusUnprocessableEntity, "ocr_unavailable",
 		"Install a Windows language with text recognition."},
-	{ocr.ErrFailed, http.StatusInternalServerError, "ocr_failed", "Windows couldn't read the text of this file."},
+	{ocr.ErrFailed, http.StatusInternalServerError, "ocr_failed", "The text of this file couldn't be read."},
 	{ocr.ErrImage, http.StatusUnprocessableEntity, "attachment_unreadable", "This file couldn't be read."},
 	{run.ErrBadInput, http.StatusBadRequest, "bad_request",
 		"the request id is required; the text 1 to 200,000 characters (optional with replace); quotes each 1 to 4,000 with a reply of at most 4,000; at most 10 attachments, each once; the text may be blank when a quote has a reply or there are attachments; replace and replaceFrom not together; a title 1 to 200"},

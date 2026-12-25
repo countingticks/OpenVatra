@@ -30,8 +30,8 @@ func fakeDetect(text string) []string {
 // fakeEngine answers from page and records what it was asked. Every method may run at the same time as others.
 type fakeEngine struct {
 	page func(page []byte) fakePage
-	hold func(ctx context.Context, language string) error // what a reading waits for; its error is the reading's
-	err  error                                            // of every reading
+	hold func(ctx context.Context, page []byte, language string) error // what a reading waits for; its error is the reading's
+	err  error                                                         // of every reading
 
 	mu            sync.Mutex
 	asked         []string // the languages read, and "script"
@@ -59,7 +59,7 @@ func (e *fakeEngine) started(what string) func() {
 func (e *fakeEngine) read(ctx context.Context, page []byte, language string) (reading, error) {
 	defer e.started(language)()
 	if e.hold != nil {
-		if err := e.hold(ctx, language); err != nil {
+		if err := e.hold(ctx, page, language); err != nil {
 			return reading{}, err
 		}
 	}
@@ -335,7 +335,7 @@ func TestFindingEndsWithItsContext(t *testing.T) {
 func TestFindingRunsNoMoreProcessesThanSlots(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := onePage(fakePage{script: "Latin", reads: map[string]reading{"eng": says(17, "")}})
-		e.hold = func(context.Context, string) error {
+		e.hold = func(context.Context, []byte, string) error {
 			time.Sleep(time.Millisecond) // on the fake clock: every reading that may run has started by then
 			return nil
 		}
@@ -351,7 +351,7 @@ func TestFindingRunsNoMoreProcessesThanSlots(t *testing.T) {
 func TestFindingStopsAfterItsTime(t *testing.T) {
 	// Only French is read in time; Italian hangs.
 	reads := map[string]reading{"eng": says(80, "fr it"), "fra": says(90, "fr"), "ita": says(99, "it"), "ron": says(60, "")}
-	hold := func(ctx context.Context, language string) error {
+	hold := func(ctx context.Context, _ []byte, language string) error {
 		if language != "ita" {
 			return nil
 		}
