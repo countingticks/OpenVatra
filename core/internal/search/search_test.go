@@ -136,6 +136,16 @@ func (f *fixture) block(sites ...string) {
 	f.settings.BlockedDomains = sites
 }
 
+// proxy sets the proxy; "" = none.
+func (f *fixture) proxy(address string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.settings.Proxy = nil
+	if address != "" {
+		f.settings.Proxy = &address
+	}
+}
+
 // setKey saves Brave's key, skipping on systems without DPAPI.
 func setKey(t *testing.T, svc *search.Service, key string) {
 	t.Helper()
@@ -178,6 +188,35 @@ func TestValidate(t *testing.T) {
 		{"200 blocked sites", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: slices.Repeat([]string{"example.com"}, 200)}, ""},
 		{"201 blocked sites", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: slices.Repeat([]string{"example.com"}, 201)}, blockedMessage},
 		{"blocked address", search.SearchSettings{Provider: "duckduckgo", BlockedDomains: []string{"https://example.com"}}, blockedMessage},
+	}
+	proxies := map[string]bool{
+		"http://localhost:8080":                         true,
+		"http://10.0.0.2:3128/":                         true,
+		"http://[::1]:8080":                             true,
+		"https://proxy:8080":                            false,
+		"socks5://localhost:1080":                       false,
+		"localhost:8080":                                false,
+		"http://localhost":                              false,
+		"http://localhost:0":                            false,
+		"http://localhost:65536":                        false,
+		"http://:8080":                                  false,
+		"http://user:pass@localhost:8080":               false,
+		"http://localhost:8080/path":                    false,
+		"http://localhost:8080/?a=1":                    false,
+		"http://localhost:8080/#a":                      false,
+		"http://" + strings.Repeat("a", 2000) + ":8080": false,
+		"": false,
+	}
+	for proxy, valid := range proxies {
+		want := ""
+		if !valid {
+			want = "proxy must be an address such as http://localhost:8080"
+		}
+		cases = append(cases, struct {
+			name string
+			s    search.SearchSettings
+			want string
+		}{"proxy " + proxy[:min(len(proxy), 40)], search.SearchSettings{Provider: "duckduckgo", Proxy: &proxy}, want})
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -374,6 +413,7 @@ func TestReason(t *testing.T) {
 		{web.ErrTurnedAway, "The search provider turned the search away for now; try again later or choose another provider in Settings › Chat."},
 		{fmt.Errorf("wrapped: %w", web.ErrQuota), "The search quota is used up for now."},
 		{web.ErrFormat, "SearXNG didn't answer in JSON; turn on the json format in its settings."},
+		{web.ErrProxy, proxyReason},
 		{web.ErrUnavailable, "The search service didn't answer."},
 	}
 	for _, c := range cases {
@@ -383,6 +423,67 @@ func TestReason(t *testing.T) {
 			}
 		})
 	}
+}
+
+const proxyReason = "The web search proxy didn't answer or refused the connection; check it in Settings › Chat."
+
+// closedProxy is the address of a proxy that no longer listens.
+func closedProxy(t *testing.T) string {
+	t.Helper()
+	p := newFakeProvider(t, "")
+	p.Close()
+	return p.URL
+}
+
+func TestProxy(t *testing.T) {
+	ctx := context.Background()
+	find := func(t *testing.T, f *fixture, want string) {
+		t.Helper()
+		if res, err := f.svc.Search(ctx, "q", 3); err != nil || len(res) != 1 || res[0].Title != want {
+			t.Fatalf("Search = %+v, %v; want %s", res, err, want)
+		}
+	}
+	// the proxy answers for the providers itself, so a request it got is not in theirs
+	count := func(t *testing.T, name string, p *fakeProvider, want int) {
+		t.Helper()
+		if n := len(p.calls()); n != want {
+			t.Errorf("%s got %d requests, want %d", name, n, want)
+		}
+	}
+
+	t.Run("a SearXNG on this PC is asked directly", func(t *testing.T) {
+		f, proxy := newFixture(t, "searxng"), newFakeProvider(t, "")
+		f.proxy(proxy.URL)
+		find(t, f, "SearXNG hit")
+		count(t, "the proxy", proxy, 0)
+		count(t, "SearXNG", f.searxng, 1)
+	})
+
+	t.Run("the live setting decides for searches and pages", func(t *testing.T) {
+		f, proxy := newFixture(t, "brave"), newFakeProvider(t, "")
+		setKey(t, f.svc, "k")
+		f.proxy(proxy.URL)
+		find(t, f, "Brave hit")
+		count(t, "the proxy", proxy, 1)
+		count(t, "Brave", f.brave, 0)
+		_, _ = f.svc.Fetch(ctx, f.brave.URL+"/page")
+		count(t, "the proxy", proxy, 2)
+		count(t, "the page's site", f.brave, 0)
+
+		f.proxy("")
+		find(t, f, "Brave hit")
+		_, _ = f.svc.Fetch(ctx, f.brave.URL+"/page")
+		count(t, "the proxy", proxy, 2)
+		count(t, "Brave and the page's site", f.brave, 2)
+	})
+
+	t.Run("a closed port has its own sentence", func(t *testing.T) {
+		f := newFixture(t, "duckduckgo")
+		f.proxy(closedProxy(t))
+		if got := f.svc.Test(ctx); got != (search.SearchTestResult{Message: proxyReason}) {
+			t.Errorf("Test = %+v", got)
+		}
+	})
 }
 
 func TestNothingLogsTheKeyOrQuery(t *testing.T) {
@@ -397,7 +498,13 @@ func TestNothingLogsTheKeyOrQuery(t *testing.T) {
 	if _, err := f.svc.Search(context.Background(), query, 3); err == nil {
 		t.Fatal("Search with a refused key succeeded")
 	}
-	for _, s := range []string{key, query} {
+	proxy := closedProxy(t)
+	f.proxy(proxy)
+	f.svc.Test(context.Background())
+	if _, err := f.svc.Search(context.Background(), query, 3); !errors.Is(err, web.ErrProxy) {
+		t.Fatalf("Search through a closed proxy: %v, want ErrProxy", err)
+	}
+	for _, s := range []string{key, query, strings.TrimPrefix(proxy, "http://")} {
 		if strings.Contains(f.log.String(), s) {
 			t.Errorf("the log contains %q:\n%s", s, f.log)
 		}

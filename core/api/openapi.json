@@ -3650,6 +3650,13 @@
             ],
             "type": "string"
           },
+          "proxy": {
+            "description": "a proxy for searches and the pages they read, e.g. http://localhost:8080; absent = none",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "searxngUrl": {
             "description": "your SearXNG's address, e.g. http://localhost:8888; null = none",
             "type": [
