@@ -15,6 +15,9 @@ describe('opensInOwnApp', () => {
   it.each([
     'report.pdf',
     'letter.docx',
+    'book.xlsx',
+    'slides.pptx',
+    'novel.epub',
     'notes.txt',
     'README.md',
     'table.csv',
@@ -36,6 +39,8 @@ describe('opensInOwnApp', () => {
     'page.html',
     'report.lnk',
     'setup.exe',
+    'book.xlsm',
+    'slides.pptm',
     'report.pdf.bat',
     'report.pdf.',
     'report.pdf ',

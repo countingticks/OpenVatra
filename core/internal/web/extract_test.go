@@ -226,3 +226,40 @@ func TestExtractNewsPage(t *testing.T) {
 		t.Errorf("text =\n%s\nwant\n%s", text, want)
 	}
 }
+
+func TestDocumentReadsAllOfAChapter(t *testing.T) {
+	page := `<html><head><title>Book</title></head><body><header><h1>Chapter 1</h1></header>` +
+		`<p class="comment">A comment.</p><aside>A note.</aside><div role="complementary"><ul><li><a href="#">link</a></li></ul></div>` +
+		`<table><tr><td>a</td><td>b</td></tr></table><footer>The end.</footer>` +
+		`<nav>nav</nav><script>code()</script><style>p{}</style><svg><text>drawing</text></svg><form>form</form>` +
+		`<p hidden="hidden">hidden</p></body></html>`
+	want := "# Chapter 1\nA comment.\nA note.\n- link\na\tb\nThe end."
+	if got := Document(page); got != want {
+		t.Errorf("Document = %q, want %q", got, want)
+	}
+}
+
+func TestDocumentTakesASelfClosedElementAsEmpty(t *testing.T) {
+	for _, element := range []string{"title", "script", "style", "iframe", "noscript", "textarea", "template", "svg"} {
+		t.Run(element, func(t *testing.T) {
+			page := `<html><head><` + element + `/></head><body><p>text</p><` + element + ` id="a" data-x='/>' /><p>more</p></body></html>`
+			if got := Document(page); got != "text\nmore" {
+				t.Errorf("Document = %q", got)
+			}
+		})
+	}
+}
+
+// Page-break markers are self-closed spans; taken as open they would nest past the parser's limit.
+func TestDocumentTakesEverySelfClosedElementAsEmpty(t *testing.T) {
+	page := `<body>` + strings.Repeat(`<span id="p"/>`, 600) + `<span aria-hidden="true"/><p>one<br/>two</p></body>`
+	if got := Document(page); got != "one\ntwo" {
+		t.Errorf("Document = %q", got)
+	}
+}
+
+func TestDocumentNestedTooDeep(t *testing.T) {
+	if got := Document("<body>" + strings.Repeat("<div>", 600) + "hello"); got != "" {
+		t.Errorf("Document = %q", got)
+	}
+}

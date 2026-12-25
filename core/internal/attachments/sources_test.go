@@ -209,6 +209,10 @@ func TestOpenSourceAnswersTheFileAsItIsNow(t *testing.T) {
 	word := open(writeFile(t, filepath.Join(userDir(t), "a.docx"), string(docx(t, para("", run("Hello Word"))))))
 	f.wantContent(t, word.ID, "text/plain; charset=utf-8", "Hello Word")
 
+	book := xlsx(t, testSheet{name: "Sales", rows: `<row>` + inline("A1", "Hello Excel") + `</row>`})
+	excel := open(writeFile(t, filepath.Join(userDir(t), "a.xlsx"), string(book)))
+	f.wantContent(t, excel.ID, "text/plain; charset=utf-8", "## Sales\nHello Excel")
+
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +294,8 @@ func TestTypesFileListsTheAttachableTypes(t *testing.T) {
 	if err := json.Unmarshal(data, &types); err != nil {
 		t.Fatal(err)
 	}
-	extensions := append(slices.Collect(maps.Keys(textExtensions)), "pdf", "docx")
+	extensions := append(slices.Collect(maps.Keys(textExtensions)), "pdf")
+	extensions = append(extensions, slices.Collect(maps.Keys(documentTypes))...)
 	slices.Sort(extensions)
 	if !slices.Equal(types.Attachable, extensions) {
 		t.Errorf("attachable = %v, want %v", types.Attachable, extensions)
@@ -308,7 +313,7 @@ func TestTypesFileListsTheAttachableTypes(t *testing.T) {
 			t.Errorf("%s isn't attachable", name)
 		}
 	}
-	for _, name := range []string{"a.png", "png", "a.exe", "report.pdf.exe"} {
+	for _, name := range []string{"a.png", "png", "a.exe", "a.xlsm", "report.pdf.exe"} {
 		if Attachable(name) {
 			t.Errorf("%s is attachable", name)
 		}

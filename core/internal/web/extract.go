@@ -1,6 +1,7 @@
 package web
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -36,6 +37,36 @@ func Extract(page string) (title, text string) {
 		}
 	}
 	return findTitle(doc), text
+}
+
+// selfClosed is a start tag closed at once. Attribute values are stepped over, as they may hold "/>".
+var selfClosed = regexp.MustCompile(`<([a-zA-Z][\w:.-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?)*)\s*/>`)
+
+// voids are the elements HTML closes by itself.
+var voids = map[string]bool{
+	"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true, "input": true,
+	"keygen": true, "link": true, "meta": true, "param": true, "source": true, "track": true, "wbr": true,
+}
+
+// Document reads all the text of an XHTML page that is a document, not a web site: a chapter of a book. It is empty
+// when the page can't be parsed.
+func Document(page string) string {
+	// The HTML parser takes a self-closed element as open, so <title/> or <script/> would swallow the rest of the page.
+	page = selfClosed.ReplaceAllStringFunc(strings.ToValidUTF8(page, string(utf8.RuneError)), func(tag string) string {
+		m := selfClosed.FindStringSubmatch(tag)
+		if voids[strings.ToLower(m[1])] {
+			return tag
+		}
+		return "<" + m[1] + m[2] + "></" + m[1] + ">"
+	})
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		return ""
+	}
+	e := &extractor{keepChrome: true, document: true}
+	e.walk(doc) // the head holds only elements that are skipped
+	e.flush()
+	return strings.Join(e.lines, "\n")
 }
 
 // minRoot is the size, in runes, a main or article needs to be read alone.
@@ -119,6 +150,7 @@ func findTitle(n *html.Node) string {
 type extractor struct {
 	keepChrome bool // read <header> and <footer> as blocks (the root is a main or article)
 	rules      bool // also skip landmark roles and boilerplate blocks
+	document   bool // read <aside> too
 	root       *html.Node
 	lines      []string
 	prefix     string
@@ -172,7 +204,7 @@ func (e *extractor) walk(n *html.Node) {
 		e.prefix = "- "
 		e.children(n)
 		e.flush()
-	case blocks[n.Data] || e.keepChrome && (n.Data == "header" || n.Data == "footer"):
+	case blocks[n.Data] || e.chrome(n.Data):
 		e.flush()
 		e.children(n)
 		e.flush()
@@ -181,9 +213,13 @@ func (e *extractor) walk(n *html.Node) {
 	}
 }
 
+// chrome reports a page-chrome element that is read, as a block.
+func (e *extractor) chrome(name string) bool {
+	return e.keepChrome && (name == "header" || name == "footer") || e.document && name == "aside"
+}
+
 func (e *extractor) skips(n *html.Node) bool {
-	chrome := e.keepChrome && (n.Data == "header" || n.Data == "footer")
-	if (skipped[n.Data] && !chrome) || hidden(n) || n.Data == "title" {
+	if (skipped[n.Data] && !e.chrome(n.Data)) || hidden(n) || n.Data == "title" {
 		return true
 	}
 	return e.rules && (roleSkipped(n) || (n != e.root && (boilerplate(n) || linkDense(n))))
