@@ -150,6 +150,8 @@ Settings, chats and logs stay on your PC, and models live in a folder you choose
 ## License
 
 The source code is released under the [MIT License](LICENSE). Third-party components keep their own licenses.
+The installer includes [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) (Apache-2.0), with the licences of
+its libraries beside it.
 
 OpenVatra™ is a trademark of countingticks. The name, logo, wordmark and ember mascot are not covered by the MIT
 license and are © 2026 countingticks, all rights reserved. You may use them to refer to OpenVatra; forks must use a
