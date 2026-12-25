@@ -195,6 +195,32 @@ func TestBestFindsTheLanguage(t *testing.T) {
 				"est": says(90, "ro"), "fin": says(88, "ro"), "cym": says(97, "ro")}},
 			want: "cym",
 		},
+		"Welsh, though Gaelic reads it too": {
+			page: fakePage{reads: map[string]reading{"eng": says(91, "ro"), "ron": says(91, "ro"), "cym": says(97, "ro"),
+				"gla": says(94, "ro")}},
+			want: "cym",
+		},
+		"a poor English page, which two languages read about as well": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "en"), "ton": says(93.5, "en"), "gla": says(92.8, "en")}},
+			want: "eng",
+		},
+		"Tongan, just far enough surer than the next": {
+			page: fakePage{reads: map[string]reading{"eng": says(90, "en"), "ton": says(93.5, "en"), "gla": says(92.5, "en")}},
+			want: "ton",
+		},
+		"Sanskrit, which Nepali reads about as well": {
+			page: fakePage{script: "Devanagari", reads: map[string]reading{"eng": says(20, ""), "hin": says(74, "hi"),
+				"san": says(83, "hi"), "nep": says(82.8, "hi")}},
+			want: "san",
+		},
+		"formulas, which Latin reads badly too": {
+			page: fakePage{reads: map[string]reading{"eng": says(70, "en"), "lat": says(76.9, "en")}},
+			want: "eng",
+		},
+		"Latin, just sure enough": {
+			page: fakePage{reads: map[string]reading{"eng": says(70, "en"), "lat": says(77, "en")}},
+			want: "lat",
+		},
 		"French, sure enough": {
 			page: fakePage{reads: map[string]reading{"eng": says(90, "fr"), "fra": says(95, "fr"), "oci": says(96, "fr")}},
 			want: "fra", never: []string{"oci"},

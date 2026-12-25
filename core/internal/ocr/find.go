@@ -13,6 +13,9 @@ const (
 	lostUnder     = 70  // a reading below it is probably in another script
 	sureFrom      = 94  // from here on no other language is tried
 	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
+	standsOut     = 1   // how much surer the surest of many unnamed languages has to be than the next one
+	manyLanguages = 5   // a list of unnamed languages longer than this has many
+	soundFrom     = 77  // a page really in an unnamed language has at least 80; a poor one in another language 75 or less
 	farSurer      = 20  // how much surer the reader of a script that the detection can't name has to be
 	ownName       = 1   // what a reading gains when its text is named as its own language
 	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
@@ -97,14 +100,29 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 	if err != nil || won.Confidence >= sureFrom {
 		return won, err
 	}
-	read, err := f.readAll(ctx, page, unnamed[from.Language], made)
+	languages := unnamed[from.Language]
+	read, err := f.readAll(ctx, page, languages, made)
 	if err != nil {
 		return found{}, err
 	}
-	if other := surest(found{}, read); other.Confidence >= won.Confidence+clearly {
-		return other, nil
+	for _, one := range made {
+		if slices.Contains(languages, one.Language) {
+			read = append(read, one)
+		}
 	}
-	return won, nil
+	other := surest(found{}, read)
+	if other.Confidence < max(won.Confidence+clearly, soundFrom) {
+		return won, nil
+	}
+	// A page really in one of many languages is read well by its own reader only, a poor page in another language about
+	// equally by several. In a short list they are close on a page that is right: Nepali and Sanskrit by 0.4.
+	if len(languages) > manyLanguages {
+		next := surest(found{}, slices.DeleteFunc(read, func(one found) bool { return one.Language == other.Language }))
+		if other.Confidence < next.Confidence+standsOut {
+			return won, nil
+		}
+	}
+	return other, nil
 }
 
 // foreign tells whether a page read in the language of the others may be in another one: it was read badly, or its text is
