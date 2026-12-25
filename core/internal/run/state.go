@@ -32,9 +32,10 @@ const (
 
 // InboxItem is an input or a compact request received and not yet handled.
 type InboxItem struct {
-	Kind  ItemKind
-	Seq   int64  // the input.received or compact.requested seq
-	Focus string // compact only
+	Kind   ItemKind
+	Seq    int64  // the input.received or compact.requested seq
+	Focus  string // compact only
+	Search bool   // input only: it asks for a web search
 }
 
 // State is everything the loop needs. It is folded from the run's events and never stored.
@@ -61,7 +62,9 @@ func Fold(s State, e event.Event) State {
 			s.ChatID, s.Profile, s.Model, s.Status = p.ChatID, p.Profile, p.Model, Queued
 		}
 	case "input.received":
-		s.Inbox = push(s.Inbox, InboxItem{Kind: InputItem, Seq: e.Seq})
+		var p event.InputReceived
+		search := json.Unmarshal(e.Data, &p) == nil && p.Search == "always"
+		s.Inbox = push(s.Inbox, InboxItem{Kind: InputItem, Seq: e.Seq, Search: search})
 	case "compact.requested":
 		var p event.CompactRequested
 		if json.Unmarshal(e.Data, &p) == nil {

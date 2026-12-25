@@ -145,6 +145,7 @@ type InputReceived struct {
 	RequestID string  `json:"requestId"`
 	// Attachments are the files sent with it, in order; nil = none.
 	Attachments []Attachment `json:"attachments,omitempty"`
+	Search      string       `json:"search,omitempty" enum:"always" doc:"always: search the web for it; absent = as the chat's options say"`
 }
 
 func (InputReceived) EventType() Type { return Type{Name: "input.received", V: 1, Class: Durable} }

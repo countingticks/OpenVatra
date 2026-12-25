@@ -563,6 +563,59 @@ func TestSearchStep(t *testing.T) {
 			t.Errorf("log:\n%s", logged)
 		}
 	})
+
+	t.Run("the chat's search is off and the input asks: searched, with a schema that wants a query", func(t *testing.T) {
+		f := newFixture(t)
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"q1": hits("q", 1)}}, answer(`["q1"]`), answer("ok"))
+		ref := f.start(Spec{Model: "m1", Text: "hello", RequestID: "r1", Search: "always"})
+		f.finished(ref.RunID)
+		if done := f.searchesCompleted(); len(done) != 1 || !slices.Equal(done[0].Queries, []string{"q1"}) {
+			t.Fatalf("search.completed = %+v", done)
+		}
+		f.wantLinkedPart(true)
+		want := `{"type":"array","items":{"type":"string","maxLength":200},"minItems":1,"maxItems":3}`
+		if got := string(f.model.Requests()[0].Schema); got != want {
+			t.Errorf("queries schema = %s", got)
+		}
+	})
+
+	t.Run("an input that asks, answered [], searches its own text", func(t *testing.T) {
+		f := newFixture(t)
+		fs := f.useSearch(&fakeSearch{results: map[string][]web.Result{"hello there": hits("q", 1)}},
+			answer("[]"), answer("ok"))
+		ref := f.start(Spec{Model: "m1", Text: "  hello\nthere ", RequestID: "r1", Search: "always"})
+		f.finished(ref.RunID)
+		done := f.searchesCompleted()
+		if got := fs.asked(); !slices.Equal(got, []string{"hello there"}) || len(done) != 1 || done[0].Skipped {
+			t.Errorf("searched %q, search.completed %+v", got, done)
+		}
+	})
+
+	t.Run("the chat's search is off and the input doesn't ask: nothing is searched", func(t *testing.T) {
+		f := newFixture(t)
+		fs := f.useSearch(&fakeSearch{}, answer("ok"))
+		ref := f.start(Spec{Model: "m1", Text: "hello", RequestID: "r1"})
+		f.finished(ref.RunID)
+		if len(f.model.Requests()) != 1 || len(fs.asked()) != 0 || len(f.searchesCompleted())+len(f.searchesFailed()) != 0 {
+			t.Errorf("requests %d, searched %q", len(f.model.Requests()), fs.asked())
+		}
+	})
+
+	t.Run("two inputs in one run, only the second asks: one search, for the second", func(t *testing.T) {
+		f := newFixture(t)
+		fs := f.useSearch(&fakeSearch{results: map[string][]web.Result{"q": hits("q", 1)}},
+			answer("r1"), answer(`["q"]`), answer("r2"))
+		release := f.model.holdCall(1)
+		ref := f.send("one", "req-1")
+		f.entered()
+		second := f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "req-2", Search: "always"})
+		release()
+		f.finished(ref.RunID)
+		done := f.searchesCompleted()
+		if len(done) != 1 || done[0].InputSeq != second.Seq || !slices.Equal(fs.asked(), []string{"q"}) {
+			t.Errorf("search.completed = %+v, searched %q, second input %d", done, fs.asked(), second.Seq)
+		}
+	})
 }
 
 // untilReading waits for runID's search to reach the "reading" stage.
@@ -621,7 +674,7 @@ func TestQueriesRequestKeepsTheLastFourTurns(t *testing.T) {
 		turns = append(turns, QueryTurn{Role: "user", Text: fmt.Sprintf("t%d", i)})
 	}
 	turns[5] = QueryTurn{Role: "assistant", Text: "line one" + nl + "line   two " + strings.Repeat("x", 400)}
-	got := QueriesRequest("m", clock, turns, "now").Messages[1].Parts[0].Text
+	got := QueriesRequest("m", clock, turns, "now", false).Messages[1].Parts[0].Text
 	lines := strings.Split(got, nl)
 	if lines[1] != "User: t3" || lines[2] != "User: t4" || lines[3] != "User: t5" || strings.Contains(got, "t2") {
 		t.Errorf("turns: %q", got)

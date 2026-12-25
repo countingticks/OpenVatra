@@ -40,11 +40,11 @@ func (c *llmClient) queries(ctx context.Context, history []turn, text string) ([
 	for i, t := range history {
 		turns[i] = runpkg.QueryTurn{Role: t.Role, Text: t.Text}
 	}
-	answer, err := c.complete(ctx, runpkg.QueriesRequest(c.model, time.Now(), turns, text))
+	answer, err := c.complete(ctx, runpkg.QueriesRequest(c.model, time.Now(), turns, text, false))
 	if err != nil {
 		return nil, fmt.Errorf("the model gave no queries: %w", err)
 	}
-	return runpkg.QueriesFrom(answer, text), nil
+	return runpkg.QueriesFrom(answer, text, false), nil
 }
 
 func (c *llmClient) complete(ctx context.Context, req provider.Request) (string, error) {

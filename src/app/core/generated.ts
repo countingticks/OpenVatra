@@ -1304,6 +1304,8 @@ export type InputReceived = {
   chatId: string
   quotes?: Quote[]
   requestId: string
+  /** always: search the web for it; absent = as the chat's options say */
+  search?: 'always'
   text: string
 }
 export type InputReceivedEvent = {
@@ -1725,6 +1727,8 @@ export type StartRun = {
   replaceFrom?: string
   /** the client's id for this send; the same id again answers the same run */
   requestId: string
+  /** always: search the web for this message, whatever the chat's options say; with replace: last, for the turn's last message */
+  search?: 'always'
   text?: string
 }
 export type SearchStatus = {

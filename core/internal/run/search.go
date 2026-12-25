@@ -43,8 +43,13 @@ After a list of dog breeds, "what was the third one you said?" → []`
 
 // queriesSchema is the only shape the queries call may answer with, so a model that can constrain its answer returns
 // a list parseQueries reads; built from the same limits parseQueries applies.
-var queriesSchema = json.RawMessage(fmt.Sprintf(
-	`{"type":"array","items":{"type":"string","maxLength":%d},"maxItems":%d}`, queryRunes, maxQueries))
+var queriesSchema, queriesSchemaAlways = schemaOfQueries(""), schemaOfQueries(`"minItems":1,`)
+
+// schemaOfQueries is the queries' schema with least, a minItems member or "", ahead of maxItems.
+func schemaOfQueries(least string) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"type":"array","items":{"type":"string","maxLength":%d},%s"maxItems":%d}`,
+		queryRunes, least, maxQueries))
+}
 
 // queriesTimeout bounds the queries call; a var so tests can shorten it.
 var queriesTimeout = 15 * time.Second
@@ -153,11 +158,13 @@ func answering(st State, in budget.Input) (budget.Message, bool) {
 }
 
 // searchQueries asks the model for the queries. Nothing streams. Any failure, or an answer that isn't a JSON array
-// with a usable query, falls back to the input's text as the one query.
+// with a usable query, falls back to the input's text as the one query. An input that asks for the search (the head of
+// st's inbox) always gets a query.
 func (e *Engine) searchQueries(lease sched.Lease, st State, history []QueryTurn, text string) []string {
 	ctx, cancel := context.WithTimeout(lease.Context(), queriesTimeout)
 	defer cancel()
-	res, err := e.c.Chat.Complete(ctx, QueriesRequest(st.Model, e.now(), history, text), func(provider.Delta) {})
+	always := st.Inbox[0].Search
+	res, err := e.c.Chat.Complete(ctx, QueriesRequest(st.Model, e.now(), history, text, always), func(provider.Delta) {})
 	if err == nil {
 		err = ctx.Err() // a cancelled or timed-out call returns what it had without an error
 	}
@@ -165,7 +172,7 @@ func (e *Engine) searchQueries(lease sched.Lease, st State, history []QueryTurn,
 	if err == nil {
 		answer = textOf(messageParts(res.Parts))
 	}
-	return QueriesFrom(answer, text)
+	return QueriesFrom(answer, text, always)
 }
 
 // QueryTurn is one earlier turn of the conversation as the queries call reads it. Role is "user", "assistant" or
@@ -194,8 +201,13 @@ func historyOf(in budget.Input) []QueryTurn {
 	return turns
 }
 
-// QueriesRequest is the call that asks the model for the search queries of text, given the last turns before it.
-func QueriesRequest(model string, now time.Time, history []QueryTurn, text string) provider.Request {
+// QueriesRequest is the call that asks the model for the search queries of text, given the last turns before it. With
+// always, the schema wants at least one query.
+func QueriesRequest(model string, now time.Time, history []QueryTurn, text string, always bool) provider.Request {
+	schema := queriesSchema
+	if always {
+		schema = queriesSchemaAlways
+	}
 	if len(history) > queriesTurns {
 		history = history[len(history)-queriesTurns:]
 	}
@@ -223,15 +235,16 @@ func QueriesRequest(model string, now time.Time, history []QueryTurn, text strin
 		},
 		MaxOut:      queriesMaxOut,
 		NoThinking:  true,
-		Schema:      queriesSchema,
+		Schema:      schema,
 		ChatFollows: true,
 	}
 }
 
 // QueriesFrom reads the model's answer as the queries: an empty, non-nil slice when it judged that nothing needs
-// searching (an empty array); when it gives no usable query, the text as the one query.
-func QueriesFrom(answer, text string) []string {
-	if queries, ok := parseQueries(answer); ok && (queries != nil) {
+// searching (an empty array); when it gives no usable query, the text as the one query. With always, an empty array is
+// no usable query either.
+func QueriesFrom(answer, text string, always bool) []string {
+	if queries, ok := parseQueries(answer); ok && queries != nil && (!always || len(queries) > 0) {
 		return queries
 	}
 	return []string{firstRunes(strings.Join(strings.Fields(text), " "), queryRunes)}

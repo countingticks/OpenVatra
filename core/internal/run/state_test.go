@@ -72,6 +72,9 @@ func TestFoldAndNext(t *testing.T) {
 	}{
 		{"a queued run with one input asks the model",
 			[]event.Payload{queued(), input("hi")}, with(Queued, items(in(2)), 2), AskModel},
+		{"an input that asks for a search and one that doesn't",
+			[]event.Payload{queued(), event.InputReceived{ChatID: "c1", Text: "a", RequestID: "a", Search: "always"}, input("b")},
+			with(Queued, items(InboxItem{Kind: InputItem, Seq: 2, Search: true}, in(3)), 3), AskModel},
 		{"after its answer it finishes",
 			[]event.Payload{queued(), input("hi"), started, completed()}, answered(with(Running, nil, 4)), Finish},
 		{"an input queued mid-answer is asked after the first answer",

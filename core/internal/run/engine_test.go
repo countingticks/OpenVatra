@@ -855,6 +855,7 @@ func TestStart(t *testing.T) {
 			{"new chat without a model", Spec{Text: "hi", RequestID: "r"}, ErrBadInput},
 			{"unknown profile", Spec{Model: "m1", Text: "hi", RequestID: "r", Profile: "nope"}, ErrBadInput},
 			{"unknown chat", Spec{ChatID: "missing", Text: "hi", RequestID: "r"}, store.ErrNotFound},
+			{"a search that is not always", Spec{Model: "m1", Text: "hi", RequestID: "r", Search: "never"}, ErrBadInput},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -3190,6 +3191,61 @@ func TestReplace(t *testing.T) {
 			t.Fatalf("edited input %+v", got)
 		}
 	})
+
+	// searchesOf is each stored input of runID as text@search.
+	searchesOf := func(f *fixture, runID string) []string {
+		var out []string
+		for _, e := range f.storedOf("input.received") {
+			if e.Stream == "run:"+runID {
+				p := decodeAs[event.InputReceived](f.t, e)
+				out = append(out, p.Text+"@"+p.Search)
+			}
+		}
+		return out
+	}
+
+	for _, tt := range []struct{ name, first, again, text, want string }{
+		{"an input that asked, written again without search, asks too", "always", "", "", "q1@always"},
+		{"an input that didn't ask, written again with search, asks", "", "always", "", "q1@always"},
+		{"an edited turn without search doesn't ask", "always", "", "edited", "edited@"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, answer("a1"), answer("a1 again"))
+			first := f.start(Spec{Model: "m1", Text: "q1", RequestID: "req-1", Search: tt.first})
+			f.finished(first.RunID)
+			ref := f.start(Spec{ChatID: first.ChatID, Text: tt.text, RequestID: "re", Replace: true, Search: tt.again})
+			f.finished(ref.RunID)
+			if got := searchesOf(f, ref.RunID); !slices.Equal(got, []string{tt.want}) {
+				t.Fatalf("inputs %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name, again string
+		want        []string
+	}{
+		{"two inputs, the first asked, written again with search: both ask", "always",
+			[]string{"one@always", "two@always"}},
+		{"two inputs, the first asked, written again without search: only the first asks", "",
+			[]string{"one@always", "two@"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, answer("r1"), answer("r2"), answer("s1"), answer("s2"))
+			release := f.model.holdCall(1)
+			ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "req-1", Search: "always"})
+			f.entered()
+			f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "req-2"})
+			release()
+			f.finished(ref.RunID)
+
+			regen := f.start(Spec{ChatID: ref.ChatID, RequestID: "re", Replace: true, Search: tt.again})
+			f.finished(regen.RunID)
+			if got := searchesOf(f, regen.RunID); !slices.Equal(got, tt.want) {
+				t.Fatalf("inputs %v, want %v", got, tt.want)
+			}
+		})
+	}
 
 	t.Run("regenerate after a failed run asks its input again", func(t *testing.T) {
 		f := newFixture(t, providertest.Turn{Text: []string{"half"}, Err: errors.New("connection reset")}, answer("whole"))
