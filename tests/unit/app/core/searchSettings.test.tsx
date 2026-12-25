@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { useGetConfigSearchQuery, useGetSearchQuery } from '@app/core/generated'
-import { updateSearchSettings } from '@app/features/settings/searchSettings'
+import { updateSearchSettings } from '@app/core/searchSettings'
 import { useAppDispatch } from '@app/store/hooks'
-import { coreWrites } from '../../../fakeCoreHttp'
-import { exampleConnection, renderWithStore } from '../../../renderWithStore'
+import { coreWrites } from '../../fakeCoreHttp'
+import { exampleConnection, renderWithStore } from '../../renderWithStore'
 
 const ready = { status: 'ready', port: 53121, version: '1', connection: exampleConnection } as const
 

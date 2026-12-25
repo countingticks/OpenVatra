@@ -7,6 +7,7 @@ import {
   useTestSearchMutation,
   type SearchSettings
 } from '@app/core/generated'
+import { updateSearchSettings } from '@app/core/searchSettings'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
@@ -14,7 +15,6 @@ import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
-import { updateSearchSettings } from './searchSettings'
 
 type Provider = SearchSettings['provider']
 type KeyedProvider = Extract<Provider, 'brave' | 'google' | 'tavily'>
