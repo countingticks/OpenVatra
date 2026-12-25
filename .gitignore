@@ -42,3 +42,7 @@ resources/core/
 
 # llama.cpp build fetched by scripts/fetch-llama.mjs
 resources/llama/bin/
+
+# Tesseract and its languages, fetched by scripts/fetch-tesseract.mjs
+resources/tesseract/bin/
+resources/tesseract/tessdata/

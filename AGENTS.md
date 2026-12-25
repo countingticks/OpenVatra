@@ -36,7 +36,7 @@ Do not add dependencies outside this list without asking.
 
 ```
 npm ci               # install exact dependencies from package-lock.json (Node 26, see .nvmrc)
-npm run dev          # run the app (builds core and fetches llama.cpp first); the UI hot-reloads,
+npm run dev          # run the app (builds core and fetches llama.cpp and Tesseract first); the UI hot-reloads,
                      # main/preload changes restart Electron
 npm start            # run the last production build (electron-vite preview)
 npm run typecheck    # TypeScript checks for main/preload (tsconfig.node) and renderer (tsconfig.web)
@@ -53,9 +53,11 @@ npm run eval:links   # measure on recorded answers (private/eval/links) how many
 npm run perf         # build unminified, run the perf scenarios (tests/perf), print frame times and load as a table
 npm run fetch:llama  # download the pinned llama.cpp build (resources/llama/llama.json) into resources/llama/bin
                      # (dev, build and test:e2e run it)
+npm run fetch:tesseract  # download the pinned Tesseract and its languages (resources/tesseract/tesseract.json) into
+                     # resources/tesseract; needs 7-Zip (dev, build and test:e2e run it)
 npm run build:core   # stop a core running on the default data folder, then go build -C core → resources/core/core.exe
                      # (dev and build run it; needs Go, see core/go.mod)
-npm run build        # build core, fetch llama.cpp, typecheck, production build to out/
+npm run build        # build core, fetch llama.cpp and Tesseract, typecheck, production build to out/
 npm run build:win    # build + Windows installer (electron-builder)
 npm run gen:api      # regenerate core/api/openapi.json and src/app/core/generated.ts from core's routes
 npm run test:e2e     # build, then launch the real app with Playwright (tests/e2e); full output
@@ -102,8 +104,11 @@ tests/e2e/       Playwright; each run gets a temporary user-data folder (testPro
                  holds that run's own engines folder
 tests/perf/      perf scenarios run by `npm run perf` (Playwright, own config); they measure and print, never assert
 resources/llama/ pinned llama.cpp release (llama.json, licence); the Vulkan build is fetched into bin/ (git-ignored)
-scripts/         Node helpers behind the npm scripts (check, inspect, perf, build:core, fetch:llama, gen:api), and the
-                 Vite plugin that puts pdf.js's fonts, character maps and image readers under pdfjs/ in the build
+resources/tesseract/ pinned Tesseract release and languages (tesseract.json, the exe's manifest); fetched into
+                 bin/ and tessdata/ (git-ignored)
+scripts/         Node helpers behind the npm scripts (check, inspect, perf, build:core, fetch:llama, fetch:tesseract,
+                 gen:api), and the Vite plugin that puts pdf.js's fonts, character maps and image readers under pdfjs/
+                 in the build
 ```
 
 ## Code style

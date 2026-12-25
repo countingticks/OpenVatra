@@ -118,7 +118,7 @@ flowchart TB
 **Requirements**
 
 - Windows 10 or 11 (64-bit)
-- [Node.js 26](https://nodejs.org/) and [Go 1.27](https://go.dev/dl/)
+- [Node.js 26](https://nodejs.org/), [Go 1.27](https://go.dev/dl/) and [7-Zip](https://www.7-zip.org/)
 - A GPU with 8 GB+ of VRAM is recommended (NVIDIA for CUDA, any Vulkan-capable GPU otherwise), 16 GB+ of RAM, and
   10–25 GB of disk space per model
 
@@ -131,7 +131,7 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` builds core, downloads the pinned llama.cpp release and starts the app with hot reload.
+`npm run dev` builds core, downloads the pinned llama.cpp and Tesseract releases and starts the app with hot reload.
 
 **Other commands**
 
