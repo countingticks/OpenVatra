@@ -4,21 +4,25 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
-	enoughLetters = 300 // less text doesn't settle a language
-	lostUnder     = 70  // a reading below it is probably in another script
-	sureFrom      = 94  // from here on no other language is tried
-	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
-	standsOut     = 1   // how much surer the surest of many unnamed languages has to be than the next one
-	manyLanguages = 5   // a list of unnamed languages longer than this has many
-	soundFrom     = 77  // a page really in an unnamed language has at least 80; a poor one in another language 75 or less
-	farSurer      = 20  // how much surer the reader of a script that the detection can't name has to be
-	ownName       = 1   // what a reading gains when its text is named as its own language
-	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
+	enoughLetters = 300  // less text doesn't settle a language
+	lostUnder     = 70   // a reading below it is probably in another script
+	sureFrom      = 94   // from here on no other language is tried
+	clearly       = 3    // how much surer a language Windows can't name, or another language, has to be
+	standsOut     = 1    // how much surer the surest of many unnamed languages has to be than the next one
+	manyLanguages = 5    // a list of unnamed languages longer than this has many
+	soundFrom     = 77   // a page really in an unnamed language has at least 80; a poor one in another language 75 or less
+	farSurer      = 20   // how much surer the reader of a script that the detection can't name has to be
+	ownName       = 1    // what a reading gains when its text is named as its own language
+	ownUnder      = 85   // a page below it may be in another language than the others, whatever its text is named
+	itsLetters    = 0.03 // the share of its own letters from which a reading shows what language the page is in
+	lettersLead   = 5    // how much surer another reading may be and still lose to it
 	findTimeout   = 30 * time.Second
 
 	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
@@ -177,7 +181,7 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	if believed && f.namedAsRead(won) {
 		lead = -ownName // both texts name this language, as in compareNames
 	}
-	if won.Confidence >= read.Confidence+lead {
+	if won.Confidence >= read.Confidence+lead || f.beats(won, read) {
 		return won, nil
 	}
 	return read, nil
@@ -206,8 +210,17 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 			candidates = append(candidates, made[at])
 		}
 	}
-	won, highest := from, 0.0
+	var left []found
 	for _, one := range candidates {
+		if !slices.ContainsFunc(candidates, func(by found) bool { return f.beats(by, one) }) {
+			left = append(left, one)
+		}
+	}
+	if len(left) == 0 {
+		left = candidates // three can beat each other in a circle
+	}
+	won, highest := from, 0.0
+	for _, one := range left {
 		sure := one.Confidence
 		if f.namedAsRead(one) {
 			sure += ownName
@@ -217,6 +230,42 @@ func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found,
 		}
 	}
 	return won, made, nil
+}
+
+// beats tells whether the letters of one settle the language against other, though other may be surer. Two languages with
+// about the same letters, such as Croatian and Serbian in Latin ones, are left to the names.
+func (f finder) beats(one, other found) bool {
+	return one.Language != other.Language && other.Confidence < one.Confidence+lettersLead &&
+		ownLetters(one.Text, other.Text) >= itsLetters && f.namedAsRead(one)
+}
+
+// ownLetters is the share of text's letters that are beyond ASCII and nowhere in other, less the same share of other
+// against text. A Spanish reading of a Romanian page has 4%, the Romanian one 8%: 0.04 for the Romanian one.
+func ownLetters(text, other string) float64 {
+	text, other = strings.ToLower(text), strings.ToLower(other)
+	return shareBeyond(text, other) - shareBeyond(other, text)
+}
+
+// shareBeyond is the share of text's letters that are beyond ASCII and nowhere in other; both are in lower case.
+func shareBeyond(text, other string) float64 {
+	known := map[rune]bool{}
+	for _, r := range other {
+		known[r] = true
+	}
+	own, all := 0, 0
+	for _, r := range text {
+		if !unicode.IsLetter(r) {
+			continue
+		}
+		all++
+		if r > unicode.MaxASCII && !known[r] {
+			own++
+		}
+	}
+	if all == 0 {
+		return 0
+	}
+	return float64(own) / float64(all)
 }
 
 // names are the languages a text may be in, best first.
