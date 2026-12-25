@@ -241,11 +241,15 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 	if err != nil {
 		return Ref{}, err
 	}
-	// The inputs the run will send: the target's, the last replaced by the new one when s.Text is set.
+	// The inputs the run will send: the target's, the last replaced by the new one when s.Text is set. A new one asks for
+	// a search only as s does; without it, s can add the search to the last one.
 	resend := func(inputs []userInput) []userInput {
 		inputs = slices.Clone(inputs)
+		last := len(inputs) - 1
 		if s.Text != "" {
-			inputs[len(inputs)-1] = userInput{Text: s.Text, Quotes: s.Quotes, Attachments: sent}
+			inputs[last] = userInput{Text: s.Text, Quotes: s.Quotes, Attachments: sent, Search: s.Search}
+		} else if s.Search != "" {
+			inputs[last].Search = s.Search
 		}
 		return inputs
 	}
@@ -271,7 +275,7 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 			req = fmt.Sprintf("%s:%d", s.RequestID, i+1)
 		}
 		payloads = append(payloads, event.InputReceived{ChatID: chat.ID, Text: in.Text, Quotes: in.Quotes,
-			Attachments: in.Attachments, RequestID: req})
+			Attachments: in.Attachments, RequestID: req, Search: in.Search})
 	}
 	events, err := e.appendBatches(ctx, store.Batch{Stream: "chat:" + chat.ID, Payloads: append(head, retracted...)},
 		store.Batch{Stream: "run:" + runID, Payloads: payloads})
@@ -359,6 +363,7 @@ type userInput struct {
 	Text        string
 	Quotes      []event.Quote
 	Attachments []event.Attachment
+	Search      string
 }
 
 // retraction is what retractFrom found: Runs is how many runs it retracts, Inputs the first retracted run's user
@@ -413,6 +418,10 @@ func (e *Engine) retractFrom(ctx context.Context, chat store.ChatRow, runID stri
 		return retraction{}, nil, ErrRunNotFound
 	}
 	// The target's inputs are its user rows, by seq.
+	asked, err := e.askedSearches(ctx, runs[from].ID)
+	if err != nil {
+		return retraction{}, nil, err
+	}
 	var inputs []userInput
 	for _, m := range msgs {
 		if m.RunID != runs[from].ID || m.Retracted || m.Role != "user" {
@@ -423,7 +432,7 @@ func (e *Engine) retractFrom(ctx context.Context, chat store.ChatRow, runID stri
 			return retraction{}, nil, fmt.Errorf("message %d: %w", m.Seq, err)
 		}
 		inputs = append(inputs, userInput{Text: textOf(parts), Quotes: event.QuotesOf(parts),
-			Attachments: event.AttachmentsOf(parts)})
+			Attachments: event.AttachmentsOf(parts), Search: asked[m.Seq]})
 	}
 	if len(inputs) == 0 {
 		return retraction{}, nil, ErrBadInput
@@ -440,6 +449,33 @@ func (e *Engine) retractFrom(ctx context.Context, chat store.ChatRow, runID stri
 		}
 	}
 	return retraction{Runs: len(payloads), Inputs: inputs}, payloads, nil
+}
+
+// askedSearches is the search of the run's inputs that have one, by the input.received seq, which is its message
+// row's: the rows don't hold it.
+func (e *Engine) askedSearches(ctx context.Context, runID string) (map[int64]string, error) {
+	f := event.Filter{Streams: []string{"run:" + runID}}
+	asked := map[int64]string{}
+	var after int64
+	for {
+		events, err := e.c.Log.Read(ctx, after, f, readPage)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range events {
+			after = ev.Seq
+			if ev.Type != "input.received" {
+				continue
+			}
+			var p event.InputReceived
+			if json.Unmarshal(ev.Data, &p) == nil && p.Search != "" {
+				asked[ev.Seq] = p.Search
+			}
+		}
+		if len(events) < readPage {
+			return asked, nil
+		}
+	}
 }
 
 // validIDs is true for at most maxAttachments ids, none empty, none twice.
