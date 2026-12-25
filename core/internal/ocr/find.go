@@ -23,12 +23,16 @@ const (
 	ownUnder      = 85   // a page below it may be in another language than the others, whatever its text is named
 	itsLetters    = 0.03 // the share of its own letters from which a reading shows what language the page is in
 	lettersLead   = 5    // how much surer another reading may be and still lose to it
+	gains         = 4    // how much surer than English the reader of the named language is on a page that is really in it
 	findTimeout   = 30 * time.Second
 
 	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
 	// contents read in English as Catalan, Spanish, French and only then Romanian.
 	maxNames = 4
 )
+
+// nordic are the languages Icelandic is taken for: their readers gain 12 to 18 points on it, with letters of their own.
+var nordic = []string{"dan", "nor", "swe"}
 
 // errFindTime is why a search ended that took too long; the surest reading so far is its answer.
 var errFindTime = errors.New("finding the language took too long")
@@ -101,7 +105,7 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 		}
 	}
 	won, made, err := f.compareNames(ctx, page, from, made, maxNames)
-	if err != nil || won.Confidence >= sureFrom {
+	if err != nil || won.Confidence >= sureFrom || f.clearlyRight(won, from) {
 		return won, err
 	}
 	languages := unnamed[from.Language]
@@ -127,6 +131,15 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 		}
 	}
 	return other, nil
+}
+
+// clearlyRight tells whether the winner of the names gains so much on the English reading that the page can't be in a
+// language Windows can't name. Only on English: Tatar read as Kazakh gains 5 on Russian, and the other lists are short.
+func (f finder) clearlyRight(won, from found) bool {
+	if from.Language != "eng" || !f.namedAsRead(won) || slices.Contains(nordic, won.Language) {
+		return false
+	}
+	return won.Confidence >= from.Confidence+gains || ownLetters(won.Text, from.Text) >= itsLetters
 }
 
 // foreign tells whether a page read in the language of the others may be in another one: it was read badly, or its text is

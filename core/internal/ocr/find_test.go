@@ -175,6 +175,7 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		page  fakePage
 		want  string
 		never []string // languages that aren't read
+		asked []string // languages that are, besides others
 	}{
 		"Romanian, though Italian is a little surer": {
 			page: fakePage{reads: map[string]reading{"eng": says(90.5, "ro fr it"), "ron": says(92.1, "ro"),
@@ -308,6 +309,32 @@ func TestBestFindsTheLanguage(t *testing.T) {
 			}},
 			want: "cat",
 		},
+		"Romanian, clearly surer than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(88, "ro")}},
+			want: "ron", never: []string{"cym", "lat"},
+		},
+		"Romanian, not clearly surer than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(84.9, "ro")}},
+			want: "ron", asked: []string{"lat"},
+		},
+		"Romanian, not clearly surer, but clear by its letters": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": spelled(84.9, "ro", 3, 100)}},
+			want: "ron", never: []string{"lat"},
+		},
+		"Romanian, clearly surer, but named as Italian": {
+			page: fakePage{reads: map[string]reading{"eng": says(81, "ro fr it"), "ron": says(88, "it")}},
+			want: "ron", asked: []string{"lat"},
+		},
+		"Icelandic, which Danish reads far better than English": {
+			page: fakePage{reads: map[string]reading{"eng": says(77, "da nb nl"), "dan": spelled(89, "da", 3, 100),
+				"isl": says(94.5, "da"), "fao": says(91, "da")}},
+			want: "isl",
+		},
+		"Kazakh, which is only clear when English was read first": {
+			page: fakePage{script: "Cyrillic", reads: map[string]reading{"eng": says(20, ""), "rus": says(78, "kk"),
+				"kaz": says(90, "kk")}},
+			want: "kaz", asked: []string{"kir"},
+		},
 		"traditional Chinese, named as simplified": {
 			page: fakePage{script: "Han", reads: map[string]reading{"eng": says(20, ""), "chi_sim": says(70, "zh-Hans"),
 				"chi_tra": says(85, "zh-Hans")}},
@@ -340,6 +367,11 @@ func TestBestFindsTheLanguage(t *testing.T) {
 			for _, language := range tt.never {
 				if e.count(language) > 0 {
 					t.Errorf("%s was asked for", language)
+				}
+			}
+			for _, language := range tt.asked {
+				if e.count(language) == 0 {
+					t.Errorf("%s wasn't asked for", language)
 				}
 			}
 			for language := range tt.page.reads {
