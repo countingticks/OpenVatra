@@ -1,4 +1,4 @@
-import { GitBranch, RotateCw } from 'lucide-react'
+import { GitBranch, Globe, RotateCw } from 'lucide-react'
 import type { MessagePart, MessageStats } from '@app/core/generated'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
@@ -7,18 +7,20 @@ import { CopyButton } from '@app/ui/CopyButton'
 import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
 
-/** Copy, Regenerate, Branch, the speed and the age under a finished answer. */
+/** Copy, Regenerate, Search the web, Branch, the speed and the age under a finished answer. */
 export function AnswerActions({
   parts,
   stats,
   time,
   onRegenerate,
+  onSearchWeb,
   onBranch
 }: {
   parts: MessagePart[]
   stats: MessageStats | null
   time: number
   onRegenerate?: () => void
+  onSearchWeb?: () => void
   onBranch?: () => void
 }): React.JSX.Element {
   const speed = stats ? speedText(stats) : ''
@@ -29,6 +31,18 @@ export function AnswerActions({
         <Hint label="Regenerate">
           <Button variant="ghost" size="icon-sm" aria-label="Regenerate answer" onClick={onRegenerate}>
             <RotateCw aria-hidden className="size-3.5" />
+          </Button>
+        </Hint>
+      )}
+      {onSearchWeb && (
+        <Hint label="Search the web">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Search the web for this answer"
+            onClick={onSearchWeb}
+          >
+            <Globe aria-hidden className="size-3.5" />
           </Button>
         </Hint>
       )}

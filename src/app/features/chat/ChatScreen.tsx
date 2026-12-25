@@ -5,6 +5,7 @@ import {
   useBranchChatMutation,
   useCompactChatMutation,
   useGetChatQuery,
+  useGetSearchQuery,
   useResumeRunMutation,
   useRewindChatMutation,
   useStartRunMutation,
@@ -121,6 +122,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const activeRun = view?.activeRun ?? null
   const answering = activeRun !== null && (activeRun.state === 'queued' || activeRun.state === 'running')
   const [startRun] = useStartRunMutation()
+  const canSearch = useGetSearchQuery().data?.ready === true
   const [stopRun] = useStopRunMutation()
   const [resumeRun] = useResumeRunMutation()
   const [compactChat] = useCompactChatMutation()
@@ -247,11 +249,13 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       .catch((error: unknown) => console.error('Could not stop the answer', error))
   }
 
-  function regenerate(): void {
+  function regenerate(search?: 'always'): void {
     if (chatId === undefined) return
     setSent(null)
     followLatest()
-    startRun({ startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last' } })
+    startRun({
+      startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last', ...(search ? { search } : {}) }
+    })
       .unwrap()
       .catch((error: unknown) => console.error('Could not regenerate the answer', error))
   }
@@ -476,7 +480,9 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 modelLoading={loading}
                 onContinue={resume}
                 onOpenModelSettings={() => dispatch(settingsOpened({ section: 'models' }))}
-                onRegenerate={regenerate}
+                // Not passed as it is: a button's click event would arrive as its `search`.
+                onRegenerate={() => regenerate()}
+                onSearchWeb={canSearch ? () => regenerate('always') : undefined}
                 onEdit={edit}
                 onRewind={rewind}
                 onBranch={(seq) => void branch(seq)}

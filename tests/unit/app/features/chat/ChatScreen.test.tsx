@@ -1,15 +1,16 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  BranchedFrom,
-  ChatBody,
-  Event,
-  MessageStats,
-  RunSnapshot,
-  Thinking,
-  Transcript,
-  TranscriptItem
+import {
+  generatedApi,
+  type BranchedFrom,
+  type ChatBody,
+  type Event,
+  type MessageStats,
+  type RunSnapshot,
+  type Thinking,
+  type Transcript,
+  type TranscriptItem
 } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { ChatScreen } from '@app/features/chat'
@@ -1517,6 +1518,28 @@ describe('ChatScreen', () => {
           replaceFrom: 'r1'
         })
       )
+    })
+
+    it('searches the web for the last answer from the button', async () => {
+      const { coreHttp } = show({ open: { transcript: done() } })
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Search the web for this answer' }))
+      await waitFor(() =>
+        expect(runPosts(coreHttp)).toEqual([
+          { requestId: expect.any(String), chatId: 'c1', replace: 'last', search: 'always' }
+        ])
+      )
+    })
+
+    it('offers no web search while the provider misses its key', async () => {
+      const { coreHttp, store } = show({ open: { transcript: done() } })
+      coreHttp.setConfig('search', { rev: 2, value: { provider: 'brave', searxngUrl: null } })
+
+      expect(await screen.findByRole('button', { name: 'Regenerate answer' })).toBeInTheDocument()
+      await waitFor(() =>
+        expect(generatedApi.endpoints.getSearch.select()(store.getState()).data?.ready).toBe(false)
+      )
+      expect(screen.queryByRole('button', { name: 'Search the web for this answer' })).toBeNull()
     })
 
     it('Edit of a quoted message posts replaceFrom with its quote', async () => {
