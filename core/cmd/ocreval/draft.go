@@ -38,7 +38,7 @@ func draft(ctx context.Context, set []page, tesseract, windows reader, log io.Wr
 			return 0, err
 		}
 	}
-	written := 0
+	written, anyRead := 0, false
 	for _, group := range groups(missing) {
 		images, err := readImages(group)
 		if err != nil {
@@ -54,6 +54,12 @@ func draft(ctx context.Context, set []page, tesseract, windows reader, log io.Wr
 			return written, ctx.Err()
 		}
 		for i, p := range group {
+			// Windows read it in Tesseract's place: as a draft, the text would lean towards Windows.
+			if first.Pages[i] == (ocr.Page{}) {
+				fmt.Fprintf(log, "%s: no draft, Tesseract couldn't read the page\n", p.text)
+				continue
+			}
+			anyRead = true
 			text, marks := first.Texts[i], 0
 			// Without the recogniser of the page's language, Windows' reading is noise.
 			if secondErr == nil && ocr.LanguageOf(second.Language) == p.language {
@@ -70,6 +76,9 @@ func draft(ctx context.Context, set []page, tesseract, windows reader, log io.Wr
 				fmt.Fprintf(log, "%s: %d marks\n", p.text, marks)
 			}
 		}
+	}
+	if len(missing) > 0 && !anyRead {
+		return written, errors.New("Tesseract read no page")
 	}
 	return written, nil
 }

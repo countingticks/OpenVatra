@@ -14,7 +14,7 @@ import (
 const (
 	badPage     = 5.0 // wrong characters, in percent, over which a page should be named unsure
 	mostWorse   = 0.5 // points by which Tesseract may be worse than Windows in a language and stay the default
-	columnNames = "chars%\twords%\tlost%\tmarks%"
+	columnNames = "chars%\twords%\tlost%\tdiacritics%"
 )
 
 // rates are one engine's errors in percent.

@@ -88,7 +88,7 @@ func TestDraftMarksOnlyWithTheRecogniserOfTheLanguage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.windows, func(t *testing.T) {
 			dir, pages := oneScan(t)
-			tesseract := &fakeReader{texts: map[string]string{"page": text}}
+			tesseract := tesseractReads(map[string]string{"page": text})
 			windows := &fakeReader{language: tt.windows,
 				texts: map[string]string{"page": "unu doi trei patru cinci șase"}}
 			var log bytes.Buffer
@@ -118,7 +118,7 @@ func TestDraftKeepsATextThatIsThere(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fake := &fakeReader{texts: map[string]string{"page": "other"}}
+			fake := tesseractReads(map[string]string{"page": "other"})
 			n, err := draft(t.Context(), pages, fake, fake, &bytes.Buffer{})
 			got, readErr := os.ReadFile(filepath.Join(dir, "scans/ro/a.txt"))
 			if err != nil || readErr != nil || n != 0 || string(got) != content {
@@ -130,7 +130,7 @@ func TestDraftKeepsATextThatIsThere(t *testing.T) {
 
 func TestDraftCountsOnlyOnceItIsCorrected(t *testing.T) {
 	dir, pages := oneScan(t)
-	tesseract := &fakeReader{texts: map[string]string{"page": "unu doi trei patru cinci\nsase"}}
+	tesseract := tesseractReads(map[string]string{"page": "unu doi trei patru cinci\nsase"})
 	windows := &fakeReader{language: "ro", texts: map[string]string{"page": "unu doi trei patru cinci șase"}}
 	var log bytes.Buffer
 	if _, err := draft(t.Context(), pages, tesseract, windows, &log); err != nil {
@@ -165,5 +165,35 @@ func TestDraftCountsOnlyOnceItIsCorrected(t *testing.T) {
 	}
 	if corrected[0].problem != "" || corrected[0].truth != "\nunu doi trei patru cinci\nșase\n" {
 		t.Errorf("problem %q truth %q", corrected[0].problem, corrected[0].truth)
+	}
+}
+
+// tesseractReads is a fakeReader that says it read every page of texts, as Tesseract does.
+func tesseractReads(texts map[string]string) *fakeReader {
+	pages := map[string]ocr.Page{}
+	for page := range texts {
+		pages[page] = ocr.Page{Language: "ron", Confidence: 90, Words: 1}
+	}
+	return &fakeReader{texts: texts, pages: pages}
+}
+
+func TestDraftWritesNoReadingMadeInTesseractsPlace(t *testing.T) {
+	dir := makeSet(t, map[string]string{"drawn/scans/ro/a.jpg": "a", "drawn/scans/ro/b.jpg": "b"})
+	set, err := loadSet(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What a reader answers for a page that Windows read: a text and the zero Page.
+	fake := &fakeReader{texts: map[string]string{"a": "by windows", "b": "by windows"}}
+	if n, err := draft(t.Context(), set, fake, fake, &bytes.Buffer{}); err == nil || n != 0 {
+		t.Errorf("no page read: n %d, err %v, want an error", n, err)
+	}
+
+	fake.pages = map[string]ocr.Page{"b": {Language: "ron"}}
+	if n, err := draft(t.Context(), set, fake, fake, &bytes.Buffer{}); err != nil || n != 1 {
+		t.Errorf("one page read: n %d, err %v, want one draft", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "scans/ro/a.txt")); err == nil {
+		t.Error("the failed page has a draft")
 	}
 }
