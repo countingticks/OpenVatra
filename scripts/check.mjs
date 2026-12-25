@@ -30,7 +30,10 @@ const checks = [
 // Building and launching the app takes minutes, and a broken build fails every test the same way, so these run
 // one after the other and only when every check passed.
 const e2eSteps = [
-  ['build', 'npm run fetch:llama --silent && npm run build:core --silent && npx electron-vite build'],
+  [
+    'build',
+    'npm run fetch:llama --silent && npm run fetch:tesseract --silent && npm run build:core --silent && npx electron-vite build'
+  ],
   ['e2e', `npx playwright test --reporter=dot ${e2ePaths.join(' ')}`.trim()]
 ]
 

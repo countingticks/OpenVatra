@@ -67,6 +67,19 @@ jobs:
           node: 'false'
           go: 'true'
 
+      # The pinned Tesseract and its languages (scripts/fetch-tesseract.mjs), which the ocr tests read. The script
+      # needs no node_modules; the image has Node and 7-Zip.
+      - name: Cache Tesseract
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            resources/tesseract/bin
+            resources/tesseract/tessdata
+          key: tesseract-${{ hashFiles('resources/tesseract/tesseract.json', 'scripts/fetch-tesseract.mjs', 'scripts/packTessdata.mjs', 'resources/tesseract/tesseract.exe.manifest') }}
+
+      - name: Fetch Tesseract
+        run: node scripts/fetch-tesseract.mjs
+
       - name: Check the Go core (format, vet, tests)
         shell: bash
         working-directory: core
