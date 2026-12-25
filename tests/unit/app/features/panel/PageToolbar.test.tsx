@@ -7,22 +7,29 @@ import { DialogHost } from '@app/shell/DialogHost'
 import { settingsOpened } from '@app/store/uiSlice'
 import type { PageState } from '@shared/browser'
 import type { Settings } from '@shared/settings'
-import { renderWithStore } from '../../../renderWithStore'
+import { coreWrites } from '../../../fakeCoreHttp'
+import { exampleConnection, renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
 const a = 'https://a.test/'
 const b = 'https://b.test/next'
+const ready = { status: 'ready', port: 53121, version: '1', connection: exampleConnection } as const
 
 type Shown = ReturnType<typeof renderWithStore>
 
-/** The panel with one page tab, opened at `url`; null: an empty one. */
-function show(url: string | null = a, saved: Partial<Settings> = {}): Shown {
+/** The panel with one page tab, opened at `url`; null: an empty one. Core is only starting unless asked for. */
+function show(
+  url: string | null = a,
+  saved: Partial<Settings> = {},
+  options: Parameters<typeof renderWithStore>[2] = { coreState: { status: 'starting' } }
+): Shown {
   const shown = renderWithStore(
     <>
       <SidePanel chat={chat} toggle={createRef()} />
       <DialogHost />
     </>,
-    saved
+    saved,
+    options
   )
   act(() => void shown.store.dispatch(pageOpened({ chat, url })))
   return shown
@@ -443,6 +450,94 @@ describe('the menu of a web page', () => {
 
     await choose('Open in your browser')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('blocking a site from the menu of its page', () => {
+  const block = 'Block in web search'
+  const allow = 'Allow in web search'
+
+  function showWithCore(url: string | null = a, blockedDomains: string[] = []): Shown {
+    const shown = show(url, {}, { coreState: ready })
+    shown.coreHttp.setConfig('search', {
+      rev: 1,
+      value: { provider: 'duckduckgo', searxngUrl: null, blockedDomains }
+    })
+    return shown
+  }
+  const puts = ({ coreHttp }: Shown): unknown[] =>
+    coreWrites(coreHttp)
+      .filter((write) => write.method === 'PUT' && write.path === '/api/config/search')
+      .map((write) => (write.body as { value: { blockedDomains: string[] } }).value.blockedDomains)
+
+  it('blocks the site from a row after Mute tab, then offers to allow it', async () => {
+    const shown = showWithCore()
+    say(shown)
+
+    fireEvent.click(button('More'))
+    const row = await screen.findByRole('menuitem', { name: block })
+    const names = screen.getAllByRole('menuitem').map((item) => item.textContent)
+    expect(names.indexOf(block)).toBe(names.indexOf('Mute tab') + 1)
+    fireEvent.click(row)
+    await waitFor(() => expect(puts(shown)).toEqual([['a.test']]))
+
+    await choose(allow)
+    await waitFor(() => expect(puts(shown)).toEqual([['a.test'], []]))
+    expect(panel()).toBeInTheDocument()
+    expect(address()).toHaveValue(a)
+  })
+
+  it('offers Allow on a subdomain and takes out the entry that covers it', async () => {
+    const shown = showWithCore('https://sub.a.test/', ['b.test', 'a.test'])
+
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: allow }))
+
+    await waitFor(() => expect(puts(shown)).toEqual([['b.test']]))
+  })
+
+  it('has the row for a file from the web', async () => {
+    const shown = showWithCore()
+    say(shown, { url: 'https://a.test/x.pdf', failure: 'file' })
+
+    fireEvent.click(button('More'))
+
+    expect(await screen.findByRole('menuitem', { name: block })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['an empty tab', null],
+    ['a page of this network', 'http://192.168.0.1/']
+  ])('has no such row for %s', async (_, url) => {
+    const shown = showWithCore()
+    // The row of a site shows that core has answered.
+    fireEvent.click(button('More'))
+    const row = await screen.findByRole('menuitem', { name: block })
+    fireEvent.keyDown(row, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    act(() => void shown.store.dispatch(pageOpened({ chat, url })))
+    fireEvent.click(button('More'))
+
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: /in web search/ })).toBeNull()
+  })
+
+  it.each([
+    [block, [], "Couldn't block this site."],
+    [allow, ['a.test'], "Couldn't allow this site."]
+  ])('says when %s is refused', async (name, saved, message) => {
+    quiet()
+    const shown = showWithCore(a, saved)
+    shown.coreHttp.respond('PUT', '/api/config/search', () => ({
+      status: 500,
+      body: { error: 'internal', message: 'boom' }
+    }))
+
+    fireEvent.click(button('More'))
+    fireEvent.click(await screen.findByRole('menuitem', { name }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 })
 

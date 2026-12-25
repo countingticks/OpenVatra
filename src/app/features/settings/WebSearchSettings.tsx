@@ -7,6 +7,7 @@ import {
   useTestSearchMutation,
   type SearchSettings
 } from '@app/core/generated'
+import { updateSearchSettings } from '@app/core/searchSettings'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
@@ -14,7 +15,9 @@ import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
-import { updateSearchSettings } from './searchSettings'
+import { BlockedSites } from './BlockedSites'
+import { ProxyRow } from './ProxyRow'
+import { textField } from './textField'
 
 type Provider = SearchSettings['provider']
 type KeyedProvider = Extract<Provider, 'brave' | 'google' | 'tavily'>
@@ -37,9 +40,6 @@ const keyLabels: Record<KeyedProvider, string> = {
 const isKeyed = (provider: Provider): provider is KeyedProvider => provider in keyLabels
 
 const addressError = 'Enter an http:// or https:// address.'
-
-const textField =
-  'h-8 rounded-md border border-input bg-transparent px-2.5 text-[13px] outline-none aria-invalid:border-destructive'
 
 const alertOf = (text: string): RowMessage => ({ text, role: 'alert', tone: 'destructive' })
 
@@ -91,7 +91,7 @@ export function WebSearchSettings(): React.JSX.Element {
   const provider: Provider = waiting ? 'searxng' : (saved?.provider ?? 'duckduckgo')
   const keyed = isKeyed(provider) ? provider : null
 
-  const setup = `${saved?.provider}|${saved?.searxngUrl}|${keySet}|${keyChanges}`
+  const setup = `${saved?.provider}|${saved?.searxngUrl}|${saved?.proxy}|${keySet}|${keyChanges}`
 
   function saveKey(): void {
     if (keyed === null || keyDraft.trim() === '') return
@@ -280,6 +280,8 @@ export function WebSearchSettings(): React.JSX.Element {
               {testing ? 'Testing…' : 'Test'}
             </Button>
           </SettingRow>
+          <BlockedSites sites={saved.blockedDomains ?? []} />
+          <ProxyRow proxy={saved.proxy ?? null} />
         </>
       )}
     </SettingGroup>

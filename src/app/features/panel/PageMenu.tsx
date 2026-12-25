@@ -1,4 +1,7 @@
 import { MoreHorizontal } from 'lucide-react'
+import { useGetConfigSearchQuery } from '@app/core/generated'
+import { updateSearchSettings } from '@app/core/searchSettings'
+import { blockedBy, siteName } from '@app/lib/siteName'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
@@ -56,6 +59,12 @@ export function PageMenu({
   const openFile = useOpenFile(chat)
   const keepCookies = useAppSelector((state) => selectSettings(state).browser.keepCookies)
   const address = page.url || page.opened
+  const search = useGetConfigSearchQuery().data?.value
+  const site = siteName(address)
+  const blocked = search?.blockedDomains ?? []
+  const covering = site === null ? [] : blockedBy(blocked, site)
+  const block = (blockedDomains: string[]): Promise<void> =>
+    dispatch(updateSearchSettings({ blockedDomains }))
 
   const items: MenuAction[] = [
     address !== '' && {
@@ -80,7 +89,20 @@ export function PageMenu({
       page.failure !== 'file' && {
         label: page.muted ? 'Unmute tab' : 'Mute tab',
         act: () => void dispatch(pageMuted({ chat, key: tab.key, muted: !page.muted }))
-      }
+      },
+    search !== undefined &&
+      site !== null &&
+      (covering.length > 0
+        ? {
+            label: 'Allow in web search',
+            act: () => block(blocked.filter((entry) => !covering.includes(entry))),
+            message: () => "Couldn't allow this site."
+          }
+        : {
+            label: 'Block in web search',
+            act: () => block([...blocked, site]),
+            message: () => "Couldn't block this site."
+          })
   ].filter((item) => item !== false && item !== undefined)
 
   return (

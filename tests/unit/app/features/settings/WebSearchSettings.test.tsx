@@ -237,6 +237,19 @@ describe('WebSearchSettings', () => {
       expect(screen.getByRole('status')).toHaveClass('text-destructive')
     })
 
+    it('drops the answer of Test once a proxy is saved', async () => {
+      const { coreHttp } = show(brave)
+      fireEvent.click(await screen.findByRole('button', { name: 'Test' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Search works.')
+
+      const proxy = screen.getByRole('textbox', { name: 'Web search proxy' })
+      fireEvent.change(proxy, { target: { value: 'localhost:8080' } })
+      fireEvent.blur(proxy)
+
+      await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+      expect(puts(coreHttp)).toHaveLength(1)
+    })
+
     it.each([
       ['google', 'Serper key'],
       ['tavily', 'Tavily key']
