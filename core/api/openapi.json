@@ -3633,6 +3633,13 @@
       },
       "SearchSettings": {
         "properties": {
+          "blockedDomains": {
+            "description": "sites whose pages searches leave out, with their subdomains, e.g. example.com; at most 200",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "provider": {
             "enum": [
               "duckduckgo",

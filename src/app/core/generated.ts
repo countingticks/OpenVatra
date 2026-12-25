@@ -1033,6 +1033,8 @@ export type LlamaCppSettings = {
   vramHeadroomMiB?: number | null
 }
 export type SearchSettings = {
+  /** sites whose pages searches leave out, with their subdomains, e.g. example.com; at most 200 */
+  blockedDomains?: string[]
   provider: 'duckduckgo' | 'brave' | 'google' | 'tavily' | 'searxng'
   /** your SearXNG's address, e.g. http://localhost:8888; null = none */
   searxngUrl: string | null
