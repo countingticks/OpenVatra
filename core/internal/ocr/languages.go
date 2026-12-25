@@ -90,3 +90,14 @@ func languagesOf(tags []string) []string {
 
 // isLanguage tells whether name is a language file, e.g. "ron"; "osd" isn't.
 func isLanguage(name string) bool { return languageFiles[name] }
+
+// LanguageOf is the language file for a file's own name ("ron") or for a language tag ("ro", "ro-RO"); "" = none.
+func LanguageOf(name string) string {
+	if isLanguage(name) {
+		return name
+	}
+	if files := languagesOf([]string{name}); len(files) > 0 {
+		return files[0]
+	}
+	return ""
+}
