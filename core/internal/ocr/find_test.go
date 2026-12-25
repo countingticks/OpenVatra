@@ -224,7 +224,7 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := onePage(tt.page)
 			got := firstAndBest(t, fakeFinder(e))
-			if want := (found{tt.page.reads[tt.want], tt.want}); got != want {
+			if want := (found{tt.page.reads[tt.want], tt.want}); !same(got, want) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 			for _, language := range tt.never {
@@ -313,7 +313,7 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := (found{tt.page.reads[tt.want], tt.want}); got != want {
+			if want := (found{tt.page.reads[tt.want], tt.want}); !same(got, want) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 			slices.Sort(e.asked)
@@ -417,7 +417,7 @@ func TestFindingStopsAfterItsTime(t *testing.T) {
 				e.hold = hold
 				start := time.Now()
 				got, err := search(t.Context(), fakeFinder(e))
-				if want := (found{reads["fra"], "fra"}); err != nil || got != want {
+				if want := (found{reads["fra"], "fra"}); err != nil || !same(got, want) {
 					t.Errorf("got %+v, %v, want %+v", got, err, want)
 				}
 				if took := time.Since(start); took != findTimeout {
@@ -426,4 +426,9 @@ func TestFindingStopsAfterItsTime(t *testing.T) {
 			})
 		})
 	}
+}
+
+// same compares two readings without the places of their words.
+func same(a, b found) bool {
+	return a.Language == b.Language && a.Confidence == b.Confidence && a.Text == b.Text
 }

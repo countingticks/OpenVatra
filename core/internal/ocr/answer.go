@@ -3,6 +3,7 @@ package ocr
 import (
 	"errors"
 	"fmt"
+	"image"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ type reading struct {
 	Text       string
 	Confidence float64 // mean of its words, 0 to 100; 0 without words
 	Words      int
+	Boxes      []image.Rectangle // where each word is on the cleaned page, in pixels; nil without words
 }
 
 const (
@@ -31,7 +33,7 @@ var (
 )
 
 // parseAnswer reads what tesseract.exe writes with both the TSV and the text switched on: first the TSV, then the text.
-// The TSV gives only the confidence: it cuts Thai, Korean, Chinese and Japanese into single letters.
+// The TSV gives only the confidence and the words' places: it cuts Thai, Korean, Chinese and Japanese into single letters.
 func parseAnswer(out []byte, language string) (reading, error) {
 	rest := strings.ReplaceAll(string(out), "\r\n", "\n")
 	if !strings.HasPrefix(rest, tsvHeader) {
@@ -53,6 +55,13 @@ func parseAnswer(out []byte, language string) (reading, error) {
 		if err != nil {
 			return reading{}, fmt.Errorf("a word's confidence: %w", err)
 		}
+		var box [4]int // left, top, width, height
+		for i := range box {
+			if box[i], err = strconv.Atoi(fields[6+i]); err != nil {
+				return reading{}, fmt.Errorf("a word's box: %w", err)
+			}
+		}
+		read.Boxes = append(read.Boxes, image.Rect(box[0], box[1], box[0]+box[2], box[1]+box[3]))
 		total += confidence
 		read.Words++
 	}

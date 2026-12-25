@@ -1,7 +1,9 @@
 package ocr
 
 import (
+	"image"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,6 +67,11 @@ func TestParseAnswer(t *testing.T) {
 				math.Abs(got.Confidence-tt.want.Confidence) > 0.001 {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
+			// Every word of tsvWord has the same place.
+			boxes := slices.Repeat([]image.Rectangle{image.Rect(10, 10, 60, 30)}, tt.want.Words)
+			if !slices.Equal(got.Boxes, boxes) {
+				t.Errorf("got boxes %v, want %v", got.Boxes, boxes)
+			}
 		})
 	}
 }
@@ -74,6 +81,7 @@ func TestParseAnswerRefusesWhatIsNotAnAnswer(t *testing.T) {
 		"nothing":                 "",
 		"text without the header": "The first line\r\n",
 		"a word without a number": answerHeader + tsvWord("high", "word"),
+		"a word without a width":  answerHeader + strings.Replace(tsvWord("90", "word"), "\t50\t", "\twide\t", 1),
 	}
 	for name, out := range tests {
 		t.Run(name, func(t *testing.T) {
