@@ -11,13 +11,15 @@ import (
 	"github.com/countingticks/openvatra/core/internal/ocr"
 )
 
-// fakeReader reads each page as the text under its own bytes, and records the languages it was given.
+// fakeReader reads each page as the text under its own bytes, says of it what pages has, and records the languages it
+// was given.
 type fakeReader struct {
-	language string // of the answer
-	texts    map[string]string
-	pages    map[string]ocr.Page
-	err      error
-	asked    []string
+	language  string            // of the answer
+	languages map[string]string // of an answer whose first page this is, in place of language
+	texts     map[string]string
+	pages     map[string]ocr.Page
+	err       error
+	asked     []string
 }
 
 func (f *fakeReader) Read(_ context.Context, pages [][]byte, language string) (ocr.Result, error) {
@@ -26,6 +28,9 @@ func (f *fakeReader) Read(_ context.Context, pages [][]byte, language string) (o
 		return ocr.Result{}, f.err
 	}
 	result := ocr.Result{Language: f.language}
+	if language, ok := f.languages[string(pages[0])]; ok {
+		result.Language = language
+	}
 	for _, page := range pages {
 		result.Texts = append(result.Texts, f.texts[string(page)])
 		result.Pages = append(result.Pages, f.pages[string(page)])

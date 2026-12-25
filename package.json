@@ -38,7 +38,8 @@
     "inspect": "node scripts/inspect.mjs",
     "perf": "node scripts/perf.mjs",
     "eval:search": "go run -C core ./cmd/searcheval",
-    "eval:links": "go run -C core ./cmd/linkseval"
+    "eval:links": "go run -C core ./cmd/linkseval",
+    "eval:ocr": "node scripts/evalOcr.mjs"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",

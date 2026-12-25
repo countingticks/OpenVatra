@@ -51,6 +51,8 @@ npm run eval:search  # replay recorded web searches (private/eval/search) and pr
                      # the answer (-- --record needs a local model and the network)
 npm run eval:links   # measure on recorded answers (private/eval/links) how many of their links to a file's passages
                      # are wrong, and the best limits (-- --record needs a local chat and embedding model)
+npm run eval:ocr     # measure how much Tesseract and Windows' recognition get wrong on real scans (private/eval/ocr;
+                     # -- --draft writes texts to correct, -- --set <dir> another set)
 npm run perf         # build unminified, run the perf scenarios (tests/perf), print frame times and load as a table
 npm run fetch:llama  # download the pinned llama.cpp build (resources/llama/llama.json) into resources/llama/bin
                      # (dev, build and test:e2e run it)
@@ -95,8 +97,8 @@ core/            Go module (`core.exe`): listens on 127.0.0.1 only, every reques
                  one core per data folder (`data/core.lock`)
 core/internal/   engine/ and provider/ are seams with one package per implementation below them;
                  layers_test.go fails when a package imports across its layer
-core/cmd/        searcheval, linkseval: dev tools behind `npm run eval:search` and `eval:links`; not bundled, CI runs
-                 only their tests
+core/cmd/        searcheval, linkseval, ocreval: dev tools behind `npm run eval:search`, `eval:links` and `eval:ocr`;
+                 not bundled, CI runs only their tests
 core/testdata/   fake-server: a stand-in llama-server the Go tests build
 tests/unit/      Vitest + Testing Library in jsdom (config: vitest.config.mts, setup: tests/setup.ts);
                  query by role or label, the way a user finds things — not by class names;
@@ -108,8 +110,8 @@ resources/llama/ pinned llama.cpp release (llama.json, licence); the Vulkan buil
 resources/tesseract/ pinned Tesseract release and languages (tesseract.json, the exe's manifest); fetched into
                  bin/ and tessdata/ (git-ignored)
 scripts/         Node helpers behind the npm scripts (check, inspect, perf, build:core, fetch:llama, fetch:tesseract,
-                 gen:api), and the Vite plugin that puts pdf.js's fonts, character maps and image readers under pdfjs/
-                 in the build
+                 gen:api, eval:ocr), and the Vite plugin that puts pdf.js's fonts, character maps and image readers under
+                 pdfjs/ in the build
 ```
 
 ## Code style
