@@ -86,7 +86,7 @@ func TestSerperSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if last.Method != http.MethodPost || last.URL.Path != "/search" || last.Header.Get("X-API-KEY") != testKey ||
-		sent["q"] != testQuery || sent["num"] != float64(MaxResults) {
+		sent["q"] != testQuery || sent["num"] != float64(10) {
 		t.Errorf("request %s %s, headers %v, body %v", last.Method, last.URL, last.Header, sent)
 	}
 	if len(got) != 1 || got[0] != (Result{Title: "Go html", URL: "https://pkg.go.dev/x", Snippet: "A parser."}) {

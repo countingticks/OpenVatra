@@ -30,7 +30,7 @@ func NewSearXNG(baseURL string, client *http.Client, userAgent string) (*SearXNG
 
 // Search asks the instance for its JSON results and keeps up to n.
 func (s *SearXNG) Search(ctx context.Context, query string, n int) ([]Result, error) {
-	n = clampResults(n)
+	n = clampResults(n, MaxAsked)
 	u := *s.base
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/search"
 	u.RawPath = ""

@@ -32,7 +32,7 @@ func (b *Brave) Search(ctx context.Context, query string, n int) ([]Result, erro
 	if b.key == "" {
 		return nil, ErrNoKey
 	}
-	n = clampResults(n)
+	n = clampResults(n, MaxAsked)
 	q := url.Values{"q": {query}, "count": {strconv.Itoa(n)}}
 	header := http.Header{}
 	header.Set("X-Subscription-Token", b.key)
