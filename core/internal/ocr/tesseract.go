@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,20 +50,29 @@ func (p tesseract) read(ctx context.Context, page *cleanedPage, language string)
 	return read, nil
 }
 
-// script is the script of a page that clean made, as scriptReader names it, or "" when Tesseract can't tell.
-func (p tesseract) script(ctx context.Context, page *cleanedPage) string {
+// script is the script of a page that clean made, as scriptReader names it, or "" when Tesseract can't tell, and the
+// quarters clockwise that put the page upright, 0 when Tesseract isn't sure of them.
+func (p tesseract) script(ctx context.Context, page *cleanedPage) (string, int) {
 	// A page with too little text ends as a failure, which is no reason for a warning.
 	out, _, err := p.start(ctx, slog.LevelDebug, page.png, "stdin", "stdout", "--tessdata-dir", "tessdata",
 		"--dpi", "200", "--psm", "0")
 	if err != nil {
-		return ""
+		return "", 0
 	}
+	said := map[string]string{}
 	for line := range strings.Lines(string(out)) {
-		if name, ok := strings.CutPrefix(line, "Script: "); ok {
-			return strings.TrimSpace(name)
+		if name, value, ok := strings.Cut(line, ": "); ok {
+			said[name] = strings.TrimSpace(value)
 		}
 	}
-	return ""
+	degrees, err := strconv.Atoi(said["Rotate"])
+	if err != nil || degrees != 90 && degrees != 180 && degrees != 270 {
+		return said["Script"], 0
+	}
+	if sure, err := strconv.ParseFloat(said["Orientation confidence"], 64); err != nil || sure < sureOfTurn {
+		return said["Script"], 0
+	}
+	return said["Script"], degrees / 90
 }
 
 // failed logs a page that failed; stdout is the user's text and stays out.

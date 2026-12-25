@@ -390,14 +390,14 @@ func TestReadNamesAPageWithTextThatWasNotRead(t *testing.T) {
 func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		img, _ := textPage(16)
-		page := pngOf(t, img)
+		page := &cleanedPage{png: pngOf(t, img)}
 		f := finder{slots: make(chan struct{}, 1)}
 		f.slots <- struct{}{}
 		ctx, cancel := context.WithCancel(t.Context())
 		var err error
 		ended := false
 		go func() {
-			_, err = unsurePages(ctx, f, []*cleanedPage{{png: page}, {png: page}}, []*found{{}, {}})
+			_, err = unsurePages(ctx, f, []*found{{Page: page}, {Page: page}})
 			ended = true
 		}()
 		synctest.Wait()
@@ -412,6 +412,84 @@ func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
 		if len(f.slots) != 1 {
 			t.Errorf("%d slots are taken, want the one of before", len(f.slots))
 		}
+	})
+}
+
+// upsideDownReader is a Reader of Romanian pages with text, some of which come in upside down. It answers their texts too.
+func upsideDownReader(t *testing.T, upsideDown ...bool) (*Reader, *fakeEngine, [][]byte, []string) {
+	t.Helper()
+	var pages, upright [][]byte
+	var texts []string
+	var finds []fakePage // on the upright pages
+	for i, turned := range upsideDown {
+		img, words := textPage(16 - i)
+		read := func(confidence float64) reading {
+			one := longSays(confidence, "ro")
+			one.Text += strings.Repeat("y", i) // each page has its own
+			one.Boxes = allOf(words)
+			one.Words = len(one.Boxes)
+			return one
+		}
+		finds = append(finds, fakePage{reads: map[string]reading{"eng": read(90), "ron": read(95)}})
+		texts = append(texts, read(95).Text)
+		upright = append(upright, cleanPage(t, pngOf(t, img)))
+		if turned {
+			img = turnQuarters(img, 2)
+		}
+		pages = append(pages, pngOf(t, img))
+	}
+	r, e := tesseractReader(noWindows(t))
+	e.page = func(page []byte) fakePage {
+		if i := slices.IndexFunc(upright, func(one []byte) bool { return bytes.Equal(one, page) }); i >= 0 {
+			return finds[i]
+		}
+		return fakePage{script: "Latin", quarters: 2, reads: map[string]reading{"eng": says(20, ""), "ron": says(25, "")}}
+	}
+	return r, e, pages, texts
+}
+
+// The words are only where they were read on the turned page: on the page as it came in, text would be left over.
+func TestReadTurnsAnUpsideDownPage(t *testing.T) {
+	var log bytes.Buffer
+	r, _, pages, texts := upsideDownReader(t, false, true, false)
+	r.logger = slog.New(slog.NewTextHandler(&log, nil))
+	got, err := r.Read(t.Context(), pages, "ron")
+	wantResult(t, got, err, Result{Texts: texts, Language: "ron"})
+	if !strings.Contains(log.String(), " turned=1 ") {
+		t.Errorf("logged %q, want one turned page in it", log.String())
+	}
+}
+
+func TestReadLooksAtAPageWithoutWordsThatHasText(t *testing.T) {
+	r, e, pages, texts := upsideDownReader(t, true)
+	reads := e.page
+	e.page = func(page []byte) fakePage {
+		finds := reads(page)
+		if finds.quarters > 0 {
+			finds.reads = map[string]reading{"eng": {}, "ron": {}}
+		}
+		return finds
+	}
+	got, err := r.Read(t.Context(), pages, "ron")
+	wantResult(t, got, err, Result{Texts: texts, Language: "ron"})
+
+	empty, _ := textPage(0)
+	r, e = tesseractReader(noWindows(t))
+	e.page = func([]byte) fakePage { return fakePage{reads: map[string]reading{"ron": {}}} }
+	got, err = r.Read(t.Context(), [][]byte{pngOf(t, empty)}, "ron")
+	wantResult(t, got, err, Result{Texts: []string{""}, Language: "ron"})
+	if want := []string{"ron"}; !slices.Equal(e.asked, want) {
+		t.Errorf("asked for %v on an empty page, want %v", e.asked, want)
+	}
+}
+
+// Turning takes a slot: a page that still held its own would wait for ever, which ends the test.
+func TestReadTurnsPagesWithOneSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _, pages, texts := upsideDownReader(t, true, true, true)
+		r.slots = make(chan struct{}, 1)
+		got, err := r.Read(t.Context(), pages, "")
+		wantResult(t, got, err, Result{Texts: texts, Language: "ron"})
 	})
 }
 
@@ -575,7 +653,7 @@ func TestReadGivesAllPagesToWindowsWhenTesseractBreaksLater(t *testing.T) {
 // cleanPage is a page as clean leaves it.
 func cleanPage(t *testing.T, page []byte) []byte {
 	t.Helper()
-	cleaned, err := clean(t.Context(), page)
+	cleaned, err := clean(t.Context(), page, 0)
 	if err != nil {
 		t.Error(err)
 	}

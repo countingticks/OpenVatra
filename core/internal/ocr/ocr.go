@@ -112,12 +112,16 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 	}
 	result := Result{Texts: make([]string, len(pages)), Language: group, Unsure: unsure, Pages: make([]Page, len(pages))}
 	var failed []int
+	turned := 0
 	for i, one := range read {
 		if one == nil {
 			failed = append(failed, i)
-		} else {
-			result.Texts[i] = one.Text
-			result.Pages[i] = Page{Language: one.Language, Confidence: one.Confidence, Words: one.Words}
+			continue
+		}
+		result.Texts[i] = one.Text
+		result.Pages[i] = Page{Language: one.Language, Confidence: one.Confidence, Words: one.Words}
+		if one.Page.turned {
+			turned++
 		}
 	}
 	byWindows := 0
@@ -147,7 +151,7 @@ func (r *Reader) Read(ctx context.Context, pages [][]byte, language string) (Res
 	}
 	// Never the text.
 	r.logger.Info("read page images", "tesseract", len(pages)-len(failed), "windows", byWindows,
-		"unsure", len(result.Unsure), "language", result.Language, "took", time.Since(start).Round(time.Millisecond))
+		"turned", turned, "unsure", len(result.Unsure), "language", result.Language, "took", time.Since(start).Round(time.Millisecond))
 	return result, nil
 }
 
@@ -159,12 +163,11 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 	if r.engine == nil {
 		return none, nil, "", nil
 	}
-	f := finder{engine: r.engine, detect: r.detect, slots: r.slots}
+	f := finder{engine: r.engine, detect: r.detect, slots: r.slots, clean: clean}
 	cleaned, err := cleanAll(ctx, f, pages)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	kept := slices.Clone(cleaned) // findLanguage sets entries of cleaned to nil
 	read, group := make([]*found, len(pages)), language
 	if !isLanguage(language) {
 		read, language, group, err = findLanguage(ctx, f, cleaned)
@@ -178,7 +181,7 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 	if err != nil { // errNotStarted
 		return none, nil, "", nil
 	}
-	unsure, err := unsurePages(ctx, f, kept, read)
+	unsure, err := unsurePages(ctx, f, read)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -186,8 +189,8 @@ func (r *Reader) readPages(ctx context.Context, pages [][]byte, language string)
 }
 
 // unsurePages are the positions of the read pages whose text may be wrong, by its confidence, or incomplete, by what
-// missed sees on the cleaned page. The only error is the end of ctx.
-func unsurePages(ctx context.Context, f finder, cleaned []*cleanedPage, read []*found) ([]int, error) {
+// missed sees on the page they were made of. The only error is the end of ctx.
+func unsurePages(ctx context.Context, f finder, read []*found) ([]int, error) {
 	unsure := make([]bool, len(read))
 	err := together(ctx, len(read), func(ctx context.Context, i int) error {
 		one := read[i]
@@ -198,13 +201,9 @@ func unsurePages(ctx context.Context, f finder, cleaned []*cleanedPage, read []*
 			unsure[i] = true
 			return nil
 		}
-		if err := f.take(ctx); err != nil {
-			return stops(ctx, err)
-		}
-		defer f.free()
-		missing, err := missed(cleaned[i].png, one.Boxes)
-		unsure[i] = err == nil && missing
-		return nil
+		var err error
+		unsure[i], err = f.missing(ctx, *one)
+		return stops(ctx, err)
 	})
 	if err != nil {
 		return nil, err
@@ -228,7 +227,7 @@ func cleanAll(ctx context.Context, f finder, pages [][]byte) ([]*cleanedPage, er
 				return
 			}
 			defer f.free()
-			cleaned[i], errs[i] = clean(ctx, page)
+			cleaned[i], errs[i] = clean(ctx, page, 0)
 		})
 	}
 	wg.Wait()
@@ -292,7 +291,7 @@ func findLanguage(ctx context.Context, f finder, cleaned []*cleanedPage) ([]*fou
 	if chosen < 0 {
 		return read, "", "", nil
 	}
-	best, err := f.best(ctx, cleaned[chosen], *read[chosen])
+	best, err := f.best(ctx, *read[chosen])
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -310,23 +309,34 @@ func readRest(ctx context.Context, f finder, cleaned []*cleanedPage, read []*fou
 		if cleaned[i] == nil {
 			return nil
 		}
-		made := read[i]
+		page, made := cleaned[i], read[i]
 		read[i] = nil
+		if made != nil {
+			page = made.Page // turned, when it lay on its side
+		}
 		if made == nil || made.Language != language {
-			again, err := f.read(ctx, cleaned[i], language)
+			again, err := f.read(ctx, page, language)
 			if err != nil {
 				return stops(ctx, err)
 			}
 			made = &again
 		}
-		if f.foreign(*made) {
-			own, err := f.other(ctx, cleaned[i], *made)
-			if err != nil {
+		one, err := f.upright(ctx, *made)
+		if err != nil {
+			return stops(ctx, err)
+		}
+		look := f.foreign(one)
+		if one.Words == 0 { // an empty page, or one that can't be read as it lies
+			if look, err = f.missing(ctx, one); err != nil {
 				return stops(ctx, err)
 			}
-			made = &own
 		}
-		read[i] = made
+		if look {
+			if one, err = f.other(ctx, one); err != nil {
+				return stops(ctx, err)
+			}
+		}
+		read[i] = &one
 		return nil
 	})
 }

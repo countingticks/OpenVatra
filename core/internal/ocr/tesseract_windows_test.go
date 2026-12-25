@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"image"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -31,7 +33,7 @@ func testdataPage(t *testing.T, name string) *cleanedPage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := clean(t.Context(), data)
+	page, err := clean(t.Context(), data, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,13 +156,55 @@ func TestTesseractReadsPages(t *testing.T) {
 }
 
 func TestTesseractReadsAWhitePageAsNothing(t *testing.T) {
-	page, err := clean(t.Context(), pngPage(t, 1240, 1754))
+	page, err := clean(t.Context(), pngPage(t, 1240, 1754), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := tesseract{dir: bundleDir(t)}.read(t.Context(), page, "eng")
 	if err != nil || got.Text != "" || got.Confidence != 0 || got.Words != 0 || got.Boxes != nil {
 		t.Errorf("got %+v, %v, want nothing", got, err)
+	}
+}
+
+func TestTesseractKnowsAnUprightPage(t *testing.T) {
+	script, quarters := tesseract{dir: bundleDir(t)}.script(t.Context(), testdataPage(t, "ron.png"))
+	if script != "Latin" || quarters != 0 {
+		t.Errorf("got %q and %d quarters, want Latin and 0", script, quarters)
+	}
+}
+
+func TestReadTurnsPagesThatLieOnTheirSideOrUpsideDown(t *testing.T) {
+	r := New(bundleDir(t), nil)
+	for file, language := range map[string]string{"ron.png": "ron", "rus.jpg": "rus", "ara.png": "ara"} {
+		data, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := pageText(t, strings.TrimSuffix(file, filepath.Ext(file)))
+		for quarters := 1; quarters <= 3; quarters++ {
+			page := pngOf(t, turnQuarters(toGray(img), quarters))
+			for group, answer := range map[string]string{"": language, "ron": "ron"} {
+				t.Run(fmt.Sprintf("%s by %d in %q", file, quarters, group), func(t *testing.T) {
+					got, err := r.Read(t.Context(), [][]byte{page}, group)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got.Language != answer || got.Pages[0].Language != language {
+						t.Errorf("language %q, read in %q, want %q and %q", got.Language, got.Pages[0].Language, answer, language)
+					}
+					if len(got.Unsure) > 0 {
+						t.Error("the page is unsure")
+					}
+					if wrong := wrongPercent(want, got.Texts[0]); wrong > maxWrong {
+						t.Errorf("%.1f%% wrong, want at most %.0f%%: %q", wrong, maxWrong, got.Texts[0])
+					}
+				})
+			}
+		}
 	}
 }
 

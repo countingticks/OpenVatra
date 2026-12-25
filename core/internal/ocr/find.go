@@ -25,6 +25,9 @@ const (
 	lettersLead   = 5    // how much surer another reading may be and still lose to it
 	gains         = 4    // how much surer than English the reader of the named language is on a page that is really in it
 	worthIt       = 2    // how much surer the first name's reading has to be, or the other names are tried too
+	turnSurer     = 20   // how much surer the turned page has to be read
+	sureOfTurn    = 2    // Tesseract's own confidence in a turn; below it the turn is a guess
+	tallWords     = 10   // fewer words don't tell how a page lies
 	findTimeout   = 30 * time.Second
 
 	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
@@ -35,26 +38,35 @@ const (
 // nordic are the languages Icelandic is taken for: their readers gain 12 to 18 points on it, with letters of their own.
 var nordic = []string{"dan", "nor", "swe"}
 
+// oneByOne are the languages whose boxes are single characters, which don't tell how a page lies. Their readers read a
+// page on its side as well as an upright one. On an upright Thai page 92% are taller than wide, and the Thai reader has
+// over 70 on a Russian page whichever way it lies.
+var oneByOne = []string{"jpn", "chi_sim", "chi_tra", "kor", "tha"}
+
 // errFindTime is why a search ended that took too long; the surest reading so far is its answer.
 var errFindTime = errors.New("finding the language took too long")
 
 // engine is what finding a language needs; tesseract implements it.
 type engine interface {
 	read(ctx context.Context, page *cleanedPage, language string) (reading, error)
-	script(ctx context.Context, page *cleanedPage) string // "" = not known
+	// script is the page's script, "" = not known, and the quarters that put it upright, 0 = it is, or not known.
+	script(ctx context.Context, page *cleanedPage) (name string, quarters int)
 }
 
 // finder reads pages without knowing their language.
 type finder struct {
 	engine engine
 	detect func(text string) []string
-	slots  chan struct{} // one value per process that runs; the Reader's
+	slots  chan struct{} // one value per process that runs or page that is cleaned; the Reader's
+	// clean makes a page again the other way up. Replaced in tests.
+	clean func(ctx context.Context, page []byte, quarters int) (*cleanedPage, error)
 }
 
 // found is a reading with the language it was read in.
 type found struct {
 	reading
 	Language string
+	Page     *cleanedPage // the page it was made of
 }
 
 // first is the English reading, or that of the script's own reader when English can't read the page.
@@ -62,7 +74,8 @@ func (f finder) first(ctx context.Context, page *cleanedPage) (found, error) {
 	return f.firstAfter(ctx, page, found{})
 }
 
-// firstAfter is first for a page that has a reading already, which isn't made again.
+// firstAfter is first for a page that has a reading already, which isn't made again. A page that lies on its side or
+// upside down is turned; the answer's Page is then another one.
 func (f finder) firstAfter(ctx context.Context, page *cleanedPage, made found) (found, error) {
 	readIn := func(language string) (found, error) {
 		if language == made.Language {
@@ -71,10 +84,30 @@ func (f finder) firstAfter(ctx context.Context, page *cleanedPage, made found) (
 		return f.read(ctx, page, language)
 	}
 	english, err := readIn("eng")
-	if err != nil || english.Confidence >= lostUnder {
+	if err != nil {
 		return english, err
 	}
-	reader, ok := scriptReader[f.script(ctx, page)]
+	if english.Confidence >= lostUnder {
+		return f.upright(ctx, english)
+	}
+	script, quarters := f.script(ctx, page)
+	if quarters > 0 && !page.turned {
+		turned, err := f.readTurned(ctx, page, script, quarters)
+		if err = stops(ctx, err); err != nil {
+			return english, err
+		}
+		if turned.Words > 0 && turned.Confidence >= max(english.Confidence, made.Confidence)+turnSurer {
+			return turned, nil
+		}
+	}
+	return f.inScript(ctx, english, script, readIn)
+}
+
+// inScript is the reading of the script's own reader, or the English one when there is none.
+func (f finder) inScript(
+	ctx context.Context, english found, script string, readIn func(language string) (found, error),
+) (found, error) {
+	reader, ok := scriptReader[script]
 	if !ok || reader == "eng" {
 		return english, stops(ctx, nil)
 	}
@@ -85,11 +118,54 @@ func (f finder) firstAfter(ctx context.Context, page *cleanedPage, made found) (
 	return own, nil
 }
 
-// best compares languages, starting from what first gave.
-func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found, error) {
+// readTurned is first for the page turned by quarters, whose script is known already.
+func (f finder) readTurned(ctx context.Context, page *cleanedPage, script string, quarters int) (found, error) {
+	turned, err := f.turn(ctx, page, quarters)
+	if err != nil {
+		return found{}, err
+	}
+	readIn := func(language string) (found, error) { return f.read(ctx, turned, language) }
+	english, err := readIn("eng")
+	if err != nil || english.Confidence >= lostUnder {
+		return english, err
+	}
+	return f.inScript(ctx, english, script, readIn)
+}
+
+// upright reads a page again that was read lying on its side; else it answers read. Tesseract reads a page turned
+// clockwise by 90 degrees by itself, but can lose or mix up lines while its confidence stays at 90. Its words are then
+// taller than wide: on upright pages at most 28% are, on those on their side 69% or more. An upright page can't pass by
+// mistake, as turning brings it into the direction that Tesseract doesn't read.
+func (f finder) upright(ctx context.Context, read found) (found, error) {
+	if read.Confidence < lostUnder || read.Words < tallWords || slices.Contains(oneByOne, read.Language) {
+		return read, nil
+	}
+	tall := 0
+	for _, box := range read.Boxes {
+		if box.Dy() > box.Dx() {
+			tall++
+		}
+	}
+	if 2*tall < len(read.Boxes) || read.Page.turned {
+		return read, nil
+	}
+	page, err := f.turn(ctx, read.Page, 3)
+	if err != nil {
+		return read, stops(ctx, err)
+	}
+	again, err := f.read(ctx, page, read.Language)
+	if err != nil || again.Confidence < lostUnder {
+		return read, stops(ctx, err)
+	}
+	return again, nil
+}
+
+// best compares languages, starting from what first gave and on the page that is of.
+func (f finder) best(ctx context.Context, from found) (found, error) {
 	if from.Words == 0 {
 		return from, nil
 	}
+	page := from.Page
 	ctx, cancel := context.WithTimeoutCause(ctx, findTimeout, errFindTime)
 	defer cancel()
 
@@ -105,7 +181,7 @@ func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found,
 			from = other
 		}
 	}
-	won, made, err := f.compareNames(ctx, page, from, made, maxNames)
+	won, made, err := f.compareNames(ctx, from, made, maxNames)
 	if err != nil || won.Confidence >= sureFrom || f.clearlyRight(won, from) {
 		return won, err
 	}
@@ -164,7 +240,7 @@ func (f finder) believes(read found) bool {
 
 // other looks for the language of a foreign page. It never tries otherScripts or unnamed: a long bad scan would take
 // minutes.
-func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found, error) {
+func (f finder) other(ctx context.Context, read found) (found, error) {
 	believed := f.believes(read)
 	if believed && f.namedAsRead(read) {
 		return read, nil // only a bad page
@@ -175,45 +251,81 @@ func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found
 	from := read
 	if !believed {
 		var err error
-		from, err = f.firstAfter(ctx, page, read)
+		from, err = f.firstAfter(ctx, read.Page, read)
 		if err = stops(ctx, err); err != nil {
 			return found{}, err
 		}
 		if from.Words == 0 {
 			return read, nil
 		}
+		if from.Page != read.Page {
+			return f.otherTurned(ctx, from, read.Language)
+		}
 	}
 	most := maxNames
 	if believed && read.Confidence >= ownUnder {
 		most = 1 // enough on nearly all such pages, and every other name costs a reading
 	}
-	won, made, err := f.compareNames(ctx, page, from, []found{read, from}, most)
+	won, made, err := f.compareNames(ctx, from, []found{read, from}, most)
 	if err != nil {
 		return found{}, err
 	}
 	// The right language is 2 points surer or more on nearly every page; where the first name is wrong, its reading hardly
 	// helps: a Romanian page of contents may be named Catalan first.
 	if most < maxNames && (!f.namedAsRead(won) || won.Confidence < read.Confidence+worthIt) {
-		if won, _, err = f.compareNames(ctx, page, from, made, maxNames); err != nil {
+		if won, _, err = f.compareNames(ctx, from, made, maxNames); err != nil {
 			return found{}, err
 		}
 	}
+	return f.better(read, won, believed), nil
+}
+
+// otherTurned is other for a page that was turned while its language was looked for, as if it had come in upright: in the
+// language of the group first. from is a reading of the turned page.
+func (f finder) otherTurned(ctx context.Context, from found, language string) (found, error) {
+	read := from
+	if from.Language != language {
+		inGroup, err := f.read(ctx, from.Page, language)
+		if err = stops(ctx, err); err != nil {
+			return found{}, err
+		}
+		if inGroup.Words > 0 {
+			read = inGroup
+		}
+	}
+	believed := f.believes(read)
+	if !f.foreign(read) || believed && f.namedAsRead(read) {
+		return read, nil
+	}
+	made := []found{read, from}
+	if believed {
+		from = read
+	}
+	won, _, err := f.compareNames(ctx, from, made, maxNames)
+	if err != nil {
+		return found{}, err
+	}
+	return f.better(read, won, believed), nil
+}
+
+// better is the winner of the names, or the reading in the language of the group when that one isn't clearly surer.
+func (f finder) better(read, won found, believed bool) found {
 	lead := float64(clearly)
 	if believed && f.namedAsRead(won) {
 		lead = -ownName // both texts name this language, as in compareNames
 	}
 	if won.Confidence >= read.Confidence+lead || f.beats(won, read) {
-		return won, nil
+		return won
 	}
-	return read, nil
+	return read
 }
 
 // compareNames reads the page in the first most languages the text of from is named as, and answers the surest reading.
 // made are the page's readings so far; they are answered with the new ones.
-func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found, made []found, most int) (found, []found, error) {
+func (f finder) compareNames(ctx context.Context, from found, made []found, most int) (found, []found, error) {
 	names := f.names(from.Text)
 	names = names[:min(len(names), most)]
-	read, err := f.readAll(ctx, page, names, made)
+	read, err := f.readAll(ctx, from.Page, names, made)
 	if err != nil {
 		return found{}, nil, err
 	}
@@ -323,7 +435,7 @@ func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []stri
 		wg.Go(func() {
 			read[i], errs[i] = f.read(ctx, page, language)
 			if read[i].Words == 0 {
-				read[i] = found{Language: language}
+				read[i] = found{Language: language, Page: page}
 			}
 		})
 	}
@@ -344,16 +456,35 @@ func (f finder) read(ctx context.Context, page *cleanedPage, language string) (f
 	if err != nil {
 		return found{}, err
 	}
-	return found{read, language}, nil
+	return found{read, language, page}, nil
 }
 
-// script is the page's script once a process may run; "" when it isn't known.
-func (f finder) script(ctx context.Context, page *cleanedPage) string {
+// script is the page's script once a process may run, and the quarters that put it upright; "" and 0 when not known.
+func (f finder) script(ctx context.Context, page *cleanedPage) (string, int) {
 	if f.take(ctx) != nil {
-		return ""
+		return "", 0
 	}
 	defer f.free()
 	return f.engine.script(ctx, page)
+}
+
+// turn cleans the page as it came in again, turned by quarters, once there is a place for it.
+func (f finder) turn(ctx context.Context, page *cleanedPage, quarters int) (*cleanedPage, error) {
+	if err := f.take(ctx); err != nil {
+		return nil, err
+	}
+	defer f.free()
+	return f.clean(ctx, page.source, quarters)
+}
+
+// missing tells whether the page has text that a reading of it lacks. Its only error is the end of ctx.
+func (f finder) missing(ctx context.Context, read found) (bool, error) {
+	if err := f.take(ctx); err != nil {
+		return false, err
+	}
+	defer f.free()
+	missing, err := missed(read.Page.png, read.Boxes)
+	return err == nil && missing, nil
 }
 
 // take waits until another process may run; free gives its place back.
