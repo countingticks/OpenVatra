@@ -311,7 +311,14 @@ export function Composer({
                   image={file.image}
                   attachment={file.attachment}
                   error={file.error}
-                  warning={imageWarning && file.image ? imageWarning : undefined}
+                  note={file.note}
+                  warning={
+                    imageWarning && file.image
+                      ? imageWarning
+                      : file.warning
+                        ? { text: file.warning }
+                        : undefined
+                  }
                   onRemove={() => removeFile(file.key)}
                 />
               </li>

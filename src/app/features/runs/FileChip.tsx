@@ -13,24 +13,26 @@ interface FileChipProps {
   image?: boolean
   error?: string
   warning?: ChipWarning
+  /** Shown after the name; how far the indexing is goes before it. */
+  note?: string
   onRemove?(): void
   onOpen?(chip: HTMLElement): void
 }
 
 /** An AttachmentChip that shows an image attachment's thumbnail, and how far a file's indexing is. */
-export function FileChip({ attachment, image, ...chip }: FileChipProps): React.JSX.Element {
+export function FileChip({ attachment, image, note, ...chip }: FileChipProps): React.JSX.Element {
   const isImage = attachment?.kind === 'image'
   const thumbnail = useAttachmentImageQuery(
     { id: attachment?.id ?? '', thumb: true },
     { skip: !isImage }
   ).data
   const share = useAppSelector((state) => selectIndexing(state, attachment?.id))
-  const note =
+  const indexing =
     share !== undefined && !isImage && !image ? `Indexing ${Math.floor(share * 100 + 1e-9)}%` : undefined
   return (
     <AttachmentChip
       {...chip}
-      note={note}
+      note={indexing ?? note}
       image={isImage || image}
       thumbnail={isImage ? thumbnail : undefined}
     />

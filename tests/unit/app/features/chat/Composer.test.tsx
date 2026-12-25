@@ -794,6 +794,122 @@ describe('Composer attachments', () => {
       expect(coreHttp.requests.filter((r) => r.url.endsWith('/api/attachments'))).toHaveLength(0)
     })
 
+    /**
+     * Holds each recognition call until the returned function answers it (the oldest first); six pages of text that
+     * only recognition can read.
+     */
+    async function showScanning(
+      onSend?: OnSend
+    ): Promise<ReturnType<typeof show> & { asked: () => number; answer: () => Promise<void> }> {
+      const rendered = await showUploading(onSend)
+      drawablePages()
+      const waiting: (() => void)[] = []
+      let asked = 0
+      const original = rendered.coreHttp.fetch
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.endsWith('/api/attachments/ocr')) {
+          asked++
+          await new Promise<void>((resolve) => waiting.push(resolve))
+        }
+        return original(input, init)
+      })
+      rendered.coreHttp.respond('POST', '/api/attachments/ocr', () => ({
+        body: { texts: Array<string>(5).fill('what the scanned page says'), language: '' }
+      }))
+      pdfjs.current.next(Array.from({ length: 6 }, () => page('')))
+      const answer = async (): Promise<void> => {
+        await waitFor(() => expect(waiting.length).toBeGreaterThan(0))
+        act(() => waiting.shift()?.())
+      }
+      return { ...rendered, asked: () => asked, answer }
+    }
+
+    it('counts the pages of a scan on the chip while they are read', async () => {
+      const { asked, answer } = await showScanning()
+
+      pick(pdfFile())
+      expect(await screen.findByText('Page 0 of 6')).toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'Uploading paper.pdf' })).toBeInTheDocument()
+
+      await answer()
+      expect(await screen.findByText('Page 5 of 6')).toBeInTheDocument()
+      await waitFor(() => expect(asked()).toBe(2))
+
+      await answer()
+      await idle()
+      expect(screen.queryByText(/Page \d of/)).toBeNull()
+    })
+
+    it('shows what of a PDF was not read, and not after a new mount', async () => {
+      const first = await showUploading()
+      drawablePages()
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(null))
+      pdfjs.current.next([page(''), page('second page of the paper, also long')])
+
+      pick(pdfFile())
+      await idle()
+
+      const sentence = "Some pages without text couldn't be read."
+      expect(screen.getByText(sentence)).toBeInTheDocument()
+      const stored = Object.fromEntries(first.platform.storage.values)
+      first.unmount()
+      show(stored)
+      expect(screen.getByText('notes.txt')).toBeInTheDocument()
+      expect(screen.queryByText(sentence)).toBeNull()
+    })
+
+    it('stops the reading of a removed chip and uploads nothing', async () => {
+      const { coreHttp, asked, answer } = await showScanning()
+      pick(pdfFile())
+      await waitFor(() => expect(asked()).toBe(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove paper.pdf' }))
+      await answer()
+      // The next PDF is read after the stopped one, so by its upload the stopped one is through.
+      pdfjs.current.next([page('first page of the paper, long enough')])
+      pick(pdfFile('next.pdf'))
+      await idle()
+
+      expect(asked()).toBe(1)
+      expect(uploads(coreHttp)).toHaveLength(1)
+    })
+
+    it('stops the reading when another chat is shown', async () => {
+      const { coreHttp, platform, store, rerender, asked, answer } = await showScanning()
+      pick(pdfFile())
+      await waitFor(() => expect(asked()).toBe(1))
+
+      rerender(
+        <PlatformProvider platform={platform.platform}>
+          <Provider store={store}>
+            <Composer chatId="c2" answering={false} onSend={vi.fn()} onStop={vi.fn()} footer={null} />
+          </Provider>
+        </PlatformProvider>
+      )
+      await answer()
+      pdfjs.current.next([page('first page of the paper, long enough')])
+      pick(pdfFile('next.pdf'))
+      await idle()
+
+      expect(asked()).toBe(1)
+      expect(uploads(coreHttp)).toEqual([{ source: 'pdf', chatId: 'c2' }])
+    })
+
+    it('Enter while a scan is read sends once it is done', async () => {
+      const onSend = vi.fn().mockResolvedValue(undefined)
+      const { asked, answer } = await showScanning(onSend)
+      pick(pdfFile())
+      await waitFor(() => expect(asked()).toBe(1))
+
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(onSend).not.toHaveBeenCalled()
+      await answer()
+      await answer()
+
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('', expect.any(String), [], ['a1']))
+    })
+
     it.each([
       ['a password-protected PDF', { error: 'PasswordException' as const }, 'This PDF is password-protected.']
     ])('%s shows its sentence and uploads nothing', async (_, pages, sentence) => {
