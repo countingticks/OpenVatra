@@ -46,11 +46,14 @@ const (
 	maxAnswerBytes       = 2 << 20
 )
 
+// directClient is one for the package, so that connections to a provider are kept between searches.
+var directClient = NewClient(nil)
+
 func defaultClient(c *http.Client) *http.Client {
 	if c != nil {
 		return c
 	}
-	return &http.Client{Timeout: defaultSearchTimeout}
+	return directClient
 }
 
 // baseOr is base without a trailing slash, or def when base is "".
@@ -124,6 +127,9 @@ func send(ctx context.Context, client *http.Client, method, u string, header htt
 func unavailable(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, ErrProxy) {
+		return ErrProxy
 	}
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err // url.Error's text names the URL, and with it the query

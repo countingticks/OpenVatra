@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,6 +32,7 @@ type SearchSettings struct {
 	Provider       string   `json:"provider" enum:"duckduckgo,brave,google,tavily,searxng"`
 	SearxngURL     *string  `json:"searxngUrl" doc:"your SearXNG's address, e.g. http://localhost:8888; null = none"`
 	BlockedDomains []string `json:"blockedDomains,omitempty" doc:"sites whose pages searches leave out, with their subdomains, e.g. example.com; at most 200"`
+	Proxy          *string  `json:"proxy,omitempty" doc:"a proxy for searches and the pages they read, e.g. http://localhost:8080; absent = none"`
 }
 
 // DefaultSettings is DuckDuckGo: it needs no key, so the globe works without setup (decision 62).
@@ -49,7 +52,7 @@ func NeedsKey(provider string) bool {
 	return provider == "brave" || provider == "google" || provider == "tavily"
 }
 
-// Validate checks the provider, the SearXNG address and the blocked sites.
+// Validate checks the provider, the SearXNG address, the blocked sites and the proxy.
 func (s SearchSettings) Validate() error {
 	if _, ok := providerNames[s.Provider]; !ok {
 		return errors.New("provider must be duckduckgo, brave, google, tavily or searxng")
@@ -64,7 +67,25 @@ func (s SearchSettings) Validate() error {
 		slices.ContainsFunc(s.BlockedDomains, func(d string) bool { return !siteName(d) }) {
 		return errors.New("blockedDomains must be site names such as example.com, at most 200")
 	}
+	if s.Proxy != nil {
+		if _, ok := parseProxy(*s.Proxy); !ok {
+			return errors.New("proxy must be an address such as http://localhost:8080")
+		}
+	}
 	return nil
+}
+
+// parseProxy takes exactly http://host:port, with or without a slash at the end.
+func parseProxy(raw string) (*url.URL, bool) {
+	if utf8.RuneCountInString(raw) > maxURLChars {
+		return nil, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || strings.TrimSuffix(raw, "/") != "http://"+u.Host {
+		return nil, false
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return u, err == nil && port != 0
 }
 
 func validURL(raw string) bool {
@@ -82,7 +103,7 @@ type Config struct {
 	Settings   func() SearchSettings // the live section
 	SearchBase string                // "" = each provider's own address; --search-base plays all of them
 	Version    string                // for the User-Agent "OpenVatra/<version>"
-	Client     *http.Client          // for the searchers; nil = a client with a 10 s timeout
+	Client     *http.Client          // tests only: for every search, proxy or not; nil = web's own
 	Logger     *slog.Logger          // nil = discard
 }
 
@@ -91,10 +112,13 @@ type Service struct {
 	cfg       Config
 	userAgent string
 	log       *slog.Logger
-	fetcher   *web.Fetcher
+	pages     web.FetchConfig // without a proxy
 
-	mu   sync.Mutex
-	keys map[string]string // provider → its key, once read (or set or deleted) since New; "" = none usable
+	mu      sync.Mutex
+	keys    map[string]string // provider → its key, once read (or set or deleted) since New; "" = none usable
+	proxy   string            // the one fetcher and client were made for; "" = none
+	fetcher *web.Fetcher
+	client  *http.Client // nil = web's own, without a proxy
 }
 
 // SearchStatus is the search setup as clients see it; the key itself is never in it.
@@ -140,8 +164,37 @@ func New(c Config) *Service {
 			fc.Allow = func(host string) bool { return host == allowed }
 		}
 	}
-	s.fetcher = web.NewFetcher(fc)
+	s.pages, s.fetcher = fc, web.NewFetcher(fc)
 	return s
+}
+
+// through is the fetcher and the searchers' client for the proxy in set, made again when it changed. What still uses
+// the old ones finishes with them.
+func (s *Service) through(set SearchSettings) (*web.Fetcher, *http.Client, error) {
+	raw := ""
+	if set.Proxy != nil {
+		raw = *set.Proxy
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if raw == s.proxy {
+		return s.fetcher, s.client, nil
+	}
+	pages := s.pages
+	var client *http.Client
+	if raw != "" {
+		proxy, ok := parseProxy(raw)
+		if !ok {
+			return nil, nil, web.ErrProxy // unreachable: Validate admits only good ones. Never go around it.
+		}
+		pages.Proxy, client = proxy, web.NewClient(proxy)
+	}
+	s.fetcher.Close()
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+	s.proxy, s.fetcher, s.client = raw, web.NewFetcher(pages), client
+	return s.fetcher, s.client, nil
 }
 
 // Status is the live settings and whether a usable key is saved.
@@ -164,7 +217,7 @@ func (s *Service) settings() SearchSettings {
 // Results from blocked sites are left out, and those after them take their places.
 func (s *Service) Search(ctx context.Context, query string, n int) ([]web.Result, error) {
 	set := s.settings()
-	searcher, err := s.searcher(set)
+	searcher, err := s.searcher(ctx, set)
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +236,15 @@ func (s *Service) Search(ctx context.Context, query string, n int) ([]web.Result
 	return res, nil
 }
 
-func (s *Service) searcher(set SearchSettings) (web.Searcher, error) {
-	base, client := s.cfg.SearchBase, s.cfg.Client
+func (s *Service) searcher(ctx context.Context, set SearchSettings) (web.Searcher, error) {
+	_, client, err := s.through(set)
+	if err != nil {
+		return nil, &providerError{provider: set.Provider, err: err}
+	}
+	if s.cfg.Client != nil {
+		client = s.cfg.Client
+	}
+	base := s.cfg.SearchBase
 	keyed := web.KeyedConfig{BaseURL: base, Key: s.currentKey(set.Provider), Client: client, UserAgent: s.userAgent}
 	switch set.Provider {
 	case "duckduckgo":
@@ -200,6 +260,9 @@ func (s *Service) searcher(set SearchSettings) (web.Searcher, error) {
 		if set.SearxngURL != nil {
 			u = *set.SearxngURL
 		}
+		if set.Proxy != nil && s.cfg.Client == nil && onOwnNetwork(ctx, u) {
+			client = nil // a proxy elsewhere can't reach it
+		}
 		sx, err := web.NewSearXNG(u, client, s.userAgent)
 		if err != nil {
 			return nil, &providerError{provider: set.Provider, err: err}
@@ -211,9 +274,18 @@ func (s *Service) searcher(set SearchSettings) (web.Searcher, error) {
 	}
 }
 
+func onOwnNetwork(ctx context.Context, address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && web.Local(ctx, u.Hostname())
+}
+
 // Fetch reads one page through the public-only fetcher.
 func (s *Service) Fetch(ctx context.Context, url string) (web.Page, error) {
-	return s.fetcher.Fetch(ctx, url)
+	fetcher, _, err := s.through(s.settings())
+	if err != nil {
+		return web.Page{}, err
+	}
+	return fetcher.Fetch(ctx, url)
 }
 
 // Test runs one search for "test" within 10 s.
@@ -244,6 +316,8 @@ func Reason(err error) string {
 		return name + " turned the search away for now; try again later or choose another provider in Settings › Chat."
 	case errors.Is(err, web.ErrFormat):
 		return "SearXNG didn't answer in JSON; turn on the json format in its settings."
+	case errors.Is(err, web.ErrProxy):
+		return "The web search proxy didn't answer or refused the connection; check it in Settings › Chat."
 	default:
 		return "The search service didn't answer."
 	}

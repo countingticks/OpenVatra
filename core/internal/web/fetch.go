@@ -33,6 +33,7 @@ type FetchConfig struct {
 	UserAgent string                 // sent on every request, e.g. "OpenVatra/1.2.3"
 	Allow     func(host string) bool // hosts exempt from the address and port rules; nil = none (--search-base)
 	Timeout   time.Duration          // whole request incl. redirects and body; 0 = 5 s
+	Proxy     *url.URL               // http://host:port every request goes through; nil = none
 }
 
 // Page is a fetched page as the model reads it.
@@ -44,33 +45,37 @@ type Fetcher struct {
 	cfg     FetchConfig
 	client  *http.Client
 	public  *publicOnly
+	lookup  lookupFunc
 	anyPort bool // tests only: lets the dial guard be reached on httptest's random port
 }
 
-// NewFetcher builds a Fetcher with its own transport: no proxy, no cookie jar.
+// NewFetcher builds a Fetcher with its own transport: no proxy but c.Proxy, no cookie jar.
 func NewFetcher(c FetchConfig) *Fetcher {
 	if c.Timeout <= 0 {
 		c.Timeout = defaultFetchTimeout
 	}
-	f := &Fetcher{cfg: c, public: newPublicOnly(nil)}
+	f := &Fetcher{cfg: c, public: newPublicOnly(nil), lookup: lookupIP}
 	f.client = &http.Client{
-		Transport: &http.Transport{
-			Proxy:               nil, // a proxy would dial for us and skip the guard
+		Transport: throughProxy(&http.Transport{
+			Proxy:               nil, // never one of the environment: it would dial for us and skip the guard
 			DialContext:         f.dial,
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: c.Timeout,
 			MaxIdleConns:        10,
 			IdleConnTimeout:     30 * time.Second,
-		},
+		}, c.Proxy),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > maxRedirects {
 				return ErrRedirects
 			}
-			return f.checkURL(req.URL)
+			return f.check(req.Context(), req.URL)
 		},
 	}
 	return f
 }
+
+// Close ends the connections that are kept open.
+func (f *Fetcher) Close() { f.client.CloseIdleConnections() }
 
 // Raw is a response as received. Body is read only for a 2xx HTML or text page, and is at most MaxPageBytes.
 type Raw struct {
@@ -98,11 +103,14 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (Raw, error) {
 	if err != nil {
 		return Raw{}, ErrBlocked
 	}
-	if err := f.checkURL(u); err != nil {
-		return Raw{}, err
-	}
 	tctx, cancel := context.WithTimeout(ctx, f.cfg.Timeout)
 	defer cancel()
+	if err := f.check(tctx, u); err != nil {
+		if ctx.Err() != nil {
+			return Raw{}, ctx.Err()
+		}
+		return Raw{}, err
+	}
 	req, err := http.NewRequestWithContext(tctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return Raw{}, ErrBlocked
@@ -150,7 +158,19 @@ func PageFrom(contentType string, body []byte) (Page, error) {
 	return Page{}, ErrNotPage
 }
 
-// checkURL applies the scheme, name and port rules to the first URL and every redirect target.
+// check decides whether the first URL or a redirect target may be asked for. Behind a proxy that includes looking its
+// name up: the proxy dials, so the guard in dial never sees the page's address.
+func (f *Fetcher) check(ctx context.Context, u *url.URL) error {
+	if err := f.checkURL(u); err != nil {
+		return err
+	}
+	if f.cfg.Proxy == nil || f.allowed(u.Hostname()) {
+		return nil
+	}
+	return f.public.public(ctx, f.lookup, u.Hostname())
+}
+
+// checkURL applies the scheme, name and port rules.
 func (f *Fetcher) checkURL(u *url.URL) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return ErrBlocked
@@ -179,12 +199,18 @@ func (f *Fetcher) allowed(host string) bool {
 	return f.cfg.Allow != nil && f.cfg.Allow(host)
 }
 
-// dial connects to addr, the request URL's host and port. Unless the host is allowed, the guard checks each address
-// actually dialled, after DNS, so a public name resolving to a private address is refused too.
+// dial connects to addr: the request URL's host and port, or the proxy. Unless the host is allowed, the guard checks
+// each address actually dialled, after DNS, so a public name resolving to a private address is refused too. The proxy
+// may be on this PC or its network: the user typed it.
 func (f *Fetcher) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: f.cfg.Timeout}
-	if host, _, err := net.SplitHostPort(addr); err != nil || !f.allowed(host) {
+	if host, _, err := net.SplitHostPort(addr); err != nil || !(f.allowed(host) || f.isProxy(addr)) {
 		d.Control = f.public.control
 	}
 	return d.DialContext(ctx, network, addr)
+}
+
+func (f *Fetcher) isProxy(addr string) bool {
+	p := f.cfg.Proxy
+	return p != nil && addr == net.JoinHostPort(p.Hostname(), p.Port())
 }
