@@ -52,7 +52,10 @@ const pageOf = (chars: number): FakePdfItem[] => [{ str: 'x'.repeat(chars), hasE
 
 /** The page numbers of each call, as the mocked images carry them. */
 let calls: { pages: number[]; language: string | undefined }[]
-let answer: (call: number, pages: number[]) => Promise<{ texts: string[]; language: string }>
+let answer: (
+  call: number,
+  pages: number[]
+) => Promise<{ texts: string[]; language: string; unsure?: number[] }>
 let progress: [number, number][]
 
 const reading = (signal?: AbortSignal): PdfReading => ({
@@ -61,7 +64,7 @@ const reading = (signal?: AbortSignal): PdfReading => ({
   recognize: async (images, language) => {
     const pages = await Promise.all(images.map(async (image) => Number(await image.text())))
     calls.push({ pages, language })
-    return answer(calls.length, pages)
+    return { unsure: [], ...(await answer(calls.length, pages)) }
   }
 })
 const read = (signal?: AbortSignal): Promise<PdfText> => readPdfText(data, reading(signal))
@@ -237,6 +240,85 @@ describe('readPdfText', () => {
     expect(calls.map((c) => c.pages)).toEqual([[1, 3]])
     expect(textOf(result)).toContain(`--- Page 3 ---\n${recognised(3)}`)
     expect(result).toMatchObject({ warning: "Some pages without text couldn't be read." })
+  })
+
+  const unsureAnswer =
+    (...unsure: number[][]) =>
+    async (call: number, pages: number[]) => ({
+      texts: pages.map(recognised),
+      language: '',
+      unsure: unsure[call - 1] ?? []
+    })
+
+  it('names a page read badly at the end of the text and in the warning', async () => {
+    pdf.current.next(scanned(3))
+    answer = unsureAnswer([2])
+    const result = await read()
+    const sentence = 'The text of page 3 may be wrong or incomplete.'
+    expect(textOf(result).endsWith(`\n\n(${sentence})`)).toBe(true)
+    expect(result).toMatchObject({ warning: sentence })
+  })
+
+  it('numbers the pages of the PDF, not the images sent, after the other notes', async () => {
+    const own = [line('this page has plenty of its own text')]
+    pdf.current.next([own, scan, scan, scan, scan, scan])
+    drawn.blank.add(3)
+    drawn.broken.add(5)
+    answer = unsureAnswer([1, 2])
+    const result = await read()
+    const failed = "Some pages without text couldn't be read."
+    const unsure = 'The text of pages 4 and 6 may be wrong or incomplete.'
+    expect(calls.map((c) => c.pages)).toEqual([[2, 4, 6]])
+    expect(textOf(result).endsWith(`(${failed})\n(${unsure})`)).toBe(true)
+    expect(result).toMatchObject({ warning: `${failed} ${unsure}` })
+  })
+
+  it('adds up the pages of several groups', async () => {
+    pdf.current.next(scanned(12))
+    answer = unsureAnswer([4], [0])
+    expect(await read()).toMatchObject({
+      warning: 'The text of pages 5 and 6 may be wrong or incomplete.'
+    })
+  })
+
+  it.each([
+    [[[0, 1, 2]], 'The text of pages 1, 2 and 3 may be wrong or incomplete.'],
+    [[[0, 1, 2, 3, 4], []], 'The text of pages 1, 2, 3, 4 and 5 may be wrong or incomplete.'],
+    [[[0, 1, 2, 3, 4], [0]], 'The text of 6 pages may be wrong or incomplete; the first is page 1.']
+  ])('names the unsure positions %j of 7 scans', async (unsure, warning) => {
+    pdf.current.next(scanned(7))
+    answer = unsureAnswer(...unsure)
+    expect(await read()).toMatchObject({ warning })
+  })
+
+  it('keeps the pages named before a rejected group', async () => {
+    pdf.current.next(scanned(12))
+    answer = async (call, pages) => {
+      if (call === 2) throw coreError('ocr_failed', 'Windows broke.')
+      return { texts: pages.map(recognised), language: '', unsure: [0] }
+    }
+    const result = await read()
+    const failed = "Some pages without text couldn't be read."
+    const unsure = 'The text of page 1 may be wrong or incomplete.'
+    expect(textOf(result).endsWith(`(${failed})\n(${unsure})`)).toBe(true)
+    expect(result).toMatchObject({ warning: `${failed} ${unsure}` })
+  })
+
+  it('names a page that keeps its own few characters', async () => {
+    pdf.current.next([[line('Chapter 3')]])
+    answer = async () => ({ texts: ['Ch'], language: '', unsure: [0] })
+    const sentence = 'The text of page 1 may be wrong or incomplete.'
+    expect(await read()).toEqual({
+      ok: true,
+      text: `--- Page 1 ---\nChapter 3\n\n(${sentence})`,
+      warning: sentence
+    })
+  })
+
+  it('says no text was found, also when the page is unsure', async () => {
+    pdf.current.next(scanned(1))
+    answer = async () => ({ texts: [''], language: '', unsure: [0] })
+    expect(await read()).toEqual({ ok: false, error: 'No text found in this PDF.' })
   })
 
   it('stops between groups: no further call, the document closed', async () => {

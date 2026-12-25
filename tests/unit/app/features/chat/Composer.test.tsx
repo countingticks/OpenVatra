@@ -764,7 +764,7 @@ describe('Composer attachments', () => {
       const { coreHttp } = await showUploading()
       drawablePages()
       coreHttp.respond('POST', '/api/attachments/ocr', () => ({
-        body: { texts: ['what the scanned page says'], language: 'en-US' }
+        body: { texts: ['what the scanned page says'], language: 'en-US', unsure: [] }
       }))
       pdfjs.current.next([page('x')])
 
@@ -776,6 +776,29 @@ describe('Composer attachments', () => {
         { field: 'file', filename: 'paper.pdf', text: '--- Page 1 ---\nwhat the scanned page says' }
       ])
       expect(upload?.body).toEqual({ source: 'pdf', chatId: 'c1' })
+    })
+
+    it('names a badly read page of a scan on the chip and at the end of its text', async () => {
+      const { coreHttp } = await showUploading()
+      drawablePages()
+      coreHttp.respond('POST', '/api/attachments/ocr', () => ({
+        body: { texts: ['what the scanned page says'], language: 'en-US', unsure: [0] }
+      }))
+      pdfjs.current.next([page('x')])
+
+      pick(pdfFile())
+      await idle()
+
+      const sentence = 'The text of page 1 may be wrong or incomplete.'
+      expect(screen.getByText(sentence)).toBeInTheDocument()
+      const upload = coreHttp.requests.find((r) => r.url.endsWith('/api/attachments'))
+      expect(upload?.files).toEqual([
+        {
+          field: 'file',
+          filename: 'paper.pdf',
+          text: `--- Page 1 ---\nwhat the scanned page says\n\n(${sentence})`
+        }
+      ])
     })
 
     it("shows core's sentence for a scan no language can read, and uploads nothing", async () => {
@@ -815,7 +838,7 @@ describe('Composer attachments', () => {
         return original(input, init)
       })
       rendered.coreHttp.respond('POST', '/api/attachments/ocr', () => ({
-        body: { texts: Array<string>(5).fill('what the scanned page says'), language: '' }
+        body: { texts: Array<string>(5).fill('what the scanned page says'), language: '', unsure: [] }
       }))
       pdfjs.current.next(Array.from({ length: 6 }, () => page('')))
       const answer = async (): Promise<void> => {
