@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useUploadAttachmentMutation } from '@app/core/attachments'
+import { useRecognizePagesMutation, useUploadAttachmentMutation } from '@app/core/attachments'
 import { useDeleteAttachmentMutation, type Attachment } from '@app/core/generated'
 import { sha256 } from '@app/lib/sha256'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -19,6 +19,10 @@ export interface ComposerFile {
   attachment?: Attachment
   /** status 'error' */
   error?: string
+  /** status 'uploading': how far the text recognition is. */
+  note?: string
+  /** status 'done': what of the file wasn't read. */
+  warning?: string
 }
 
 const MAX_FILES = 10
@@ -67,6 +71,8 @@ interface Uploaded {
   attachment: Attachment
   /** The SHA-256 of the picked file's bytes; none for an image, which isn't linked to its place on disk. */
   hash?: () => Promise<string>
+  /** What of a PDF wasn't read. */
+  warning?: string
 }
 
 interface Shown {
@@ -89,6 +95,7 @@ export function useComposerFiles(chatId: string | undefined): {
 } {
   const { storage, files: platformFiles } = usePlatform()
   const [upload] = useUploadAttachmentMutation()
+  const [recognizePages] = useRecognizePagesMutation()
   const [deleteAttachment] = useDeleteAttachmentMutation()
   // Chips removed while still uploading: their upload is deleted once it answers.
   const removed = useRef(new Set<string>())
@@ -97,6 +104,8 @@ export function useComposerFiles(chatId: string | undefined): {
     key,
     files: parseAttachments(storage.get(key)).map(doneChip)
   }))
+  // The PDFs being read, by chip.
+  const readings = useRef(new Map<string, { chat: string; stop: AbortController }>())
   // The list as of the last change, read by uploads that finish later and by `settled`.
   const latest = useRef(shown)
   // Uploads still running, per chat.
@@ -112,10 +121,20 @@ export function useComposerFiles(chatId: string | undefined): {
     latest.current = current
   })
 
-  /** Replaces the shown chat's chips, and stores the done ones at once. */
-  function commit(files: ComposerFile[]): void {
+  // Another chat in the same box: what the chat before is reading would be dropped. No cleanup on purpose: the box
+  // going away leaves the reading running, and its result is stored.
+  useEffect(() => {
+    for (const reading of readings.current.values()) if (reading.chat !== key) reading.stop.abort()
+  }, [key])
+
+  function show(files: ComposerFile[]): void {
     latest.current = { key: latest.current.key, files }
     setShown(latest.current)
+  }
+
+  /** Replaces the shown chat's chips, and stores the done ones at once. */
+  function commit(files: ComposerFile[]): void {
+    show(files)
     const done = files.flatMap((file) => (file.attachment ? [file.attachment] : []))
     storage.set(latest.current.key, done.length === 0 ? null : JSON.stringify(done))
   }
@@ -125,6 +144,13 @@ export function useComposerFiles(chatId: string | undefined): {
     if (latest.current.key !== forKey) return
     if (!latest.current.files.some((file) => file.key === fileKey)) return
     commit(latest.current.files.map((file) => (file.key === fileKey ? { ...file, ...change } : file)))
+  }
+
+  /** Not stored: a box that is gone must not write its old list over a newer one. */
+  function setNote(fileKey: string, note: string): void {
+    // Chip keys are unique, so a chat no longer shown has none that matches.
+    if (!latest.current.files.some((file) => file.key === fileKey)) return
+    show(latest.current.files.map((file) => (file.key === fileKey ? { ...file, note } : file)))
   }
 
   /** Tells core where the file is on disk, so it can be opened again later. Without it the file still attaches. */
@@ -150,36 +176,50 @@ export function useComposerFiles(chatId: string | undefined): {
         const attachment = await upload({ file, name: file.name, ...chat }).unwrap()
         return { attachment, hash: async () => sha256(await file.arrayBuffer()) }
       }
+      const stop = new AbortController()
+      readings.current.set(fileKey, { chat: forKey, stop })
       const data = await file.arrayBuffer()
       // Before the read: pdf.js moves the buffer to its worker and leaves it empty. A failure waits for `link`.
       const hash = platformFiles ? sha256(data) : undefined
       await hash?.catch(() => undefined)
-      const pdf = await readPdfText(data)
+      const pdf = await readPdfText(data, {
+        signal: stop.signal,
+        recognize: (pages, language, signal) => {
+          const call = recognizePages({ pages, language })
+          signal?.addEventListener('abort', () => call.abort(), { once: true })
+          return call.unwrap()
+        },
+        onPage: (done, of) => setNote(fileKey, `Page ${done} of ${of}`)
+      })
+      readings.current.delete(fileKey)
       if (!pdf.ok) return pdf.error
+      // Stopped after the last page was read: still nothing to upload.
+      if (stop.signal.aborted) return 'Stopped.'
       const text = new Blob([pdf.text], { type: 'text/plain;charset=utf-8' })
       const attachment = await upload({ file: text, name: file.name, source: 'pdf', ...chat }).unwrap()
-      return { attachment, hash: hash && (() => hash) }
+      return { attachment, hash: hash && (() => hash), warning: pdf.warning }
     }
     const run = send().then(
       (result) => {
         if (typeof result === 'string') {
           removed.current.delete(fileKey)
-          patch(fileKey, forKey, { status: 'error', error: result })
+          patch(fileKey, forKey, { status: 'error', error: result, note: undefined })
           return
         }
-        const { attachment, hash } = result
+        const { attachment, hash, warning } = result
         if (removed.current.delete(fileKey)) {
           // Fire and forget: a refused or failed delete leaves the file to the 24 h cleanup.
           void deleteAttachment({ id: attachment.id })
           return
         }
-        patch(fileKey, forKey, { status: 'done', attachment, size: attachment.size, error: undefined })
+        const done = { status: 'done' as const, attachment, size: attachment.size, warning }
+        patch(fileKey, forKey, { ...done, error: undefined, note: undefined })
         // Not awaited: neither the chip nor a send waits for it.
         if (hash) void link(attachment.id, file, hash)
       },
       (error: unknown) => {
         removed.current.delete(fileKey)
-        patch(fileKey, forKey, { status: 'error', error: sendErrorMessage(error) })
+        patch(fileKey, forKey, { status: 'error', error: sendErrorMessage(error), note: undefined })
       }
     )
     const set = pending.current.get(forKey) ?? new Set<Promise<void>>()
@@ -219,6 +259,7 @@ export function useComposerFiles(chatId: string | undefined): {
       const chip = latest.current.files.find((file) => file.key === fileKey)
       if (chip?.attachment) void deleteAttachment({ id: chip.attachment.id })
       else if (chip?.status === 'uploading') removed.current.add(fileKey)
+      readings.current.get(fileKey)?.stop.abort()
       commit(latest.current.files.filter((file) => file.key !== fileKey))
     },
     fill(forChatId, attachments) {

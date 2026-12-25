@@ -38,6 +38,20 @@ describe('FileChip', () => {
     expect(screen.queryByText(/Indexing/)).toBeNull()
   })
 
+  it('shows the note it is given, and how far indexing is instead of it when there are both', () => {
+    const { store } = renderWithStore(
+      <FileChip name="notes.md" status="done" attachment={notes} note="Page 1 of 3" />
+    )
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument()
+
+    act(() => {
+      store.dispatch(coreEvent(indexing(16)))
+    })
+
+    expect(screen.getByText('Indexing 40%')).toBeInTheDocument()
+    expect(screen.queryByText('Page 1 of 3')).toBeNull()
+  })
+
   it('never notes an image', () => {
     const { store } = renderWithStore(
       <FileChip name="photo.png" status="done" attachment={{ ...notes, kind: 'image' }} />

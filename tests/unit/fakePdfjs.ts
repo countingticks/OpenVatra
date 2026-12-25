@@ -11,6 +11,9 @@ export interface FakeDrawing {
   /** From 1. */
   page: number
   canvas: HTMLCanvasElement
+  /** The canvas's size when the drawing began. */
+  size: { width: number; height: number }
+  intent?: string
   state: 'drawing' | 'done' | 'cancelled'
   finish(): void
 }
@@ -70,11 +73,16 @@ export function fakePdfjs(): FakePdfjs {
   let upcoming: FakePdfItem[][] | { error: string } = []
   let upcomingRatios: Partial<Record<number, number>> = {}
 
-  const render = (page: number, canvas: HTMLCanvasElement): { promise: Promise<void>; cancel(): void } => {
+  const render = (
+    page: number,
+    { canvas, intent }: { canvas: HTMLCanvasElement; intent?: string }
+  ): { promise: Promise<void>; cancel(): void } => {
     const { promise, resolve, reject } = Promise.withResolvers<void>()
     const drawing: FakeDrawing = {
       page,
       canvas,
+      size: { width: canvas.width, height: canvas.height },
+      intent,
       state: 'drawing',
       finish: () => {
         drawing.state = 'done'
@@ -142,7 +150,7 @@ export function fakePdfjs(): FakePdfjs {
                       width: 100 * scale,
                       height: 100 * (ratios[n] ?? 1.5) * scale
                     }),
-                    render: ({ canvas }: { canvas: HTMLCanvasElement }) => render(n, canvas),
+                    render: (params: { canvas: HTMLCanvasElement; intent?: string }) => render(n, params),
                     cleanup: () => true,
                     getTextContent: async () => ({ items: (opening as FakePdfItem[][])[n - 1] })
                   }

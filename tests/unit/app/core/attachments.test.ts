@@ -3,6 +3,7 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { attachmentsApi } from '@app/core/attachments'
+import { useNodeUploads } from '../../nodeUploads'
 import { renderWithStore } from '../../renderWithStore'
 
 const answer = { id: 'a1', kind: 'text', mime: 'text/plain', name: 'notes.txt', size: 5, tokens: 2 }
@@ -54,6 +55,35 @@ describe('uploadAttachment', () => {
         )
         .unwrap()
     ).rejects.toEqual({ status: 415, data: body })
+  })
+})
+
+describe('recognizePages', () => {
+  useNodeUploads()
+
+  it.each([
+    ['with a language', 'ro-RO', { language: 'ro-RO' }],
+    ['without one', undefined, {}],
+    ['with an empty one', '', {}]
+  ])('sends the pages as files in order, %s', async (_, language, fields) => {
+    const { store, coreHttp } = await ready()
+    const read = { texts: ['one', 'two'], language: 'ro-RO' }
+    coreHttp.respond('POST', '/api/attachments/ocr', () => ({ status: 200, body: read }))
+    const result = await store
+      .dispatch(
+        attachmentsApi.endpoints.recognizePages.initiate({
+          pages: [new Blob(['first']), new Blob(['second'])],
+          language
+        })
+      )
+      .unwrap()
+    expect(result).toEqual(read)
+    const sent = coreHttp.requests.find((r) => r.method === 'POST')
+    expect(sent?.files).toEqual([
+      { field: 'file', filename: 'page-1.jpg', text: 'first' },
+      { field: 'file', filename: 'page-2.jpg', text: 'second' }
+    ])
+    expect(sent?.body).toEqual(fields)
   })
 })
 

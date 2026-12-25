@@ -1,4 +1,4 @@
-// The one multipart route: openapi cannot describe a file part, so the generated client has no upload endpoint.
+// The multipart routes: openapi cannot describe a file part, so the generated client has no endpoint for them.
 import type { Attachment } from './generated'
 import { coreApi } from './coreApi'
 
@@ -8,6 +8,12 @@ export interface UploadArg {
   name: string
   chatId?: string
   source?: 'pdf'
+}
+
+/** What core read from page images; declared here, as the generated client leaves this route out. */
+export interface RecognizedPages {
+  texts: string[]
+  language: string
 }
 
 // Not FileReader: the answer's Blob is the platform's own, which that reader refuses in tests.
@@ -31,6 +37,15 @@ export const attachmentsApi = coreApi.injectEndpoints({
       },
       invalidatesTags: []
     }),
+    recognizePages: build.mutation<RecognizedPages, { pages: Blob[]; language?: string }>({
+      query: ({ pages, language }) => {
+        const body = new FormData()
+        pages.forEach((page, i) => body.append('file', page, `page-${i + 1}.jpg`))
+        if (language) body.append('language', language)
+        return { url: '/api/attachments/ocr', method: 'POST', body }
+      },
+      invalidatesTags: []
+    }),
     // The text the model reads, as core extracted it; the generated client would parse it as JSON.
     attachmentText: build.query<string, { id: string }>({
       query: ({ id }) => ({
@@ -51,4 +66,9 @@ export const attachmentsApi = coreApi.injectEndpoints({
   })
 })
 
-export const { useUploadAttachmentMutation, useAttachmentTextQuery, useAttachmentImageQuery } = attachmentsApi
+export const {
+  useUploadAttachmentMutation,
+  useRecognizePagesMutation,
+  useAttachmentTextQuery,
+  useAttachmentImageQuery
+} = attachmentsApi
