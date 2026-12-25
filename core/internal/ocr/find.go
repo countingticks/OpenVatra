@@ -13,11 +13,14 @@ const (
 	lostUnder     = 70  // a reading below it is probably in another script
 	sureFrom      = 94  // from here on no other language is tried
 	clearly       = 3   // how much surer a language Windows can't name, or another language, has to be
+	farSurer      = 20  // how much surer the reader of a script that the detection can't name has to be
 	ownName       = 1   // what a reading gains when its text is named as its own language
 	ownUnder      = 85  // a page below it may be in another language than the others, whatever its text is named
 	findTimeout   = 30 * time.Second
 
-	maxNames = 3 // how many of the names of a text are tried
+	// How many of the names of a text are tried. Versions of Windows order them differently: Server names a Romanian page of
+	// contents read in English as Catalan, Spanish, French and only then Romanian.
+	maxNames = 4
 )
 
 // errFindTime is why a search ended that took too long; the surest reading so far is its answer.
@@ -25,8 +28,8 @@ var errFindTime = errors.New("finding the language took too long")
 
 // engine is what finding a language needs; tesseract implements it.
 type engine interface {
-	read(ctx context.Context, page []byte, language string) (reading, error)
-	script(ctx context.Context, page []byte) string // "" = not known
+	read(ctx context.Context, page *cleanedPage, language string) (reading, error)
+	script(ctx context.Context, page *cleanedPage) string // "" = not known
 }
 
 // finder reads pages without knowing their language.
@@ -43,12 +46,12 @@ type found struct {
 }
 
 // first is the English reading, or that of the script's own reader when English can't read the page.
-func (f finder) first(ctx context.Context, page []byte) (found, error) {
+func (f finder) first(ctx context.Context, page *cleanedPage) (found, error) {
 	return f.firstAfter(ctx, page, found{})
 }
 
 // firstAfter is first for a page that has a reading already, which isn't made again.
-func (f finder) firstAfter(ctx context.Context, page []byte, made found) (found, error) {
+func (f finder) firstAfter(ctx context.Context, page *cleanedPage, made found) (found, error) {
 	readIn := func(language string) (found, error) {
 		if language == made.Language {
 			return made, nil
@@ -71,7 +74,7 @@ func (f finder) firstAfter(ctx context.Context, page []byte, made found) (found,
 }
 
 // best compares languages, starting from what first gave.
-func (f finder) best(ctx context.Context, page []byte, from found) (found, error) {
+func (f finder) best(ctx context.Context, page *cleanedPage, from found) (found, error) {
 	if from.Words == 0 {
 		return from, nil
 	}
@@ -85,9 +88,12 @@ func (f finder) best(ctx context.Context, page []byte, from found) (found, error
 			return found{}, err
 		}
 		made = append(made, read...)
-		from = surest(from, read)
+		// Pages really in these scripts lead by 42 and more, a bad Latin page by as little as 1.
+		if other := surest(found{}, read); other.Confidence >= from.Confidence+farSurer {
+			from = other
+		}
 	}
-	won, made, err := f.compareNames(ctx, page, from, made)
+	won, made, err := f.compareNames(ctx, page, from, made, maxNames)
 	if err != nil || won.Confidence >= sureFrom {
 		return won, err
 	}
@@ -122,7 +128,7 @@ func (f finder) believes(read found) bool {
 
 // other looks for the language of a foreign page. It never tries otherScripts or unnamed: a long bad scan would take
 // minutes.
-func (f finder) other(ctx context.Context, page []byte, read found) (found, error) {
+func (f finder) other(ctx context.Context, page *cleanedPage, read found) (found, error) {
 	believed := f.believes(read)
 	if believed && f.namedAsRead(read) {
 		return read, nil // only a bad page
@@ -141,7 +147,11 @@ func (f finder) other(ctx context.Context, page []byte, read found) (found, erro
 			return read, nil
 		}
 	}
-	won, _, err := f.compareNames(ctx, page, from, []found{read, from})
+	most := maxNames
+	if believed && read.Confidence >= ownUnder {
+		most = 1 // more names gave the same choice on all of 83 such pages, for a reading each
+	}
+	won, _, err := f.compareNames(ctx, page, from, []found{read, from}, most)
 	if err != nil {
 		return found{}, err
 	}
@@ -155,11 +165,11 @@ func (f finder) other(ctx context.Context, page []byte, read found) (found, erro
 	return read, nil
 }
 
-// compareNames reads the page in the languages the text of from is named as, and answers the surest reading. made are
-// the page's readings so far; they are answered with the new ones.
-func (f finder) compareNames(ctx context.Context, page []byte, from found, made []found) (found, []found, error) {
+// compareNames reads the page in the first most languages the text of from is named as, and answers the surest reading.
+// made are the page's readings so far; they are answered with the new ones.
+func (f finder) compareNames(ctx context.Context, page *cleanedPage, from found, made []found, most int) (found, []found, error) {
 	names := f.names(from.Text)
-	names = names[:min(len(names), maxNames)]
+	names = names[:min(len(names), most)]
 	read, err := f.readAll(ctx, page, names, made)
 	if err != nil {
 		return found{}, nil, err
@@ -178,14 +188,14 @@ func (f finder) compareNames(ctx context.Context, page []byte, from found, made 
 			candidates = append(candidates, made[at])
 		}
 	}
-	won, most := from, 0.0
+	won, highest := from, 0.0
 	for _, one := range candidates {
 		sure := one.Confidence
 		if f.namedAsRead(one) {
 			sure += ownName
 		}
-		if sure > most {
-			won, most = one, sure
+		if sure > highest {
+			won, highest = one, sure
 		}
 	}
 	return won, made, nil
@@ -214,7 +224,7 @@ func surest(from found, others []found) found {
 
 // readAll reads the page in each of the languages that made lacks, at the same time. Readings that failed or have no
 // words are left out; the order stays.
-func (f finder) readAll(ctx context.Context, page []byte, languages []string, made []found) ([]found, error) {
+func (f finder) readAll(ctx context.Context, page *cleanedPage, languages []string, made []found) ([]found, error) {
 	read, errs := make([]found, len(languages)), make([]error, len(languages))
 	var wg sync.WaitGroup
 	for i, language := range languages {
@@ -231,7 +241,7 @@ func (f finder) readAll(ctx context.Context, page []byte, languages []string, ma
 }
 
 // read reads the page in one language once a process may run.
-func (f finder) read(ctx context.Context, page []byte, language string) (found, error) {
+func (f finder) read(ctx context.Context, page *cleanedPage, language string) (found, error) {
 	if err := f.take(ctx); err != nil {
 		return found{}, err
 	}
@@ -244,7 +254,7 @@ func (f finder) read(ctx context.Context, page []byte, language string) (found, 
 }
 
 // script is the page's script once a process may run; "" when it isn't known.
-func (f finder) script(ctx context.Context, page []byte) string {
+func (f finder) script(ctx context.Context, page *cleanedPage) string {
 	if f.take(ctx) != nil {
 		return ""
 	}

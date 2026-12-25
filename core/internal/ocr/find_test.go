@@ -56,25 +56,33 @@ func (e *fakeEngine) started(what string) func() {
 	}
 }
 
-func (e *fakeEngine) read(ctx context.Context, page []byte, language string) (reading, error) {
+// pngIn is the picture of a page; many tests have none.
+func pngIn(page *cleanedPage) []byte {
+	if page == nil {
+		return nil
+	}
+	return page.png
+}
+
+func (e *fakeEngine) read(ctx context.Context, page *cleanedPage, language string) (reading, error) {
 	defer e.started(language)()
 	if e.hold != nil {
-		if err := e.hold(ctx, page, language); err != nil {
+		if err := e.hold(ctx, pngIn(page), language); err != nil {
 			return reading{}, err
 		}
 	}
 	if e.err != nil {
 		return reading{}, e.err
 	}
-	if read, ok := e.page(page).reads[language]; ok {
+	if read, ok := e.page(pngIn(page)).reads[language]; ok {
 		return read, nil
 	}
 	return reading{}, errPage
 }
 
-func (e *fakeEngine) script(_ context.Context, page []byte) string {
+func (e *fakeEngine) script(_ context.Context, page *cleanedPage) string {
 	defer e.started("script")()
-	return e.page(page).script
+	return e.page(pngIn(page)).script
 }
 
 // count is how often what was asked for.
@@ -172,6 +180,11 @@ func TestBestFindsTheLanguage(t *testing.T) {
 				"fas": says(87, "fa")}},
 			want: "fas",
 		},
+		"Romanian, named only fourth": {
+			page: fakePage{reads: map[string]reading{"eng": says(91.1, "ca es fr ro it"), "cat": says(91.4, "ca"),
+				"spa": says(93.4, "ca"), "fra": says(92.2, "ca"), "ron": says(92.8, "ro")}},
+			want: "ron", never: []string{"ita"},
+		},
 		"Pashto, with Arabic among the other names": {
 			page: fakePage{script: "Arabic", reads: map[string]reading{"eng": says(30, ""), "ara": says(92, "ps ar fa"),
 				"pus": says(85, "ps")}},
@@ -193,6 +206,22 @@ func TestBestFindsTheLanguage(t *testing.T) {
 		"Georgian, whose script isn't known": {
 			page: fakePage{script: "Latin", reads: map[string]reading{"eng": says(17, ""), "kat": says(96, "ka")}},
 			want: "kat",
+		},
+		"a blurred English page, which Thaana's reader is a little surer of": {
+			page: fakePage{script: "Latin", reads: map[string]reading{"eng": says(48, "en"), "div": says(66, "dv")}},
+			want: "eng",
+		},
+		"Khmer": {
+			page: fakePage{reads: map[string]reading{"eng": says(16, ""), "khm": says(59, "km")}},
+			want: "khm",
+		},
+		"Georgian, just far enough surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(40, "en"), "kat": says(60, "ka")}},
+			want: "kat",
+		},
+		"English, with Georgian not far enough surer": {
+			page: fakePage{reads: map[string]reading{"eng": says(40, "en"), "kat": says(59.9, "ka")}},
+			want: "eng",
 		},
 		"a bad Latin page": {
 			page: fakePage{reads: map[string]reading{"eng": says(75, "en"), "kat": says(96, "ka")}},
@@ -282,7 +311,12 @@ func TestOtherLooksForAPagesOwnLanguage(t *testing.T) {
 		"a Romanian page, which Hungarian reads a little surer": {
 			page: fakePage{reads: map[string]reading{"hun": says(92.4, "ro it"), "ron": says(92.1, "ro"),
 				"ita": says(92.2, "ro")}},
-			read: "hun", want: "ron", asked: []string{"ita", "ron"},
+			read: "hun", want: "ron", asked: []string{"ron"},
+		},
+		"a page read a little worse, with three names": {
+			page: fakePage{reads: map[string]reading{"ron": says(84, "it es fr"), "ita": says(95, "it"),
+				"spa": says(80, "it"), "fra": says(82, "it")}},
+			read: "ron", want: "ita", asked: []string{"fra", "ita", "spa"},
 		},
 		"a Danish page, named as Norwegian": {
 			page: fakePage{reads: map[string]reading{"dan": says(92, "nb"), "nor": says(90.5, "nb")}},

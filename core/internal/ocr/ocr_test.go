@@ -397,7 +397,7 @@ func TestLookingForUnsurePagesEndsWithTheRequest(t *testing.T) {
 		var err error
 		ended := false
 		go func() {
-			_, err = unsurePages(ctx, f, [][]byte{page, page}, []*found{{}, {}})
+			_, err = unsurePages(ctx, f, []*cleanedPage{{png: page}, {png: page}}, []*found{{}, {}})
 			ended = true
 		}()
 		synctest.Wait()
@@ -579,7 +579,7 @@ func cleanPage(t *testing.T, page []byte) []byte {
 	if err != nil {
 		t.Error(err)
 	}
-	return cleaned
+	return pngIn(cleaned)
 }
 
 func TestReadPutsTheTextsOfFailedPagesInTheirPlaces(t *testing.T) {

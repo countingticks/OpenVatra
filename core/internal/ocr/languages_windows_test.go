@@ -40,7 +40,9 @@ func wantText(t *testing.T, name, language, got string) {
 
 func TestReadFindsTheLanguageOfRealPages(t *testing.T) {
 	r := New(bundleDir(t), nil)
-	languages := map[string]string{"photocopy": "ron", "columns": "eng", "kor_long": "kor"} // page -> its language
+	languages := map[string]string{ // page -> its language
+		"photocopy": "ron", "columns": "eng", "kor_long": "kor", "contents": "ron", "form": "ron",
+	}
 	for _, name := range []string{"ron", "eng", "deu", "fra", "spa", "ita", "pol", "ces", "hun", "tur", "rus", "ukr",
 		"ell", "ara", "heb", "hin", "tha", "chi_sim", "jpn"} {
 		languages[name] = name
@@ -64,16 +66,31 @@ func TestReadFindsTheLanguageOfRealPages(t *testing.T) {
 	}
 }
 
-// Straightening ends at 5 degrees, so Tesseract reads nothing on it.
-func TestReadNamesASlantedPageWithoutWords(t *testing.T) {
+// readTurned is what Read makes of ron.png turned by degrees.
+func readTurned(t *testing.T, degrees float64) Result {
+	t.Helper()
 	img, err := png.Decode(bytes.NewReader(testPage(t, "ron")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := New(bundleDir(t), nil).Read(t.Context(), [][]byte{pngOf(t, turn(toGray(img), 10))}, "ron")
+	got, err := New(bundleDir(t), nil).Read(t.Context(), [][]byte{pngOf(t, turn(toGray(img), degrees))}, "ron")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return got
+}
+
+func TestReadReadsASlantedPage(t *testing.T) {
+	got := readTurned(t, 10)
+	wantText(t, "ron", "ron", got.Texts[0])
+	if len(got.Unsure) != 0 {
+		t.Errorf("unsure = %v, want none", got.Unsure)
+	}
+}
+
+// Straightening ends at 20 degrees, so Tesseract reads nothing on it.
+func TestReadNamesASlantedPageWithoutWords(t *testing.T) {
+	got := readTurned(t, 25)
 	if got.Texts[0] != "" || !slices.Equal(got.Unsure, []int{0}) {
 		t.Errorf("got %+v, want no text and page 0 unsure", got)
 	}

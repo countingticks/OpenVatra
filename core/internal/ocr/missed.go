@@ -77,9 +77,9 @@ func missed(page []byte, words []image.Rectangle) (bool, error) {
 		}
 	}
 	if len(words) == 0 {
-		return unreadWords(spots(ink, width, height, wordGap)), nil
+		return unreadWords(spots(ink, width, height, wordGap, minHeight, maxHeight)), nil
 	}
-	return unreadLines(spots(ink, width, height, lineGap), read), nil
+	return unreadLines(spots(ink, width, height, lineGap, minHeight, maxHeight), read), nil
 }
 
 // unreadWords tells whether a page without words has enough spots that look like words.
@@ -108,9 +108,9 @@ func unreadLines(all []spot, read int) bool {
 	return left > 0 && 100*left >= missingShare*(left+read)
 }
 
-// spots are the spots of a page that are as high as text: in a row, ink with a gap of at most gap pixels is one piece,
-// and pieces of neighbouring rows that overlap or touch at a corner are one spot.
-func spots(ink []bool, width, height, gap int) []spot {
+// spots are the spots of a page that are lowest to highest pixels high: in a row, ink with a gap of at most gap pixels is
+// one piece, and pieces of neighbouring rows that overlap or touch at a corner are one spot.
+func spots(ink []bool, width, height, gap, lowest, highest int) []spot {
 	type piece struct{ first, last, id int } // the columns of its first and last ink
 	var all []spot
 	var parent []int // of each spot; a spot that joined another points at it
@@ -164,7 +164,7 @@ func spots(ink []bool, width, height, gap int) []spot {
 	}
 	var out []spot
 	for i, s := range all {
-		if parent[i] == i && s.box.Dy() >= minHeight && s.box.Dy() <= maxHeight {
+		if parent[i] == i && s.box.Dy() >= lowest && s.box.Dy() <= highest {
 			out = append(out, s)
 		}
 	}
