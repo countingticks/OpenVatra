@@ -208,8 +208,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	bus := event.NewBus(256)
 
-	// Files of their own, so they work without the database.
 	var chatService *chats.Service // made below; stays nil without a database
+	// Files of their own, so they work without the database.
 	savedPrompts := prompts.New(prompts.Config{Dir: filepath.Join(*dataDir, "prompts"), Trash: trash.Move, Logger: logger,
 		Renamed: func(from, to string) {
 			if chatService != nil {
