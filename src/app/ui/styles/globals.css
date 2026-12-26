@@ -528,8 +528,9 @@
 }
 
 /* One-line text that can be cut fades over its last 24 px. The scroll timeline exists only while the text is wider
-   than its box, so a text that fits has no mask, with no measuring in JS. The longhands on purpose: beside
-   animation-timeline the production build folds the `animation` shorthand into one declaration that Chromium drops. */
+   than its box, so a text that fits has no mask, with no measuring in JS. The longhands on purpose: a CSS minifier
+   with a newer browser target folds the `animation` shorthand and the timeline into one declaration, which Chromium
+   drops. */
 @utility fade-cut {
   overflow: hidden;
   white-space: nowrap;
