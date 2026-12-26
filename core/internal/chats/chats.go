@@ -198,6 +198,7 @@ type SendInput struct {
 	Attachments                    []string           // attachment ids, at most 10, each once; Text may be blank with any
 	Options                        *event.ChatOptions // a new chat's options; ignored with ChatID; nil = from lastOptions
 	Search                         string             // "always" = search the web for this message; "" = as the options say
+	ProjectID                      string             // a new chat's project; "" = none; with ChatID it is run.ErrBadInput
 }
 
 // Service is the chats API over the store, the engine and the config.
@@ -223,7 +224,7 @@ func New(c Config) *Service {
 func (s *Service) Send(ctx context.Context, in SendInput) (run.Ref, error) {
 	spec := run.Spec{ChatID: in.ChatID, Text: in.Text, Quotes: in.Quotes, Attachments: in.Attachments,
 		RequestID: in.RequestID, Replace: in.Replace, ReplaceFrom: in.ReplaceFrom,
-		Search: in.Search}
+		Search: in.Search, ProjectID: in.ProjectID}
 	// A new chat's model is picked below; a placeholder lets the engine check the rest of the send first.
 	check := spec
 	if check.ChatID == "" {
@@ -247,6 +248,13 @@ func (s *Service) Send(ctx context.Context, in SendInput) (run.Ref, error) {
 			spec.Fallback = s.fallbackModel(ctx, chat)
 		}
 		return s.c.Engine.Start(ctx, spec)
+	}
+
+	if err := s.checkProject(ctx, in.ProjectID); err != nil {
+		// A request sent before answers its first chat whatever it names, so the engine gets it.
+		if _, sent, rerr := s.c.Store.Request(ctx, in.RequestID); rerr != nil || !sent {
+			return run.Ref{}, err
+		}
 	}
 
 	var options *event.ChatOptions

@@ -44,7 +44,7 @@ func (e *Engine) CheckSpec(s Spec) (Spec, error) {
 	if s.ReplaceFrom != "" {
 		bad = bad || s.ChatID == "" || s.Replace
 	}
-	bad = bad || (s.Search != "" && s.Search != "always")
+	bad = bad || (s.Search != "" && s.Search != "always") || (s.ProjectID != "" && s.ChatID != "")
 	if s.RequestID == "" || bad || (s.ChatID == "" && s.Model == "") {
 		return Spec{}, ErrBadInput
 	}
@@ -105,6 +105,9 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 		head = []event.Payload{event.ChatCreated{Model: model, Profile: s.Profile}, event.ChatModel{Model: model}}
 		if s.Options != nil && !s.Options.Equal(event.DefaultChatOptions()) {
 			head = append(head, *s.Options)
+		}
+		if s.ProjectID != "" {
+			head = append(head, event.ChatProject{ProjectID: s.ProjectID})
 		}
 	} else {
 		chat, err := e.chatLocked(ctx, chatID)

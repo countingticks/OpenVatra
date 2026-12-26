@@ -767,6 +767,29 @@ func TestUpdateMovesAChatToAProjectAndOut(t *testing.T) {
 	}
 }
 
+func TestSendStartsAChatInAProject(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	trip := f.seedProject("Trip")
+	before := f.logLen()
+
+	_, err := f.svc.Send(bg, SendInput{RequestID: "r0", Model: "m1", Text: "hello", ProjectID: "nope"})
+	if !errors.Is(err, ErrNoProject) || f.logLen() != before {
+		t.Errorf("an unknown project = %v with %d events appended, want ErrNoProject and none", err, f.logLen()-before)
+	}
+
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", ProjectID: trip})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+	if got := f.chat(ref.ChatID).ProjectID; got != trip {
+		t.Errorf("chat project = %q, want %q", got, trip)
+	}
+	for _, project := range []string{"nope", ""} {
+		again := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", ProjectID: project})
+		if again.ChatID != ref.ChatID || again.RunID != ref.RunID {
+			t.Errorf("the request again naming %q = %+v, want the first send's %+v", project, again, ref)
+		}
+	}
+}
+
 func TestMovingAChatLeavesARunningAnswerRunning(t *testing.T) {
 	f := newFixture(t, installed, providertest.Turn{Text: []string{"so far"}, Hang: true})
 	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})

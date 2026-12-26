@@ -4127,6 +4127,47 @@ func TestOptionsChangedMidRunApplyFromTheNextRun(t *testing.T) {
 	}
 }
 
+// seedProject writes a project named Trip with instructions.
+func (f *fixture) seedProject(instructions string) string {
+	f.t.Helper()
+	id := store.NewID()
+	_, err := f.store.Log().Append(bg, "project:"+id, event.ProjectCreated{Name: "Trip"},
+		event.ProjectUpdated{Name: "Trip", Instructions: instructions})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func TestStartingAChatInAProject(t *testing.T) {
+	t.Run("the chat's first events", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		project := f.seedProject("")
+		options := event.DefaultChatOptions()
+		options.Instructions = "Be brief."
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &options, ProjectID: project})
+		f.finished(ref.RunID)
+		var got []string
+		for _, e := range f.stored() {
+			if e.Stream == "chat:"+ref.ChatID {
+				got = append(got, e.Type)
+			}
+		}
+		want := []string{"chat.created", "chat.model", "chat.options", "chat.project"}
+		if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+			t.Errorf("chat stream = %v, want it to start %v", got, want)
+		}
+	})
+
+	t.Run("a project with a chat id", func(t *testing.T) {
+		f := newFixture(t)
+		_, err := f.eng.Start(bg, Spec{ChatID: "c1", ProjectID: "p1", Text: "hi", RequestID: "r1"})
+		if !errors.Is(err, ErrBadInput) || len(f.stored()) != 0 {
+			t.Errorf("Start = %v with %d events, want ErrBadInput and none", err, len(f.stored()))
+		}
+	})
+}
+
 func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 	const heading = "\n\n# Instructions from the user\n"
 	system := func(f *fixture, i int) string { return f.model.Requests()[i].Messages[0].Parts[0].Text }

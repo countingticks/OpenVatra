@@ -1882,6 +1882,8 @@ export type StartRun = {
   model?: string
   /** a new chat's answer options; ignored with chatId */
   options?: ChatOptions | null
+  /** a new chat's project; not with chatId */
+  projectId?: string
   /** what the user quoted, each with an optional reply; text may be blank when a quote has a reply */
   quotes?: Quote[]
   /** last: retract the chat's last turn and send it again (with text: edited) */

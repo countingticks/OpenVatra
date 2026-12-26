@@ -23,6 +23,7 @@ type Views interface {
 	Run(ctx context.Context, id string) (store.RunRow, int64, error)
 	OpenRuns(ctx context.Context) ([]store.RunRow, error)
 	Request(ctx context.Context, requestID string) (store.RequestRef, bool, error)
+	Project(ctx context.Context, id string) (store.ProjectRow, int64, error)
 }
 
 // Writer is the store writes the engine makes beyond Log.Append; *store.Store implements it.
@@ -86,8 +87,9 @@ type Spec struct {
 	// ChatID; not with Replace.
 	ReplaceFrom string
 	// Options are a new chat's answer options; nil or the defaults append nothing.
-	Options *event.ChatOptions
-	Search  string // "always" = search the web for Text whatever the chat's options say; "" = as they say
+	Options   *event.ChatOptions
+	Search    string // "always" = search the web for Text whatever the chat's options say; "" = as they say
+	ProjectID string // a new chat's project; "" = none; with ChatID it is ErrBadInput
 }
 
 // Ref names the run a send went to; Seq is the log position a client reads the run from.

@@ -560,6 +560,27 @@ func TestPatchMovesAChatToAProjectAndTheChatCarriesProjectID(t *testing.T) {
 	carries(false)
 }
 
+func TestPostRunsStartsAChatInAProject(t *testing.T) {
+	f := newRunsFixture(t, chatModels, hiTurn)
+	project := store.NewID()
+	if _, err := f.store.Log().Append(context.Background(), "project:"+project, event.ProjectCreated{Name: "Trip"}); err != nil {
+		t.Fatal(err)
+	}
+	wantErrorCode(t, f.call(http.MethodPost, "/api/runs", `{"requestId":"r0","text":"hello","projectId":"nope"}`),
+		404, "project_not_found")
+
+	ref := f.start(`{"requestId":"r1","text":"hello","projectId":"` + project + `"}`)
+	f.waitFor("run.finished", ref.RunID)
+
+	var body ChatBody
+	f.get("/api/chats/"+ref.ChatID, &body)
+	if body.Chat.ProjectID != project {
+		t.Errorf("chat = %+v, want it in the project", body.Chat)
+	}
+	wantErrorCode(t, f.call(http.MethodPost, "/api/runs",
+		`{"requestId":"r2","chatId":"`+ref.ChatID+`","text":"more","projectId":"`+project+`"}`), 400, "bad_request")
+}
+
 func TestRunAndChatRoutesWithoutADatabaseAre503(t *testing.T) {
 	h := testHandler(t, Deps{})
 	for _, c := range []struct{ method, path, body string }{

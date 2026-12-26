@@ -27,6 +27,7 @@ type StartRun struct {
 	Attachments []string           `json:"attachments,omitempty" doc:"attachment ids from POST /api/attachments, at most 10"`
 	Options     *event.ChatOptions `json:"options,omitempty" doc:"a new chat's answer options; ignored with chatId"`
 	Search      string             `json:"search,omitempty" enum:"always" doc:"always: search the web for this message, whatever the chat's options say; with replace: last, for the turn's last message"`
+	ProjectID   string             `json:"projectId,omitempty" doc:"a new chat's project; not with chatId"`
 }
 
 type RewindChat struct {
@@ -222,12 +223,13 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				}
 				ref, err := svc.Send(ctx, chats.SendInput{RequestID: in.RequestID, ChatID: in.ChatID, Model: in.Model,
 					Text: in.Text, Replace: in.Replace == "last", ReplaceFrom: in.ReplaceFrom, Quotes: in.Quotes, Attachments: in.Attachments, Options: in.Options,
-					Search: in.Search})
+					Search: in.Search, ProjectID: in.ProjectID})
 				return RunRef{RunID: ref.RunID, ChatID: ref.ChatID, Seq: ref.Seq}, err
 			}).
 			WithStatus(http.StatusAccepted).
 			WithErrors("invalid_request", "bad_request", "chat_not_found", "run_not_found", "model_not_found",
-				"no_chat_model", "chat_busy", "attachment_not_found", "model_no_vision", "chat_unavailable"),
+				"no_chat_model", "chat_busy", "attachment_not_found", "model_no_vision", "project_not_found",
+				"chat_unavailable"),
 		JSON(http.MethodGet, "/api/runs/{id}", UI, "getRun", "One run's state",
 			func(ctx context.Context, in RunPath) (RunSnapshot, error) {
 				if err := ready(); err != nil {
