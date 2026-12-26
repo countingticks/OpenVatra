@@ -586,8 +586,7 @@ func TestProjectFiles(t *testing.T) {
 		f.instructions = "Use metric units."
 		_, project := f.useProject(map[string]string{"law": law, "tax": "Tax."}, []string{"tax", "law"}, answer("a1"))
 		f.sayInProject(project, "hi")
-		want := "\n\n# Instructions from the user\nUse metric units.\n\n# Files of this project\n" +
-			"The parts that match a question are given with it. Files: tax.txt, law.txt"
+		want := "\n\n# Instructions from the user\nUse metric units.\n\n" + projectFilesText + "tax.txt, law.txt"
 		if got := system(f, 0); !strings.HasSuffix(got, want) {
 			t.Fatalf("system prompt %q, want it to end %q", got, want)
 		}
@@ -727,4 +726,25 @@ func TestProjectFiles(t *testing.T) {
 			t.Fatalf("answer %+v", last)
 		}
 	})
+}
+
+func TestNames(t *testing.T) {
+	for _, tt := range []struct {
+		said, file string
+		want       bool
+	}{
+		{"summarise port.pdf", "Port.pdf", true},
+		{"this is important, reports too", "port.pdf", false},
+		{"important: the port", "port.pdf", true},
+		{"rezumă raportul, te rog", "Raport.pdf", true},
+		{"despre „știri”", "Știri.txt", true},
+		{"înștiri", "știri.txt", false},
+		{"my_port", "port.pdf", true},
+		{"see law", "law.txt", false}, // too short without its extension
+		{"see law.txt", "law.txt", true},
+	} {
+		if got := names(tt.said, tt.file); got != tt.want {
+			t.Errorf("names(%q, %q) = %v, want %v", tt.said, tt.file, got, tt.want)
+		}
+	}
 }

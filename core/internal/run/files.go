@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/attachments"
@@ -117,8 +118,31 @@ func (e *Engine) searchProject(w *worker, in *budget.Input) error {
 func names(said, file string) bool {
 	file = strings.ToLower(file)
 	stem := strings.TrimSuffix(file, path.Ext(file))
-	return strings.Contains(said, file) || utf8.RuneCountInString(stem) >= minStem && strings.Contains(said, stem)
+	return startsWord(said, file) || utf8.RuneCountInString(stem) >= minStem && startsWord(said, stem)
 }
+
+// startsWord reports whether name is in said at the start of a word: "important" doesn't name port.pdf, and "raportul",
+// with its ending, names raport.pdf.
+func startsWord(said, name string) bool {
+	for at := 0; ; {
+		i := strings.Index(said[at:], name)
+		if i < 0 {
+			return false
+		}
+		before, _ := utf8.DecodeLastRuneInString(said[:at+i])
+		if at+i == 0 || !unicode.IsLetter(before) && !unicode.IsDigit(before) {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(name)
+		at += i + size
+	}
+}
+
+// projectFilesText goes before the names. Without its middle part a model answers "How do I cook rice?" with "the files
+// don't say".
+const projectFilesText = "# Files of this project\n" +
+	"The parts of these files that match a message are given with it. Answer a message that isn't about them as usual, " +
+	"from what you know. When it is about them and no part is given, say that you didn't find it in the files. Files: "
 
 // projectNames tells the model which files the project has, "" for none.
 func projectNames(files []event.Attachment) string {
@@ -133,7 +157,7 @@ func projectNames(files []event.Attachment) string {
 		}
 		listed = append(listed, f.Name)
 	}
-	text := "# Files of this project\nThe parts that match a question are given with it. Files: " + strings.Join(listed, ", ")
+	text := projectFilesText + strings.Join(listed, ", ")
 	if left := len(files) - len(listed); left > 0 {
 		text += fmt.Sprintf(" and %d more", left)
 	}
