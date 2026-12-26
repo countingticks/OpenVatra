@@ -875,6 +875,8 @@ export type ChatOptions = {
   effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** this chat's instructions, at most 4,000 characters once trimmed */
   instructions: string
+  /** the name of the persona this chat answers as; absent = none. One that doesn't exist is ignored */
+  persona?: string
   preset: 'default' | 'precise' | 'creative' | 'custom'
   /** used while preset is custom; an absent field is the model's own */
   sampling?: ChatSampling | null

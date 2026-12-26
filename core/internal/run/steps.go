@@ -91,8 +91,15 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		if e.c.Instructions != nil {
 			w.instructions = e.c.Instructions()
 		}
+		if name := w.options.Persona; name != "" && e.c.Persona != nil {
+			var ok bool
+			if w.persona, ok = e.c.Persona(name); !ok {
+				e.log.Warn("run's persona can't be used", "run", st.ID) // the name is the user's text
+			}
+		}
 	}
-	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.options.Instructions, w.projectFiles)
+	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.persona, w.options.Instructions,
+		w.projectFiles)
 	if e.countFixed(w, lease, st, system) {
 		// Counting loaded the model, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
@@ -384,10 +391,10 @@ func continueAfterLoop(req provider.Request, kind, text string) provider.Request
 }
 
 // fixedPrompt is the profile's system prompt followed by the user's instructions: global, then the project's, then
-// this chat's. files, projectNames of the project's files, ends it.
-func fixedPrompt(system, global, project, chat, files string) string {
+// the persona's, then this chat's. files, projectNames of the project's files, ends it.
+func fixedPrompt(system, global, project, persona, chat, files string) string {
 	var given []string
-	for _, s := range []string{global, project, chat} {
+	for _, s := range []string{global, project, persona, chat} {
 		if s = strings.TrimSpace(s); s != "" {
 			given = append(given, s)
 		}

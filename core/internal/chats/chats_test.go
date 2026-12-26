@@ -1025,6 +1025,8 @@ func TestUpdateWithBadOptionsAppendsNothing(t *testing.T) {
 			"options: instructions must be at most 4,000 characters"},
 		"effort extreme": {func(o *event.ChatOptions) { o.Effort = "extreme" }, "options: effort must be low, medium, high, xhigh or max"},
 		"preset wild":    {func(o *event.ChatOptions) { o.Preset = "wild" }, "options: preset must be default, precise, creative or custom"},
+		"persona with a space": {func(o *event.ChatOptions) { o.Persona = "code reviewer" },
+			"options: persona isn't a prompt's name"},
 	} {
 		o := good
 		tc.mutate(&o)
@@ -1094,6 +1096,47 @@ func TestOptionsInstructionsAreStoredTrimmed(t *testing.T) {
 	if chat.Options.Instructions != "Be brief." {
 		t.Errorf("instructions = %q", chat.Options.Instructions)
 	}
+}
+
+func TestAPersonaThatDoesntExistIsKeptAndSurvivesAModelChange(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+
+	o := event.DefaultChatOptions()
+	o.Persona = " reviewer "
+	chat, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{Options: &o})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.Options.Persona != "reviewer" {
+		t.Errorf("persona = %q, want reviewer", chat.Options.Persona)
+	}
+	m2 := "m2"
+	chat, _, err = f.svc.Update(bg, ref.ChatID, ChatChange{Model: &m2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.Model != "m2" || chat.Options.Persona != "reviewer" {
+		t.Errorf("after a model change: model %q, persona %q", chat.Model, chat.Options.Persona)
+	}
+}
+
+func TestANewChatStartsWithoutAPersona(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	o := event.DefaultChatOptions()
+	o.Persona = "reviewer"
+	first := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello", Options: &o})
+	f.waitFor("run.finished", "run:"+first.RunID)
+	if got := f.chatOptions(first.ChatID).Persona; got != "reviewer" {
+		t.Fatalf("the first chat's persona = %q, want reviewer", got)
+	}
+
+	next := f.send(SendInput{RequestID: "r2", Model: "m1", Text: "hello"})
+	if got := f.chatOptions(next.ChatID).Persona; got != "" {
+		t.Errorf("a new chat's persona = %q, want none", got)
+	}
+	f.waitFor("run.finished", "run:"+next.RunID)
 }
 
 func TestASendThatAsksForASearchLeavesTheOptions(t *testing.T) {
@@ -1379,7 +1422,7 @@ func TestBranchCopiesEachRunUpToTheAnswerAndLeavesTheSource(t *testing.T) {
 func TestBranchIsAUserTitledCopyOfTheChatThatNamesItsSource(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat("Trip")
-	opts := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief."}
+	opts := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief.", Persona: "reviewer"}
 	f.write("chat:"+src, event.ChatModel{Model: "m2"}, opts)
 	_, seqs := f.seedRun(src, "m2", runDone, seedInput(src, "one"), seedAnswer(src, "a1", false))
 

@@ -1111,13 +1111,13 @@ func TestChatOptionsOverPatchAndStart(t *testing.T) {
 	ref := f.start(`{"requestId":"r1","text":"hello"}`)
 	f.waitFor("run.finished", ref.RunID)
 
-	opts := `{"thinking":false,"effort":"high","preset":"precise","instructions":"Be brief."}`
+	opts := `{"thinking":false,"effort":"high","preset":"precise","instructions":"Be brief.","persona":"reviewer"}`
 	rec := f.call(http.MethodPatch, "/api/chats/"+ref.ChatID, `{"options":`+opts+`}`)
 	var body ChatBody
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Chat.Options == nil {
 		t.Fatalf("PATCH = %d %s, want the chat with options", rec.Code, rec.Body)
 	}
-	want := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief."}
+	want := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief.", Persona: "reviewer"}
 	if *body.Chat.Options != want {
 		t.Errorf("PATCH options = %+v, want %+v", *body.Chat.Options, want)
 	}

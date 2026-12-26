@@ -117,6 +117,17 @@ func (s *Service) List() ([]Prompt, error) {
 	return out, nil
 }
 
+// PersonaText is the text of the persona called name; ok is false when there is none that can be used.
+func (s *Service) PersonaText(name string) (text string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.read(name)
+	if err != nil || !p.Persona || p.Problem != nil {
+		return "", false
+	}
+	return p.Body, true
+}
+
 // Create writes a new prompt.
 func (s *Service) Create(in Input) (Prompt, error) {
 	in, err := check(in)

@@ -19,6 +19,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/prompts"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/store"
@@ -144,9 +145,13 @@ func checkSampling(s *event.ChatSampling) (*event.ChatSampling, error) {
 	return &c, nil
 }
 
-// checkOptions is o with its instructions trimmed and its sampling checked, or an error wrapping ErrBadOptions.
+// checkOptions is o with its texts trimmed and its sampling checked, or an error wrapping ErrBadOptions.
 func checkOptions(o event.ChatOptions) (event.ChatOptions, error) {
-	o.Instructions = strings.TrimSpace(o.Instructions)
+	o.Instructions, o.Persona = strings.TrimSpace(o.Instructions), strings.TrimSpace(o.Persona)
+	// Not whether it exists: options come as a full set, and a chat whose persona is gone must take another effort.
+	if o.Persona != "" && !prompts.ValidName(o.Persona) {
+		return event.ChatOptions{}, fmt.Errorf("%w: persona isn't a prompt's name", ErrBadOptions)
+	}
 	if msg := effortPresetProblem(o.Effort, o.Preset); msg != "" {
 		return event.ChatOptions{}, fmt.Errorf("%w: %s", ErrBadOptions, msg)
 	}
@@ -166,8 +171,8 @@ func DefaultSettings() Settings { return Settings{} }
 
 var ErrNoChatModel = errors.New("no chat model is installed")
 
-// ErrBadOptions is chat options with an unknown effort or preset, a sampling out of range, or instructions that are
-// too long; the error's text names the field.
+// ErrBadOptions is chat options with an unknown effort or preset, a sampling out of range, instructions that are too
+// long or a persona that can't be a prompt's name; the error's text names the field.
 var ErrBadOptions = errors.New("options")
 
 // Config is what a Service needs.

@@ -2,6 +2,7 @@ package run
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -148,6 +149,7 @@ type fixture struct {
 	step         time.Duration // when set, each call of the engine's clock moves it forward by this much
 	clockMu      sync.Mutex
 	ticks        time.Duration
+	personas     map[string]string      // the personas' texts by name; read at each run's first answer
 	profiles     *profile.Registry      // the engine's profiles: noTitles unless a test wants titles
 	thinking     provider.Thinking      // what the model reports about thinking; the zero value is none
 	sampling     provider.ModelSampling // the model's default sampling; the zero value is none
@@ -429,13 +431,17 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 		Profiles:     f.profiles,
 		Counter:      f.counter,
 		Instructions: func() string { return f.instructions },
-		Files:        f.filesOrNil(),
-		Search:       f.searchOrNil(),
-		Index:        f.indexOrNil(),
-		IndexWait:    f.indexWait,
-		Links:        f.linksOrNil(),
-		Logger:       f.logger,
-		DeltaTimer:   f.deltaTimer,
+		Persona: func(name string) (string, bool) {
+			text, ok := f.personas[name]
+			return text, ok
+		},
+		Files:      f.filesOrNil(),
+		Search:     f.searchOrNil(),
+		Index:      f.indexOrNil(),
+		IndexWait:  f.indexWait,
+		Links:      f.linksOrNil(),
+		Logger:     f.logger,
+		DeltaTimer: f.deltaTimer,
 		Now: func() time.Time {
 			f.clockMu.Lock()
 			defer f.clockMu.Unlock()
@@ -4243,6 +4249,79 @@ func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 		for i, want := range []string{"Old.", "Old.", "New."} {
 			if got := system(f, i); !strings.HasSuffix(got, heading+want) {
 				t.Errorf("request %d system prompt ends %q, want %q", i, got[len(got)-12:], want)
+			}
+		}
+	})
+}
+
+func TestAPersonasTextGoesIntoItsChatsAnswers(t *testing.T) {
+	const heading = "\n\n# Instructions from the user\n"
+	system := func(f *fixture, i int) string { return f.model.Requests()[i].Messages[0].Parts[0].Text }
+	profilePrompt := func() string {
+		p, _ := profile.Builtin().Get("chat")
+		return p.SystemPrompt(clock)
+	}
+	as := func(persona, instructions string) *event.ChatOptions {
+		o := event.DefaultChatOptions()
+		o.Persona, o.Instructions = persona, instructions
+		return &o
+	}
+
+	t.Run("global, project, persona and chat", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.instructions = "Use metric units."
+		f.personas = map[string]string{"guide": "You are a travel guide."}
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: as("guide", "Be brief."),
+			ProjectID: f.seedProject("We are planning a trip.")})
+		f.finished(ref.RunID)
+		want := profilePrompt() + heading +
+			"Use metric units.\n\nWe are planning a trip.\n\nYou are a travel guide.\n\nBe brief."
+		if got := system(f, 0); got != want {
+			t.Errorf("system prompt = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a persona alone", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.personas = map[string]string{"guide": "You are a travel guide."}
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: as("guide", "")})
+		f.finished(ref.RunID)
+		if got, want := system(f, 0), profilePrompt()+heading+"You are a travel guide."; got != want {
+			t.Errorf("system prompt = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("an unknown one", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		var log bytes.Buffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		f.newEngine(answer("a"))
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: as("gone-persona", "")})
+		f.finished(ref.RunID)
+		if got := system(f, 0); got != profilePrompt() {
+			t.Errorf("system prompt = %q, want the profile's", got)
+		}
+		f.eng.Close() // the log is read once nothing writes to it
+		if got := log.String(); strings.Count(got, "persona can't be used") != 1 || !strings.Contains(got, ref.RunID) ||
+			strings.Contains(got, "gone-persona") {
+			t.Errorf("log = %q", got)
+		}
+	})
+
+	t.Run("a change mid-run waits for the next run", func(t *testing.T) {
+		f := newFixture(t, answer("one"), answer("two"), answer("three"))
+		f.personas = map[string]string{"guide": "Old."}
+		release := f.model.holdCall(1)
+		ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "r1", Options: as("guide", "")})
+		f.entered()
+		f.personas["guide"] = "New." // read by the engine from another goroutine only at a run's first answer
+		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "r2"})
+		release()
+		f.finished(ref.RunID)
+		f.say(ref.ChatID, "three")
+		for i, want := range []string{"Old.", "Old.", "New."} {
+			if got := system(f, i); !strings.HasSuffix(got, heading+want) {
+				t.Errorf("request %d system prompt = %q, want it to end %q", i, got, want)
 			}
 		}
 	})

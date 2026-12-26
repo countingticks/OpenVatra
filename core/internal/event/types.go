@@ -58,6 +58,7 @@ type ChatOptions struct {
 	Effort       string        `json:"effort" enum:"low,medium,high,xhigh,max"`
 	Preset       string        `json:"preset" enum:"default,precise,creative,custom"`
 	Instructions string        `json:"instructions" doc:"this chat's instructions, at most 4,000 characters once trimmed"`
+	Persona      string        `json:"persona,omitempty" doc:"the name of the persona this chat answers as; absent = none. One that doesn't exist is ignored"`
 	Search       bool          `json:"search,omitempty" doc:"search the web before each answer"`
 	Sampling     *ChatSampling `json:"sampling,omitempty" doc:"used while preset is custom; an absent field is the model's own"`
 }
@@ -93,7 +94,7 @@ func ptrEqual[T comparable](a, b *T) bool {
 // Equal reports whether o and p are the same options by value, the sampling's pointers followed.
 func (o ChatOptions) Equal(p ChatOptions) bool {
 	return o.Thinking == p.Thinking && o.Effort == p.Effort && o.Preset == p.Preset &&
-		o.Instructions == p.Instructions && o.Search == p.Search && o.Sampling.Equal(p.Sampling)
+		o.Instructions == p.Instructions && o.Persona == p.Persona && o.Search == p.Search && o.Sampling.Equal(p.Sampling)
 }
 
 func (ChatOptions) EventType() Type { return Type{Name: "chat.options", V: 1, Class: Durable} }

@@ -760,6 +760,10 @@
             "description": "this chat's instructions, at most 4,000 characters once trimmed",
             "type": "string"
           },
+          "persona": {
+            "description": "the name of the persona this chat answers as; absent = none. One that doesn't exist is ignored",
+            "type": "string"
+          },
           "preset": {
             "enum": [
               "default",

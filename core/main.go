@@ -553,7 +553,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Profiles: profile.Builtin(), Counter: lc, Logger: logger, Files: files, Search: searcher,
 			Index:        index,
 			Links:        index,
-			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }})
+			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions },
+			Persona:      savedPrompts.PersonaText})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})
 		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Files: files, Logger: logger})

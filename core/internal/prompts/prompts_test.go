@@ -414,6 +414,27 @@ func TestAFailedWriteLeavesTheFolderAsItWas(t *testing.T) {
 	}
 }
 
+func TestPersonaTextIsAUsablePersonasText(t *testing.T) {
+	f := newFixture(t)
+	f.put("guide.md", "---\npersona: true\n---\nYou are a guide.")
+	f.put("tidy.md", "Tidy this up.")
+	f.put("broken.md", "---\npersona: true\n---\n")
+	for name, tc := range map[string]struct {
+		want string
+		ok   bool
+	}{
+		"guide":    {"You are a guide.", true},
+		"nobody":   {},
+		"tidy":     {}, // a prompt, not a persona
+		"broken":   {}, // no text under the frontmatter
+		`..\guide`: {},
+	} {
+		if got, ok := f.s.PersonaText(name); got != tc.want || ok != tc.ok {
+			t.Errorf("PersonaText(%q) = %q, %v; want %q, %v", name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 func TestDeleteTrashesTheFile(t *testing.T) {
 	f := newFixture(t)
 	f.put("a.md", "x")
