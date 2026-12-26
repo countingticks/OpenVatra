@@ -74,7 +74,8 @@ function applyListEvent(list: ChatList, event: Event): { list: ChatList; missing
     case 'chat.model':
       return { list: replace({ ...chat, model: event.data.model }), missing: false }
     case 'chat.pinned':
-    case 'chat.archived': {
+    case 'chat.archived':
+    case 'chat.project': {
       const filed = { ...chat }
       applyFiling(filed, event)
       return { list: replace(filed), missing: false }

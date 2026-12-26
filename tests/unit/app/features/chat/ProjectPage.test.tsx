@@ -1,0 +1,224 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { coreApi } from '@app/core/coreApi'
+import type { ChatItem, Event, ProjectItem, Transcript } from '@app/core/generated'
+import type { ModelInfo } from '@app/core/types'
+import { selectSched } from '@app/features/runs'
+import { Shell } from '@app/shell/Shell'
+import { routePath } from '@app/store/route'
+import { selectCanGoBack, selectRoute } from '@app/store/uiSlice'
+import { renderWithStore } from '../../../renderWithStore'
+
+const day = 24 * 3_600_000
+const now = Date.now()
+
+const project = (id: string, name: string): ProjectItem => ({ id, name, instructions: '', createdAt: 1 })
+const chat = (id: string, title: string, overrides: Partial<ChatItem> = {}): ChatItem => ({
+  id,
+  title,
+  titleSource: 'auto',
+  model: 'tiny',
+  updatedAt: now,
+  activeRun: null,
+  projectId: 'p1',
+  ...overrides
+})
+
+const tiny: ModelInfo = {
+  id: 'tiny',
+  state: 'stopped',
+  busy: false,
+  sizeBytes: 1024 ** 3,
+  kind: 'chat',
+  context: null,
+  maxContext: null,
+  moe: false,
+  name: 'tiny',
+  quant: null,
+  tags: [],
+  memory: null
+}
+
+const transcript: Transcript = {
+  seq: 0,
+  items: [],
+  runs: [],
+  activeRun: null,
+  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+}
+
+const taxes = project('p1', 'Taxes 2026')
+
+/** The app on the page of p1, with these projects and chats. */
+function show(
+  projects: ProjectItem[],
+  chats: ChatItem[] = [],
+  lastRoute = 'chat/project/p1'
+): ReturnType<typeof renderWithStore> {
+  const rendered = renderWithStore(<Shell />, { lastRoute }, { models: [tiny] })
+  rendered.coreHttp.answer('/api/projects', { seq: 1, projects })
+  rendered.coreHttp.answer('/api/chats', { seq: 1, chats })
+  for (const item of chats) {
+    rendered.coreHttp.answer(`/api/chats/${item.id}`, { seq: 1, chat: item })
+    rendered.coreHttp.answer(`/api/chats/${item.id}/messages`, transcript)
+  }
+  return rendered
+}
+
+const main = (): HTMLElement => screen.getByRole('main')
+const heading = (name: string): Promise<HTMLElement> =>
+  within(main()).findByRole('heading', { level: 1, name })
+const chatsOnPage = (): string[] =>
+  within(within(main()).getByRole('region', { name: 'Chats' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent.replace(/\s+/g, ' ').trim())
+const path = (rendered: ReturnType<typeof renderWithStore>): string =>
+  routePath(selectRoute(rendered.store.getState()))
+
+async function push(rendered: ReturnType<typeof renderWithStore>, ...events: Event[]): Promise<void> {
+  await waitFor(() => expect(rendered.coreHttp.openStreams()).toBeGreaterThan(0))
+  act(() => events.forEach((data) => rendered.coreHttp.push({ data })))
+}
+
+describe('ProjectPage', () => {
+  it("lists every chat of the project in the list's order, and says which are filed or answering", async () => {
+    show(
+      [taxes, project('p2', 'Kitchen')],
+      [
+        chat('c1', 'Which records to keep', { activeRun: { id: 'r1', state: 'running' } }),
+        chat('c2', 'Cleaning the filters', { projectId: 'p2' }),
+        chat('c3', 'Standard deduction', { updatedAt: now - 3 * day, pinnedAt: 5 }),
+        chat('c4', 'Birthday message', { projectId: undefined }),
+        chat('c5', 'Old checklist', { updatedAt: now - 14 * day, archivedAt: 5 })
+      ]
+    )
+
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(chatsOnPage()).toEqual([
+        'Which records to keep answering just now',
+        'Standard deduction Pinned · 3 days ago',
+        'Old checklist Archived · 2 weeks ago'
+      ])
+    )
+    expect(within(main()).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument()
+  })
+
+  it('shows five chats, then the others and the focus on the first of them', async () => {
+    show(
+      [taxes],
+      Array.from({ length: 7 }, (_, i) => chat(`c${i + 1}`, `Chat ${i + 1}`))
+    )
+    await heading('Taxes 2026')
+    const more = await within(main()).findByRole('button', { name: 'Show 2 more' })
+    expect(chatsOnPage()).toHaveLength(5)
+
+    fireEvent.click(more)
+
+    expect(chatsOnPage()).toHaveLength(7)
+    expect(more).not.toBeInTheDocument()
+    expect(within(main()).getByTitle('Chat 6')).toHaveFocus()
+  })
+
+  it('says so when the project has no chats', async () => {
+    show([taxes], [chat('c1', 'Birthday message', { projectId: undefined })])
+
+    await heading('Taxes 2026')
+    expect(await within(main()).findByText('No chats yet')).toBeInTheDocument()
+  })
+
+  it('draws nothing while the projects load', async () => {
+    const rendered = show([taxes])
+    let release = (): void => {}
+    const opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const original = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (new URL(url).pathname === '/api/projects') await opened
+      return original(input, init)
+    }
+    await waitFor(() =>
+      expect(coreApi.endpoints.listProjects.select()(rendered.store.getState()).status).toBe('pending')
+    )
+    await waitFor(() =>
+      expect(coreApi.endpoints.listChats.select({})(rendered.store.getState()).status).toBe('fulfilled')
+    )
+    expect(main()).toHaveTextContent('')
+    expect(within(main()).queryByRole('button')).not.toBeInTheDocument()
+
+    act(() => release())
+
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+  })
+
+  it('says that a project is gone, and leads to a new chat', async () => {
+    const rendered = show([project('p2', 'Kitchen')])
+
+    expect(await within(main()).findByText("This project doesn't exist anymore.")).toBeInTheDocument()
+    fireEvent.click(within(main()).getByRole('button', { name: 'New chat' }))
+
+    expect(path(rendered)).toBe('chat')
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+  })
+
+  it('says so when the projects could not be loaded', async () => {
+    const rendered = renderWithStore(<Shell />, { lastRoute: 'chat/project/p1' }, { models: [tiny] })
+    rendered.coreHttp.answer('/api/projects', { error: 'internal', message: 'disk full' }, { status: 500 })
+
+    expect(await within(main()).findByText("Projects couldn't be loaded")).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the page', 'chat/project/p1'],
+    ['a new chat in it', 'chat/project/p1/new']
+  ])('leads to a new chat when the project is deleted while %s is open', async (_, route) => {
+    const rendered = show([taxes, project('p2', 'Kitchen')], [], route)
+    const deleted = (seq: number, id: string): Event =>
+      ({ type: 'project.deleted', stream: 'system', seq, v: 1, time: 0, data: { projectId: id } }) as Event
+    // Once the marker is there, the event before it has been applied.
+    const marker = {
+      type: 'sched.state',
+      stream: 'system',
+      v: 1,
+      time: 0,
+      data: { holder: 'x', waiting: [] }
+    }
+
+    await push(rendered, deleted(2, 'p2'), marker as Event)
+    await waitFor(() => expect(selectSched(rendered.store.getState())?.holder).toBe('x'))
+    expect(path(rendered)).toBe(route)
+
+    await push(rendered, deleted(3, 'p1'))
+
+    await waitFor(() => expect(path(rendered)).toBe('chat'))
+    expect(selectCanGoBack(rendered.store.getState())).toBe(false)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+  })
+
+  it('opens a chat from its row, and Back returns to the page', async () => {
+    const rendered = show([taxes], [chat('c1', 'Standard deduction')])
+    await heading('Taxes 2026')
+
+    fireEvent.click(await within(main()).findByTitle('Standard deduction'))
+    expect(path(rendered)).toBe('chat/c1')
+    expect(await heading('Standard deduction')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(path(rendered)).toBe('chat/project/p1')
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+  })
+
+  it("offers no chat's files in the side panel, and asks for no transcript", async () => {
+    const rendered = show([taxes])
+    await heading('Taxes 2026')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Side panel' }))
+
+    const panel = await screen.findByRole('region', { name: 'Side panel' })
+    expect(within(panel).getByRole('button', { name: /^Open a file/ })).toBeInTheDocument()
+    expect(rendered.coreHttp.requests.filter(({ url }) => url.includes('/messages'))).toEqual([])
+  })
+})

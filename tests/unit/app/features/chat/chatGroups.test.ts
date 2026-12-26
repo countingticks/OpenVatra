@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatItem } from '@app/core/generated'
-import { groupChats, nextLocalMidnight, type ChatNode } from '@app/features/chat/chatGroups'
+import type { ChatItem, ProjectItem } from '@app/core/generated'
+import { groupSidebar, nextLocalMidnight, type ChatGroup, type ChatNode } from '@app/features/chat/chatGroups'
 
 const at = (y: number, m: number, d: number, h = 0, min = 0, s = 0): number =>
   new Date(y, m, d, h, min, s).getTime()
@@ -9,7 +9,7 @@ const chat = (
   id: string,
   updatedAt: number,
   branchedFrom?: string,
-  filed: Pick<ChatItem, 'pinnedAt' | 'archivedAt'> = {}
+  filed: Pick<ChatItem, 'pinnedAt' | 'archivedAt' | 'projectId'> = {}
 ): ChatItem => ({
   id,
   title: id,
@@ -23,9 +23,12 @@ const chat = (
 
 const now = at(2026, 10, 18, 15, 30)
 
+/** The groups of chats when there are no projects. */
+const groupChats = (chats: ChatItem[], time: number): ChatGroup[] => groupSidebar(chats, [], time).groups
+
 const idsOf = (updatedAt: number): string | undefined => groupChats([chat('c', updatedAt)], now)[0]?.id
 
-describe('groupChats', () => {
+describe('the groups', () => {
   it.each([
     ['00:00 today', at(2026, 10, 18), 'today'],
     ['23:59 yesterday', at(2026, 10, 17, 23, 59), 'week'],
@@ -48,7 +51,7 @@ describe('groupChats', () => {
   })
 })
 
-describe('groupChats trees', () => {
+describe('the trees', () => {
   const today = at(2026, 10, 18, 9)
   type Shape = [string, Shape[]]
   const shapeOf = (node: ChatNode): Shape => [node.chat.id, node.branches.map(shapeOf)]
@@ -111,7 +114,7 @@ describe('groupChats trees', () => {
   })
 })
 
-describe('groupChats pinned and archived', () => {
+describe('pinned and archived chats', () => {
   const today = at(2026, 10, 18, 9)
   type Shape = [string, Shape[]]
   const shapeOf = (node: ChatNode): Shape => [node.chat.id, node.branches.map(shapeOf)]
@@ -191,6 +194,102 @@ describe('groupChats pinned and archived', () => {
         ]
       ]
     ])
+  })
+})
+
+describe('projects', () => {
+  const today = at(2026, 10, 18, 9)
+  const project = (id: string, createdAt = 0): ProjectItem => ({ id, name: id, instructions: '', createdAt })
+  type Shape = [string, Shape[]]
+  const shapeOf = (node: ChatNode): Shape => [node.chat.id, node.branches.map(shapeOf)]
+  const sidebar = (
+    chats: ChatItem[],
+    projects: ProjectItem[]
+  ): { projects: [string, Shape[]][]; groups: [string, Shape[]][] } => {
+    const all = groupSidebar(chats, projects, now)
+    return {
+      projects: all.projects.map((node) => [node.project.id, node.families.map(shapeOf)]),
+      groups: all.groups.map((group) => [group.id, group.families.map(shapeOf)])
+    }
+  }
+
+  it('puts the chats of a project under it, newest first, and the others in the groups', () => {
+    const chats = [
+      chat('a', today - 2, undefined, { projectId: 'p' }),
+      chat('b', today, 'a', { projectId: 'p' }),
+      chat('c', today - 1, undefined, { projectId: 'p' }),
+      chat('d', today)
+    ]
+    expect(sidebar(chats, [project('p')])).toEqual({
+      projects: [
+        [
+          'p',
+          [
+            ['a', [['b', []]]],
+            ['c', []]
+          ]
+        ]
+      ],
+      groups: [['today', [['d', []]]]]
+    })
+  })
+
+  it.each<[string, string | undefined, string | undefined]>([
+    ['in another project', 'p', 'q'],
+    ['in none', 'p', undefined],
+    ['in a project, its source in none', undefined, 'p']
+  ])('puts a branch %s outside the tree of its source', (_name, ofSource, ofBranch) => {
+    const chats = [
+      chat('a', today, undefined, { projectId: ofSource }),
+      chat('b', today, 'a', { projectId: ofBranch })
+    ]
+    const { projects, groups } = sidebar(chats, [project('p', 2), project('q', 1)])
+    const placeOf = (id: string): string[] =>
+      [...projects, ...groups]
+        .filter(([, trees]) => trees.some(([root]) => root === id))
+        .map(([name]) => name)
+
+    expect(placeOf('a')).toEqual([ofSource ?? 'today'])
+    expect(placeOf('b')).toEqual([ofBranch ?? 'today'])
+  })
+
+  it('files a pinned chat of a project in Pinned with its branches, an archived one in Archived', () => {
+    const chats = [
+      chat('a', today, undefined, { projectId: 'p', pinnedAt: 1 }),
+      chat('b', today, 'a', { projectId: 'p' }),
+      chat('c', today, undefined, { projectId: 'p', archivedAt: 1 }),
+      chat('d', today, 'c', { projectId: 'p' })
+    ]
+    expect(sidebar(chats, [project('p')])).toEqual({
+      projects: [['p', [['d', []]]]],
+      groups: [
+        ['pinned', [['a', [['b', []]]]]],
+        ['archived', [['c', []]]]
+      ]
+    })
+  })
+
+  it('orders the projects by their newest chat, or by when they were made', () => {
+    const chats = [
+      chat('a', 50, undefined, { projectId: 'old' }),
+      chat('b', 300, undefined, { projectId: 'archived', archivedAt: 1 }),
+      chat('c', 200, undefined, { projectId: 'pinned', pinnedAt: 1 })
+    ]
+    const projects = [project('old', 900), project('empty', 250), project('pinned'), project('archived')]
+    expect(sidebar(chats, projects).projects.map(([id]) => id)).toEqual([
+      'archived',
+      'empty',
+      'pinned',
+      'old'
+    ])
+  })
+
+  it('leaves a chat of a project that is not in the list in its date group, with its branches', () => {
+    const chats = [chat('a', today, undefined, { projectId: 'gone' }), chat('b', today, 'a')]
+    expect(sidebar(chats, [project('p')])).toEqual({
+      projects: [['p', []]],
+      groups: [['today', [['a', [['b', []]]]]]]
+    })
   })
 })
 

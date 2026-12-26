@@ -71,6 +71,7 @@ export function registerRuns(startListening: AppStartListening): void {
               return
             case 'chat.pinned':
             case 'chat.archived':
+            case 'chat.project':
               applyFiling(draft.chat, event)
               return
             case 'chat.titled':

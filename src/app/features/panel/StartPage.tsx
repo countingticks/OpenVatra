@@ -6,7 +6,7 @@ import { chatFiles, useRunView } from '@app/features/runs'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import { focusAddress, focusContent } from './panelFocus'
-import { fileShown, newChatKey, pageOpened, panelFile } from './panelSlice'
+import { fileShown, isChatId, pageOpened, panelFile } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
 
 const rowClass =
@@ -15,7 +15,7 @@ const rowClass =
 /** What a new tab shows: any file of the PC, a web page and the chat's text files, to open one. */
 export const StartPage = memo(function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
-  const { view } = useRunView(chat === newChatKey ? undefined : chat)
+  const { view } = useRunView(isChatId(chat) ? chat : undefined)
   const openFile = useOpenFile(chat)
   const [failure, setFailure] = useState<string | null>(null)
   const files = chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')

@@ -16,6 +16,10 @@ export type CoreQueryError =
   | { status: number; data: CoreErrorBody }
   | { status: 'FETCH_ERROR' | 'PARSING_ERROR' | 'TIMEOUT_ERROR'; error: string }
 
+/** The answer from before the connection to core, kept while the refetch that follows it is on its way. */
+export const isCoreUnavailable = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'status' in error && error.status === 'CORE_UNAVAILABLE'
+
 function isCoreErrorBody(value: unknown): value is CoreErrorBody {
   if (typeof value !== 'object' || value === null) return false
   const { error, message } = value as Record<string, unknown>

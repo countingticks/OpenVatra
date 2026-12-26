@@ -185,7 +185,15 @@ describe('registerChatList', () => {
     ['chat.pinned', { pinned: true }, { archivedAt: 3 }, { pinnedAt: 20 }],
     ['chat.pinned', { pinned: false }, { pinnedAt: 3 }, {}],
     ['chat.archived', { archived: true }, { pinnedAt: 3 }, { archivedAt: 20 }],
-    ['chat.archived', { archived: false }, { archivedAt: 3 }, {}]
+    ['chat.archived', { archived: false }, { archivedAt: 3 }, {}],
+    ['chat.project', { projectId: 'p1' }, { pinnedAt: 3 }, { pinnedAt: 3, projectId: 'p1' }],
+    [
+      'chat.project',
+      { projectId: 'p2' },
+      { archivedAt: 3, projectId: 'p1' },
+      { archivedAt: 3, projectId: 'p2' }
+    ],
+    ['chat.project', { projectId: '' }, { projectId: 'p1' }, {}]
   ])('applies %s %j in place, keeping the order and updatedAt', async (type, data, before, after) => {
     const other = chat('c2', 'Rust lifetimes, again', { updatedAt: 9 })
     const { rendered, push, flush } = show({
