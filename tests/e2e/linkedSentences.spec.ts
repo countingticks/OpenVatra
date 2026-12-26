@@ -133,7 +133,9 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
     // The sidebar may slide too.
     await mainWindow.evaluate(async () => {
       const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
-      await Promise.allSettled(moving.map((animation) => animation.finished))
+      // Not the ones on a scroll timeline (a cut text's fade): they never finish.
+      const timed = moving.filter((animation) => animation.timeline === document.timeline)
+      await Promise.allSettled(timed.map((animation) => animation.finished))
     })
   }
   const toggle = mainWindow.getByRole('button', { name: 'Side panel', exact: true })

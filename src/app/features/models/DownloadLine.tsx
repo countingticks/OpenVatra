@@ -37,7 +37,7 @@ export function DownloadLine({
     <>
       <div className="flex h-11 min-w-0 flex-1 flex-col justify-center gap-[7px] px-2.5">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-[13.5px] leading-[19px] font-medium" title={name}>
+          <span className="fade-cut text-[13.5px] leading-[19px] font-medium" title={name}>
             {name}
           </span>
           <span

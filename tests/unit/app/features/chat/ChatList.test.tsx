@@ -1357,6 +1357,24 @@ describe('search and projects', () => {
     expect(row('Standard deduction')).toHaveAccessibleName('Standard deduction Archived Taxes 2026 the forms')
   })
 
+  it("has a hit's project and snippet whole in titles, the snippet's parts joined", async () => {
+    await searchFor('forms', [
+      {
+        ...deduction,
+        snippet: [
+          { text: 'all the ', match: false },
+          { text: 'forms', match: true },
+          { text: ' we filed', match: false }
+        ]
+      }
+    ])
+
+    await waitFor(() => expect(hitTitles()).toEqual(['Standard deduction']))
+    const hit = within(row('Standard deduction'))
+    expect(hit.getByTitle('Taxes 2026')).toHaveTextContent('Taxes 2026')
+    expect(hit.getByTitle('all the forms we filed')).toHaveTextContent('all the forms we filed')
+  })
+
   it("adds the chats of a project whose name matches, after core's hits and in any case", async () => {
     await searchFor('tAXES', [trip])
 

@@ -65,8 +65,10 @@ function ChoiceRow<T extends string>({
       >
         <span className={`shrink-0 ${trim}`}>{label}</span>
         <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-          {/* Clipped sideways only: the trimmed box would cut the descenders off. */}
-          <span className={`min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap ${trim}`}>{shown}</span>
+          {/* The padding holds what the trimmed box would cut off above and below; the margin takes it back. */}
+          <span title={shown || undefined} className={`-my-1 min-w-0 py-1 fade-cut ${trim}`}>
+            {shown}
+          </span>
           <ChevronRight aria-hidden className="size-3.5 shrink-0" />
         </span>
       </DropdownMenuTrigger>
@@ -86,7 +88,9 @@ function ChoiceRow<T extends string>({
               closeOnClick={closeOnClick.includes(choice.value)}
               onClick={onItemClick && (() => onItemClick(choice.value))}
             >
-              <span className="min-w-0 truncate text-[13px]">{choice.label}</span>
+              <span title={choice.label} className="min-w-0 fade-cut text-[13px]">
+                {choice.label}
+              </span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

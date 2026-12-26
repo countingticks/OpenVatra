@@ -61,7 +61,7 @@ function ProjectChats({ chats }: { chats: ChatItem[] }): React.JSX.Element {
                 className={rowClass}
               >
                 {/* The spaces keep its parts separate words in the button's name. */}
-                <span className="min-w-0 truncate">{chat.title}</span>{' '}
+                <span className="min-w-0 fade-cut">{chat.title}</span>{' '}
                 {(state === 'queued' || state === 'running') && (
                   <span className="grid size-3 shrink-0 place-items-center">
                     <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
@@ -112,7 +112,7 @@ function Title({ project }: { project: ProjectItem }): React.JSX.Element {
         />
       ) : (
         <>
-          <h1 title={project.name} className="min-w-0 truncate text-sm font-medium">
+          <h1 title={project.name} className="min-w-0 fade-cut text-sm font-medium">
             {project.name}
           </h1>
           {/* The row is part of the title bar's drag region, where Windows would take the click. */}

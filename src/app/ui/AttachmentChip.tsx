@@ -38,7 +38,7 @@ export function AttachmentChip({
   onOpen
 }: AttachmentChipProps): React.JSX.Element {
   const failed = status === 'error'
-  const nameClass = 'block truncate text-left text-sm font-medium leading-4'
+  const nameClass = 'block text-left text-sm font-medium leading-4'
   return (
     <div
       className={cn(
@@ -73,10 +73,10 @@ export function AttachmentChip({
               'rounded-sm hover:underline focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
             )}
           >
-            {name}
+            <span className="block fade-cut">{name}</span>
           </button>
         ) : (
-          <span title={name} className={nameClass}>
+          <span title={name} className={cn(nameClass, 'fade-cut')}>
             {name}
           </span>
         )}

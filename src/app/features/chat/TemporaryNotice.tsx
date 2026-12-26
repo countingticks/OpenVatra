@@ -36,14 +36,14 @@ export function TemporaryNotice({ chatId, onSaved }: { chatId: string; onSaved()
           <p
             key="error"
             role="alert"
-            className="ml-2 min-w-0 truncate text-xs text-destructive [-webkit-app-region:no-drag]"
+            className="ml-2 min-w-0 fade-cut text-xs text-destructive [-webkit-app-region:no-drag]"
           >
             {text}
           </p>
         ) : (
           <p
             key="notice"
-            className="ml-2 min-w-0 truncate text-xs text-muted-foreground [-webkit-app-region:no-drag]"
+            className="ml-2 min-w-0 fade-cut text-xs text-muted-foreground [-webkit-app-region:no-drag]"
           >
             {text}
           </p>

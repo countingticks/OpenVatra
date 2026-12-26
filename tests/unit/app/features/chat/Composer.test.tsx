@@ -560,6 +560,7 @@ describe('Composer prompts', () => {
     type('/summary')
     expect(rows()).toEqual(['/summaryFive points'])
     expect(screen.getByTitle('/summary')).toBeInTheDocument()
+    expect(screen.getByTitle('Five points')).toHaveTextContent('Five points')
 
     type('/summary the notes')
     expect(rows()).toEqual(['/summary[text]Five points'])

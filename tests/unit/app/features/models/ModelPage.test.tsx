@@ -29,7 +29,10 @@ describe('a model’s page', () => {
       const loaded: ModelInfo = { ...qwen, state: 'ready' }
       await openModelPage(loaded)
 
-      expect(screen.getByRole('heading', { level: 2, name: 'Qwen3 8B' })).toHaveAttribute('title', loaded.id)
+      expect(screen.getByRole('heading', { level: 2, name: 'Qwen3 8B' })).toHaveAttribute(
+        'title',
+        `Qwen3 8B\n${loaded.id}`
+      )
       expect(screen.getByText('5.0 GB · Loaded')).toBeInTheDocument()
     })
 

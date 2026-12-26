@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
 
@@ -40,6 +40,17 @@ describe('Dropdown', () => {
     render(<Harness onChange={vi.fn()} />)
 
     expect(screen.getByRole('combobox', { name: 'Pick' })).toHaveTextContent('Beta')
+  })
+
+  it("has the chosen label and an option's note whole in titles", async () => {
+    render(<Harness onChange={vi.fn()} />)
+    const trigger = screen.getByRole('combobox', { name: 'Pick' })
+    expect(within(trigger).getByTitle('Beta')).toHaveTextContent('Beta')
+
+    fireEvent.click(trigger)
+
+    const option = await screen.findByRole('option', { name: 'Beta' })
+    expect(within(option).getByTitle('The second one')).toHaveTextContent('The second one')
   })
 
   it('lists every option with its note, marks the chosen one and draws no checkmark', async () => {

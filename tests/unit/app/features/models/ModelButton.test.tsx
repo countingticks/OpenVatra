@@ -114,7 +114,14 @@ describe('model button', () => {
 
     await waitFor(() => expect(button()).toHaveAccessibleName('Model: Qwen3 8B, not loaded. Change model'))
     expect(button()).toHaveTextContent('Qwen3 8B')
-    expect(screen.getByTitle('Qwen3-8B')).toBeInTheDocument()
+    expect(screen.getByTitle('Qwen3 8B Qwen3-8B')).toBeInTheDocument()
+  })
+
+  it("has the id of a model that isn't in the list as its tooltip", async () => {
+    renderWithStore(<ModelButton model="gone-7B" onPick={async () => {}} />, {}, { coreState: ready })
+
+    await waitFor(() => expect(button()).toHaveAccessibleName(/^Model: gone-7B,/))
+    expect(within(button()).getByTitle('gone-7B')).toHaveTextContent('gone-7B')
   })
 
   it('lists chat models only, the chosen one selected, with no load state words or buttons', async () => {

@@ -11,8 +11,18 @@ import {
   shortReason,
   stateDot,
   oneDecimal,
-  wholeGigabytes
+  wholeGigabytes,
+  nameTitle
 } from '@app/features/models/modelText'
+
+describe('nameTitle', () => {
+  it.each([
+    ['a name of its own', { id: 'Qwen3-8B-Q4_K_M', name: 'Qwen3 8B' }, 'Qwen3 8B\nQwen3-8B-Q4_K_M'],
+    ['a name equal to the id', { id: 'Qwen3-8B', name: 'Qwen3-8B' }, 'Qwen3-8B']
+  ])('has the whole name and the id for %s', (_, model, title) => {
+    expect(nameTitle(model)).toBe(title)
+  })
+})
 
 describe('failureReason', () => {
   it.each([

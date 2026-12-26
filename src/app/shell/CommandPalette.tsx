@@ -247,7 +247,9 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
                   onClick={() => onChoose(row)}
                   className={cn('flex-wrap', row.disabled !== null && 'opacity-50')}
                 >
-                  <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                  <span title={row.label} className="min-w-0 flex-1 fade-cut">
+                    {row.label}
+                  </span>
                   {row.current ? (
                     <>
                       <CheckIcon aria-hidden />
@@ -255,7 +257,9 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
                     </>
                   ) : null}
                   {row.note ? (
-                    <span className="max-w-[40%] truncate text-xs text-muted-foreground">{row.note}</span>
+                    <span title={row.note} className="max-w-[40%] fade-cut text-xs text-muted-foreground">
+                      {row.note}
+                    </span>
                   ) : null}
                   {row.shortcut ? (
                     <span className="text-xs text-muted-foreground">{shortcutLabel(row.shortcut)}</span>

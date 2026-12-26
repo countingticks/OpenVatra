@@ -71,7 +71,7 @@ export function ResumeDownloadsDialog(): React.JSX.Element | null {
             return (
               <li key={item.id}>
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate text-sm font-medium" title={name}>
+                  <span className="min-w-0 fade-cut text-sm font-medium" title={name}>
                     {name}
                   </span>
                   <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">

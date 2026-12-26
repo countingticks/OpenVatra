@@ -19,6 +19,11 @@ export function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
 }
 
+/** A model's tooltip: its name, whole even when the row cuts it, and under it the file id when the two differ. */
+export function nameTitle(model: { id: string; name: string }): string {
+  return model.name === model.id ? model.id : `${model.name}\n${model.id}`
+}
+
 const cacheNames: Record<string, string> = { f16: 'Full', q8_0: 'Half', q4_0: 'Quarter' }
 
 /** The cache pair Auto picked: "Full", "Half", "Quarter", "Half / Quarter"; undefined for anything else. */

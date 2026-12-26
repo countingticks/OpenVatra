@@ -33,6 +33,17 @@ describe('AttachmentChip', () => {
     expect(onOpen).toHaveBeenCalledOnce()
   })
 
+  it("keeps the button's title and name, and gives onOpen the button on a click on its text", () => {
+    const onOpen = vi.fn()
+    render(<AttachmentChip name="notes.md" status="done" onOpen={onOpen} />)
+    const button = screen.getByRole('button', { name: 'Preview notes.md' })
+    expect(button).toHaveAttribute('title', 'notes.md')
+
+    fireEvent.click(screen.getByText('notes.md'))
+
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(button)
+  })
+
   it('shows the thumbnail in place of the file icon', () => {
     render(<AttachmentChip name="shot.png" status="done" thumbnail="data:image/png;base64,AAAA" />)
     expect(screen.getByRole('presentation')).toHaveAttribute('src', 'data:image/png;base64,AAAA')

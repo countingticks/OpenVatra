@@ -1,3 +1,4 @@
+import { nameTitle } from './modelText'
 import { Button } from '@app/ui/button'
 import type { ModelInfo } from '@app/core/types'
 
@@ -21,7 +22,7 @@ export function RemoveConfirm({
       {/* Only the name gives way, so a long one keeps the question and the buttons on one line. */}
       <p className="flex min-w-0 whitespace-pre">
         <span className="shrink-0">Are you sure you want to remove </span>
-        <span className="truncate" title={model.id}>
+        <span className="fade-cut" title={nameTitle(model)}>
           {model.name}
         </span>
         <span className="shrink-0">?</span>

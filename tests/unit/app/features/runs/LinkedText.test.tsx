@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AnswerLink, Attachment, Transcript as Wire, TranscriptItem } from '@app/core/generated'
@@ -159,6 +159,8 @@ describe('linked sentences', () => {
 
     tabTo(sentence)
     expect(popUp(new RegExp(towerPassage))).toHaveTextContent(`${towerPassage}report.pdf · p. 12`)
+    const file = within(popUp(new RegExp(towerPassage))!).getByTitle('report.pdf')
+    expect(file).toHaveTextContent('report.pdf')
 
     fireEvent.keyDown(sentence, { key: 'Escape' })
     await waitFor(() => expect(popUp(/The tower/)).toBeNull())

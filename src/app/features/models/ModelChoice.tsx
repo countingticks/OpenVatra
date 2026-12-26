@@ -23,7 +23,7 @@ export function ModelChoice({
     const [{ entry }] = offered
     return (
       <div className="flex h-11 min-w-0 flex-1 flex-col justify-center px-2.5">
-        <span className="truncate text-[13.5px] leading-[19px] font-medium" title={entry.name}>
+        <span className="fade-cut text-[13.5px] leading-[19px] font-medium" title={entry.name}>
           {entry.name}
         </span>
         <span className="text-xs leading-4 text-muted-foreground tabular-nums">{size(offered[0]!)}</span>
@@ -48,7 +48,7 @@ export function ModelChoice({
             className="group/choice flex h-11 min-w-0 flex-1 cursor-default flex-col items-start justify-center rounded-[10px] px-2.5 text-left not-data-checked:hover:bg-hover-fill not-data-checked:focus-visible:bg-focus-fill data-checked:bg-accent data-checked:focus-visible:bg-focus-fill dark:data-checked:bg-foreground/9 dark:data-checked:focus-visible:bg-focus-fill"
           >
             <span
-              className="max-w-full truncate text-[13.5px] leading-[19px] font-medium text-muted-foreground group-data-checked/choice:text-foreground"
+              className="max-w-full fade-cut text-[13.5px] leading-[19px] font-medium text-muted-foreground group-data-checked/choice:text-foreground"
               title={entry.name}
             >
               {entry.name}

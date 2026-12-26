@@ -286,11 +286,17 @@ export function LinkedText({
           >
             <span className="line-clamp-2 break-words">{current.link.text.replace(/\s+/g, ' ').trim()}</span>
             <span className="mt-0.5 flex text-muted-foreground">
-              {current.name !== '' && <span className="truncate">{current.name}</span>}
+              {current.name !== '' && (
+                <span title={current.name} className="fade-cut">
+                  {current.name}
+                </span>
+              )}
               {current.site !== undefined && (
                 <>
                   {current.name !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
-                  <span className="max-w-[60%] shrink-0 truncate">{current.site}</span>
+                  <span title={current.site} className="max-w-[60%] shrink-0 fade-cut">
+                    {current.site}
+                  </span>
                 </>
               )}
               {current.link.page !== undefined && (

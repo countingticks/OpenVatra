@@ -31,7 +31,7 @@ function DownloadRow({ item, name }: { item: DownloadItem; name: string }): Reac
   return (
     <li className="flex items-center justify-between gap-5 border-b border-border py-2.5 last:border-b-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium" title={name}>
+        <span className="fade-cut text-sm font-medium" title={name}>
           {name}
         </span>
         {(state === 'downloading' || state === 'paused') && (
@@ -50,9 +50,11 @@ function DownloadRow({ item, name }: { item: DownloadItem; name: string }): Reac
           <p
             role="status"
             className={cn(
-              'truncate text-[12.5px]',
+              'fade-cut text-[12.5px]',
               failed ? 'text-destructive select-text' : 'text-muted-foreground'
             )}
+            // Not while it runs: a tooltip would change every second.
+            title={failed ? downloadText(item) : undefined}
           >
             {state === 'verifying' ? <span className="sweep">{downloadText(item)}</span> : downloadText(item)}
           </p>
