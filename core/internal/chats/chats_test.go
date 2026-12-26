@@ -1139,6 +1139,46 @@ func TestANewChatStartsWithoutAPersona(t *testing.T) {
 	f.waitFor("run.finished", "run:"+next.RunID)
 }
 
+func TestARenamedPersonaStaysWithItsChats(t *testing.T) {
+	f := newFixture(t, installed)
+	seed := func(persona string, more ...event.Payload) string {
+		id := f.seedChat(persona)
+		f.seedRun(id, "m1", runDone, seedInput(id, "one"), seedAnswer(id, "a1", false))
+		o := event.ChatOptions{Effort: "high", Preset: "precise", Persona: persona}
+		f.write("chat:"+id, append([]event.Payload{o}, more...)...)
+		return id
+	}
+	using := seed("old")
+	archived := seed("old", event.ChatArchived{Archived: true})
+	other := seed("other")
+	updated := func() (at []int64) {
+		for _, id := range []string{using, archived, other} {
+			at = append(at, f.chat(id).UpdatedAt)
+		}
+		return at
+	}
+	before, events := updated(), f.countType("chat.options")
+	lastOptions := config.Get[Settings](f.cfg, ID).LastOptions
+
+	f.svc.RenamePersona(bg, "old", "new")
+
+	if got := f.countType("chat.options") - events; got != 2 {
+		t.Errorf("%d chat.options events, want 2", got)
+	}
+	for id, persona := range map[string]string{using: "new", archived: "new", other: "other"} {
+		want := event.ChatOptions{Effort: "high", Preset: "precise", Persona: persona}
+		if got := f.chatOptions(id); got != want {
+			t.Errorf("options = %+v, want %+v", got, want)
+		}
+	}
+	if got := updated(); !slices.Equal(got, before) {
+		t.Errorf("updatedAt = %v, want %v", got, before)
+	}
+	if got := config.Get[Settings](f.cfg, ID).LastOptions; got != lastOptions {
+		t.Errorf("lastOptions = %+v, want it untouched", got)
+	}
+}
+
 func TestASendThatAsksForASearchLeavesTheOptions(t *testing.T) {
 	f := newFixture(t, installed, answer, answer)
 	options := event.DefaultChatOptions() // search off

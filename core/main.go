@@ -209,7 +209,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	bus := event.NewBus(256)
 
 	// Files of their own, so they work without the database.
-	savedPrompts := prompts.New(prompts.Config{Dir: filepath.Join(*dataDir, "prompts"), Trash: trash.Move, Logger: logger})
+	var chatService *chats.Service // made below; stays nil without a database
+	savedPrompts := prompts.New(prompts.Config{Dir: filepath.Join(*dataDir, "prompts"), Trash: trash.Move, Logger: logger,
+		Renamed: func(from, to string) {
+			if chatService != nil {
+				chatService.RenamePersona(ctx, from, to)
+			}
+		}})
 
 	// Not fatal: models and downloads work without chat storage, and the log says why it is missing.
 	var chatStore *store.Store
@@ -533,7 +539,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	defer lc.Close() // after the server is down, so no request is mid-stream
 	// Runs need a writable database; without one the run and chat routes answer 503 and /v1 takes no lease.
 	var engine *runengine.Engine
-	var chatService *chats.Service
 	var projectService *projects.Service
 	// Untyped nils without a database, never a nil pointer inside the interface.
 	var scheduler sched.Scheduler

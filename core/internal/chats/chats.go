@@ -439,6 +439,26 @@ func (s *Service) updateSettings(what string, change func(*Settings) bool) {
 	}
 }
 
+// RenamePersona gives the chats that answer as persona from the persona to.
+func (s *Service) RenamePersona(ctx context.Context, from, to string) {
+	rows, _, err := s.c.Store.Chats(ctx)
+	if err != nil {
+		s.log.Warn("could not rename the persona of chats", "err", err)
+		return
+	}
+	for _, chat := range rows {
+		if chat.Options.Persona != from {
+			continue
+		}
+		o := chat.Options
+		o.Persona = to
+		// The others go on: this chat then shows its persona as missing.
+		if _, err := s.c.Store.Log().Append(ctx, "chat:"+chat.ID, o); err != nil {
+			s.log.Warn("could not rename a chat's persona", "chat", chat.ID, "err", err)
+		}
+	}
+}
+
 // List is every chat with a message, most recently updated first, and the log position it was read at.
 func (s *Service) List(ctx context.Context) ([]store.ChatRow, int64, error) {
 	return s.c.Store.Chats(ctx)

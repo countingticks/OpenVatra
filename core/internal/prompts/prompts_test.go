@@ -21,12 +21,20 @@ type fixture struct {
 	trashed []string
 	trash   error // what Trash answers instead of removing
 	log     bytes.Buffer
+	renamed [][2]string // the from and to of each call
+	heard   func()      // run at each call, after it is recorded
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, dir: filepath.Join(t.TempDir(), "prompts")}
-	f.s = New(Config{Dir: f.dir, Logger: slog.New(slog.NewTextHandler(&f.log, nil)), Trash: func(path string) error {
+	renamed := func(from, to string) {
+		f.renamed = append(f.renamed, [2]string{from, to})
+		if f.heard != nil {
+			f.heard()
+		}
+	}
+	f.s = New(Config{Dir: f.dir, Logger: slog.New(slog.NewTextHandler(&f.log, nil)), Renamed: renamed, Trash: func(path string) error {
 		if f.trash != nil {
 			return f.trash
 		}
@@ -433,6 +441,65 @@ func TestPersonaTextIsAUsablePersonasText(t *testing.T) {
 			t.Errorf("PersonaText(%q) = %q, %v; want %q, %v", name, got, ok, tc.want, tc.ok)
 		}
 	}
+}
+
+func TestARenamedPersonaIsToldOnce(t *testing.T) {
+	f := newFixture(t)
+	f.put("guide.md", "---\npersona: true\n---\nYou are a guide.")
+	var listed []Prompt
+	f.heard = func() { listed = f.list() } // would deadlock under the mutex
+	if _, err := f.s.Update("guide", Input{Name: "host", Body: "You are a host.", Persona: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.renamed, [][2]string{{"guide", "host"}}) {
+		t.Errorf("renamed = %q", f.renamed)
+	}
+	if len(listed) != 1 || listed[0].Name != "host" {
+		t.Errorf("List inside it = %+v", listed)
+	}
+}
+
+func TestOnlyARenamedPersonaIsTold(t *testing.T) {
+	const persona, prompt = "---\npersona: true\n---\nold", "old"
+	for name, tc := range map[string]struct {
+		file string
+		in   Input
+	}{
+		"a changed text":                 {persona, Input{Name: "a", Body: "new", Persona: true}},
+		"a prompt":                       {prompt, Input{Name: "b", Body: "new"}},
+		"a persona turned into a prompt": {persona, Input{Name: "b", Body: "new"}},
+		"a prompt turned into a persona": {prompt, Input{Name: "b", Body: "new", Persona: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.put("a.md", tc.file)
+			if _, err := f.s.Update("a", tc.in); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.renamed) != 0 {
+				t.Errorf("renamed = %q", f.renamed)
+			}
+		})
+	}
+
+	// Windows alone refuses to remove a file another handle has open.
+	t.Run("the old file can't be removed", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("needs Windows' sharing rules")
+		}
+		f := newFixture(t)
+		held, err := os.Open(f.put("a.md", persona))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		if _, err := f.s.Update("a", Input{Name: "b", Body: "new", Persona: true}); err == nil {
+			t.Fatal("Update worked")
+		}
+		if len(f.renamed) != 0 {
+			t.Errorf("renamed = %q", f.renamed)
+		}
+	})
 }
 
 func TestDeleteTrashesTheFile(t *testing.T) {

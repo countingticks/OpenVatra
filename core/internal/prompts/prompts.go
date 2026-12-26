@@ -68,14 +68,17 @@ type Config struct {
 	Dir    string
 	Trash  func(path string) error // trash.Move in production
 	Logger *slog.Logger            // nil = discard
+	// Renamed is called after a persona got another name; nil = nobody to tell.
+	Renamed func(from, to string)
 }
 
 // Service lists and changes the files of one folder.
 type Service struct {
-	dir   string
-	trash func(string) error
-	log   *slog.Logger
-	mu    sync.Mutex // covers every check and write, and reading: Windows won't replace a file that is open
+	dir     string
+	trash   func(string) error
+	log     *slog.Logger
+	renamed func(from, to string)
+	mu      sync.Mutex // covers every check and write, and reading: Windows won't replace a file that is open
 }
 
 // New is a Service over c.Dir; it is safe for concurrent use.
@@ -84,7 +87,7 @@ func New(c Config) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{dir: c.Dir, trash: c.Trash, log: log}
+	return &Service{dir: c.Dir, trash: c.Trash, log: log, renamed: c.Renamed}
 }
 
 var validName = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{Nd}][\p{Ll}\p{Lo}\p{M}\p{Nd}-]{0,39}$`)
@@ -148,45 +151,60 @@ func (s *Service) Create(in Input) (Prompt, error) {
 
 // Update replaces the prompt called name; another in.Name renames it.
 func (s *Service) Update(name string, in Input) (Prompt, error) {
+	p, personaNow, err := s.update(name, in)
+	// Told outside the mutex: whoever hears it may read the prompts.
+	if personaNow != "" && s.renamed != nil {
+		s.renamed(name, personaNow)
+	}
+	return p, err
+}
+
+// update is Update under the mutex; personaNow is the new name of a persona that got one, else "".
+func (s *Service) update(name string, in Input) (p Prompt, personaNow string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.find(name)
 	if err != nil {
-		return Prompt{}, err
+		return Prompt{}, "", err
 	}
 	info, err := f.entry.Info()
 	if err != nil {
-		return Prompt{}, fmt.Errorf("read prompt: %w", err)
+		return Prompt{}, "", fmt.Errorf("read prompt: %w", err)
 	}
 	old, md := s.load(f, info)
 	if old.Problem != nil {
 		// Writing over it would lose what the user wrote there.
-		return Prompt{}, badPrompt("Fix the file first: " + old.Problem.Message)
+		return Prompt{}, "", badPrompt("Fix the file first: " + old.Problem.Message)
 	}
 	if in, err = check(in); err != nil {
-		return Prompt{}, err
+		return Prompt{}, "", err
 	}
 	oldPath := filepath.Join(s.dir, f.entry.Name())
 	if in.Name == name {
 		if err := s.write(oldPath, md, in); err != nil {
-			return Prompt{}, err
+			return Prompt{}, "", err
 		}
-		return s.read(name)
+		p, err = s.read(name)
+		return p, "", err
 	}
 	newPath, err := s.free(in.Name)
 	if err != nil {
-		return Prompt{}, err
+		return Prompt{}, "", err
 	}
 	if err := s.write(newPath, md, in); err != nil {
-		return Prompt{}, err
+		return Prompt{}, "", err
 	}
 	if err := os.Remove(oldPath); err != nil {
 		if undo := os.Remove(newPath); undo != nil {
 			s.log.Error("remove the renamed prompt's new file", "err", undo)
 		}
-		return Prompt{}, fmt.Errorf("rename prompt: %w", err)
+		return Prompt{}, "", fmt.Errorf("rename prompt: %w", err)
 	}
-	return s.read(in.Name)
+	if old.Persona && in.Persona {
+		personaNow = in.Name
+	}
+	p, err = s.read(in.Name)
+	return p, personaNow, err
 }
 
 // Delete moves a prompt's file to the Recycle Bin, one with a problem too.
