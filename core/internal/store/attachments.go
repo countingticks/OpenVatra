@@ -9,23 +9,26 @@ import (
 	"strings"
 )
 
-// AttachmentRow is one uploaded file. ChatID and TextPath are "" when NULL (pending, no text).
+// AttachmentRow is one uploaded file. ChatID, TextPath and ProjectID are "" when NULL (pending, no text, not a
+// project's).
 type AttachmentRow struct {
 	ID, ChatID, Kind, Name, Mime, TextPath string
 	Size                                   int64
 	Tokens                                 int
 	CreatedAt                              int64 // Unix ms
 	ClaimedAt                              int64 // Unix ms; 0 = never sent
+	ProjectID                              string
 }
 
-const attachmentColumns = `id, chat_id, kind, name, mime, size, tokens, text_path, created_at, claimed_at`
+const attachmentColumns = `id, chat_id, kind, name, mime, size, tokens, text_path, created_at, claimed_at, project_id`
 
 func scanAttachment(row interface{ Scan(...any) error }) (AttachmentRow, error) {
 	var r AttachmentRow
-	var chatID, textPath sql.NullString
+	var chatID, textPath, projectID sql.NullString
 	var claimedAt sql.NullInt64
-	err := row.Scan(&r.ID, &chatID, &r.Kind, &r.Name, &r.Mime, &r.Size, &r.Tokens, &textPath, &r.CreatedAt, &claimedAt)
-	r.ChatID, r.TextPath, r.ClaimedAt = chatID.String, textPath.String, claimedAt.Int64
+	err := row.Scan(&r.ID, &chatID, &r.Kind, &r.Name, &r.Mime, &r.Size, &r.Tokens, &textPath, &r.CreatedAt, &claimedAt,
+		&projectID)
+	r.ChatID, r.TextPath, r.ClaimedAt, r.ProjectID = chatID.String, textPath.String, claimedAt.Int64, projectID.String
 	return r, err
 }
 
@@ -39,9 +42,9 @@ func (s *Store) InsertAttachment(ctx context.Context, r AttachmentRow) error {
 		return ErrReadOnly
 	}
 	_, err := s.writer().ExecContext(ctx, `INSERT INTO attachments (`+attachmentColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, nullable(r.ChatID), r.Kind, r.Name, r.Mime, r.Size, r.Tokens, nullable(r.TextPath), r.CreatedAt,
-		nullableInt(r.ClaimedAt))
+		nullableInt(r.ClaimedAt), nullable(r.ProjectID))
 	if err != nil {
 		return fmt.Errorf("insert attachment: %w", err)
 	}
@@ -139,6 +142,26 @@ func (s *Store) DeleteUnclaimedAttachment(ctx context.Context, id string) (Attac
 func (s *Store) ChatAttachments(ctx context.Context, chatID string) ([]AttachmentRow, error) {
 	return attachmentsOf(ctx, s.reader(), "chat attachments", `SELECT `+attachmentColumns+` FROM attachments
 		WHERE chat_id = ? ORDER BY created_at, id`, chatID)
+}
+
+// ProjectAttachments lists a project's rows, newest first, then by id.
+func (s *Store) ProjectAttachments(ctx context.Context, projectID string) ([]AttachmentRow, error) {
+	return attachmentsOf(ctx, s.reader(), "project attachments", `SELECT `+attachmentColumns+` FROM attachments
+		WHERE project_id = ? ORDER BY created_at DESC, id`, projectID)
+}
+
+// LostProjects is the ids that attachments name as their project and no project has: it was deleted, its files not.
+func (s *Store) LostProjects(ctx context.Context) ([]string, error) {
+	ids, err := queryAll(ctx, s.reader(), func(r rowScanner) (string, error) {
+		var id string
+		err := r.Scan(&id)
+		return id, err
+	}, `SELECT DISTINCT project_id FROM attachments
+		WHERE project_id IS NOT NULL AND project_id NOT IN (SELECT id FROM projects) ORDER BY project_id`)
+	if err != nil {
+		return nil, fmt.Errorf("lost projects: %w", err)
+	}
+	return ids, nil
 }
 
 func attachmentsOf(ctx context.Context, db *sql.DB, verb, query string, args ...any) ([]AttachmentRow, error) {
