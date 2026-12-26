@@ -49,6 +49,7 @@ import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
 import { compactDescription, compactReason, compactState } from './compactState'
 import { ContextPopover } from './ContextPopover'
+import { DropFrame } from './DropFrame'
 import { withLive } from './contextRows'
 import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
@@ -173,9 +174,6 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     setOverPanel(true)
     return () => setOverPanel(false)
   }, [away])
-  // Files dragged over the chat: the depth counts enters minus leaves, as children fire their own.
-  const dragDepth = useRef(0)
-  const [dropping, setDropping] = useState(false)
   const { storage } = usePlatform()
   const { showLatest, jumpToLatest, followLatest } = useFollowEnd(scroller, chatId)
   const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
@@ -410,37 +408,13 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       .catch((error: unknown) => console.error('Could not continue the answer', error))
   }
 
-  const carriesFiles = (event: React.DragEvent): boolean => event.dataTransfer.types.includes('Files')
-  function dragOver(event: React.DragEvent): void {
-    if (!carriesFiles(event)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setDropping(true)
-  }
-
   return (
-    <div
+    <DropFrame
       ref={area}
+      label="Drop to attach"
+      onDrop={(files) => composer.current?.attach(files)}
       // Away from home Ember shows over the sidebar and the window's edge, so the root lets it out.
       className={cn('relative h-full', away ? 'overflow-visible' : 'overflow-hidden')}
-      onDragEnter={(event) => {
-        if (!carriesFiles(event)) return
-        dragDepth.current += 1
-        dragOver(event)
-      }}
-      onDragOver={dragOver}
-      onDragLeave={(event) => {
-        if (!carriesFiles(event)) return
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (dragDepth.current === 0) setDropping(false)
-      }}
-      onDrop={(event) => {
-        if (!carriesFiles(event)) return
-        event.preventDefault()
-        dragDepth.current = 0
-        setDropping(false)
-        composer.current?.attach(Array.from(event.dataTransfer.files))
-      }}
     >
       {find !== null && view !== null && (
         <div data-glide="" className="absolute top-11 right-7 z-10">
@@ -622,14 +596,6 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
           </div>
         </div>
       </div>
-      {dropping && (
-        // Inset from the edges so no side is clipped by the window or the sidebar: one even, solid outline.
-        <div className="pointer-events-none absolute inset-0 z-20 bg-background/80 p-3">
-          <div className="grid size-full place-items-center rounded-xl border-2 border-ring text-sm font-medium">
-            Drop to attach
-          </div>
-        </div>
-      )}
-    </div>
+    </DropFrame>
   )
 }

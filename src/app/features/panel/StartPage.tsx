@@ -1,24 +1,32 @@
 import { memo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { FileText, FolderOpen, Globe } from 'lucide-react'
-import type { Attachment } from '@app/core/generated'
+import { useListProjectFilesQuery, type Attachment } from '@app/core/generated'
 import { chatFiles, useRunView } from '@app/features/runs'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import { focusAddress, focusContent } from './panelFocus'
-import { fileShown, isChatId, pageOpened, panelFile } from './panelSlice'
+import { fileShown, isChatId, pageOpened, panelFile, projectOfKey } from './panelSlice'
 import { openFileMessage, useOpenFile } from './useOpenFile'
 
 const rowClass =
   'flex h-[34px] min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left outline-hidden hover:bg-accent focus-visible:bg-focus-fill'
 
-/** What a new tab shows: any file of the PC, a web page and the chat's text files, to open one. */
+/** What a new tab shows: any file of the PC, a web page and the text files of the chat or the project, to open one. */
 export const StartPage = memo(function StartPage({ chat }: { chat: string }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const { view } = useRunView(isChatId(chat) ? chat : undefined)
   const openFile = useOpenFile(chat)
   const [failure, setFailure] = useState<string | null>(null)
-  const files = chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')
+  const project = projectOfKey(chat)
+  const { currentData: inProject } = useListProjectFilesQuery(
+    { id: project ?? '' },
+    { skip: project === null }
+  )
+  const files: readonly Attachment[] =
+    project === null
+      ? chatFiles(view?.entries ?? []).filter((file) => file.kind === 'text')
+      : (inProject?.files ?? [])
   const { browser } = usePlatform()
   if (files.length === 0 && !openFile && !browser) return null
 
@@ -59,7 +67,9 @@ export const StartPage = memo(function StartPage({ chat }: { chat: string }): Re
         </button>
       )}
       {files.length > 0 && (
-        <h2 className="mt-[18px] mb-1 ml-2.5 text-xs font-medium text-muted-foreground">In this chat</h2>
+        <h2 className="mt-[18px] mb-1 ml-2.5 text-xs font-medium text-muted-foreground">
+          {project === null ? 'In this chat' : 'In this project'}
+        </h2>
       )}
       {files.map((file) => (
         <button key={file.id} type="button" onClick={() => open(file)} className={rowClass}>

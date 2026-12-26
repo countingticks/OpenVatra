@@ -291,6 +291,9 @@ export function createFakeCoreHttp(): FakeCoreHttp {
       if (call.method === 'GET' && path === '/api/chats') return reply(200, { seq: 0, chats: [] })
       // It asks for the projects too.
       if (call.method === 'GET' && path === '/api/projects') return reply(200, { seq: 0, projects: [] })
+      // And a project's page for its files.
+      if (call.method === 'GET' && /^\/api\/projects\/[^/]+\/files$/.test(path))
+        return reply(200, { files: [], maxFiles: 50, maxTokens: 3_000_000 })
       const section = path.startsWith('/api/config/') ? path.slice('/api/config/'.length) : ''
       const entry = config.get(section)
       if (entry && call.method === 'GET') return reply(200, entry)
