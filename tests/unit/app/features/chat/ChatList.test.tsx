@@ -942,7 +942,7 @@ describe('chat actions', () => {
       act(() => vi.advanceTimersByTime(200))
       await vi.waitFor(() => expect(rowNames()).toEqual(['Models', 'Old notes']))
       vi.useRealTimers()
-      expect(row('Old notes')).toHaveAccessibleName(/ Archived$/)
+      expect(row('Old notes')).toHaveAccessibleName('Old notes Archived more of it')
       expect(row('Models')).not.toHaveAccessibleName(/Archived/)
 
       await push(rendered, filing('chat.pinned', 2, { pinned: true }))

@@ -708,6 +708,17 @@ test('a pinned chat stays pinned after a restart, and leaves the archive from it
   await expect(current('Archived')).toHaveCount(1)
 
   const unarchive = mainWindow.getByRole('button', { name: 'Unarchive', exact: true })
+  // A title too long for the header must not push the button under the title bar's own.
+  await current('Archived').click({ button: 'right' })
+  await mainWindow.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+  await mainWindow.getByRole('textbox', { name: 'Chat title' }).fill('A very long title '.repeat(10))
+  await mainWindow.keyboard.press('Enter')
+  await expect(mainWindow.getByRole('heading', { name: /^A very long title/ })).toBeVisible()
+  const edge = await unarchive.evaluate((button) => button.getBoundingClientRect().right)
+  const next = await mainWindow
+    .getByRole('button', { name: 'Side panel' })
+    .evaluate((button) => button.getBoundingClientRect().left)
+  expect(edge).toBeLessThanOrEqual(next)
   await unarchive.click()
   await expect(unarchive).toHaveCount(0)
   await expect(current('Today')).toHaveCount(1)

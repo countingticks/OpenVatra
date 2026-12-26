@@ -29,7 +29,7 @@ export function ChatTitle({
       className={cn(
         'flex h-10 shrink-0 items-center pl-5 transition-[padding] duration-200 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]',
         // The title bar's buttons on the right are over the side panel while it is open.
-        panelOpen ? 'pr-5' : 'pr-40'
+        panelOpen ? 'pr-5' : 'pr-44'
       )}
     >
       {title !== null && <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>}

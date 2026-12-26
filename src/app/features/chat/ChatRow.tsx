@@ -239,20 +239,23 @@ export function ChatRow({
               )}
             >
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{title}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 truncate">{title}</span>
+                  {/* A search hit says it is from the archive; its group says so for the other rows. On the title's
+                      line, so the snippet keeps its width. */}
+                  {gutter === undefined && archived && (
+                    <>
+                      {' '}
+                      <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
+                    </>
+                  )}
+                </span>{' '}
                 {snippet && snippet.length > 0 && (
                   <span className="truncate text-xs text-muted-foreground">
                     <Snippet parts={snippet} />
                   </span>
                 )}
               </span>
-              {/* A search hit says it is from the archive; its group says so for the other rows. */}
-              {gutter === undefined && archived && (
-                <>
-                  {' '}
-                  <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
-                </>
-              )}
               {/* Keeps "answering" and "cut off" a separate word in the button's name. */}{' '}
               {(state === 'queued' || state === 'running') && (
                 <span className="grid size-3 shrink-0 place-items-center">
