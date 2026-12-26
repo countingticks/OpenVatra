@@ -16,6 +16,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/hf"
 	"github.com/countingticks/openvatra/core/internal/ocr"
 	"github.com/countingticks/openvatra/core/internal/projects"
+	"github.com/countingticks/openvatra/core/internal/prompts"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/removal"
 	"github.com/countingticks/openvatra/core/internal/run"
@@ -77,6 +78,10 @@ var errorTable = []mapped{
 	{projects.ErrNotFound, http.StatusNotFound, "project_not_found", "No project with that id."},
 	{store.ErrProjectExists, http.StatusConflict, "project_exists", "There is already a project with this name."},
 	{projects.ErrBadProject, http.StatusBadRequest, "bad_request", ""},
+	{prompts.ErrNotFound, http.StatusNotFound, "prompt_not_found", "No prompt with that name."},
+	{prompts.ErrExists, http.StatusConflict, "prompt_exists", "There is already a prompt with this name."},
+	{prompts.ErrBadPrompt, http.StatusBadRequest, "bad_prompt", ""},
+	{prompts.ErrTrash, http.StatusInternalServerError, "trash_failed", "The prompt couldn't be moved to the Recycle Bin."},
 	{attachments.ErrNotFound, http.StatusNotFound, "attachment_not_found", "No attachment with that id."},
 	{attachments.ErrInUse, http.StatusConflict, "attachment_in_use", "This file is part of a sent message."},
 	{attachments.ErrTooLarge, http.StatusRequestEntityTooLarge, "attachment_too_large",

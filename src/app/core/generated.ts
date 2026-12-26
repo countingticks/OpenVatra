@@ -13,6 +13,7 @@ export const addTagTypes = [
   'hf',
   'models',
   'projects',
+  'prompts',
   'runs',
   'search',
   'sources',
@@ -353,6 +354,29 @@ const injectedRtkApi = api
           method: 'DELETE'
         }),
         invalidatesTags: ['projects']
+      }),
+      listPrompts: build.query<ListPromptsApiResponse, ListPromptsApiArg>({
+        query: () => ({ url: `/api/prompts` }),
+        providesTags: ['prompts']
+      }),
+      createPrompt: build.mutation<CreatePromptApiResponse, CreatePromptApiArg>({
+        query: (queryArg) => ({ url: `/api/prompts`, method: 'POST', body: queryArg.createPrompt }),
+        invalidatesTags: ['prompts']
+      }),
+      deletePrompt: build.mutation<DeletePromptApiResponse, DeletePromptApiArg>({
+        query: (queryArg) => ({
+          url: `/api/prompts/${encodeURIComponent(String(queryArg.name))}`,
+          method: 'DELETE'
+        }),
+        invalidatesTags: ['prompts']
+      }),
+      updatePrompt: build.mutation<UpdatePromptApiResponse, UpdatePromptApiArg>({
+        query: (queryArg) => ({
+          url: `/api/prompts/${encodeURIComponent(String(queryArg.name))}`,
+          method: 'PUT',
+          body: queryArg.body
+        }),
+        invalidatesTags: ['prompts']
       }),
       startRun: build.mutation<StartRunApiResponse, StartRunApiArg>({
         query: (queryArg) => ({ url: `/api/runs`, method: 'POST', body: queryArg.startRun }),
@@ -698,6 +722,29 @@ export type RemoveProjectFileApiResponse = unknown
 export type RemoveProjectFileApiArg = {
   id: string
   fileId: string
+}
+export type ListPromptsApiResponse = /** status 200 OK */ PromptList
+export type ListPromptsApiArg = void
+export type CreatePromptApiResponse = /** status 201 Created */ PromptItem
+export type CreatePromptApiArg = {
+  createPrompt: CreatePrompt
+}
+export type DeletePromptApiResponse = unknown
+export type DeletePromptApiArg = {
+  name: string
+}
+export type UpdatePromptApiResponse = /** status 200 OK */ PromptItem
+export type UpdatePromptApiArg = {
+  name: string
+  body: {
+    /** at most 20,000 characters, a persona's 4,000 */
+    body: string
+    /** at most 120 characters on one line */
+    description: string
+    /** another name renames the prompt */
+    name: string
+    persona: boolean
+  }
 }
 export type StartRunApiResponse = /** status 202 Accepted */ RunRef
 export type StartRunApiArg = {
@@ -1918,6 +1965,33 @@ export type ProjectFiles = {
   /** the most the files' tokens may add up to */
   maxTokens: number
 }
+export type PromptProblem = {
+  line?: number
+  message: string
+}
+export type PromptItem = {
+  body: string
+  description: string
+  name: string
+  /** instructions a chat can take, not a text for the message box */
+  persona: boolean
+  /** why the file can't be used; absent = it can */
+  problem?: PromptProblem | null
+  /** Unix ms */
+  updatedAt: number
+}
+export type PromptList = {
+  prompts: PromptItem[]
+}
+export type CreatePrompt = {
+  /** at most 20,000 characters, a persona's 4,000 */
+  body: string
+  /** at most 120 characters on one line */
+  description: string
+  /** 1 to 40 small letters, digits and hyphens, starting with a letter or digit */
+  name: string
+  persona: boolean
+}
 export type StartRun = {
   /** attachment ids from POST /api/attachments, at most 10 */
   attachments?: string[]
@@ -2026,6 +2100,10 @@ export const {
   useUpdateProjectMutation,
   useListProjectFilesQuery,
   useRemoveProjectFileMutation,
+  useListPromptsQuery,
+  useCreatePromptMutation,
+  useDeletePromptMutation,
+  useUpdatePromptMutation,
   useStartRunMutation,
   useGetRunQuery,
   useResumeRunMutation,

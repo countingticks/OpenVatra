@@ -1487,6 +1487,32 @@
         ],
         "type": "object"
       },
+      "CreatePrompt": {
+        "properties": {
+          "body": {
+            "description": "at most 20,000 characters, a persona's 4,000",
+            "type": "string"
+          },
+          "description": {
+            "description": "at most 120 characters on one line",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 40 small letters, digits and hyphens, starting with a letter or digit",
+            "type": "string"
+          },
+          "persona": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "body",
+          "persona"
+        ],
+        "type": "object"
+      },
       "DownloadItem": {
         "properties": {
           "bytes": {
@@ -3162,6 +3188,74 @@
           "type",
           "v",
           "data"
+        ],
+        "type": "object"
+      },
+      "PromptItem": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "persona": {
+            "description": "instructions a chat can take, not a text for the message box",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "why the file can't be used; absent = it can",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PromptProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "description": "Unix ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "body",
+          "persona",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PromptList": {
+        "properties": {
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/PromptItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompts"
+        ],
+        "type": "object"
+      },
+      "PromptProblem": {
+        "properties": {
+          "line": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
         ],
         "type": "object"
       },
@@ -7678,6 +7772,186 @@
         "summary": "Remove a file from a project",
         "tags": [
           "projects"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/prompts": {
+      "get": {
+        "operationId": "listPrompts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error."
+          }
+        },
+        "summary": "List the saved prompts and personas, by name",
+        "tags": [
+          "prompts"
+        ],
+        "x-scope": "ui"
+      },
+      "post": {
+        "operationId": "createPrompt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePrompt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptItem"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_prompt, prompt_exists."
+          }
+        },
+        "summary": "Save a new prompt",
+        "tags": [
+          "prompts"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/prompts/{name}": {
+      "delete": {
+        "operationId": "deletePrompt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: prompt_not_found, trash_failed."
+          }
+        },
+        "summary": "Move a prompt's file to the Recycle Bin",
+        "tags": [
+          "prompts"
+        ],
+        "x-scope": "ui"
+      },
+      "put": {
+        "operationId": "updatePrompt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "body": {
+                    "description": "at most 20,000 characters, a persona's 4,000",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "at most 120 characters on one line",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "another name renames the prompt",
+                    "type": "string"
+                  },
+                  "persona": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "body",
+                  "persona"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_prompt, prompt_not_found, prompt_exists."
+          }
+        },
+        "summary": "Change or rename a prompt",
+        "tags": [
+          "prompts"
         ],
         "x-scope": "ui"
       }
