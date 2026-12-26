@@ -292,11 +292,33 @@ func TestCollectBlock(t *testing.T) {
 	want := budget.SearchBlock([]budget.WebSource{
 		{N: 1, Title: "T https://x/1", URL: "https://x/1", Snippet: "S https://x/1", Text: "the page text"},
 		{N: 2, Title: "T https://x/2", URL: "https://x/2", Snippet: "S https://x/2"},
-	}, 4000).Block
+	}, "", 4000).Block
 	if c.Block != want || !strings.Contains(c.Block, "the page text") {
 		t.Errorf("block = %q, want %q", c.Block, want)
 	}
 	if pages := []budget.GivenPage{{N: 1, Text: "the page text"}}; !slices.Equal(c.Pages, pages) {
 		t.Errorf("pages = %+v, want %+v", c.Pages, pages)
+	}
+}
+
+func TestCollectPagedPage(t *testing.T) {
+	var lines []string
+	for n := 1; n <= 40; n++ {
+		body := strings.TrimSpace(strings.Repeat("lorem ipsum dolor ", 33))
+		if n == 35 {
+			body = "the zeppelin hangar is north " + body
+		}
+		lines = append(lines, fmt.Sprintf("--- Page %d ---", n), body)
+	}
+	src := &fakeSource{
+		results: map[string][]web.Result{"a": results("https://x/1")},
+		pages:   map[string]web.Page{"https://x/1": {Text: strings.Join(lines, "\n"), Paged: true}},
+	}
+	c := search.Collect(context.Background(), src, []string{"a"}, "where is the zeppelin hangar?", 4000, nil)
+	if !strings.Contains(c.Block, "--- Page 35 ---\nthe zeppelin hangar is north") || strings.Contains(c.Block, "--- Page 1 ---") {
+		t.Errorf("block = %q", c.Block)
+	}
+	if len(c.Pages) != 1 || !c.Pages[0].Paged || !c.Sources[0].Fetched {
+		t.Errorf("pages = %+v", c.Pages)
 	}
 }

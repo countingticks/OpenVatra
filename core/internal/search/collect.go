@@ -24,6 +24,9 @@ var _ Source = (*Service)(nil)
 // fetchPages is how many of the first sources are read in full.
 const fetchPages = 6
 
+// questionRunes is how much of the message helps pick a long PDF's passages.
+const questionRunes = 500
+
 // readDeadline is how long reading may take in all; pages not in by then are left to their snippets. A var so
 // tests can shorten it.
 var readDeadline = 5 * time.Second
@@ -56,9 +59,9 @@ func resultKey(u string) string {
 // Collect searches each query in order, merges the results by reciprocal rank fusion (one per URL, ties in
 // first-appearance order, the first web.MaxResults kept; a failing query is skipped), reads the first pages in
 // parallel for at most readDeadline and writes the block within maxTokens. onReading, when not nil, gets the
-// number of pages about to be read. It publishes and logs nothing. question is not used yet.
+// number of pages about to be read. It publishes and logs nothing. The queries and the start of question pick the
+// passages of a text with pages that is too long for its share.
 func Collect(ctx context.Context, src Source, queries []string, question string, maxTokens int, onReading func(pages int)) Collected {
-	_ = question
 	var (
 		firstErr error
 		answered bool
@@ -113,13 +116,15 @@ func Collect(ctx context.Context, src Source, queries []string, question string,
 		sources[i] = event.SearchSource{N: i + 1, Title: r.Title, URL: r.URL, Snippet: r.Snippet}
 	}
 	texts := make([]string, min(fetchPages, len(sources)))
+	paged := make([]bool, len(texts))
 	if len(texts) > 0 {
 		if onReading != nil {
 			onReading(len(texts))
 		}
 		type answer struct {
-			i    int
-			text string
+			i     int
+			text  string
+			paged bool
 		}
 		// buffered for every fetch, so one that answers after the deadline never blocks
 		answers := make(chan answer, len(texts))
@@ -129,7 +134,7 @@ func Collect(ctx context.Context, src Source, queries []string, question string,
 			go func() {
 				a := answer{i: i}
 				if page, err := src.Fetch(readCtx, sources[i].URL); err == nil {
-					a.text = strings.TrimSpace(page.Text)
+					a.text, a.paged = strings.TrimSpace(page.Text), page.Paged
 				}
 				answers <- a
 			}()
@@ -137,7 +142,7 @@ func Collect(ctx context.Context, src Source, queries []string, question string,
 		for range texts {
 			select {
 			case a := <-answers:
-				texts[a.i] = a.text
+				texts[a.i], paged[a.i] = a.text, a.paged
 			case <-readCtx.Done():
 			}
 			if readCtx.Err() != nil {
@@ -156,9 +161,11 @@ func Collect(ctx context.Context, src Source, queries []string, question string,
 		}
 		given[i] = budget.WebSource{N: s.N, Title: s.Title, URL: s.URL, Snippet: s.Snippet}
 		if i < len(texts) {
-			given[i].Text = texts[i]
+			given[i].Text, given[i].Paged = texts[i], paged[i]
 		}
 	}
-	written := budget.SearchBlock(given, maxTokens)
+	asked := []rune(question)
+	query := strings.Join(append(slices.Clone(queries), string(asked[:min(len(asked), questionRunes)])), " ")
+	written := budget.SearchBlock(given, query, maxTokens)
 	return Collected{Sources: sources, Block: written.Block, Pages: written.Pages}
 }

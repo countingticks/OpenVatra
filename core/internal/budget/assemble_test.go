@@ -564,7 +564,7 @@ func TestAssembleImages(t *testing.T) {
 
 func TestAssembleSearch(t *testing.T) {
 	w := NewWindow(8192)
-	block := SearchBlock([]WebSource{{N: 1, Title: "Go", URL: "https://go.dev/", Snippet: "The Go language."}}, w.SearchCap).Block
+	block := SearchBlock([]WebSource{{N: 1, Title: "Go", URL: "https://go.dev/", Snippet: "The Go language."}}, "", w.SearchCap).Block
 	a := File{Name: "a.txt", Text: "alpha"}
 
 	t.Run("the last user message ends with the block after its files and text", func(t *testing.T) {
