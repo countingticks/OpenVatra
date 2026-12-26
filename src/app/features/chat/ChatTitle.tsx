@@ -1,3 +1,4 @@
+import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
@@ -20,6 +21,8 @@ export function ChatTitle({
   onUnarchive?(): void
 }): React.JSX.Element {
   const dispatch = useAppDispatch()
+  // Beside "Archived" and its button a narrow row has no room for a name one could read: the title gets it.
+  const crumbRoom = onUnarchive && '@max-[300px]/title:hidden'
   return (
     <TitleRow panel={panel}>
       {project && (
@@ -30,18 +33,23 @@ export function ChatTitle({
             aria-label={`Project ${project.name}`}
             title={project.name}
             onClick={() => dispatch(navigated({ tab: 'chat', projectId: project.id }))}
-            className="-ml-1.5 max-w-[45%] min-w-0 truncate rounded-sm px-1.5 py-0.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground [-webkit-app-region:no-drag]"
+            className={cn(
+              '-ml-1.5 min-w-0 truncate rounded-sm px-1.5 py-0.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground [-webkit-app-region:no-drag]',
+              onUnarchive ? 'max-w-[30%]' : 'max-w-[45%]',
+              crumbRoom
+            )}
           >
             {project.name}
           </button>
           {title !== null && (
-            <span aria-hidden className="mx-1.5 shrink-0 text-sm text-muted-foreground">
+            <span aria-hidden className={cn('mx-1.5 shrink-0 text-sm text-muted-foreground', crumbRoom)}>
               /
             </span>
           )}
         </>
       )}
-      {title !== null && <h1 className="min-w-20 truncate text-sm font-medium">{title}</h1>}
+      {/* The title gives way first, so that a short project's name stays whole. */}
+      {title !== null && <h1 className="min-w-20 shrink-[999] truncate text-sm font-medium">{title}</h1>}
       {onUnarchive && (
         <>
           <span className="ml-2 shrink-0 text-xs text-muted-foreground">Archived</span>

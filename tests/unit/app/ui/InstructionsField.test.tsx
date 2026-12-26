@@ -24,6 +24,21 @@ describe('InstructionsField', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith('Be brief, in Romanian')
   })
 
+  it('hands over what was typed when it is taken away without a blur, and nothing twice', () => {
+    const onCommit = vi.fn()
+    const first = render(<InstructionsField id="i" value="Be brief" onCommit={onCommit} />)
+    type('Be kind')
+    first.unmount()
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('Be kind')
+
+    onCommit.mockClear()
+    const second = render(<InstructionsField id="i" value="Be brief" onCommit={onCommit} />)
+    type('Be kind')
+    fireEvent.blur(field())
+    second.unmount()
+    expect(onCommit).toHaveBeenCalledOnce()
+  })
+
   it('shows its counter only past 3,500 characters', () => {
     render(<InstructionsField id="i" value="" onCommit={vi.fn()} />)
 

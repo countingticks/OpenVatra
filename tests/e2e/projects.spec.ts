@@ -389,7 +389,10 @@ async function header(label: string, archived: boolean): Promise<void> {
       : [])
   ]
   const boxes: [string, Box][] = []
-  for (const [name, target] of parts) boxes.push([name, rounded(await box(target))])
+  // Only a row without room for a name one could read leaves the project out, and then all of it.
+  const named = await parts[0][1].isVisible()
+  for (const [name, target] of named ? parts : parts.slice(2)) boxes.push([name, rounded(await box(target))])
+  if (named) expect(boxes[0][1].width).toBeGreaterThanOrEqual(60)
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   const panelOpen = (await panel.count()) > 0
   const end = panelOpen ? (await box(panel)).x : (await inner()).width - titleBarButtons
@@ -466,13 +469,22 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
             `${at} ${isArchived ? 'archived' : 'open'} sidebar=${sidebarIs} panel=${panelIs}`,
             isArchived
           )
-          await clickable(crumb)
+          // At the smallest window the open panel leaves an archived chat's title no room for its project.
+          const tight = isArchived && panelIs && size === windowMinSize
+          await expect(crumb).toBeVisible({ visible: !tight })
+          if (!tight) await clickable(crumb)
           if (isArchived) await clickable(mainWindow.getByRole('button', { name: 'Unarchive' }))
         }
       }
     }
     await toggled(false, 'panel')
     await toggled(true, 'sidebar')
+    // A short name stays whole beside the long title of an archived chat.
+    await core('PATCH', `/api/projects/${long.id}`, { name: 'Taxes 2026 b' })
+    const short = mainWindow.getByRole('button', { name: 'Project Taxes 2026 b' })
+    await expect(short).toBeVisible()
+    expect(await short.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    await core('PATCH', `/api/projects/${long.id}`, { name: longName })
 
     // 3 and 4. The page's … and name field, and the message in both places.
     await projectRow(longName).click()
