@@ -1,7 +1,7 @@
 import { registerConfigSync } from './core/configSync'
 import { followCoreState } from './core/followCoreState'
 import { followCoreStream } from './core/stream'
-import { registerChatList } from './features/chat'
+import { registerChatList, registerProjects } from './features/chat'
 import { registerModels } from './features/models'
 import { followPages, registerPanel } from './features/panel'
 import { registerRuns } from './features/runs'
@@ -17,6 +17,7 @@ export function createApp(options: AppStoreOptions): AppStore {
   registerRuns(startListening)
   registerPanel(startListening)
   registerChatList(startListening)
+  registerProjects(startListening)
   followCoreStream({ dispatch: store.dispatch, getState: store.getState, subscribe: store.subscribe })
   followCoreState(options.platform.core, store.dispatch)
   followPages(options.platform, store)

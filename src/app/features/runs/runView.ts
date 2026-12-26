@@ -449,6 +449,7 @@ export function chatIdOf(event: Event): string | null {
     case 'chat.options':
     case 'chat.pinned':
     case 'chat.archived':
+    case 'chat.project':
     case 'turn.retracted':
       return event.stream.startsWith('chat:') ? event.stream.slice('chat:'.length) : null
     default:
@@ -456,8 +457,11 @@ export function chatIdOf(event: Event): string | null {
   }
 }
 
-/** Changes a chat's pin and archive times as core's view does: a chat is never both. */
-export function applyFiling(chat: Pick<ChatItem, 'pinnedAt' | 'archivedAt'>, event: Event): void {
+/** Changes a chat's project, pin and archive times as core's view does: a chat is never both pinned and archived. */
+export function applyFiling(
+  chat: Pick<ChatItem, 'pinnedAt' | 'archivedAt' | 'projectId'>,
+  event: Event
+): void {
   if (event.type === 'chat.pinned') {
     if (event.data.pinned) {
       chat.pinnedAt = event.time
@@ -468,6 +472,10 @@ export function applyFiling(chat: Pick<ChatItem, 'pinnedAt' | 'archivedAt'>, eve
       chat.archivedAt = event.time
       delete chat.pinnedAt
     } else delete chat.archivedAt
+  } else if (event.type === 'chat.project') {
+    // Empty: out of its project.
+    if (event.data.projectId !== '') chat.projectId = event.data.projectId
+    else delete chat.projectId
   }
 }
 

@@ -601,7 +601,9 @@ describe('event routing', () => {
     [event('message.delta', 'run:r1', { text: 'x', n: 1 }), null, 'r1'],
     [event('chat.model', 'chat:c2', { model: 'tiny' }), 'c2', null],
     [event('turn.retracted', 'chat:c2', { runId: 'r1' }), 'c2', null],
+    [event('chat.project', 'chat:c2', { projectId: 'p1' }), 'c2', null],
     [event('chat.deleted', 'system', { chatId: 'c3' }), 'c3', null],
+    [event('project.deleted', 'system', { projectId: 'p1' }), null, null],
     [event('model.state', 'system', { models: [] }), null, null]
   ])('%#: %o belongs to chat %s, run %s', (e, chat, runId) => {
     expect(chatIdOf(e)).toBe(chat)

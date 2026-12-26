@@ -316,4 +316,32 @@ describe('registerRuns', () => {
     expect(chat()).toMatchObject({ pinnedAt: 60 })
     expect(chat()).not.toHaveProperty('archivedAt')
   })
+
+  it('patches a cached getChat with chat.project, in and out', async () => {
+    const { store, http, push, flush } = await connect()
+    http.answer('/api/chats/c1', {
+      seq: 2,
+      chat: {
+        id: 'c1',
+        model: 'tiny',
+        title: 'Hello',
+        titleSource: 'auto',
+        updatedAt: 0,
+        pinnedAt: 5,
+        activeRun: null
+      }
+    } satisfies ChatBody)
+    await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
+    const chat = (): ChatBody['chat'] | undefined =>
+      coreApi.endpoints.getChat.select({ id: 'c1' })(store.getState()).data?.chat
+
+    push(event('chat.project', 3, { projectId: 'p1' }, 'chat:c1'))
+    await flush()
+    expect(chat()).toMatchObject({ projectId: 'p1', pinnedAt: 5, updatedAt: 0 })
+
+    push(event('chat.project', 4, { projectId: '' }, 'chat:c1'))
+    await flush()
+    expect(chat()).not.toHaveProperty('projectId')
+    expect(chat()).toMatchObject({ pinnedAt: 5, updatedAt: 0 })
+  })
 })
