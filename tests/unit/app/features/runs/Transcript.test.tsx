@@ -112,6 +112,7 @@ function show(
     header?: React.ReactNode
     reveal?: string | null
     risingAfter?: number | null
+    projectFiles?: readonly Attachment[]
     onSearchWeb?: Mock<() => void>
     /** Platform members left out, as on a host without them. */
     omit?: readonly OptionalMember[]
@@ -141,6 +142,7 @@ function show(
       onRewind={onRewind}
       onBranch={onBranch}
       onOpenFile={onOpenFile}
+      projectFiles={options.projectFiles}
       header={options.header}
       scroller={options.scroller}
       reveal={options.reveal}
@@ -1263,6 +1265,44 @@ describe('Transcript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Preview photo.png' }))
         expect(await screen.findByText("Couldn't load this image.")).toBeInTheDocument()
       })
+    })
+  })
+
+  describe('links to files', () => {
+    const linkTo = (attachmentId: string): TranscriptItem =>
+      answer(2, { links: [{ from: 0, to: 9, attachmentId, at: 3, len: 5, text: 'An answer' }] })
+    const own: Attachment = {
+      id: 'a1',
+      kind: 'text',
+      mime: 'text/plain',
+      name: 'own.txt',
+      size: 5,
+      tokens: 2
+    }
+    const shared: Attachment = { ...own, id: 'f1', name: 'shared.txt' }
+    const asked: TranscriptItem = { ...input(1, 'Which?'), attachments: [own] }
+    const linked = (): HTMLElement | null => document.querySelector('[aria-description^="Closest passage"]')
+
+    it.each([
+      ["the project's", shared],
+      ["the chat's own", own]
+    ])('lead to %s', (_, file) => {
+      const { onOpenFile } = show(transcript([asked, linkTo(file.id)]), { projectFiles: [shared] })
+
+      expect(linked()).toHaveAttribute('aria-description', `Closest passage: ${file.name}`)
+      expect(linked()).toHaveTextContent('An answer')
+      fireEvent.keyDown(linked()!, { key: 'Enter' })
+
+      expect(onOpenFile.mock.calls).toEqual([[file, { at: 3, len: 5 }, linked()]])
+    })
+
+    it.each([
+      ['a file the project no longer has', [{ ...shared, id: 'f2' }]],
+      ['a chat outside a project', undefined]
+    ])('are not drawn for %s', (_, projectFiles) => {
+      show(transcript([asked, linkTo('f1')]), { projectFiles })
+      expect(screen.getByText('An answer')).toBeInTheDocument()
+      expect(linked()).toBeNull()
     })
   })
 

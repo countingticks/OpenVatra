@@ -55,6 +55,8 @@ interface TranscriptProps {
   ): void
   /** Shows a web page an answer was given, at the passage; left out: the default browser. */
   onOpenPage?(url: string, from: HTMLElement): void
+  /** The files of the chat's project: links lead to them too. The same array until they change. */
+  projectFiles?: readonly Attachment[]
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -70,6 +72,9 @@ const preload = '1200px 0px 0px 0px'
 
 /** The pages of an answer without a search: one array, so its marks aren't made anew at every render. */
 const noPages: readonly SearchSource[] = []
+
+/** The project's files of a chat outside one: one array, for the same reason. */
+const noFiles: readonly Attachment[] = []
 
 /** The answers among the entries that have links. */
 function linkedKeys(entries: TranscriptEntry[]): string[] {
@@ -90,6 +95,7 @@ export function Transcript({
   onBranch,
   onOpenFile,
   onOpenPage,
+  projectFiles = noFiles,
   header,
   scroller,
   reveal,
@@ -101,7 +107,7 @@ export function Transcript({
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
-  const files = useMemo(() => chatFiles(view.entries), [view.entries])
+  const files = useMemo(() => [...chatFiles(view.entries), ...projectFiles], [view.entries, projectFiles])
   // The answers whose links need no fade: those that had them when the chat opened, then those drawn since.
   const [drawnLinks] = useState(() => new Set(linkedKeys(entries)))
   useEffect(() => {

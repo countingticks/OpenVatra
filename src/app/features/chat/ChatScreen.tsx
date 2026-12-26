@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createSelector } from '@reduxjs/toolkit'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
 import {
@@ -6,6 +7,7 @@ import {
   useCompactChatMutation,
   useGetChatQuery,
   useGetSearchQuery,
+  useListProjectFilesQuery,
   useListProjectsQuery,
   useResumeRunMutation,
   useRewindChatMutation,
@@ -13,6 +15,8 @@ import {
   useStopRunMutation,
   useUpdateChatMutation,
   type ContextUse,
+  type ProjectFile,
+  type ProjectFiles,
   type Quote,
   type RunSnapshot
 } from '@app/core/generated'
@@ -60,6 +64,25 @@ import { Greeting } from './Greeting'
 import { LiveEmber } from './LiveEmber'
 import { useFollowEnd } from './useFollowEnd'
 import { useSendSlide } from './useSendSlide'
+
+const noFiles: readonly ProjectFile[] = []
+
+/**
+ * A project's files; the same array while their ids and names are the same, so the index of one going on doesn't draw
+ * the transcript again.
+ */
+const selectFiles = createSelector(
+  [(list: ProjectFiles | undefined) => list?.files ?? noFiles],
+  (files) => files,
+  {
+    memoizeOptions: {
+      resultEqualityCheck: (a: readonly ProjectFile[], b: readonly ProjectFile[]) =>
+        a.length === b.length && a.every(({ id, name }, i) => id === b[i].id && name === b[i].name)
+    },
+    // It gives its input back on purpose: what counts is the check above.
+    devModeChecks: { identityFunctionCheck: 'never' }
+  }
+)
 
 /** The polite status region: one sentence when an answer finishes or fails, never word by word. */
 function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
@@ -131,6 +154,15 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const inProject = chatId === undefined ? newIn : chat?.chat.projectId
   const project = projects.data?.projects.find((item) => item.id === inProject)
+  // Of a saved chat only: a new one has no answer with links yet.
+  const chatProject = chat?.chat.projectId
+  const { projectFiles } = useListProjectFilesQuery(
+    { id: chatProject ?? '' },
+    {
+      skip: !chatProject,
+      selectFromResult: ({ currentData }) => ({ projectFiles: selectFiles(currentData) })
+    }
+  )
   // Not in the list, and no newer list on its way: there is no such project to make a chat in.
   const noProject =
     newIn !== undefined && projects.data !== undefined && !projects.isFetching && project === undefined
@@ -500,6 +532,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 onBranch={(seq) => void branch(seq)}
                 onOpenFile={showFile}
                 onOpenPage={showPage}
+                projectFiles={projectFiles}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }
