@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { useListChatsQuery } from '@app/core/generated'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
@@ -51,6 +51,7 @@ export function ChatList(): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(() => loadCollapsed(storage.get(collapsedKey)))
   const now = useLocalDay()
   const listId = useId()
+  const section = useRef<HTMLElement>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const q = query.trim()
@@ -60,6 +61,44 @@ export function ChatList(): React.JSX.Element {
   const route = useAppSelector(selectRoute)
   const dispatch = useAppDispatch()
   const openChat = route.tab === 'chat' ? route.chatId : undefined
+
+  // The row a request may move to another group, and which rows take the focus in its place: those after it, then
+  // those before it from the nearest.
+  const moving = useRef<{ row: HTMLElement; heirs: string[] } | null>(null)
+
+  const drawnRows = (): HTMLElement[] =>
+    Array.from(section.current?.querySelectorAll<HTMLElement>('[data-chat-row]') ?? [])
+
+  function move(id: string | null): void {
+    const rows = drawnRows()
+    const index = rows.findIndex((row) => row.dataset.chatRow === id)
+    const row = rows[index]
+    if (row === undefined) {
+      moving.current = null
+      return
+    }
+    // Its branches go with it, so none of them can take its place.
+    const own = row.closest('li')
+    const others = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()]
+    moving.current = {
+      row,
+      heirs: others.filter((other) => !own?.contains(other)).map((other) => other.dataset.chatRow!)
+    }
+  }
+
+  // A row in another group is drawn anew, which drops the focus it had. Checked once it is gone, not in move(): the
+  // menu may not have given the focus back by then.
+  useLayoutEffect(() => {
+    const moved = moving.current
+    if (moved === null || moved.row.isConnected) return
+    moving.current = null
+    if (document.activeElement !== document.body) return
+    const rows = drawnRows()
+    const heir = moved.heirs
+      .map((id) => rows.find((row) => row.dataset.chatRow === id))
+      .find((row) => row !== undefined)
+    ;(heir ?? searchButton.current)?.focus({ preventScroll: true })
+  })
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(typed), searchDelayMs)
@@ -110,6 +149,7 @@ export function ChatList(): React.JSX.Element {
         depth={Math.min(depth, maxBranchDepth)}
         expanded={node.branches.length > 0 ? !isCollapsed : undefined}
         onToggleBranches={() => toggleBranches(chat.id)}
+        onMove={move}
         branches={
           shown.length > 0 ? shown.map((branch) => renderNode(branch, depth + 1, pathOnly)) : undefined
         }
@@ -118,7 +158,7 @@ export function ChatList(): React.JSX.Element {
   }
 
   return (
-    <section aria-labelledby="chats-heading" className="flex flex-col">
+    <section ref={section} aria-labelledby="chats-heading" className="flex flex-col">
       <div className="flex items-center justify-between pt-[18px] pr-0.5 pb-1.5 pl-2.5">
         <h2 id="chats-heading" className="text-xs font-medium text-muted-foreground">
           Chats
@@ -174,9 +214,13 @@ export function ChatList(): React.JSX.Element {
       ) : (
         <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">
           {q !== ''
-            ? data.chats.map((chat) => (
-                <ChatRow key={chat.id} chat={chat} current={chat.id === openChat} snippet={chat.snippet} />
-              ))
+            ? data.chats.map((hit) => {
+                // Events don't reach the cached hits: the full list says what a chat is now.
+                const chat = all.data?.chats.find((item) => item.id === hit.id) ?? hit
+                return (
+                  <ChatRow key={hit.id} chat={chat} current={hit.id === openChat} snippet={hit.snippet} />
+                )
+              })
             : groupChats(data.chats, now).map((group) => {
                 const isFolded = group.id === 'archived' ? !archivedOpen : folded.includes(group.id)
                 // A folded group keeps only the path from a source to the open chat.

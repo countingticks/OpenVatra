@@ -471,25 +471,26 @@ describe('chat actions', () => {
   const patches = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
     coreWrites(rendered.coreHttp).filter((write) => write.method === 'PATCH')
 
-  it('offers Rename, Branch, Export as Markdown and Delete from … and from a right-click', async () => {
+  const allItems = ['Pin', 'Rename', 'Branch', 'Export as Markdown', 'Archive', 'Delete']
+
+  it('offers Pin, Rename, Branch, Export as Markdown, Archive and Delete from … and from a right-click', async () => {
     show([chat('c1', 'Trip to Cluj')])
 
-    expect(itemNames(await openActions('Trip to Cluj'))).toEqual([
-      'Rename',
-      'Branch',
-      'Export as Markdown',
-      'Delete'
-    ])
+    expect(itemNames(await openActions('Trip to Cluj'))).toEqual(allItems)
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
 
     fireEvent.contextMenu(row('Trip to Cluj'))
-    expect(itemNames(await screen.findByRole('menu'))).toEqual([
-      'Rename',
-      'Branch',
-      'Export as Markdown',
-      'Delete'
-    ])
+    expect(itemNames(await screen.findByRole('menu'))).toEqual(allItems)
+  })
+
+  it.each<[string, Partial<ChatItem>, string[]]>([
+    ['pinned', { pinnedAt: 1 }, ['Unpin', 'Rename', 'Branch', 'Export as Markdown', 'Archive', 'Delete']],
+    ['archived', { archivedAt: 1 }, ['Rename', 'Branch', 'Export as Markdown', 'Unarchive', 'Delete']]
+  ])('offers a %s chat its own items', async (_, filed, items) => {
+    show([chat('c1', 'Trip to Cluj', filed)], {}, [], { 'chat.groups.archivedOpen': 'true' })
+
+    expect(itemNames(await openActions('Trip to Cluj'))).toEqual(items)
   })
 
   it('puts one separator right before Delete in both menus', async () => {
@@ -500,7 +501,7 @@ describe('chat actions', () => {
       expect(
         separators[0].compareDocumentPosition(within(menu).getByRole('menuitem', { name: 'Delete' }))
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-      expect(itemNames(menu)).toEqual(['Rename', 'Branch', 'Export as Markdown', 'Delete'])
+      expect(itemNames(menu)).toEqual(allItems)
     }
 
     beforeDelete(await openActions('Trip to Cluj'))
@@ -519,7 +520,7 @@ describe('chat actions', () => {
     expect(separator.compareDocumentPosition(within(menu).getByRole('menuitem', { name: 'Delete' }))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     )
-    expect(itemNames(menu)).toEqual(['Rename', 'Branch', 'Delete'])
+    expect(itemNames(menu)).toEqual(['Pin', 'Rename', 'Branch', 'Archive', 'Delete'])
   })
 
   it('renames on Enter with the trimmed text', async () => {
@@ -586,7 +587,151 @@ describe('chat actions', () => {
   it('leaves Export out on a host without files', async () => {
     show([chat('c1', 'Trip to Cluj')], {}, ['files'])
 
-    expect(itemNames(await openActions('Trip to Cluj'))).toEqual(['Rename', 'Branch', 'Delete'])
+    expect(itemNames(await openActions('Trip to Cluj'))).toEqual([
+      'Pin',
+      'Rename',
+      'Branch',
+      'Archive',
+      'Delete'
+    ])
+  })
+
+  const filing = (type: string, seq: number, data: object, id = 'c1'): Event =>
+    ({ type, stream: `chat:${id}`, seq, v: 1, time: 10, data }) as Event
+  const choose = async (title: string, item: string): Promise<void> => {
+    fireEvent.click(within(await openActions(title)).getByRole('menuitem', { name: item }))
+  }
+  const answerPatch = (rendered: ReturnType<typeof renderWithStore>, ...ids: string[]): void =>
+    ids.forEach((id) =>
+      rendered.coreHttp.respond('PATCH', `/api/chats/${id}`, () => ({
+        body: { seq: 2, chat: chat(id, id) }
+      }))
+    )
+
+  it.each<[string, Partial<ChatItem>, object, string, string]>([
+    ['Pin', {}, { pinned: true }, 'chat.pinned', 'Pinned'],
+    ['Unpin', { pinnedAt: 1 }, { pinned: false }, 'chat.pinned', 'Older'],
+    ['Archive', {}, { archived: true }, 'chat.archived', 'Archived'],
+    ['Unarchive', { archivedAt: 1 }, { archived: false }, 'chat.archived', 'Older']
+  ])('%s writes one PATCH, and the row moves on the event', async (item, filed, body, type, group) => {
+    const rendered = show([chat('c1', 'Trip to Cluj', filed)], {}, [], {
+      'chat.groups.archivedOpen': 'true'
+    })
+    answerPatch(rendered, 'c1')
+
+    await choose('Trip to Cluj', item)
+    await waitFor(() => expect(patches(rendered)).toEqual([{ method: 'PATCH', path: '/api/chats/c1', body }]))
+    expect(screen.queryByRole('list', { name: group })).not.toBeInTheDocument()
+
+    await push(rendered, filing(type, 2, body))
+
+    const list = await screen.findByRole('list', { name: group })
+    expect(within(list).getByTitle('Trip to Cluj')).toBeInTheDocument()
+    expect(patches(rendered)).toHaveLength(1)
+  })
+
+  describe('focus after a move', () => {
+    const now = Date.now()
+    const three = [
+      chat('c1', 'First', { updatedAt: now }),
+      chat('c2', 'Second', { updatedAt: now }),
+      chat('c3', 'Third', { updatedAt: now })
+    ]
+    const menuByClick = async (title: string, item: string): Promise<void> => {
+      screen.getByRole('button', { name: `Actions for ${title}` }).focus()
+      await choose(title, item)
+    }
+    const menuByRightClick = async (title: string, item: string): Promise<void> => {
+      row(title).focus()
+      fireEvent.contextMenu(row(title))
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: item }))
+    }
+    const searchButton = (): HTMLElement => screen.getByRole('button', { name: 'Search chats' })
+
+    async function moveRow(
+      chats: ChatItem[],
+      title: string,
+      item: 'Pin' | 'Archive',
+      menu = menuByClick
+    ): Promise<ReturnType<typeof renderWithStore>> {
+      const rendered = show(chats)
+      const id = chats.find((entry) => entry.title === title)!.id
+      answerPatch(rendered, id)
+      await screen.findByRole('list', { name: 'Chats' })
+      await menu(title, item)
+      await waitFor(() => expect(patches(rendered)).toHaveLength(1))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      await push(
+        rendered,
+        item === 'Pin'
+          ? filing('chat.pinned', 2, { pinned: true }, id)
+          : filing('chat.archived', 2, { archived: true }, id)
+      )
+      return rendered
+    }
+
+    it.each([
+      ['…', menuByClick],
+      ['a right-click', menuByRightClick]
+    ])('goes to the next row when %s archived one with the focus', async (_, menu) => {
+      await moveRow(three, 'Second', 'Archive', menu)
+
+      await waitFor(() => expect(row('Third')).toHaveFocus())
+    })
+
+    it('goes to the row before when the last one is pinned', async () => {
+      await moveRow(three, 'Third', 'Pin')
+
+      await waitFor(() => expect(row('Second')).toHaveFocus())
+    })
+
+    it('passes over the branches that leave with the row', async () => {
+      const branch = chat('c4', 'First (branch)', {
+        updatedAt: now,
+        branchedFrom: { chatId: 'c1', title: 'First' }
+      })
+      await moveRow([branch, ...three], 'First', 'Archive')
+
+      await waitFor(() => expect(row('Second')).toHaveFocus())
+    })
+
+    it('goes to Search chats when no other row is drawn', async () => {
+      await moveRow([three[0]!], 'First', 'Archive')
+
+      await waitFor(() => expect(searchButton()).toHaveFocus())
+    })
+
+    it('stays in the message box', async () => {
+      const rendered = show(three, { lastRoute: 'chat/c1' })
+      answerPatch(rendered, 'c2')
+      await screen.findByRole('list', { name: 'Chats' })
+      await menuByClick('Second', 'Archive')
+      await waitFor(() => expect(patches(rendered)).toHaveLength(1))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      const box = await screen.findByRole('textbox', { name: 'Message' })
+      box.focus()
+
+      await push(rendered, filing('chat.archived', 2, { archived: true }, 'c2'))
+
+      await waitFor(() => expect(rowNames()).toEqual(['First', 'Third']))
+      expect(box).toHaveFocus()
+    })
+
+    it('does not move when core refuses, which is logged', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const rendered = show(three)
+      rendered.coreHttp.respond('PATCH', '/api/chats/c2', () => ({
+        status: 500,
+        body: { error: 'internal', message: 'disk full' }
+      }))
+      await screen.findByRole('list', { name: 'Chats' })
+
+      await menuByRightClick('Second', 'Archive')
+
+      await waitFor(() => expect(error).toHaveBeenCalledWith('Could not archive the chat', expect.anything()))
+      expect(rowNames()).toEqual(['First', 'Second', 'Third'])
+      await waitFor(() => expect(row('Second')).toHaveFocus())
+    })
   })
 
   it('Branch posts no seq and opens the new chat', async () => {
@@ -774,6 +919,36 @@ describe('chat actions', () => {
       vi.useRealTimers()
 
       expect(itemNames(await openActions('Models'))).toContain('Branch')
+    })
+
+    it('shows what a hit is now: Archived in its name, and Unpin after a pin', async () => {
+      const models = chat('c1', 'Models', { updatedAt: 1 })
+      const old = chat('c2', 'Old notes', { archivedAt: 1 })
+      const rendered = show([models, old])
+      rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
+        body: {
+          seq: 1,
+          chats: new URL(request.url).searchParams.has('q')
+            ? [
+                { ...models, snippet: [{ text: 'about quantization', match: false }] },
+                { ...old, snippet: [{ text: 'more of it', match: false }] }
+              ]
+            : [models, old]
+        }
+      }))
+      await screen.findByRole('list', { name: 'Chats' })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      typeQuery('quant')
+      act(() => vi.advanceTimersByTime(200))
+      await vi.waitFor(() => expect(rowNames()).toEqual(['Models', 'Old notes']))
+      vi.useRealTimers()
+      expect(row('Old notes')).toHaveAccessibleName(/ Archived$/)
+      expect(row('Models')).not.toHaveAccessibleName(/Archived/)
+
+      await push(rendered, filing('chat.pinned', 2, { pinned: true }))
+
+      expect(itemNames(await openActions('Models'))).toContain('Unpin')
+      expect(screen.getByText('about quantization')).toBeInTheDocument()
     })
 
     it('closes with Esc and returns focus to the search button', async () => {
