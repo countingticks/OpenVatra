@@ -348,6 +348,83 @@ func TestIndexRemove(t *testing.T) {
 	})
 }
 
+func wantWork(t *testing.T, x *Index, ids []string, want ...Work) {
+	t.Helper()
+	if got := x.Work(ids); !slices.Equal(got, want) {
+		t.Fatalf("work of %v = %+v, want %+v", ids, got, want)
+	}
+}
+
+// Work reads the worker's counts while it is busy. Index.mu covers both sides; the race detector, which would tell,
+// isn't in CI.
+func TestIndexWork(t *testing.T) {
+	t.Run("one file is indexed and one waits", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		started, release, _ := f.blockCall(2)
+		x.Ensure(f.doc(t, "a", 40))
+		receive(t, started, "second call")
+		x.Ensure(f.doc(t, "b", 1))
+		ids := []string{"b", "unknown", "a"}
+		wantWork(t, x, ids, Work{State: "waiting"}, Work{}, Work{State: "indexing", Done: 16, Total: 40})
+
+		f.model.Store("")
+		wantWork(t, x, ids, Work{}, Work{}, Work{})
+		f.model.Store("m1")
+
+		x.Remove([]string{"b"})
+		wantWork(t, x, []string{"b"}, Work{})
+		close(release)
+		f.want(t, "a 0/40", "a 16/40", "a 32/40", "a 40/40")
+		wantWork(t, x, []string{"a"}, Work{})
+	})
+
+	t.Run("a removed file is not indexing", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		started, _, _ := f.blockCall(1)
+		x.Ensure(f.doc(t, "a", 1))
+		receive(t, started, "call")
+		x.Remove([]string{"a"})
+		wantWork(t, x, []string{"a"}, Work{})
+	})
+
+	t.Run("a file has failed until it is queued again or removed", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		held, release := make(chan struct{}, 1), make(chan struct{})
+		f.embed.answer = func(ctx context.Context, call int, texts []string) ([][]float32, error) {
+			switch call {
+			case 1, 2:
+				return nil, errors.New("server gone")
+			case 3:
+				held <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			return threeFour(texts), nil
+		}
+		a := f.doc(t, "a", 1)
+		x.Ensure(a)
+		x.Ensure(f.doc(t, "b", 1))
+		f.want(t, "a 0/1", "a 0/1 failed", "b 0/1", "b 0/1 failed")
+		ids := []string{"a", "b"}
+		wantWork(t, x, ids, Work{State: "failed"}, Work{State: "failed"})
+		x.Remove([]string{"b"})
+		wantWork(t, x, ids, Work{State: "failed"}, Work{})
+
+		x.Ensure(f.doc(t, "c", 1)) // keeps the worker busy, so a waits
+		receive(t, held, "third call")
+		x.Ensure(a)
+		wantWork(t, x, ids, Work{State: "waiting"}, Work{})
+		close(release)
+		f.want(t, "c 0/1", "c 1/1", "a 0/1", "a 1/1")
+		wantWork(t, x, ids, Work{}, Work{})
+	})
+}
+
 func TestIndexOfADeletedAttachment(t *testing.T) {
 	f := newIndexFixture(t)
 	x := f.start(t, 0)

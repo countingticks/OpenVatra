@@ -44,6 +44,7 @@ func TestPutSourceOnAReadOnlyStoreIsRefused(t *testing.T) {
 	s := readOnlyConfigStore(t, func(s *Store) {
 		for _, q := range []string{string(must(os.ReadFile("migrations/0014_attachments.sql"))),
 			"ALTER TABLE attachments ADD COLUMN claimed_at INTEGER",
+			"ALTER TABLE attachments ADD COLUMN project_id TEXT",
 			string(must(os.ReadFile("migrations/0021_attachment_sources.sql")))} {
 			if _, err := s.writer().Exec(q); err != nil {
 				t.Fatal(err)

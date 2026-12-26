@@ -343,6 +343,25 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ['projects']
       }),
+      listProjectFiles: build.query<ListProjectFilesApiResponse, ListProjectFilesApiArg>({
+        query: (queryArg) => ({ url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files` }),
+        providesTags: ['projects']
+      }),
+      addProjectFile: build.mutation<AddProjectFileApiResponse, AddProjectFileApiArg>({
+        query: (queryArg) => ({
+          url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files`,
+          method: 'POST',
+          body: queryArg.body
+        }),
+        invalidatesTags: ['projects']
+      }),
+      removeProjectFile: build.mutation<RemoveProjectFileApiResponse, RemoveProjectFileApiArg>({
+        query: (queryArg) => ({
+          url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files/${encodeURIComponent(String(queryArg.fileId))}`,
+          method: 'DELETE'
+        }),
+        invalidatesTags: ['projects']
+      }),
       startRun: build.mutation<StartRunApiResponse, StartRunApiArg>({
         query: (queryArg) => ({ url: `/api/runs`, method: 'POST', body: queryArg.startRun }),
         invalidatesTags: ['runs']
@@ -678,6 +697,25 @@ export type UpdateProjectApiArg = {
     instructions?: string | null
     name?: string | null
   }
+}
+export type ListProjectFilesApiResponse = /** status 200 OK */ ProjectFiles
+export type ListProjectFilesApiArg = {
+  id: string
+}
+export type AddProjectFileApiResponse = /** status 201 Created */ ProjectFile
+export type AddProjectFileApiArg = {
+  id: string
+  body: {
+    /** the file, at most 20 MB; not an image */
+    file: Blob
+    /** pdf: the file is text the client extracted from a PDF, named as the PDF */
+    source?: 'pdf'
+  }
+}
+export type RemoveProjectFileApiResponse = unknown
+export type RemoveProjectFileApiArg = {
+  id: string
+  fileId: string
 }
 export type StartRunApiResponse = /** status 202 Accepted */ RunRef
 export type StartRunApiArg = {
@@ -1873,6 +1911,29 @@ export type CreateProject = {
   /** 1 to 80 characters on one line; no two projects share a name, whatever its case */
   name: string
 }
+export type ProjectFileIndex = {
+  done?: number
+  state: 'waiting' | 'indexing' | 'failed'
+  total?: number
+}
+export type ProjectFile = {
+  id: string
+  /** absent = nothing left to index */
+  index?: ProjectFileIndex | null
+  kind: 'text' | 'image'
+  mime: string
+  name: string
+  /** bytes as uploaded */
+  size: number
+  /** estimated tokens of its block in the prompt */
+  tokens: number
+}
+export type ProjectFiles = {
+  files: ProjectFile[]
+  maxFiles: number
+  /** the most the files' tokens may add up to */
+  maxTokens: number
+}
 export type StartRun = {
   /** attachment ids from POST /api/attachments, at most 10 */
   attachments?: string[]
@@ -1979,6 +2040,9 @@ export const {
   useDeleteProjectMutation,
   useGetProjectQuery,
   useUpdateProjectMutation,
+  useListProjectFilesQuery,
+  useAddProjectFileMutation,
+  useRemoveProjectFileMutation,
   useStartRunMutation,
   useGetRunQuery,
   useResumeRunMutation,

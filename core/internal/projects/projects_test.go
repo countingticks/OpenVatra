@@ -33,10 +33,25 @@ func (f *fakeChats) Delete(ctx context.Context, id string) error {
 	return f.store.DeleteChat(ctx, id)
 }
 
+// fakeFiles records the projects whose files it was asked to delete, and whether each was gone by then.
+type fakeFiles struct {
+	store *store.Store
+	asked []string
+	gone  []bool
+	err   error
+}
+
+func (f *fakeFiles) DeleteProject(ctx context.Context, id string) error {
+	_, _, err := f.store.Project(ctx, id)
+	f.asked, f.gone = append(f.asked, id), append(f.gone, errors.Is(err, store.ErrNotFound))
+	return f.err
+}
+
 type fixture struct {
 	t     *testing.T
 	store *store.Store
 	chats *fakeChats
+	files *fakeFiles
 	svc   *Service
 }
 
@@ -48,7 +63,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { st.Close() })
 	chats := &fakeChats{store: st, errors: map[string]error{}}
-	return &fixture{t: t, store: st, chats: chats, svc: New(Config{Store: st, Chats: chats})}
+	files := &fakeFiles{store: st}
+	return &fixture{t: t, store: st, chats: chats, files: files,
+		svc: New(Config{Store: st, Chats: chats, Files: files})}
 }
 
 func (f *fixture) create(name string) store.ProjectRow {
@@ -312,6 +329,37 @@ func TestDeleteKeepsTheProjectWhenAChatFails(t *testing.T) {
 	}
 	if got := f.names(); len(got) != 0 {
 		t.Errorf("projects = %v, want none", got)
+	}
+}
+
+func TestDeleteDeletesTheFilesAfterTheProject(t *testing.T) {
+	for name, fails := range map[string]error{"deleted": nil, "a failure keeps the delete": errors.New("disk locked")} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			p := f.create("Trip")
+			f.files.err = fails
+			if err := f.svc.Delete(bg, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(f.files.asked, []string{p.ID}) || !slices.Equal(f.files.gone, []bool{true}) {
+				t.Errorf("files deleted of %v, project gone %v, want %s once, gone", f.files.asked, f.files.gone, p.ID)
+			}
+			if _, _, err := f.svc.Get(bg, p.ID); !errors.Is(err, ErrNotFound) {
+				t.Errorf("Get = %v, want ErrNotFound", err)
+			}
+		})
+	}
+}
+
+func TestDeleteKeepsTheFilesWhenAChatFails(t *testing.T) {
+	f := newFixture(t)
+	p := f.create("Trip")
+	f.chats.errors[f.chatIn(p.ID)] = errors.New("disk locked")
+	if err := f.svc.Delete(bg, p.ID); err == nil {
+		t.Fatal("Delete = nil, want an error")
+	}
+	if len(f.files.asked) != 0 {
+		t.Errorf("files deleted of %v, want none", f.files.asked)
 	}
 }
 

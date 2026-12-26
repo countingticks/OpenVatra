@@ -189,7 +189,8 @@ func TestAttachmentsReadOnlyStoreRefusesWrites(t *testing.T) {
 	}
 	row := attachmentFixture("a", "", 1000)
 	s := readOnlyConfigStore(t, func(s *Store) {
-		for _, q := range []string{string(migration), "ALTER TABLE attachments ADD COLUMN claimed_at INTEGER"} {
+		for _, q := range []string{string(migration), "ALTER TABLE attachments ADD COLUMN claimed_at INTEGER",
+			"ALTER TABLE attachments ADD COLUMN project_id TEXT"} {
 			if _, err := s.writer().Exec(q); err != nil {
 				t.Fatal(err)
 			}
@@ -211,5 +212,36 @@ func TestAttachmentsReadOnlyStoreRefusesWrites(t *testing.T) {
 	}
 	if got := must(s.Attachment(ctx, "a")); got != row {
 		t.Fatalf("row = %+v", got)
+	}
+}
+
+func TestProjectAttachmentsListsOneProjectNewestFirst(t *testing.T) {
+	s := newStore(t)
+	inProject := func(id, project string, created int64) AttachmentRow {
+		r := attachmentFixture(id, "", created)
+		r.ProjectID, r.TextPath, r.ClaimedAt = project, project+"/"+id+".txt", created
+		return r
+	}
+	want := inProject("b", "p1", 1000)
+	for _, r := range []AttachmentRow{want, inProject("a", "p1", 1000), inProject("new", "p1", 2000),
+		inProject("other", "p2", 1000), attachmentFixture("pending", "", 1000)} {
+		must(0, s.InsertAttachment(ctx, r))
+	}
+	sameIDs(t, "p1", must(s.ProjectAttachments(ctx, "p1")), "new", "a", "b")
+	if got := must(s.Attachment(ctx, "b")); got != want {
+		t.Fatalf("row = %+v, want %+v", got, want)
+	}
+}
+
+func TestLostProjectsNamesOnlyProjectsThatAreGone(t *testing.T) {
+	s := newStore(t)
+	must(s.Log().Append(ctx, "project:kept", event.ProjectCreated{Name: "Kept"}))
+	for id, project := range map[string]string{"a": "kept", "b": "gone", "c": "gone", "d": ""} {
+		r := attachmentFixture(id, "", 1000)
+		r.ProjectID = project
+		must(0, s.InsertAttachment(ctx, r))
+	}
+	if got := must(s.LostProjects(ctx)); !reflect.DeepEqual(got, []string{"gone"}) {
+		t.Fatalf("lost projects = %v, want gone", got)
 	}
 }

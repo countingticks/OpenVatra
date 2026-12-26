@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"reflect"
 
+	"github.com/countingticks/openvatra/core/internal/attachments"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/projects"
+	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
 
@@ -38,6 +42,40 @@ type UpdateProject struct {
 	ID           string  `path:"id"`
 	Name         *string `json:"name,omitempty"`
 	Instructions *string `json:"instructions,omitempty" doc:"at most 4,000 characters"`
+}
+
+// FileIndex tells what is left to index of files; *rag.Index implements it.
+type FileIndex interface {
+	Work(ids []string) []rag.Work
+}
+
+type ProjectFile struct {
+	event.Attachment
+	Index *ProjectFileIndex `json:"index,omitempty" doc:"absent = nothing left to index"`
+}
+
+type ProjectFileIndex struct {
+	State string `json:"state" enum:"waiting,indexing,failed"`
+	Done  int    `json:"done,omitempty"`
+	Total int    `json:"total,omitempty"`
+}
+
+type ProjectFiles struct {
+	Files     []ProjectFile `json:"files"`
+	MaxFiles  int           `json:"maxFiles"`
+	MaxTokens int           `json:"maxTokens" doc:"the most the files' tokens may add up to"`
+}
+
+// ProjectFileForm documents the path and the multipart body of a project file's upload.
+type ProjectFileForm struct {
+	ID     string `path:"id"`
+	File   string `json:"file" format:"binary" doc:"the file, at most 20 MB; not an image"`
+	Source string `json:"source,omitempty" enum:"pdf" doc:"pdf: the file is text the client extracted from a PDF, named as the PDF"`
+}
+
+type ProjectFilePath struct {
+	ID     string `path:"id"`
+	FileID string `path:"fileId"`
 }
 
 // projectRoutes are the project endpoints. Without a database each one answers 503, instead of not existing.
@@ -104,6 +142,80 @@ func projectRoutes(svc *projects.Service) []Route {
 			}).
 			WithErrors("project_not_found", "chat_unavailable"),
 	}
+}
+
+// projectFileRoutes list, add and remove a project's files. Each checks the project first, and answers 503 without a
+// database.
+func projectFileRoutes(svc *projects.Service, files *attachments.Service, index FileIndex) []Route {
+	check := func(ctx context.Context, projectID string) error {
+		if svc == nil || files == nil {
+			return event.ErrUnavailable
+		}
+		_, _, err := svc.Get(ctx, projectID)
+		return err
+	}
+
+	return []Route{
+		JSON(http.MethodGet, "/api/projects/{id}/files", UI, "listProjectFiles", "List a project's files, newest first",
+			func(ctx context.Context, in ProjectPath) (ProjectFiles, error) {
+				if err := check(ctx, in.ID); err != nil {
+					return ProjectFiles{}, err
+				}
+				list, err := files.ProjectFiles(ctx, in.ID)
+				if err != nil {
+					return ProjectFiles{}, err
+				}
+				return ProjectFiles{Files: projectFiles(list, index), MaxFiles: attachments.MaxProjectFiles,
+					MaxTokens: attachments.MaxProjectTokens}, nil
+			}).
+			WithErrors("project_not_found", "chat_unavailable"),
+		Raw(http.MethodPost, "/api/projects/{id}/files", UI, "addProjectFile", "Add a text file to a project",
+			func(w http.ResponseWriter, r *http.Request) {
+				id := r.PathValue("id")
+				if err := check(r.Context(), id); err != nil {
+					writeError(w, r, err)
+					return
+				}
+				a, err := upload(w, r, files, id)
+				if err != nil {
+					writeError(w, r, err)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(projectFiles([]event.Attachment{a}, index)[0])
+			}).
+			WithDoc(reflect.TypeFor[ProjectFileForm](), reflect.TypeFor[ProjectFile](), "").
+			WithBody("multipart/form-data").
+			WithStatus(http.StatusCreated).
+			WithErrors("bad_request", "project_not_found", "project_full", "project_file_exists", "attachment_too_large",
+				"attachment_type", "attachment_empty", "attachment_unreadable", "chat_unavailable"),
+		JSON(http.MethodDelete, "/api/projects/{id}/files/{fileId}", UI, "removeProjectFile", "Remove a file from a project",
+			func(ctx context.Context, in ProjectFilePath) (NoContent, error) {
+				if err := check(ctx, in.ID); err != nil {
+					return NoContent{}, err
+				}
+				return NoContent{}, files.DeleteProjectFile(ctx, in.ID, in.FileID)
+			}).
+			WithErrors("project_not_found", "attachment_not_found", "chat_unavailable"),
+	}
+}
+
+// projectFiles joins files with what is left to index of each.
+func projectFiles(list []event.Attachment, index FileIndex) []ProjectFile {
+	out, ids := make([]ProjectFile, len(list)), make([]string, len(list))
+	for i, a := range list {
+		out[i].Attachment, ids[i] = a, a.ID
+	}
+	if index == nil {
+		return out
+	}
+	for i, w := range index.Work(ids) {
+		if w.State != "" {
+			out[i].Index = &ProjectFileIndex{State: w.State, Done: w.Done, Total: w.Total}
+		}
+	}
+	return out
 }
 
 func projectItem(p store.ProjectRow) ProjectItem {
