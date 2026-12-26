@@ -1,15 +1,25 @@
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { isCoreUnavailable } from '@app/core/baseQuery'
-import { useListChatsQuery, useListProjectsQuery, type ChatItem } from '@app/core/generated'
+import {
+  useListChatsQuery,
+  useListProjectsQuery,
+  useUpdateProjectMutation,
+  type ChatItem,
+  type ProjectItem
+} from '@app/core/generated'
 import { projectPanelKey } from '@app/features/panel'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
+import { InstructionsField } from '@app/ui/InstructionsField'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { relativeTime } from '@app/ui/relativeTime'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { useNow } from '@app/ui/useNow'
+import { DeleteProjectDialog } from './DeleteProjectDialog'
+import { ProjectMenu } from './ProjectMenu'
+import { ProjectNameField } from './ProjectNameField'
 import { TitleRow } from './TitleRow'
 
 const shownAtFirst = 5
@@ -72,6 +82,88 @@ function ProjectChats({ chats }: { chats: ChatItem[] }): React.JSX.Element {
   )
 }
 
+/** The name after which the menu stands, or the field that renames it. */
+function Title({ project }: { project: ProjectItem }): React.JSX.Element {
+  const [editing, setEditing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+
+  useEffect(() => {
+    if (editing || !refocus.current) return
+    refocus.current = false
+    trigger.current?.focus()
+  }, [editing])
+
+  return (
+    <>
+      {editing ? (
+        <ProjectNameField
+          project={project}
+          onDone={(viaKey) => {
+            refocus.current = viaKey
+            setEditing(false)
+          }}
+          className="w-full max-w-[480px] rounded-sm bg-background px-1.5 py-0.5 text-sm font-medium ring-2 ring-ring outline-none [-webkit-app-region:no-drag]"
+        />
+      ) : (
+        <>
+          <h1 title={project.name} className="min-w-0 truncate text-sm font-medium">
+            {project.name}
+          </h1>
+          {/* The row is part of the title bar's drag region, where Windows would take the click. */}
+          <ProjectMenu
+            project={project}
+            triggerRef={trigger}
+            onRename={() => setEditing(true)}
+            onDelete={() => setConfirming(true)}
+            triggerClassName="ml-1 hover:bg-accent hover:text-foreground [-webkit-app-region:no-drag]"
+          />
+        </>
+      )}
+      <DeleteProjectDialog project={project} open={confirming} onOpenChange={setConfirming} />
+    </>
+  )
+}
+
+function Instructions({ project }: { project: ProjectItem }): React.JSX.Element {
+  const id = useId()
+  const hintId = useId()
+  const [updateProject] = useUpdateProjectMutation()
+  const [failed, setFailed] = useState(false)
+
+  function save(instructions: string): void {
+    setFailed(false)
+    updateProject({ id: project.id, body: { instructions } })
+      .unwrap()
+      .catch((error: unknown) => {
+        setFailed(true)
+        console.error('Could not save the instructions', error)
+      })
+  }
+
+  return (
+    <SettingGroup
+      title="Instructions"
+      action={
+        <p id={hintId} className="text-[12.5px] text-muted-foreground">
+          Added to every chat in this project
+        </p>
+      }
+    >
+      <label htmlFor={id} className="sr-only">
+        Instructions
+      </label>
+      <InstructionsField id={id} value={project.instructions} describedBy={hintId} onCommit={save} />
+      {failed && (
+        <p role="alert" className="mt-1 text-xs text-destructive select-text">
+          Couldn&apos;t save. Try again.
+        </p>
+      )}
+    </SettingGroup>
+  )
+}
+
 /** A project's own page. Nothing is drawn while core's lists load: they take a few milliseconds. */
 export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Element {
   const dispatch = useAppDispatch()
@@ -107,20 +199,21 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
   return (
     <div className="flex h-full flex-col">
       <TitleRow panel={panel}>
-        <h1 title={project.name} className="min-w-0 truncate text-sm font-medium">
-          {project.name}
-        </h1>
+        <Title key={project.id} project={project} />
       </TitleRow>
       <OverlayScroll className="min-h-0 flex-1" viewport={{ className: 'h-full px-7 pt-3 pb-12' }}>
         <div className="mx-auto max-w-[720px]">
           {(chats.data !== undefined || !chats.isFetching) && (
-            <SettingGroup title="Chats">
-              {chats.data === undefined ? (
-                <p className="py-2 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
-              ) : (
-                <ProjectChats chats={chats.data.chats.filter((chat) => chat.projectId === projectId)} />
-              )}
-            </SettingGroup>
+            <>
+              <SettingGroup title="Chats">
+                {chats.data === undefined ? (
+                  <p className="py-2 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
+                ) : (
+                  <ProjectChats chats={chats.data.chats.filter((chat) => chat.projectId === projectId)} />
+                )}
+              </SettingGroup>
+              <Instructions key={project.id} project={project} />
+            </>
           )}
         </div>
       </OverlayScroll>

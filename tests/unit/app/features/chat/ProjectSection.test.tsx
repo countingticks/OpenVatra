@@ -351,3 +351,172 @@ describe('NewProjectDialog', () => {
     expect(within(again.dialog).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
+
+describe('project actions', () => {
+  const openRowMenu = async (name: string): Promise<HTMLElement> => {
+    const trigger = await within(section()).findByRole('button', { name: `Actions for ${name}` })
+    trigger.focus()
+    fireEvent.click(trigger)
+    return screen.findByRole('menu')
+  }
+  const projectRow = (name: string): HTMLElement => within(section()).getByRole('button', { name })
+  const items = (menu: HTMLElement): string[] =>
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent ?? '')
+  const deleted = (seq: number, projectId: string): Event =>
+    ({ type: 'project.deleted', stream: 'system', seq, v: 1, time: 0, data: { projectId } }) as Event
+  const chatDeleted = (seq: number, id: string): Event =>
+    ({ type: 'chat.deleted', stream: `chat:${id}`, seq, v: 1, time: 0, data: { chatId: id } }) as Event
+  const answerDelete = (rendered: Rendered, id: string): void =>
+    rendered.coreHttp.respond('DELETE', `/api/projects/${id}`, () => ({ status: 204 }))
+  async function askDelete(name: string): Promise<HTMLElement> {
+    fireEvent.click(within(await openRowMenu(name)).getByRole('menuitem', { name: 'Delete' }))
+    return screen.findByRole('dialog', { name: 'Delete project' })
+  }
+  const confirm = (dialog: HTMLElement): void => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  }
+
+  it('offers Rename and Delete from … and from a right-click of the row', async () => {
+    show([project('p1', 'Taxes')])
+    const menu = await openRowMenu('Taxes')
+    expect(items(menu)).toEqual(['Rename', 'Delete'])
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+    fireEvent.contextMenu(projectRow('Taxes'))
+
+    expect(items(await screen.findByRole('menu'))).toEqual(['Rename', 'Delete'])
+  })
+
+  it('renames in the row, and gives the row the focus back', async () => {
+    const rendered = show([project('p1', 'Taxes')])
+    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => ({
+      body: { seq: 2, project: project('p1', 'Money') }
+    }))
+    fireEvent.click(within(await openRowMenu('Taxes')).getByRole('menuitem', { name: 'Rename' }))
+    const field = await within(section()).findByRole('textbox', { name: 'Project name' })
+    await waitFor(() => expect(field).toHaveFocus())
+
+    fireEvent.change(field, { target: { value: 'Money' } })
+    rendered.coreHttp.answer('/api/projects', { seq: 2, projects: [project('p1', 'Money')] })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    await waitFor(() => expect(projectRow('Money')).toHaveFocus())
+    expect(coreWrites(rendered.coreHttp)).toEqual([
+      { method: 'PATCH', path: '/api/projects/p1', body: { name: 'Money' } }
+    ])
+  })
+
+  const full = { ...project('p1', 'Taxes'), instructions: 'Be brief' }
+  const sevenChats = [
+    ...chatsOf(5),
+    chat('c6', 'Pinned one', { projectId: 'p1', pinnedAt: 1 }),
+    chat('c7', 'Archived one', { projectId: 'p1', archivedAt: 1 }),
+    chat('c8', 'Outside')
+  ]
+  const file = { id: 'f1', name: 'a.pdf', kind: 'text', mime: 'text/plain', size: 1, tokens: 1 }
+
+  it.each<[string, ProjectItem, ChatItem[], object[], string]>([
+    [
+      'all of it, pinned and archived chats counted',
+      full,
+      sevenChats,
+      [file],
+      'Its 7 chats, instructions and files are deleted too. '
+    ],
+    ['one chat', full, chatsOf(1), [file], 'Its chat, instructions and files are deleted too. '],
+    ['one chat alone', project('p1', 'Taxes'), chatsOf(1), [], 'Its chat is deleted too. '],
+    ['chats alone', project('p1', 'Taxes'), chatsOf(2), [], 'Its 2 chats are deleted too. '],
+    ['no chats', full, [], [file], 'Its instructions and files are deleted too. '],
+    ['files alone', project('p1', 'Taxes'), [], [file], 'Its files are deleted too. '],
+    ['no files and no instructions', project('p1', 'Taxes'), [], [], '']
+  ])('says what goes with it: %s', async (_, made, chats, files, sentence) => {
+    const rendered = show([made], chats)
+    rendered.coreHttp.answer('/api/projects/p1/files', { files, maxFiles: 50, maxTokens: 1 })
+    await within(section()).findByRole('button', { name: 'Taxes' })
+
+    const dialog = await askDelete('Taxes')
+
+    await waitFor(() =>
+      expect(dialog).toHaveAccessibleDescription(
+        `Are you sure you want to delete “Taxes”? ${sentence}This can't be undone.`
+      )
+    )
+  })
+
+  it.each([
+    ['the next row', 'Project 2', 'Project 3'],
+    ['the row before when it is the last', 'Project 3', 'Project 2']
+  ])('gives the focus to %s after a delete', async (_, name, heir) => {
+    const rendered = show(projectsOf(3))
+    const id = `p${name.at(-1)}`
+    answerDelete(rendered, id)
+
+    confirm(await askDelete(name))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, deleted(2, id))
+
+    await waitFor(() => expect(within(section()).queryByRole('button', { name })).not.toBeInTheDocument())
+    await waitFor(() => expect(projectRow(heir)).toHaveFocus())
+  })
+
+  it('gives the focus to New project after the only one is deleted', async () => {
+    const rendered = show([project('p1', 'Taxes')])
+    answerDelete(rendered, 'p1')
+
+    confirm(await askDelete('Taxes'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, deleted(2, 'p1'))
+
+    await waitFor(() => expect(within(section()).getByRole('button', { name: 'New project' })).toHaveFocus())
+  })
+
+  it('keeps the dialog open with core words when it fails, and has the button off while it runs', async () => {
+    const rendered = show([project('p1', 'Taxes')])
+    rendered.coreHttp.respond('DELETE', '/api/projects/p1', () => ({
+      status: 500,
+      body: { error: 'internal', message: 'the disk is full' }
+    }))
+    const dialog = await askDelete('Taxes')
+
+    confirm(dialog)
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeDisabled()
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('the disk is full')
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(projectRow('Taxes')).toBeInTheDocument()
+  })
+
+  it('leaves another chat that is open', async () => {
+    const rendered = show([project('p1', 'Taxes')], [chat('c1', 'Outside')], { lastRoute: 'chat/c1' })
+    answerDelete(rendered, 'p1')
+
+    confirm(await askDelete('Taxes'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, deleted(2, 'p1'))
+
+    await waitFor(() =>
+      expect(within(section()).queryByRole('button', { name: 'Taxes' })).not.toBeInTheDocument()
+    )
+    expect(path(rendered)).toBe('chat/c1')
+  })
+
+  it('leads to a new chat when the chat that was open goes with it', async () => {
+    const rendered = show([project('p1', 'Taxes')], chatsOf(1), { lastRoute: 'chat/c1' })
+    answerDelete(rendered, 'p1')
+    await within(section()).findByRole('button', { name: 'Taxes' })
+
+    confirm(await askDelete('Taxes'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, chatDeleted(2, 'c1'), deleted(3, 'p1'))
+
+    await waitFor(() => expect(path(rendered)).toBe('chat'))
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+  })
+})
