@@ -1,5 +1,6 @@
 import { registerConfigSync } from './core/configSync'
 import { followCoreState } from './core/followCoreState'
+import { followPrompts } from './core/promptsSync'
 import { followCoreStream } from './core/stream'
 import {
   registerChatList,
@@ -28,5 +29,6 @@ export function createApp(options: AppStoreOptions): AppStore {
   followCoreStream({ dispatch: store.dispatch, getState: store.getState, subscribe: store.subscribe })
   followCoreState(options.platform.core, store.dispatch)
   followPages(options.platform, store)
+  followPrompts(store.dispatch)
   return store
 }

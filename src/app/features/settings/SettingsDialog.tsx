@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useRef } from 'react'
-import { Box, ChevronLeft, MessageSquare, Settings, X, type LucideIcon } from 'lucide-react'
+import { Box, ChevronLeft, MessageSquare, Settings, TextQuote, X, type LucideIcon } from 'lucide-react'
 import { ChatSection } from './ChatSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
+import { PromptsSection } from './PromptsSection'
 import { ModelPageTitle, useOpenModel } from '@app/features/models'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@app/ui/dialog'
 import { Hint } from '@app/ui/Hint'
@@ -11,7 +12,9 @@ import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
   modelsPageOpened,
+  promptsPageOpened,
   selectModelsPage,
+  selectPromptsPage,
   selectSettingsOpen,
   selectSettingsSection,
   settingsClosed,
@@ -27,7 +30,8 @@ const sections: {
 }[] = [
   { id: 'general', title: 'General', icon: Settings, content: GeneralSection },
   { id: 'models', title: 'Models', icon: Box, content: ModelsSection },
-  { id: 'chat', title: 'Chat', icon: MessageSquare, content: ChatSection }
+  { id: 'chat', title: 'Chat', icon: MessageSquare, content: ChatSection },
+  { id: 'prompts', title: 'Prompts', icon: TextQuote, content: PromptsSection }
 ]
 
 const navItem =
@@ -48,12 +52,17 @@ export function SettingsDialog(): React.JSX.Element {
   const Content = section.content
   const onMore = section.id === 'models' && modelsPage.page === 'more'
   const onModel = section.id === 'models' && modelsPage.page === 'model'
-  const onPage = onMore || onModel
+  const promptsPage = useAppSelector(selectPromptsPage)
+  const onPrompt = section.id === 'prompts' && promptsPage.page !== 'list'
+  const onPage = onMore || onModel || onPrompt
+  const backLabel = onPrompt ? 'Back to Prompts' : 'Back to Models'
   const openModel = useOpenModel(onModel ? modelsPage.id : null)
   const backButton = useRef<HTMLButtonElement>(null)
   let title = section.title
   if (onMore) title = 'Get more models'
   if (onModel) title = openModel?.name ?? ''
+  if (onPrompt && promptsPage.page === 'edit') title = promptsPage.name
+  if (onPrompt && promptsPage.page === 'new') title = promptsPage.persona ? 'New persona' : 'New prompt'
 
   // Read while the list is shown: swapping the page's content scrolls the viewport by itself.
   const listScroll = useRef(0)
@@ -125,12 +134,15 @@ export function SettingsDialog(): React.JSX.Element {
             <div className="sticky top-0 z-10 flex h-[58px] items-center justify-between bg-popover px-6">
               <div className="flex min-w-0 items-center">
                 {onPage && (
-                  <Hint label="Back to Models" side="bottom">
+                  <Hint label={backLabel} side="bottom">
                     <button
                       ref={backButton}
                       type="button"
-                      aria-label="Back to Models"
-                      onClick={() => dispatch(modelsPageOpened({ page: 'list' }))}
+                      aria-label={backLabel}
+                      onClick={() => {
+                        const list = { page: 'list' } as const
+                        dispatch(onPrompt ? promptsPageOpened(list) : modelsPageOpened(list))
+                      }}
                       className="-ml-2.5 mr-1 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
                     >
                       <ChevronLeft aria-hidden className="size-4" />
