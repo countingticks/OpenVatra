@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { passageUrl } from '@app/features/runs/passageUrl'
+import { linkUrl, passageUrl } from '@app/features/runs/passageUrl'
 
 const page = 'https://a.example/p'
 const words = (from: number, to: number, join = ' '): string =>
@@ -97,5 +97,20 @@ describe('passageUrl', () => {
       expect(result).toBe(page)
       expect(result.length).toBeLessThanOrEqual(2000)
     })
+  })
+})
+
+describe('linkUrl', () => {
+  it.each([
+    ['an address', page],
+    ['an address with #top', `${page}#top`]
+  ])('names the page of a PDF: %s', (_name, url) => {
+    expect(linkUrl(url, { text: 'one two three four', page: 12 })).toBe(`${page}#page=12`)
+  })
+
+  it('is the passage link without a page', () => {
+    const text = 'one two three four'
+
+    expect(linkUrl(`${page}#top`, { text })).toBe(passageUrl(`${page}#top`, text))
   })
 })

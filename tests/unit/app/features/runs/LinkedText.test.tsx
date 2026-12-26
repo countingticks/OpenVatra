@@ -335,6 +335,29 @@ describe('linked sentences', () => {
   })
 
   it.each([
+    ['a title', 'Tower history', 'page 12 of Tower history, tower.example'],
+    ['a blank title', '  ', 'page 12 of tower.example']
+  ])('to a page of a PDF on the web are described with the page: %s', (_name, title, described) => {
+    show(chat([{ ...webLink(tower), page: 12 }], [{ ...towerPage, title }]))
+
+    expect(sentences()[0]).toHaveAttribute('aria-description', `Closest passage: ${described}`)
+  })
+
+  it('to a page of a PDF on the web show the page and open it there', () => {
+    const onOpenPage = vi.fn<OpenPage>()
+    show(chat([{ ...webLink(tower), page: 12 }], [towerPage]), onOpenPage)
+    const [sentence] = sentences()
+    tabTo(sentence)
+    expect(popUp(new RegExp(towerPassage))?.textContent).toBe(
+      `${towerPassage}Tower history · tower.example · p. 12`
+    )
+
+    fireEvent.keyDown(sentence, { key: 'Enter' })
+
+    expect(onOpenPage.mock.calls).toEqual([['https://www.tower.example/history#page=12', sentence]])
+  })
+
+  it.each([
     ['Enter', (sentence: HTMLElement) => fireEvent.keyDown(sentence, { key: 'Enter' })],
     ['a click on the pop-up', () => fireEvent.click(popUp(/The tower/)!)]
   ])('open the page at the passage once on %s', async (_name, press) => {

@@ -150,6 +150,8 @@ function addPage(state: PanelState, panel: ChatPanel, opened: string): void {
 function goTo(panel: ChatPanel, tab: PanelTab, page: PanelPage, opened: string): void {
   page.opened = opened
   page.failure = null
+  // A file that is shown already goes to the page the address names, also when main answers with the same `url`.
+  tab.asked += 1
   panel.active = tab.key
   panel.open = true
 }

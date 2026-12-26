@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { usePlatform } from '@app/platform/usePlatform'
+import { pageInUrl } from './fileKind'
 import { FileText } from './FileText'
 import type { KeptScroll } from './FileView'
 import { PageMessage } from './PageMessage'
@@ -18,6 +19,14 @@ const reasons: Record<PdfProblem | 'large', string> = {
   locked: 'This PDF is password-protected.',
   failed: "Couldn't load this file.",
   large: 'This file is too large to show here.'
+}
+
+/** An address without its fragment, written the way main writes one. */
+function fileOf(address: string): string {
+  if (!URL.canParse(address)) return address
+  const url = new URL(address)
+  url.hash = ''
+  return url.href
 }
 
 /** The file a web page's address answered with: a PDF as its pages, a text the way its kind is read. */
@@ -76,6 +85,9 @@ export function WebFileView({
       zoom={tab.zoom}
       text={null}
       place={null}
+      // The address asked for is ahead of main's while a second page of the file is opened. After a redirect or a link
+      // in the tab only main's is this file's; a redirect keeps the fragment.
+      page={pageInUrl(fileOf(page.opened) === fileOf(page.url) ? page.opened : page.url)}
       asked={tab.asked}
       tabId={tab.id}
       scrolls={scrolls}
