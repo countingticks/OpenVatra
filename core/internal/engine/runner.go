@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -47,6 +48,7 @@ type Command struct {
 	Args     []string // without the port
 	PortFlag string   // "--port"
 	Health   string   // "/health"; 200 means ready
+	Env      []string // "NAME=value", on top of core's own environment
 	// Started is called once, right after the process started and before its first health check; exited closes when
 	// the process has gone. nil = not called.
 	Started func(pid int, exited <-chan struct{})
@@ -73,6 +75,9 @@ func (r *Runner) Start(ctx context.Context, cmd Command, log io.Writer) (Instanc
 	}
 	args := append(append([]string{}, cmd.Args...), cmd.PortFlag, fmt.Sprint(port))
 	c := exec.Command(cmd.Path, args...)
+	if len(cmd.Env) > 0 {
+		c.Env = append(os.Environ(), cmd.Env...)
+	}
 	tail := &tailWriter{log: log}
 	c.Stdout = tail
 	c.Stderr = tail
