@@ -42,6 +42,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/ocr"
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/projects"
+	"github.com/countingticks/openvatra/core/internal/prompts"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/rag"
@@ -206,6 +207,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	bus := event.NewBus(256)
+
+	// Files of their own, so they work without the database.
+	savedPrompts := prompts.New(prompts.Config{Dir: filepath.Join(*dataDir, "prompts"), Trash: trash.Move, Logger: logger})
 
 	// Not fatal: models and downloads work without chat storage, and the log says why it is missing.
 	var chatStore *store.Store
@@ -572,7 +576,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Attachments: files, FileIndex: fileIndex, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Prompts: savedPrompts, Attachments: files, FileIndex: fileIndex, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).

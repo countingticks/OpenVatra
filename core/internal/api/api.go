@@ -16,6 +16,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/fit"
 	"github.com/countingticks/openvatra/core/internal/models"
 	"github.com/countingticks/openvatra/core/internal/projects"
+	"github.com/countingticks/openvatra/core/internal/prompts"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
@@ -52,6 +53,7 @@ type Deps struct {
 	Runs  *run.Engine
 	// Projects is nil without a writable database: the project routes answer 503.
 	Projects *projects.Service
+	Prompts  *prompts.Service // nil only in tests that do not call the prompt routes
 	// Attachments is nil without a writable database: the attachment routes answer 503.
 	Attachments *attachments.Service
 	FileIndex   FileIndex       // nil = no project file has anything left to index
@@ -113,6 +115,7 @@ func routes(d Deps, t *tokens) []Route {
 	routes = append(routes, runRoutes(d.Chats, d.Runs)...)
 	routes = append(routes, projectRoutes(d.Projects)...)
 	routes = append(routes, projectFileRoutes(d.Projects, d.Attachments, d.FileIndex)...)
+	routes = append(routes, promptRoutes(d.Prompts)...)
 	routes = append(routes, attachmentRoutes(d.Attachments)...)
 	routes = append(routes, ocrRoutes(d.OCR)...)
 	routes = append(routes, sourceRoutes(d.Attachments)...)
