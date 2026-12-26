@@ -69,7 +69,7 @@ function ProblemRow({
           ref={deleteButton}
           variant="ghost"
           size="sm"
-          className="-mr-2.5 shrink-0 text-destructive"
+          className="shrink-0 text-destructive"
           data-prompt={name}
           onClick={deletion.ask}
         >
