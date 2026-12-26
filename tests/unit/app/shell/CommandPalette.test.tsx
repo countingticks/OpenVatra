@@ -78,7 +78,8 @@ describe('CommandPalette', () => {
 
     type('zzz')
     await waitFor(() => expect(optionNames()).toEqual([]))
-    expect(within(palette()).getByText('No results')).toBeInTheDocument()
+    // Said once core has answered, after the pause.
+    expect(await within(palette()).findByText('No results')).toBeInTheDocument()
   })
 
   it('runs the first match on Enter', async () => {
@@ -262,6 +263,153 @@ describe('CommandPalette chats', () => {
     await vi.waitFor(() => expect(chatRows()).toEqual(['Weekend plans']))
     expect(searches(rendered)).toEqual(['zebra'])
     vi.useRealTimers()
+  })
+
+  async function openPalette(): Promise<void> {
+    await screen.findByRole('textbox', { name: 'Message' })
+    press('k')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+  }
+
+  const chatsNumbered = (count: number): ChatItem[] =>
+    Array.from({ length: count }, (_, i) => chat(`h${i + 1}`, `Hit ${i + 1}`))
+
+  const options = (): HTMLElement[] => within(palette()).queryAllByRole('option')
+
+  function scrollTo(scrollTop: number): void {
+    const list = within(palette()).getByRole('listbox', { name: 'Commands' })
+    for (const [name, value] of Object.entries({ scrollHeight: 2300, clientHeight: 360, scrollTop })) {
+      Object.defineProperty(list, name, { configurable: true, value })
+    }
+    fireEvent.scroll(list)
+  }
+
+  it('lists all chats whose title contains one character, an archived one with its note', async () => {
+    const chats = Array.from({ length: 12 }, (_, i) => chat(`c${i}`, `Trip ${i}`))
+    showChats([...chats.slice(0, 11), { ...chats[11]!, archivedAt: 1 }, chat('g', 'Gym')])
+    await openPalette()
+    await waitFor(() => expect(chatRows()).toHaveLength(8))
+
+    type('t')
+
+    await waitFor(() =>
+      expect(chatRows()).toEqual([...chats.slice(0, 11).map((item) => item.title), 'Trip 11Archived'])
+    )
+  })
+
+  it('shows the matching text of a hit on a second line, the word marked', async () => {
+    const snippet = [
+      { text: 'the ', match: false },
+      { text: 'zebra', match: true },
+      { text: ' crossing', match: false }
+    ]
+    showChats([], [{ ...chat('c1', 'Roads'), snippet }, chat('c2', 'Zoo')])
+    await openPalette()
+
+    type('zebra')
+
+    const found = await within(palette()).findByRole('option', { name: /^Roads/ })
+    expect(within(found).getByText('zebra', { selector: 'mark' })).toBeInTheDocument()
+    expect(within(found).getByTitle('the zebra crossing')).toHaveTextContent('the zebra crossing')
+    expect(within(palette()).getByRole('option', { name: /^Zoo/ }).textContent).toBe('Zoo')
+  })
+
+  it('shows what a cached hit is now: its new title and Archived', async () => {
+    showChats([{ ...chat('c1', 'New title'), archivedAt: 1 }], [chat('c1', 'Old title')])
+    await openPalette()
+
+    type('zebra')
+
+    await waitFor(() => expect(chatRows()).toEqual(['New titleArchived']))
+  })
+
+  it('draws 50 chats and more once the list is scrolled near its end', async () => {
+    showChats([], chatsNumbered(60))
+    await openPalette()
+
+    type('zq')
+    await waitFor(() => expect(options()).toHaveLength(50))
+    scrollTo(500)
+    expect(options()).toHaveLength(50)
+    scrollTo(1800)
+
+    await waitFor(() => expect(options()).toHaveLength(60))
+  })
+
+  it('draws more when the arrows reach one of the last 10 drawn chats', async () => {
+    showChats([], chatsNumbered(60))
+    await openPalette()
+    type('zq')
+    await waitFor(() => expect(options()).toHaveLength(50))
+    await waitFor(() => expect(search()).toHaveAttribute('aria-activedescendant', options()[0]!.id))
+
+    for (let i = 0; i < 39; i++) fireEvent.keyDown(search(), { key: 'ArrowDown' })
+    await waitFor(() => expect(search()).toHaveAttribute('aria-activedescendant', options()[39]!.id))
+    expect(options()).toHaveLength(50)
+    fireEvent.keyDown(search(), { key: 'ArrowDown' })
+
+    await waitFor(() => expect(options()).toHaveLength(60))
+    expect(search()).toHaveAttribute('aria-activedescendant', options()[40]!.id)
+  })
+
+  it('starts at 50 again for another text', async () => {
+    const rendered = showChats([], chatsNumbered(120))
+    await openPalette()
+    type('zq')
+    await waitFor(() => expect(options()).toHaveLength(50))
+    scrollTo(1800)
+    await waitFor(() => expect(options()).toHaveLength(100))
+
+    type('zx')
+
+    await waitFor(() => expect(searches(rendered)).toContain('zx'))
+    await waitFor(() => expect(options()).toHaveLength(50))
+  })
+
+  it('puts the commands that match above the chats, so Enter runs one', async () => {
+    const { store } = showChats([], [chat('c9', 'About themes')])
+    await openPalette()
+
+    type('theme')
+    await waitFor(() => expect(chatRows()).toEqual(['About themes']))
+    const groups = within(palette())
+      .getAllByRole('group')
+      .map((group) => document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent)
+    expect(groups).toEqual(['Settings', 'Chats'])
+    fireEvent.keyDown(search(), { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument()
+    )
+    expect(routePath(selectRoute(store.getState()))).not.toContain('c9')
+  })
+
+  it('says No results only once core has answered with nothing', async () => {
+    showChats([], [])
+    await openPalette()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    type('zebra')
+    expect(within(palette()).queryByText('No results')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(200))
+
+    await vi.waitFor(() => expect(within(palette()).getByText('No results')).toBeInTheDocument())
+    vi.useRealTimers()
+  })
+
+  it('says the chats couldn’t be loaded when the search fails and nothing else matches', async () => {
+    const rendered = show()
+    rendered.coreHttp.respond('GET', '/api/chats', (request) =>
+      new URL(request.url).searchParams.has('q')
+        ? { status: 500, body: { error: 'internal', message: 'broken' } }
+        : { body: { seq: 1, chats: [] } }
+    )
+    await openPalette()
+
+    type('zebra')
+
+    expect(await within(palette()).findByText("Chats couldn't be loaded")).toBeInTheDocument()
+    expect(within(palette()).queryByText('No results')).not.toBeInTheDocument()
   })
 
   it('opens the highlighted chat on Enter', async () => {
@@ -482,13 +630,13 @@ describe('CommandPalette and projects', () => {
     )
   })
 
-  it('keeps to eight chats', async () => {
+  it('lists every chat of a matching project', async () => {
     const many = Array.from({ length: 12 }, (_, i) => chat(`m${i}`, `Chat ${i}`, { projectId: 'p1' }))
     await open(many, [trip])
 
     type('taxes')
 
     await waitFor(() => expect(chatOptions()[0]).toBe('Trip to Cluj'))
-    expect(chatOptions()).toHaveLength(8)
+    expect(chatOptions()).toHaveLength(13)
   })
 })

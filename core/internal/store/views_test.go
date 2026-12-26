@@ -540,7 +540,7 @@ func TestSearchFindsAWordOfAnAnswerAndMarksItInTheSnippet(t *testing.T) {
 	}
 }
 
-func TestSearchScansOnlyTheBestRankedRows(t *testing.T) {
+func TestSearchFindsAChatBehindAChatWith500BetterAnswers(t *testing.T) {
 	s, _ := newEventStore(t)
 	long := strings.Repeat("filler ", 199) + "zebra"
 	b, _ := newChat(t, s, long)
@@ -551,8 +551,111 @@ func TestSearchScansOnlyTheBestRankedRows(t *testing.T) {
 	}
 	appendTo(t, s, "run:"+runA, answers...)
 
-	if got := hitIDs(search(t, s, "zebra")); !slices.Equal(got, []string{a}) {
-		t.Errorf("hits = %v, want only [%s] (not %s)", got, a, b)
+	hits := search(t, s, "zebra")
+	if got := hitIDs(hits); !slices.Equal(got, []string{a, b}) {
+		t.Fatalf("hits = %v, want [%s %s]", got, a, b)
+	}
+	for _, h := range hits {
+		if h.Snippet == nil {
+			t.Errorf("%s has no snippet", h.Chat.ID)
+		}
+	}
+}
+
+// insertRows writes chats and their messages by SQL in one transaction, for the counts that events are too slow for.
+func insertRows(t *testing.T, s *Store, fill func(chat func(id string, updatedAt int), message func(chatID, text string))) {
+	t.Helper()
+	tx, err := s.writer().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seq := 0
+	fill(func(id string, updatedAt int) {
+		exec(`INSERT INTO chats (id, title, model, profile, created_at, updated_at, last_seq)
+			VALUES (?, '', 'm1', 'chat', 1, ?, 1)`, id, updatedAt)
+	}, func(chatID, text string) {
+		seq++
+		exec(`INSERT INTO messages (seq, chat_id, run_id, role, parts, created_at)
+			VALUES (?, ?, 'r1', 'user', json_array(json_object('kind', 'text', 'text', ?)), 1)`, seq, chatID, text)
+		exec(`INSERT INTO messages_fts (rowid, chat_id, body) VALUES (?, ?, ?)`, seq, chatID, text)
+	})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSearchGivesThe500ChatsChangedLast(t *testing.T) {
+	s, _ := newEventStore(t)
+	want := []string{}
+	insertRows(t, s, func(chat func(string, int), message func(string, string)) {
+		for i := range 501 {
+			id := fmt.Sprintf("c%03d", i)
+			chat(id, i+1)
+			if i == 0 {
+				message(id, "zebra zebra zebra") // the best rank, in the oldest chat
+				continue
+			}
+			message(id, "one zebra among other words")
+		}
+	})
+	for i := 500; i > 0; i-- {
+		want = append(want, fmt.Sprintf("c%03d", i))
+	}
+
+	if got := hitIDs(search(t, s, "zebra")); !slices.Equal(got, want) {
+		t.Errorf("%d hits %v, want c500 down to c001", len(got), got)
+	}
+}
+
+func TestSearchListsAChatWhoseMatchRanksBelowTheSnippetRows(t *testing.T) {
+	s, _ := newEventStore(t)
+	insertRows(t, s, func(chat func(string, int), message func(string, string)) {
+		chat("many", 2)
+		for range searchSnippets {
+			message("many", "zebra zebra")
+		}
+		chat("low", 1)
+		message("low", strings.Repeat("filler ", 199)+"zebra")
+	})
+
+	hits := search(t, s, "zebra")
+	if got := hitIDs(hits); !slices.Equal(got, []string{"many", "low"}) {
+		t.Fatalf("hits = %v, want [many low]", got)
+	}
+	if hits[0].Snippet == nil || hits[1].Snippet != nil {
+		t.Errorf("snippets = %+v and %+v, want only the first", hits[0].Snippet, hits[1].Snippet)
+	}
+}
+
+func TestSearchTakesTheMessageAsSnippetOfAChatAlsoFoundByTitle(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID, _ := newChat(t, s, "a kiwi a day")
+	appendTo(t, s, "chat:"+chatID, event.ChatTitled{Title: "kiwi", Source: "user"})
+
+	hits := search(t, s, "kiwi")
+	if got := hitIDs(hits); !slices.Equal(got, []string{chatID}) {
+		t.Fatalf("hits = %v, want [%s]", got, chatID)
+	}
+	want := []SnippetPart{{Text: "a "}, {Text: "kiwi", Match: true}, {Text: " a day"}}
+	if !slices.Equal(hits[0].Snippet, want) {
+		t.Errorf("snippet = %+v, want %+v", hits[0].Snippet, want)
+	}
+}
+
+func TestSearchDoesNotJoinAWordOfTheTitleWithOneOfAMessage(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID, _ := newChat(t, s, "apples only")
+	appendTo(t, s, "chat:"+chatID, event.ChatTitled{Title: "Quinces", Source: "user"})
+
+	if got := hitIDs(search(t, s, "quinces apples")); len(got) != 0 {
+		t.Errorf("hits = %v, want none", got)
 	}
 }
 

@@ -1060,6 +1060,21 @@ describe('chat actions', () => {
       expect(screen.getByText('about quantization')).toBeInTheDocument()
     })
 
+    it('draws the first 50 of the hits core gives', async () => {
+      const many = Array.from({ length: 60 }, (_, i) => chat(`h${i}`, `Hit ${i}`))
+      const rendered = show([])
+      rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
+        body: { seq: 1, chats: new URL(request.url).searchParams.has('q') ? many : [] }
+      }))
+      await screen.findByText('No chats yet')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+      typeQuery('hit')
+      act(() => vi.advanceTimersByTime(200))
+
+      await vi.waitFor(() => expect(rowNames()).toEqual(many.slice(0, 50).map((item) => item.title)))
+    })
+
     it('closes with Esc and returns focus to the search button', async () => {
       showSearch()
       await screen.findByRole('list', { name: 'Chats' })
