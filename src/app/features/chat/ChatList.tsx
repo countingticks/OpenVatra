@@ -12,6 +12,8 @@ import { useLocalDay } from './useLocalDay'
 
 const searchDelayMs = 200
 const foldedKey = 'chat.groups.folded'
+// Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
+const archivedOpenKey = 'chat.groups.archivedOpen'
 const collapsedKey = 'chat.branches.collapsed'
 const iconButton =
   'grid size-6 place-items-center rounded-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
@@ -19,7 +21,7 @@ const iconButton =
 function loadFolded(raw: string | null): ChatGroupId[] {
   try {
     const value: unknown = raw === null ? [] : JSON.parse(raw)
-    return Array.isArray(value) ? chatGroupIds.filter((id) => value.includes(id)) : []
+    return Array.isArray(value) ? chatGroupIds.filter((id) => id !== 'archived' && value.includes(id)) : []
   } catch {
     return []
   }
@@ -45,6 +47,7 @@ export function ChatList(): React.JSX.Element {
   const [query, setQuery] = useState('')
   const { storage } = usePlatform()
   const [folded, setFolded] = useState(() => loadFolded(storage.get(foldedKey)))
+  const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => loadCollapsed(storage.get(collapsedKey)))
   const now = useLocalDay()
   const listId = useId()
@@ -75,6 +78,11 @@ export function ChatList(): React.JSX.Element {
   }
 
   function toggleGroup(id: ChatGroupId): void {
+    if (id === 'archived') {
+      setArchivedOpen(!archivedOpen)
+      storage.set(archivedOpenKey, archivedOpen ? null : 'true')
+      return
+    }
     const next = chatGroupIds.filter((g) => (g === id ? !folded.includes(g) : folded.includes(g)))
     setFolded(next)
     storage.set(foldedKey, next.length === 0 ? null : JSON.stringify(next))
@@ -170,7 +178,7 @@ export function ChatList(): React.JSX.Element {
                 <ChatRow key={chat.id} chat={chat} current={chat.id === openChat} snippet={chat.snippet} />
               ))
             : groupChats(data.chats, now).map((group) => {
-                const isFolded = folded.includes(group.id)
+                const isFolded = group.id === 'archived' ? !archivedOpen : folded.includes(group.id)
                 // A folded group keeps only the path from a source to the open chat.
                 const rows = isFolded
                   ? group.families.filter((node) => holdsChat(node, openChat))

@@ -362,6 +362,71 @@ describe('date groups', () => {
     expect(rowNames()).toEqual(names)
   })
 
+  describe('Archived', () => {
+    const kept = chat('c9', 'Put away', { updatedAt: now - 3_600_000, archivedAt: now })
+    const foldKeys = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
+      rendered.platform.storage.set.mock.calls.filter(([key]) => String(key).startsWith('chat.groups.'))
+
+    it.each<[string, Record<string, string>]>([
+      ['"older" folded stored', { 'chat.groups.folded': '["older"]' }],
+      ['nothing stored', {}],
+      ['an "archived" among the folds', { 'chat.groups.folded': '["archived"]' }]
+    ])('starts folded with %s', async (_, storage) => {
+      showDated([...dated, kept], {}, storage)
+      await screen.findByRole('list', { name: 'Chats' })
+
+      expect(header('Archived')).toHaveAttribute('aria-expanded', 'false')
+      expect(rowNames()).not.toContain('Put away')
+    })
+
+    it('remembers being opened and folded in its own key', async () => {
+      const rendered = showDated([...dated, kept])
+      await screen.findByRole('list', { name: 'Chats' })
+
+      fireEvent.click(header('Archived'))
+      expect(header('Archived')).toHaveAttribute('aria-expanded', 'true')
+      expect(rowNames()).toContain('Put away')
+      expect(foldKeys(rendered)).toEqual([['chat.groups.archivedOpen', 'true']])
+
+      fireEvent.click(header('Archived'))
+      expect(header('Archived')).toHaveAttribute('aria-expanded', 'false')
+      expect(foldKeys(rendered)).toEqual([
+        ['chat.groups.archivedOpen', 'true'],
+        ['chat.groups.archivedOpen', null]
+      ])
+    })
+
+    it('starts open when stored so', async () => {
+      showDated([...dated, kept], {}, { 'chat.groups.archivedOpen': 'true' })
+      await screen.findByRole('list', { name: 'Chats' })
+
+      expect(header('Archived')).toHaveAttribute('aria-expanded', 'true')
+      expect(rowNames()).toContain('Put away')
+    })
+
+    it('shows the open chat under the folded header', async () => {
+      const other = chat('c8', 'Also away', { archivedAt: now })
+      showDated([...dated, kept, other], { lastRoute: 'chat/c9' })
+      await screen.findByRole('list', { name: 'Chats' })
+
+      expect(header('Archived')).toHaveAttribute('aria-expanded', 'false')
+      expect(rowNames()).toContain('Put away')
+      expect(rowNames()).not.toContain('Also away')
+    })
+
+    it('is the whole list when every chat is archived', async () => {
+      showDated([kept])
+      await screen.findByRole('list', { name: 'Chats' })
+
+      expect(
+        within(chatList())
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+      ).toEqual(['Archived'])
+      expect(screen.queryByText('No chats yet')).not.toBeInTheDocument()
+    })
+  })
+
   it('shows search hits with no group headers', async () => {
     const rendered = showDated()
     await screen.findByRole('list', { name: 'Chats' })
