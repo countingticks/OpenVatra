@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/event"
 )
@@ -142,5 +143,82 @@ func TestProjectChatsListsChatsWithoutAMessageToo(t *testing.T) {
 	}
 	if got, err := s.ProjectChats(ctx, id); err != nil || !slices.Equal(got, []string{written, empty}) {
 		t.Errorf("ProjectChats = %v, %v, want %v", got, err, []string{written, empty})
+	}
+}
+
+func TestDeleteProjectTakesItsChatsOutThenPublishesProjectDeleted(t *testing.T) {
+	s, bus := newEventStore(t)
+	id, kept := newProject(t, s, "gone"), newProject(t, s, "kept")
+	appendTo(t, s, "project:"+id, event.ProjectUpdated{Name: "gone", Instructions: "x"})
+	first, _ := newChat(t, s, "one")
+	second, _ := newChat(t, s, "two")
+	other, _ := newChat(t, s, "in the kept project")
+	for chatID, project := range map[string]string{first: id, second: id, other: kept} {
+		appendTo(t, s, "chat:"+chatID, event.ChatProject{ProjectID: project})
+	}
+	before := head(t, s)
+	_, live, cancel := bus.Subscribe(event.Filter{})
+	defer cancel()
+
+	if err := s.DeleteProject(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		`chat:` + first + ` chat.project {"projectId":""}`,
+		`chat:` + second + ` chat.project {"projectId":""}`,
+		`system project.deleted {"projectId":"` + id + `"}`,
+	}
+	line := func(e event.Event) string { return e.Stream + " " + e.Type + " " + string(e.Data) }
+	var published []string
+	for range want {
+		select {
+		case e := <-live:
+			published = append(published, line(e))
+		case <-time.After(5 * time.Second):
+			t.Fatalf("published only %v", published)
+		}
+	}
+	if !slices.Equal(published, want) {
+		t.Errorf("published %v\nwant %v", published, want)
+	}
+	events, err := s.Log().Read(ctx, 0, event.Filter{}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []string
+	for _, e := range events {
+		if e.Stream == "project:"+id {
+			t.Errorf("left in the log: %s", line(e))
+		}
+		if e.Seq > before {
+			stored = append(stored, line(e))
+		}
+	}
+	if !slices.Equal(stored, want) {
+		t.Errorf("stored %v\nwant %v", stored, want)
+	}
+	if _, _, err := s.Project(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Project = %v, want ErrNotFound", err)
+	}
+	for chatID, project := range map[string]string{first: "", second: "", other: kept} {
+		if c, _, err := s.Chat(ctx, chatID); err != nil || c.ProjectID != project {
+			t.Errorf("chat %s: ProjectID %q, %v, want %q", chatID, c.ProjectID, err, project)
+		}
+	}
+	if got, err := s.ProjectNamed(ctx, "gone"); err != nil || got != "" {
+		t.Errorf("ProjectNamed = %q, %v, want the name free", got, err)
+	}
+}
+
+func TestDeleteProjectOfUnknownProjectIsErrNotFoundAndAppendsNothing(t *testing.T) {
+	s, _ := newEventStore(t)
+	newProject(t, s, "a")
+	before := head(t, s)
+	if err := s.DeleteProject(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if after := head(t, s); after != before {
+		t.Errorf("head moved from %d to %d", before, after)
 	}
 }

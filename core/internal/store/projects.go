@@ -80,6 +80,69 @@ func projectChats(ctx context.Context, q querier, id string) ([]string, error) {
 	}, `SELECT id FROM chats WHERE project_id = ? ORDER BY rowid`, id)
 }
 
+// DeleteProject takes a project's chats out of it, deletes its events and its row, then appends project.deleted on
+// system, all in one transaction. A missing project is ErrNotFound and writes nothing.
+func (s *Store) DeleteProject(ctx context.Context, id string) error {
+	if s.readOnly != nil {
+		return ErrReadOnly
+	}
+	s.appendMu.Lock()
+	defer s.appendMu.Unlock()
+	events, err := s.deleteProject(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("delete project: %w", err)
+	}
+	s.bus.Publish(events...)
+	return nil
+}
+
+// deleteProject commits the delete and returns its events in order. The caller holds appendMu.
+func (s *Store) deleteProject(ctx context.Context, id string) ([]event.Event, error) {
+	tx, err := s.writer().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id = ?)`, id).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+	chats, err := projectChats(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	var events []event.Event
+	// Each chat gets its own event, so its stream alone says where it is.
+	for _, chatID := range chats {
+		out, err := s.appendTx(ctx, tx, "chat:"+chatID, []event.Payload{event.ChatProject{}})
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, out...)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE stream = ?`, "project:"+id); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return nil, err
+	}
+	deleted, err := s.appendTx(ctx, tx, "system", []event.Payload{event.ProjectDeleted{ProjectID: id}})
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return append(events, deleted...), nil
+}
+
 // applyProjectEvent keeps the projects table in step with one project's stream. A name another project has breaks
 // the table's UNIQUE, which fails the append.
 func applyProjectEvent(tx *sql.Tx, id string, e event.Event) error {
