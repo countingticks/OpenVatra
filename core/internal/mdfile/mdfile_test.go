@@ -41,6 +41,7 @@ func TestParseReadsFieldsAndBody(t *testing.T) {
 		"a hash in double quotes":       {data: "---\nx: \"a # b\"\n---\n", fields: []string{"x", "a # b"}},
 		"a comment after a bare value":  {data: "---\nx: a # b\n---\n", fields: []string{"x", "a"}},
 		"only a comment as the value":   {data: "---\nx: # b\n---\n", fields: []string{"x", ""}},
+		"a comment after quotes":        {data: "---\nx: 'a' # why\ny: \"b\"   # why\n---\n", fields: []string{"x", "a", "y", "b"}},
 		"two single quotes are one":     {data: "---\nx: 'it''s'\n---\n", fields: []string{"x", "it's"}},
 		"escapes in double quotes":      {data: "---\nx: \"a\\n\\\"b\\\"\"\n---\n", fields: []string{"x", "a\n\"b\""}},
 		"lists and the like stay text":  {data: "---\na: [a, b]\nb: true\nc: 3\n---\n", fields: []string{"a", "[a, b]", "b", "true", "c", "3"}},
@@ -83,6 +84,7 @@ func TestParseSaysWhichLineItCantRead(t *testing.T) {
 		"a key twice":                 {"---\na: 1\nb: 2\na: 3\n---\n", 4, `"a" is there twice.`},
 		"no end of a double quote":    {"---\na: \"b\n---\n", 2, noEnd},
 		"text after a double quote":   {"---\na: \"b\" c\n---\n", 2, noEnd},
+		"a # right after a quote":     {"---\na: 'b'#c\n---\n", 2, noEnd},
 		"no end of a single quote":    {"---\na: 'b''\n---\n", 2, noEnd},
 		"text after a single quote":   {"---\na: 'b' c\n---\n", 2, noEnd},
 	}

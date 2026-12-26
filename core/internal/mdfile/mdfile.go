@@ -190,23 +190,28 @@ func isKey(s string) bool {
 	return s != ""
 }
 
-// doubleQuoted reads s as one JSON string with nothing after it.
+// doubleQuoted reads s as one JSON string, with at most a comment after it.
 func doubleQuoted(s string) (string, bool) {
 	var out string
-	err := json.Unmarshal([]byte(s), &out)
-	return out, err == nil
+	dec := json.NewDecoder(strings.NewReader(s))
+	if err := dec.Decode(&out); err != nil {
+		return "", false
+	}
+	return out, isRest(s[dec.InputOffset():])
 }
 
-// singleQuoted reads '…' with nothing after it, where two quotes are one.
+// isRest reports whether s can follow a quoted value: nothing, or a comment.
+func isRest(s string) bool {
+	return strings.TrimSpace(s) == "" || strings.HasPrefix(s, " ") && strings.HasPrefix(strings.TrimSpace(s), "#")
+}
+
+// singleQuoted reads '…', where two quotes are one, with at most a comment after it.
 func singleQuoted(s string) (string, bool) {
 	var b strings.Builder
 	for i := 1; i < len(s); i++ {
 		if s[i] == '\'' {
-			if i == len(s)-1 {
-				return b.String(), true
-			}
-			if s[i+1] != '\'' {
-				return "", false
+			if i == len(s)-1 || s[i+1] != '\'' {
+				return b.String(), isRest(s[i+1:])
 			}
 			i++
 		}

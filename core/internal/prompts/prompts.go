@@ -53,9 +53,15 @@ type Input struct {
 var (
 	ErrNotFound  = errors.New("no prompt with that name")
 	ErrExists    = errors.New("a prompt with that name exists")
-	ErrBadPrompt = errors.New("prompt") // wrapped; the text names the field
+	ErrBadPrompt = errors.New("bad prompt") // what a refused save is; its own text is for the user
 	ErrTrash     = errors.New("the prompt couldn't be moved to the Recycle Bin")
 )
+
+// badPrompt is why a prompt can't be saved, as a sentence for the user.
+type badPrompt string
+
+func (e badPrompt) Error() string        { return string(e) }
+func (e badPrompt) Is(target error) bool { return target == ErrBadPrompt }
 
 // Config is what a Service needs.
 type Config struct {
@@ -144,7 +150,7 @@ func (s *Service) Update(name string, in Input) (Prompt, error) {
 	old, md := s.load(f, info)
 	if old.Problem != nil {
 		// Writing over it would lose what the user wrote there.
-		return Prompt{}, fmt.Errorf("%w: Fix the file first: %s", ErrBadPrompt, old.Problem.Message)
+		return Prompt{}, badPrompt("Fix the file first: " + old.Problem.Message)
 	}
 	if in, err = check(in); err != nil {
 		return Prompt{}, err
@@ -335,20 +341,21 @@ func tooLong(body string, persona bool) string {
 func check(in Input) (Input, error) {
 	tidy := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
 	in.Name, in.Description, in.Body = tidy(in.Name), tidy(in.Description), tidy(in.Body)
-	bad := func(message string) (Input, error) { return Input{}, fmt.Errorf("%w %s", ErrBadPrompt, message) }
+	bad := func(message string) (Input, error) { return Input{}, badPrompt(message) }
 	switch {
+	case !validName.MatchString(in.Name):
+		return bad("Use 1 to 40 small letters, digits and hyphens in the name, starting with a letter or digit.")
 	case !ValidName(in.Name):
-		return bad("name: use 1 to 40 small letters, digits and hyphens, starting with a letter or digit, " +
-			"and no name Windows keeps for itself")
+		return bad("Windows keeps this name for itself.")
 	case utf8.RuneCountInString(in.Description) > maxDescriptionRunes || strings.ContainsAny(in.Description, "\r\n"):
-		return bad("description: at most 120 characters on one line")
+		return bad("The description is too long: at most 120 characters on one line.")
 	case in.Body == "":
-		return bad("text: it is empty")
+		return bad("The text is empty.")
 	case strings.ContainsRune(in.Body, 0): // the file would not be read back as text
-		return bad("text: it can't have a NUL character")
+		return bad("The text has a character that can't be saved (NUL).")
 	}
 	if message := tooLong(in.Body, in.Persona); message != "" {
-		return bad("text: " + message)
+		return bad(message)
 	}
 	return in, nil
 }
@@ -371,7 +378,7 @@ func (s *Service) write(path string, md mdfile.File, in Input) error {
 	md.Body = in.Body
 	data := md.Format()
 	if len(data) > maxFileBytes {
-		return fmt.Errorf("%w text: with the file's other fields it would be too large", ErrBadPrompt)
+		return badPrompt("With the file's other fields it would be too large.")
 	}
 
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {

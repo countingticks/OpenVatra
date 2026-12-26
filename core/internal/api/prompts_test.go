@@ -119,7 +119,7 @@ func TestPromptRoutesAnswerErrors(t *testing.T) {
 		"a rename onto a name in use": {http.MethodPut, "/api/prompts/b", body, nil, 409, "prompt_exists",
 			"There is already a prompt with this name."},
 		"an empty text": {http.MethodPost, "/api/prompts", `{"name":"c","description":"","body":"","persona":false}`, nil,
-			400, "bad_prompt", "prompt text: it is empty"},
+			400, "bad_prompt", "The text is empty."},
 		"a bad name": {http.MethodPut, "/api/prompts/a", `{"name":"A","description":"","body":"x","persona":false}`, nil,
 			400, "bad_prompt", ""},
 		"a missing field": {http.MethodPost, "/api/prompts", `{"name":"c"}`, nil, 400, "invalid_request", ""},

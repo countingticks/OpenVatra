@@ -267,7 +267,7 @@ func TestCreateAndUpdateRefuseWhatTheyCantSave(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			_, err := f.s.Create(tc.in)
-			if !errors.Is(err, ErrBadPrompt) || !strings.HasPrefix(err.Error(), "prompt "+tc.field) {
+			if !errors.Is(err, ErrBadPrompt) || !strings.Contains(err.Error(), tc.field) {
 				t.Errorf("Create = %v, want ErrBadPrompt about the %s", err, tc.field)
 			}
 			path := f.put("old.md", "kept")
