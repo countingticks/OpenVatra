@@ -115,10 +115,10 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 		docs = append(docs, rag.Doc{ID: id, Text: text})
 	}
 	files := len(docs)
-	sources := map[string]int{} // a page's doc id → its WebSource.N
+	sources := map[string]budget.GivenPage{} // by a page's doc id
 	for _, p := range j.pages {
 		id := "web:" + strconv.Itoa(p.N)
-		sources[id] = p.N
+		sources[id] = p
 		docs = append(docs, rag.Doc{ID: id, Text: p.Text, Unstored: true})
 	}
 	var found []rag.Link
@@ -130,8 +130,11 @@ func (e *Engine) linkAnswer(ctx context.Context, j linkJob) {
 	}
 	links := make([]event.AnswerLink, len(found))
 	for i, l := range found {
-		if n, ok := sources[l.DocID]; ok { // no place: the page's text isn't stored
-			links[i] = event.AnswerLink{From: l.From, To: l.To, Source: n, Text: l.Text}
+		if src, ok := sources[l.DocID]; ok { // no place: the page's text isn't stored
+			links[i] = event.AnswerLink{From: l.From, To: l.To, Source: src.N, Text: l.Text}
+			if src.Paged { // a site's own text can hold a page line too
+				links[i].Page = l.Page
+			}
 			continue
 		}
 		links[i] = event.AnswerLink{From: l.From, To: l.To, AttachmentID: l.DocID, Page: l.Page, At: l.At, Len: l.Len, Text: l.Text}
