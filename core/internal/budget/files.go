@@ -9,7 +9,13 @@ import (
 	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
-const passagesHeading = "From the attached files (only the parts that match, not the whole text):"
+const (
+	passagesHeading = "From the attached files (only the parts that match, not the whole text):"
+	projectHeading  = "From the project's files (only the parts that match, not the whole text):"
+)
+
+// projectCap is the most tokens the project's block may cost (decision 307).
+const projectCap = 4000
 
 // searchedLine is what stands for a searched file in its message.
 func searchedLine(name string) string {
@@ -111,11 +117,26 @@ func wholeFiles(msgs []Message) []string {
 	return ids
 }
 
-// filePassages is the block of the passages to send, "" for none. carried are the ids of the searched files of the
+// fromStart is a project's passages in the order filePassages tries them: as ranked, and after those the ones of the
+// named files that don't match, from each file's start on.
+func fromStart(ranked []rag.Passage, named []string) []rag.Passage {
+	var out, rest []rag.Passage
+	for _, p := range ranked {
+		if !p.Match && slices.Contains(named, p.DocID) {
+			rest = append(rest, p)
+		} else {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(rest, func(a, b rag.Passage) int { return cmp.Or(cmp.Compare(a.Ord, b.Ord), cmp.Compare(a.Doc, b.Doc)) })
+	return append(out, rest...)
+}
+
+// filePassages is the block of the passages to send under heading, "" for none. carried are the ids of the searched files of the
 // message being answered: their first passages come before anything else, and their others are given matching or
 // not. The block's estimate is at most limit. It also returns the ids of the files that gave a passage, in the block's
 // order.
-func filePassages(ranked []rag.Passage, carried []string, limit int) (string, []string) {
+func filePassages(heading string, ranked []rag.Passage, carried []string, limit int) (string, []string) {
 	total := map[string]int{}
 	for _, p := range ranked {
 		total[p.DocID]++
@@ -137,7 +158,7 @@ func filePassages(ranked []rag.Passage, carried []string, limit int) (string, []
 	count := map[string]int{} // passages taken per file
 	var kept []rag.Passage
 	// Each piece is rounded up on its own, so the sum is never under the whole block's estimate.
-	used := EstimateTokens(passagesHeading)
+	used := EstimateTokens(heading)
 	for _, p := range try {
 		if taken[place{p.Doc, p.Ord}] {
 			continue
@@ -159,7 +180,7 @@ func filePassages(ranked []rag.Passage, carried []string, limit int) (string, []
 	}
 
 	slices.SortFunc(kept, func(a, b rag.Passage) int { return cmp.Or(cmp.Compare(a.Doc, b.Doc), cmp.Compare(a.Ord, b.Ord)) })
-	blocks := []string{passagesHeading}
+	blocks := []string{heading}
 	var ids []string
 	for i, p := range kept {
 		blocks = append(blocks, labelled(p))

@@ -374,6 +374,7 @@ type MessageStats struct {
 	RecallTokens    int      `json:"recallTokens,omitempty" doc:"estimated tokens of the earlier messages recalled into this answer's prompt"`
 	FileTokens      int      `json:"fileTokens,omitempty" doc:"estimated tokens of the attached files' passages in this answer's prompt"`
 	SearchedFiles   []string `json:"searchedFiles,omitempty" doc:"ids of the attached files searched for this answer, not sent whole"`
+	ProjectTokens   int      `json:"projectTokens,omitempty" doc:"estimated tokens of the project's files' passages in this answer's prompt"`
 	Looped          bool     `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
 	Truncated       bool     `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
 	ContextFull     bool     `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`

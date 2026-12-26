@@ -62,6 +62,8 @@ type Files interface {
 	// Claim moves the ids' files under the chat; called after the input is appended.
 	Claim(ctx context.Context, chatID string, ids []string) error
 	Text(ctx context.Context, id string) (string, error)
+	// ProjectFiles lists a project's files, newest first; a project that is gone has none.
+	ProjectFiles(ctx context.Context, projectID string) ([]event.Attachment, error)
 }
 
 // Spec is one send from the user.
@@ -163,6 +165,7 @@ type worker struct {
 	instructions string // the user's global instructions, read with the options
 	options      event.ChatOptions
 	project      store.ProjectRow // read with the options; zero = the chat is in none
+	projectFiles string           // projectNames of the project's files, read with the options
 }
 
 // New returns an engine; call Recover once before serving.

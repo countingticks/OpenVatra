@@ -2596,6 +2596,10 @@
             "description": "the model repeated itself; the repeats were cut and it was asked once more to go on",
             "type": "boolean"
           },
+          "projectTokens": {
+            "description": "estimated tokens of the project's files' passages in this answer's prompt",
+            "type": "integer"
+          },
           "promptTokens": {
             "type": "integer"
           },

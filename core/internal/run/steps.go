@@ -79,13 +79,20 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 				return fail(err)
 			}
 			w.project = project
+			if project.ID != "" && e.c.Files != nil {
+				files, err := e.c.Files.ProjectFiles(w.ctx, project.ID)
+				if err != nil {
+					return fail(err)
+				}
+				w.projectFiles = projectNames(files)
+			}
 		}
 		w.options, w.optionsRead = chat.Options, true
 		if e.c.Instructions != nil {
 			w.instructions = e.c.Instructions()
 		}
 	}
-	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.options.Instructions)
+	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.options.Instructions, w.projectFiles)
 	if e.countFixed(w, lease, st, system) {
 		// Counting loaded the model, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
@@ -195,6 +202,10 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
 	}
 
+	if err = e.searchProject(w, &in); err != nil {
+		return st, stepOutcome{end: true, err: w.ctxErr(err)}
+	}
+
 	// Plan, compact when the plan says so, and send. After the provider says the prompt is too long, plan once more
 	// as if over the trigger: that compacts if anything older is left, and otherwise the run fails.
 	var (
@@ -266,7 +277,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		if parts := w.live.parts(); textOf(parts) != "" {
 			stats := statsOf(res.Usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 			stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
-			stats.FileTokens, stats.SearchedFiles = plan.Parts.Passages, searchedFiles
+			stats.FileTokens, stats.SearchedFiles, stats.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
 			partial = &partialAnswer{parts: withSearch(parts), stats: stats, files: plan.Files, pages: found.pages}
 		}
 		if w.ctx.Err() != nil {
@@ -282,7 +293,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	}
 	stats := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 	stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
-	stats.FileTokens, stats.SearchedFiles = plan.Parts.Passages, searchedFiles
+	stats.FileTokens, stats.SearchedFiles, stats.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
 	if res.Stop == provider.StopLength {
 		// Without a limit of the chat's own (MaxOut), only the end of the context stops an answer this way.
 		if plan.Request.MaxOut > 0 {
@@ -373,18 +384,21 @@ func continueAfterLoop(req provider.Request, kind, text string) provider.Request
 }
 
 // fixedPrompt is the profile's system prompt followed by the user's instructions: global, then the project's, then
-// this chat's.
-func fixedPrompt(system, global, project, chat string) string {
+// this chat's. files, projectNames of the project's files, ends it.
+func fixedPrompt(system, global, project, chat, files string) string {
 	var given []string
 	for _, s := range []string{global, project, chat} {
 		if s = strings.TrimSpace(s); s != "" {
 			given = append(given, s)
 		}
 	}
-	if len(given) == 0 {
-		return system
+	if len(given) > 0 {
+		system += "\n\n# Instructions from the user\n" + strings.Join(given, "\n\n")
 	}
-	return system + "\n\n# Instructions from the user\n" + strings.Join(given, "\n\n")
+	if files != "" {
+		system += "\n\n" + files
+	}
+	return system
 }
 
 // presetSampling is the sampling a preset stands for over the model's base: the default (and any unknown value)
@@ -639,7 +653,7 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	// Until the event is appended its seq is unknown; any seq after the messages' plans the same.
 	out.Summary = &budget.Summary{Text: summary, FirstKeptSeq: plan.CutAt, Seq: math.MaxInt64}
 	next := budget.Assemble(out, win)
-	after := next.Tokens - next.Parts.Recall // like TokensBefore: the summary line shows what summarising saved
+	after := next.Tokens - next.Parts.Recall - next.Parts.Project // like TokensBefore: the summary line shows what summarising saved
 	events, err := e.c.Log.Append(w.ctx, "run:"+st.ID, event.CompactionCompleted{
 		ChatID: st.ChatID, Summary: summary, FirstKeptSeq: plan.CutAt, TokensBefore: plan.Tokens, TokensAfter: after,
 		RequestSeq: requestSeq, Focus: focus,

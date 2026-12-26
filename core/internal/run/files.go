@@ -3,9 +3,13 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/countingticks/openvatra/core/internal/attachments"
 	"github.com/countingticks/openvatra/core/internal/budget"
@@ -18,6 +22,13 @@ import (
 // minQueryTerms is how many different terms a message needs to be searched for on its own words alone.
 const minQueryTerms = 3
 
+const (
+	// minStem is how many characters a file's name needs before its extension for a message to name the file without it.
+	minStem = 4
+	// maxNameTokens is the most the names of a project's files may cost in the system prompt (decision 309).
+	maxNameTokens = 500
+)
+
 // defaultIndexWait is Config.IndexWait when it is 0.
 const defaultIndexWait = 30 * time.Second
 
@@ -26,6 +37,7 @@ type FileIndex interface {
 	Pending(ctx context.Context, docs []rag.Doc) bool
 	Wait(ctx context.Context, docs []rag.Doc)
 	Rank(ctx context.Context, docs []rag.Doc, query string) []rag.Passage
+	RankRelated(ctx context.Context, docs []rag.Doc, query string) []rag.Passage
 }
 
 var _ FileIndex = (*rag.Index)(nil)
@@ -59,6 +71,97 @@ func (e *Engine) searchFiles(w *worker, lease sched.Lease, st State, in *budget.
 		ids = append(ids, d.ID)
 	}
 	return ids, lease, nil
+}
+
+// searchProject ranks the passages of the project's files into in.Project, and says in in.ProjectNamed which of the
+// files the last message names. It never waits for their index: the passages without a vector are found by their words
+// (decision 308). It reads the files anew, so one added during the run counts from the next input.
+func (e *Engine) searchProject(w *worker, in *budget.Input) error {
+	if w.project.ID == "" || e.c.Files == nil {
+		return nil
+	}
+	files, err := e.c.Files.ProjectFiles(w.ctx, w.project.ID)
+	if err != nil {
+		return err
+	}
+	said := ""
+	if n := len(in.Messages); n > 0 {
+		said = strings.ToLower(ownWords(in.Messages[n-1].Parts))
+	}
+	var docs []rag.Doc
+	for _, f := range files {
+		text, err := e.c.Files.Text(w.ctx, f.ID)
+		if errors.Is(err, attachments.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		docs = append(docs, rag.Doc{ID: f.ID, Name: f.Name, Text: text})
+		if names(said, f.Name) {
+			in.ProjectNamed = append(in.ProjectNamed, f.ID)
+		}
+	}
+	if len(docs) == 0 {
+		return nil
+	}
+	if e.c.Index == nil {
+		in.Project = rag.RankRelated(docs, fileQuery(*in))
+		return nil
+	}
+	e.c.Index.Pending(w.ctx, docs) // reads the stored vectors in, and queues what is missing: a restart forgets the queue
+	in.Project = e.c.Index.RankRelated(w.ctx, docs, fileQuery(*in))
+	return w.ctx.Err() // stopped while the question was embedded
+}
+
+// names reports whether said, a message in lower case, holds the file's name, or the name without its extension.
+func names(said, file string) bool {
+	file = strings.ToLower(file)
+	stem := strings.TrimSuffix(file, path.Ext(file))
+	return startsWord(said, file) || utf8.RuneCountInString(stem) >= minStem && startsWord(said, stem)
+}
+
+// startsWord reports whether name is in said at the start of a word: "important" doesn't name port.pdf, and "raportul",
+// with its ending, names raport.pdf.
+func startsWord(said, name string) bool {
+	for at := 0; ; {
+		i := strings.Index(said[at:], name)
+		if i < 0 {
+			return false
+		}
+		before, _ := utf8.DecodeLastRuneInString(said[:at+i])
+		if at+i == 0 || !unicode.IsLetter(before) && !unicode.IsDigit(before) {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(name)
+		at += i + size
+	}
+}
+
+// projectFilesText goes before the names. Without its middle part a model answers "How do I cook rice?" with "the files
+// don't say".
+const projectFilesText = "# Files of this project\n" +
+	"The parts of these files that match a message are given with it. Answer a message that isn't about them as usual, " +
+	"from what you know. When it is about them and no part is given, say that you didn't find it in the files. Files: "
+
+// projectNames tells the model which files the project has, "" for none.
+func projectNames(files []event.Attachment) string {
+	if len(files) == 0 {
+		return ""
+	}
+	var listed []string
+	used := 0
+	for _, f := range files {
+		if used += budget.EstimateTokens(f.Name + ", "); used > maxNameTokens {
+			break
+		}
+		listed = append(listed, f.Name)
+	}
+	text := projectFilesText + strings.Join(listed, ", ")
+	if left := len(files) - len(listed); left > 0 {
+		text += fmt.Sprintf(" and %d more", left)
+	}
+	return text
 }
 
 // waitForIndex waits for the index of docs, for at most left, which it lowers by the time taken. As in webSearch, the

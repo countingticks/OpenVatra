@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -619,6 +620,109 @@ func TestIndexPending(t *testing.T) {
 		}
 		f.want(t, "a 0/2", "a 2/2")
 	})
+}
+
+func TestIndexRankRelated(t *testing.T) {
+	const query = "boiler serial?"
+	none := []float32{0, 0} // kept as an empty vector
+	vectors := map[string][]float32{
+		query: {1, 0}, "at the limit": at(0.45), "just under it": at(0.44), "boiler serial close": at(0.35),
+		"boiler serial far": at(0.34), "boiler serial no vector": none, "one boiler no vector": none,
+	}
+	lines := []string{"at the limit", "just under it", "boiler serial close", "boiler serial far", "boiler serial no vector",
+		"one boiler no vector"}
+	matching := func(ps []Passage) string {
+		var ords []string
+		for _, p := range ps {
+			if p.Match {
+				ords = append(ords, fmt.Sprint(p.Ord))
+			}
+		}
+		slices.Sort(ords)
+		return strings.Join(ords, " ")
+	}
+
+	t.Run("by the cosine, or by the words and a lower one", func(t *testing.T) {
+		f := newIndexFixture(t)
+		f.meanings(vectors)
+		x := f.start(t, 0)
+		docs := []Doc{f.docOf(t, "a", slices.Clone(lines)...)}
+		f.indexed(t, x, docs[0])
+
+		related := x.RankRelated(ctx, docs, query)
+		if got, want := matching(related), "0 2 4"; got != want {
+			t.Errorf("related: %q match, want %q", got, want)
+		}
+		rank := x.Rank(ctx, docs, query)
+		if got, want := matching(rank), "0 2 3 4"; got != want {
+			t.Errorf("Rank: %q match, want %q", got, want)
+		}
+		unmarked := func(ps []Passage) string { return strings.ReplaceAll(ranked(ps), "*", "") }
+		if got, want := unmarked(related), unmarked(rank); got != want {
+			t.Errorf("order %q, want Rank's %q", got, want)
+		}
+	})
+
+	t.Run("one word of a one-word query needs the lower cosine", func(t *testing.T) {
+		f := newIndexFixture(t)
+		f.meanings(map[string][]float32{"boiler?": {1, 0}, "boiler close": at(0.35), "boiler far": at(0.34), "boiler no vector": none})
+		x := f.start(t, 0)
+		a := f.docOf(t, "a", "boiler close", "boiler far", "boiler no vector")
+		f.indexed(t, x, a)
+		if got := matching(x.RankRelated(ctx, []Doc{a}, "boiler?")); got != "0" {
+			t.Fatalf("%q match, want only 0", got)
+		}
+	})
+
+	t.Run("nothing close enough: no fallback to the closest", func(t *testing.T) {
+		f := newIndexFixture(t)
+		f.meanings(map[string][]float32{query: {1, 0}, "garden": at(0.44), "cellar": at(0.4)})
+		x := f.start(t, 0)
+		docs := []Doc{f.docOf(t, "a", "garden", "cellar")}
+		f.indexed(t, x, docs[0])
+		if got, want := ranked(x.RankRelated(ctx, docs, query)), "a0 a1"; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if got, want := ranked(x.Rank(ctx, docs, query)), "a0* a1*"; got != want {
+			t.Errorf("Rank: got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("without a query vector it is the ranking by words", func(t *testing.T) {
+		f := newIndexFixture(t)
+		x := f.start(t, 0)
+		docs := []Doc{f.docOf(t, "a", "garden", "the boiler is old", "the boiler has a serial number")}
+		f.indexed(t, x, docs[0])
+		f.embed.mu.Lock()
+		f.embed.answer = func(context.Context, int, []string) ([][]float32, error) { return nil, errors.New("server gone") }
+		f.embed.mu.Unlock()
+		if got, want := x.RankRelated(ctx, docs, query), RankRelated(docs, query); !reflect.DeepEqual(got, want) || matching(got) != "2" {
+			t.Fatalf("got %q, want %q", ranked(got), ranked(want))
+		}
+	})
+}
+
+// A restarted core has forgotten its queue: only the next message can queue what misses vectors.
+func TestIndexAfterARestartIsFilledByPending(t *testing.T) {
+	f := newIndexFixture(t)
+	docs := []Doc{f.docOf(t, "a", "heating unit")}
+	started, _, _ := f.blockCall(1)
+	first := f.start(t, 0)
+	first.Ensure(docs[0])
+	receive(t, started, "call")
+	first.Close()
+	f.want(t, "a 0/1")
+
+	f.embed = &fakeEmbedder{}
+	f.meanings(map[string][]float32{"boiler?": {1, 0}, "heating unit": at(0.9)})
+	x := f.start(t, 0)
+	if !x.Pending(ctx, docs) {
+		t.Fatal("not pending")
+	}
+	f.want(t, "a 0/1", "a 1/1")
+	if got := ranked(x.RankRelated(ctx, docs, "boiler?")); got != "a0*" {
+		t.Fatalf("got %q, want a match by the new vector", got)
+	}
 }
 
 func TestIndexWaitEnds(t *testing.T) {

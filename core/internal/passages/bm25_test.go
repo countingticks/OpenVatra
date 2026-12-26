@@ -68,3 +68,13 @@ func TestBM25CopiesDocs(t *testing.T) {
 		t.Errorf("%v != %v", before, after)
 	}
 }
+
+func TestBM25Weight(t *testing.T) {
+	x := passages.NewBM25(testDocs())
+	// N=3; "go" is in 2 docs, "rust" in 1 and "zig" in none
+	for term, df := range map[string]float64{"go": 2, "rust": 1, "zig": 0} {
+		if got, want := x.Weight(term), math.Log(1+(3-df+0.5)/(df+0.5)); math.Abs(got-want) > 1e-9 {
+			t.Errorf("weight of %q = %v, want %v", term, got, want)
+		}
+	}
+}

@@ -92,6 +92,24 @@ func (s *Service) ProjectFiles(ctx context.Context, projectID string) ([]event.A
 	return out, nil
 }
 
+// OfProjects is which of ids are files of a project; an unknown id is not.
+func (s *Service) OfProjects(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		row, err := s.row(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if row.ProjectID != "" {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
 // DeleteProjectFile removes one file of a project; an id that is unknown, or not this project's, is ErrNotFound. A file
 // that can't be removed from disk is logged, the delete stands.
 func (s *Service) DeleteProjectFile(ctx context.Context, projectID, id string) error {

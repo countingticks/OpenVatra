@@ -73,6 +73,36 @@ func TestRank(t *testing.T) {
 	})
 }
 
+func TestRankRelated(t *testing.T) {
+	a := doc("a", para("garden"), para("the boiler is old"), para("a boiler serial number"), para("the warranty card"))
+	b := doc("b", para("roof"), para("the boiler number KX4471 has a warranty of five years"))
+
+	for _, c := range []struct {
+		name, query, want string
+	}{
+		// The words that no passage has weigh the most.
+		{"two words of a long question don't match, the ones that carry it do",
+			"which boiler warranty lasts five years after installing serial number KX4471", "b1* a2 a3 a1 a0 b0"},
+		{"the same two words are enough for a short question", "boiler number?", "a2* b1* a1 a0 a3 b0"},
+		{"one word never matches", "KX4471", "b1 a0 a1 a2 a3 b0"},
+		{"one word repeated is still one", "roof roof roof", "b0 a0 a1 a2 a3 b1"},
+		{"nothing is close: no passage matches", "plan trip lisbon", "a0 a1 a2 a3 b0 b1"},
+		{"an empty query: file order, no match", "", "a0 a1 a2 a3 b0 b1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			docs := []rag.Doc{a, b}
+			got := places(rag.RankRelated(docs, c.query))
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+			unmarked := func(s string) string { return strings.ReplaceAll(s, "*", "") }
+			if rank := places(rag.Rank(docs, c.query)); unmarked(rank) != unmarked(got) {
+				t.Errorf("order %q, want Rank's %q", got, rank)
+			}
+		})
+	}
+}
+
 func TestRankPages(t *testing.T) {
 	docs := []rag.Doc{
 		doc("a", para("before"), "--- Page 3 ---", para("starts with it"), para("after it"),

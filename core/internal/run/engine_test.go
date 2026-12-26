@@ -330,6 +330,8 @@ type fakeFiles struct {
 	chatIDs  []string   // the chat id of each Check
 	claims   [][]string // chat id first, then the ids, of each Claim
 	claimErr error
+	projects map[string][]string // project id to its files' ids, newest first
+	listed   []string            // the project id of each ProjectFiles
 }
 
 func (ff *fakeFiles) Check(_ context.Context, chatID string, ids []string) ([]event.Attachment, error) {
@@ -367,6 +369,17 @@ func (ff *fakeFiles) Text(_ context.Context, id string) (string, error) {
 		return text, nil
 	}
 	return "", attachments.ErrNotFound
+}
+
+func (ff *fakeFiles) ProjectFiles(_ context.Context, projectID string) ([]event.Attachment, error) {
+	ff.mu.Lock()
+	defer ff.mu.Unlock()
+	ff.listed = append(ff.listed, projectID)
+	var out []event.Attachment
+	for _, id := range ff.projects[projectID] {
+		out = append(out, event.Attachment{ID: id, Kind: "text", Name: id + ".txt", Mime: "text/plain"})
+	}
+	return out, nil
 }
 
 // newFixture is an engine over a real store in a temporary folder, answering with turns.
@@ -1391,6 +1404,8 @@ func TestContextUse(t *testing.T) {
 			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true}, 3500},
 		{"an answer's file passages are not counted in the next prompt's known size either",
 			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, FileTokens: 500, Exact: true}, 3000},
+		{"nor are the passages of the project's files",
+			event.MessageStats{PromptTokens: 5000, FileTokens: 500, ProjectTokens: 700, Exact: true}, 3800},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)

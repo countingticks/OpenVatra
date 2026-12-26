@@ -343,21 +343,30 @@ func (x *Index) Copy(ctx context.Context, ids map[string]string) error {
 // Rank is rag.Rank with the vectors that are ready joined in. Without any, or when the query can't be embedded, it
 // is rag.Rank.
 func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
+	return x.rank(ctx, docs, query, attachedRule)
+}
+
+// RankRelated is rag.RankRelated with the vectors that are ready joined in, as Rank is rag.Rank.
+func (x *Index) RankRelated(ctx context.Context, docs []Doc, query string) []Passage {
+	return x.rank(ctx, docs, query, relatedRule)
+}
+
+func (x *Index) rank(ctx context.Context, docs []Doc, query string, r rule) []Passage {
 	model := x.c.Model()
 	ready := x.ready(docs, model)
 	terms := passages.Terms(query)
 	if len(terms) == 0 || ready == nil {
-		return Rank(docs, query)
+		return rankByWords(docs, query, r)
 	}
 	asked, err := x.embedQuery(ctx, model, query)
 	if err != nil {
 		if ctx.Err() == nil {
 			x.c.Logger.Warn("query not embedded, files are searched by keywords only", "err", err)
 		}
-		return Rank(docs, query)
+		return rankByWords(docs, query, r)
 	}
 
-	all, keywords := byKeywords(docs, terms)
+	all, hits, keywords := byKeywords(docs, terms)
 	cosines := make([]float64, len(all))
 	var withWords, withVector []int
 	closest := float32(0)
@@ -367,14 +376,13 @@ func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
 		}
 		vector := ready[p.Doc][p.Ord]
 		if len(vector) == 0 || len(vector) != len(asked) {
+			all[i].Match = r.words(hits[i])
 			continue
 		}
 		withVector = append(withVector, i)
 		cosine := dot(asked, vector)
 		cosines[i] = float64(cosine)
-		if cosine >= minCosine {
-			all[i].Match = true
-		}
+		all[i].Match = r.vector(hits[i], cosine)
 		closest = max(closest, cosine)
 	}
 	matched := slices.ContainsFunc(all, func(p Passage) bool { return p.Match })
@@ -382,7 +390,7 @@ func (x *Index) Rank(ctx context.Context, docs []Doc, query string) []Passage {
 	addPlaces(joined, withWords, keywords)
 	addPlaces(joined, withVector, cosines)
 	ranked := bestFirst(all, joined)
-	if !matched && closest >= minFallbackCosine {
+	if r.closest && !matched && closest >= minFallbackCosine {
 		for i := range min(fallbackPassages, len(withVector)) {
 			ranked[i].Match = true
 		}
