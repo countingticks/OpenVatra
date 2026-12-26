@@ -3,6 +3,9 @@ import { join } from 'path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { appArgs, createUserDataDir, removeUserDataDir } from './testProfile'
 
+// This runs inside the app's page, where the preload put the API on `window`.
+type PageWithApi = { api: { core: { getState(): Promise<{ status: string }> } } }
+
 let app: ElectronApplication
 let mainWindow: Page
 let userDataDir: string
@@ -64,15 +67,35 @@ test('System follows the Windows mode', async () => {
 
 test('the last tab, the theme and the sidebar survive a restart', async () => {
   // Settings is still open from the tests above: pick Dark there, close it (a modal blocks the app behind it),
-  // then leave the app on Automations.
+  // then leave the app on a project's page.
   await chooseTheme('Dark')
   await mainWindow.keyboard.press('Escape')
   await expect(mainWindow.getByRole('dialog')).toBeHidden()
-  await mainWindow.keyboard.press('Control+3')
-  await mainWindow.getByRole('button', { name: 'Sidebar' }).click()
   await expect
-    .poll(settingsOnDisk)
-    .toMatchObject({ lastRoute: 'automations', theme: 'dark', sidebarOpen: false })
+    .poll(
+      () =>
+        mainWindow.evaluate(
+          async () => (await (window as unknown as PageWithApi).api.core.getState()).status
+        ),
+      {
+        timeout: 20_000
+      }
+    )
+    .toBe('ready')
+  await mainWindow
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('button', { name: 'New project' })
+    .click()
+  const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Kitchen')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  await expect(dialog).toBeHidden()
+  await mainWindow.getByRole('button', { name: 'Sidebar' }).click()
+  await expect.poll(settingsOnDisk).toMatchObject({
+    lastRoute: expect.stringMatching(/^chat\/project\//),
+    theme: 'dark',
+    sidebarOpen: false
+  })
 
   await app.close()
   await launch()
@@ -82,7 +105,12 @@ test('the last tab, the theme and the sidebar survive a restart', async () => {
     BaseWindow.getAllWindows()[0].getBackgroundColor()
   )
   expect(background.toUpperCase()).toBe('#111113')
-  await expect(mainWindow.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible()
+  // Not the page's heading: without a chat model the welcome page stands there. The sidebar is closed.
+  await expect(
+    mainWindow
+      .getByRole('region', { name: 'Projects', includeHidden: true })
+      .getByRole('button', { name: 'Kitchen', exact: true, includeHidden: true })
+  ).toHaveAttribute('aria-current', 'page')
   await expect.poll(isDark).toBe(true)
   await expect(mainWindow.locator('#sidebar')).toHaveAttribute('data-state', 'closed')
 })

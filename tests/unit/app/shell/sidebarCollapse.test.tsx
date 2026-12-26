@@ -81,10 +81,10 @@ describe('collapsible sidebar', () => {
       expect(toggle()).toHaveFocus()
     })
 
-    it('moves to the toggle when Ctrl+B hides the tab that had it', () => {
+    it('moves to the toggle when Ctrl+B hides the row that had it', () => {
       renderWithStore(<Shell />)
       const nav = screen.getByRole('navigation', { name: 'Main' })
-      within(nav).getByRole('button', { name: 'Code' }).focus()
+      within(nav).getByRole('button', { name: 'New chat' }).focus()
 
       pressCtrlB()
 

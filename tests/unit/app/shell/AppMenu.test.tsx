@@ -128,17 +128,17 @@ describe('app menu', () => {
   })
 
   describe('View', () => {
-    it('switches tabs, with the open one marked', async () => {
+    it('holds only Toggle sidebar', async () => {
       renderWithStore(<Shell />)
       const view = await openSubmenu('View')
 
-      expect(within(view).getByRole('menuitemradio', { name: /Chat/ })).toHaveAttribute(
-        'aria-checked',
-        'true'
-      )
-      fireEvent.click(within(view).getByRole('menuitemradio', { name: /Code/ }))
-
-      expect(await screen.findByRole('heading', { level: 1, name: 'Code' })).toBeInTheDocument()
+      expect(
+        within(view)
+          .getAllByRole('menuitem')
+          .map((entry) => entry.textContent)
+      ).toEqual(['Toggle sidebar Ctrl+B'])
+      expect(within(view).queryByRole('menuitemradio')).not.toBeInTheDocument()
+      expect(within(view).queryByRole('separator')).not.toBeInTheDocument()
     })
 
     it('toggles the sidebar', async () => {

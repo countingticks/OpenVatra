@@ -25,13 +25,14 @@ test.describe('a version-7 settings file', () => {
     const heading = mainWindow.getByRole('heading', { level: 1, name: 'Code' })
     await expect(heading).toBeVisible()
 
-    // A freshly launched window has no keyboard focus yet; click into the page so the shortcut reaches it.
-    await heading.click()
-    await mainWindow.keyboard.press('Control+3')
+    await mainWindow
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('button', { name: 'New chat' })
+      .click()
 
     await expect
       .poll(async () => JSON.parse(await readFile(join(userDataDir, 'settings.json'), 'utf8')) as unknown)
-      .toMatchObject({ schemaVersion: 10, lastRoute: 'automations' })
+      .toMatchObject({ schemaVersion: 10, lastRoute: 'chat' })
     expect(await readFile(join(userDataDir, 'settings.json'), 'utf8')).not.toContain('lastTab')
   })
 })
@@ -63,7 +64,7 @@ test.describe('a version-1 settings file', () => {
     await expect(
       mainWindow
         .getByRole('navigation', { name: 'Main', includeHidden: true })
-        .getByRole('button', { name: 'Chat', includeHidden: true })
+        .getByRole('button', { name: 'New chat', includeHidden: true })
     ).toHaveAttribute('aria-current', 'page')
   })
 

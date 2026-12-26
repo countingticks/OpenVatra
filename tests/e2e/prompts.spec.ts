@@ -345,7 +345,7 @@ test.describe('in the message box', () => {
 
   test('a persona goes from the menu to the answer, through a rename and until its file goes', async () => {
     await persona('tutor', 'Answer as a patient tutor.')
-    await page.getByRole('button', { name: 'New chat', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
     await expect(box()).toHaveAttribute('placeholder', 'Ask anything…')
 
     await choose('None', 'tutor')

@@ -1,91 +1,135 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
-import { navigated, selectActiveTab, selectRoute } from '@app/store/uiSlice'
+import type { Route } from '@app/store/route'
+import { navigated, selectRoute } from '@app/store/uiSlice'
 import { coreWrites } from '../../fakeCoreHttp'
 import { renderWithStore } from '../../renderWithStore'
 import { showHint } from '../../showHint'
 
 const sidebar = (): HTMLElement => screen.getByRole('navigation', { name: 'Main' })
-const tabButton = (name: string): HTMLElement => within(sidebar()).getByRole('button', { name })
+const row = (name: string): HTMLElement => within(sidebar()).getByRole('button', { name })
 
 describe('Shell', () => {
-  it('shows a sidebar with the three tabs in order', () => {
+  it('shows the rows New chat, Search and New project in order', () => {
     renderWithStore(<Shell />)
 
     const names = within(sidebar())
       .getAllByRole('button')
       .map((button) => button.textContent)
-    expect(names).toEqual(['Chat', 'Code', 'Automations'])
+    expect(names).toEqual(['New chat', 'Search', 'New project'])
   })
 
-  it('hints the tab name and its shortcut instead of a native title', async () => {
+  it.each([
+    ['New chat', 'New chatCtrl+N'],
+    ['Search', 'SearchCtrl+K']
+  ])('hints %s with its shortcut instead of a native title', async (name, hint) => {
     renderWithStore(<Shell />)
 
-    expect(tabButton('Chat')).not.toHaveAttribute('title')
-    expect(await showHint(tabButton('Chat'))).toHaveTextContent('ChatCtrl+1')
+    expect(row(name)).not.toHaveAttribute('title')
+    expect(await showHint(row(name))).toHaveTextContent(hint)
   })
 
-  it('opens on Chat the first time', () => {
+  it('announces each shortcut to assistive technology', () => {
     renderWithStore(<Shell />)
 
-    expect(tabButton('Chat')).toHaveAttribute('aria-current', 'page')
+    expect(row('New chat')).toHaveAttribute('aria-keyshortcuts', 'Control+N')
+    expect(row('Search')).toHaveAttribute('aria-keyshortcuts', 'Control+K')
+  })
+
+  it('opens on a new chat the first time', () => {
+    renderWithStore(<Shell />)
+
+    expect(row('New chat')).toHaveAttribute('aria-current', 'page')
     expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
   })
 
-  it('opens on the tab saved last time', () => {
-    renderWithStore(<Shell />, { lastRoute: 'automations' })
+  it.each<[string, Route, boolean]>([
+    ['a new chat', { tab: 'chat' }, true],
+    ['a new chat in a project', { tab: 'chat', projectId: 'p1', newChat: true }, true],
+    ['a chat', { tab: 'chat', chatId: 'c1' }, false],
+    ["a project's page", { tab: 'chat', projectId: 'p1' }, false],
+    ['a temporary chat', { tab: 'chat', temporary: true }, false]
+  ])('marks New chat only while a new chat is open: %s', (_place, route, current) => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c0' })
 
-    expect(tabButton('Automations')).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { level: 1, name: 'Automations' })).toBeInTheDocument()
+    act(() => {
+      store.dispatch(navigated(route))
+    })
+
+    if (current) expect(row('New chat')).toHaveAttribute('aria-current', 'page')
+    else expect(row('New chat')).not.toHaveAttribute('aria-current')
   })
 
-  it.each(['code', 'automations'] as const)('shows Ember awake on %s', (lastRoute) => {
-    renderWithStore(<Shell />, { lastRoute })
+  it('leaves a chat for a new one with the New chat row', () => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
-    expect(screen.getByRole('img', { name: 'Ember, idle' })).toBeInTheDocument()
+    fireEvent.click(row('New chat'))
+
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat' })
+    expect(row('New chat')).toHaveAttribute('aria-current', 'page')
   })
 
-  it('switches tabs when a sidebar item is clicked', () => {
+  it('opens the command palette with the Search row', async () => {
     renderWithStore(<Shell />)
+    expect(row('Search')).toHaveAttribute('aria-haspopup', 'dialog')
 
-    fireEvent.click(tabButton('Code'))
+    fireEvent.click(row('Search'))
 
-    expect(tabButton('Code')).toHaveAttribute('aria-current', 'page')
-    expect(tabButton('Chat')).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('heading', { level: 1, name: 'Code' })).toBeInTheDocument()
-    expect(screen.getByText(/coming in a later version/i)).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
   })
 
-  it.each([
-    ['1', 'Chat'],
-    ['2', 'Code'],
-    ['3', 'Automations']
-  ])('Ctrl+%s opens %s', (key, name) => {
-    // Start somewhere else, so Ctrl+1 really has to switch.
-    renderWithStore(<Shell />, { lastRoute: key === '1' ? 'code' : 'chat' })
+  it('makes a project with the New project row and opens its page', async () => {
+    const { store, coreHttp } = renderWithStore(<Shell />)
+    coreHttp.respond('POST', '/api/projects', () => ({
+      status: 201,
+      body: { seq: 1, project: { id: 'p9', name: 'Taxes' } }
+    }))
+    await screen.findByText(/^No chats yet$/)
+    expect(row('New project')).toHaveAttribute('aria-haspopup', 'dialog')
 
-    fireEvent.keyDown(window, { key, ctrlKey: true })
+    fireEvent.click(row('New project'))
+    const dialog = await screen.findByRole('dialog', { name: 'New project' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Taxes' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
 
-    expect(tabButton(name)).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p9' }))
   })
 
-  it('Ctrl+N opens the Chat tab on a new chat', () => {
-    const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+  it('gives the focus back to the New project row when cancelled', async () => {
+    renderWithStore(<Shell />)
+    row('New project').focus()
+
+    fireEvent.click(row('New project'))
+    const dialog = await screen.findByRole('dialog', { name: 'New project' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(row('New project')).toHaveFocus())
+  })
+
+  it('leaves the route alone on Ctrl+2', () => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
+
+    const notPrevented = fireEvent.keyDown(window, { key: '2', ctrlKey: true })
+
+    expect(notPrevented).toBe(true)
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
+  })
+
+  it('Ctrl+N opens a new chat', () => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
     fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
 
-    expect(tabButton('Chat')).toHaveAttribute('aria-current', 'page')
     expect(selectRoute(store.getState())).toEqual({ tab: 'chat' })
   })
 
-  it('Ctrl+Shift+N opens the Chat tab on a new temporary chat', () => {
-    const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+  it('Ctrl+Shift+N opens a new temporary chat', () => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
     fireEvent.keyDown(window, { key: 'N', ctrlKey: true, shiftKey: true })
 
-    expect(tabButton('Chat')).toHaveAttribute('aria-current', 'page')
     expect(selectRoute(store.getState())).toEqual({ tab: 'chat', temporary: true })
   })
 
@@ -108,39 +152,23 @@ describe('Shell', () => {
     )
   })
 
-  it('ignores the digit without Ctrl, and Ctrl with other modifiers or digits', () => {
-    renderWithStore(<Shell />)
+  it('remembers the opened chat in settings', async () => {
+    const { store, saveSettings } = renderWithStore(<Shell />)
 
-    fireEvent.keyDown(window, { key: '2' })
-    fireEvent.keyDown(window, { key: '2', ctrlKey: true, shiftKey: true })
-    fireEvent.keyDown(window, { key: '2', ctrlKey: true, altKey: true })
-    fireEvent.keyDown(window, { key: '5', ctrlKey: true })
+    act(() => {
+      store.dispatch(navigated({ tab: 'chat', chatId: 'c1' }))
+    })
 
-    expect(tabButton('Chat')).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('announces each shortcut to assistive technology', () => {
-    renderWithStore(<Shell />)
-
-    expect(tabButton('Chat')).toHaveAttribute('aria-keyshortcuts', 'Control+1')
-    expect(tabButton('Automations')).toHaveAttribute('aria-keyshortcuts', 'Control+3')
-  })
-
-  it('remembers the newly opened tab in settings', async () => {
-    const { saveSettings } = renderWithStore(<Shell />)
-
-    fireEvent.click(tabButton('Automations'))
-
-    await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ lastRoute: 'automations' }))
+    await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ lastRoute: 'chat/c1' }))
   })
 
   it('stops listening for shortcuts once it is gone', () => {
-    const { store, unmount } = renderWithStore(<Shell />)
+    const { store, unmount } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
     unmount()
-    fireEvent.keyDown(window, { key: '3', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
 
-    expect(selectActiveTab(store.getState())).toBe('chat')
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
   })
 
   it('has a labelled Settings row that opens the Settings dialog', async () => {

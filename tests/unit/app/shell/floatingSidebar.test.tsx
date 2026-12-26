@@ -212,7 +212,7 @@ describe('floating sidebar', () => {
       show()
       float()
       within(screen.getByRole('navigation', { name: 'Main' }))
-        .getByRole('button', { name: 'Code' })
+        .getByRole('button', { name: 'Search' })
         .focus()
 
       moveTo(400)

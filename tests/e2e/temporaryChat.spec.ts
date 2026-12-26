@@ -177,7 +177,7 @@ test('one with a file is in no list, and is gone with its file once another chat
 })
 
 test('one that is open when the app closes leaves none of its words, and the next start opens a new chat', async () => {
-  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await toggle().click()
   const chatId = await ask('a giraffe question')
   expect(await statusOf(chatId)).toBe(200)
@@ -240,7 +240,7 @@ test('its notice and Save fit the title row, and Save keeps the chat', async () 
   await expect(box()).toBeFocused()
   await expect(rows()).toHaveCount(2, { timeout: 20_000 })
 
-  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(box()).toHaveAttribute('placeholder', 'Ask anything…')
   await expectFound('okapi', 1)
   await rows(/^an okapi question/).click()

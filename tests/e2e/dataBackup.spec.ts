@@ -143,7 +143,7 @@ test('a backup is restored, and the restore is undone', async () => {
   await page.getByRole('dialog', { name: 'Delete chat' }).getByRole('button', { name: 'Delete' }).click()
   await expect(row('First chat')).toHaveCount(0)
   await rm(prompt)
-  await page.locator('#sidebar').getByRole('button', { name: 'New chat', exact: true }).first().click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await ask('the second question', 'Second chat')
 
   await openSettings()

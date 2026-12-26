@@ -11,17 +11,15 @@ import { useLightSlide } from './useLightSlide'
 import { usePanelChat } from './usePanelChat'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
-import { useTabShortcuts } from './useTabShortcuts'
 import { selectChatPanel, SidePanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
 import { selectActiveTab, selectSidebarOpen } from '@app/store/uiSlice'
-import { sidebarId } from './tabs'
+import { sidebarId } from './shortcuts'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 
 export function Shell(): React.JSX.Element {
-  useTabShortcuts()
   useSidebarShortcut()
   useAppShortcuts()
   useApplyMotion()
@@ -37,7 +35,7 @@ export function Shell(): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null)
   useLightSlide(row, `${sidebarOpen} ${panelOpen}`, useReducedMotion())
 
-  // Ctrl+B can hide the sidebar while focus is on one of its tabs; focus would then fall back to the page and
+  // Ctrl+B can hide the sidebar while focus is in it; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
   useEffect(() => {
     if (!sidebarOpen && document.getElementById(sidebarId)?.contains(document.activeElement)) {

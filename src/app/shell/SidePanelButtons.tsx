@@ -4,7 +4,7 @@ import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { Hint } from '@app/ui/Hint'
 import { iconButton } from '@app/ui/iconButton'
 import { PanelIcon } from '@app/ui/PanelIcon'
-import { sidePanelShortcut } from './tabs'
+import { sidePanelShortcut } from './shortcuts'
 
 /** The title bar's button that opens and closes the chat's side panel. */
 export const SidePanelButtons = memo(function SidePanelButtons({

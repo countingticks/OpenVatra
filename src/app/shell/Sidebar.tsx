@@ -1,7 +1,7 @@
 import { cn } from '@app/lib/utils'
 import { SidebarColumn } from './SidebarColumn'
 import type { SidebarState } from './useFloatingSidebar'
-import { sidebarId } from './tabs'
+import { sidebarId } from './shortcuts'
 
 export function Sidebar({
   state,

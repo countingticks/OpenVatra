@@ -12,15 +12,18 @@ describe('App', () => {
 
     expect(screen.getByRole('banner')).toBeInTheDocument()
     const sidebar = screen.getByRole('navigation', { name: 'Main' })
-    expect(within(sidebar).getByRole('button', { name: 'Chat' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('button', { name: 'New chat' })).toBeInTheDocument()
   })
 
   it('starts from the initial settings it is given', () => {
     const { platform } = fakePlatform()
-    const store = createApp({ platform, initialSettings: { ...defaultSettings, lastRoute: 'code' } })
+    const store = createApp({
+      platform,
+      initialSettings: { ...defaultSettings, lastRoute: 'chat/project/p1' }
+    })
     render(<App platform={platform} store={store} />)
 
     const sidebar = screen.getByRole('navigation', { name: 'Main' })
-    expect(within(sidebar).getByRole('button', { name: 'Code' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sidebar).getByRole('button', { name: 'New chat' })).not.toHaveAttribute('aria-current')
   })
 })

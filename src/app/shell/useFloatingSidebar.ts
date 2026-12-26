@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarToggled } from '@app/store/uiSlice'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
-import { sidebarId } from './tabs'
+import { sidebarId } from './shortcuts'
 
 export type SidebarState = 'closed' | 'floating' | 'leaving' | 'pinning' | 'open'
 
