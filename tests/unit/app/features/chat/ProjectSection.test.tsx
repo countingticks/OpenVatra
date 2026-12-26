@@ -378,16 +378,16 @@ describe('project actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
   }
 
-  it('offers Rename and Delete from … and from a right-click of the row', async () => {
+  it('offers New chat, Rename and Delete from … and from a right-click of the row', async () => {
     show([project('p1', 'Taxes')])
     const menu = await openRowMenu('Taxes')
-    expect(items(menu)).toEqual(['Rename', 'Delete'])
+    expect(items(menu)).toEqual(['New chat', 'Rename', 'Delete'])
     fireEvent.keyDown(menu, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
 
     fireEvent.contextMenu(projectRow('Taxes'))
 
-    expect(items(await screen.findByRole('menu'))).toEqual(['Rename', 'Delete'])
+    expect(items(await screen.findByRole('menu'))).toEqual(['New chat', 'Rename', 'Delete'])
   })
 
   it('renames in the row, and gives the row the focus back', async () => {

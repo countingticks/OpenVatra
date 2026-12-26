@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { MoreHorizontal, PenLine, Trash2 } from 'lucide-react'
+import { MoreHorizontal, PenLine, Plus, Trash2 } from 'lucide-react'
 import type { ProjectItem } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
+import { useAppDispatch } from '@app/store/hooks'
+import { navigated } from '@app/store/uiSlice'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -35,14 +37,16 @@ export function ProjectMenu({
   triggerRef?: React.Ref<HTMLButtonElement>
   children?: React.ReactNode
 }): React.JSX.Element {
+  const dispatch = useAppDispatch()
   // What the chosen item does once the menu has closed and given the focus back.
-  const [next, setNext] = useState<'rename' | 'delete' | null>(null)
+  const [next, setNext] = useState<'chat' | 'rename' | 'delete' | null>(null)
   // Rename's field takes focus once the menu has closed, so the closing menu mustn't hand it back.
   const finalFocus = next !== 'rename'
   const onClosed = (open: boolean): void => {
     if (open || next === null) return
     setNext(null)
-    if (next === 'rename') onRename()
+    if (next === 'chat') dispatch(navigated({ tab: 'chat', projectId: project.id, newChat: true }))
+    else if (next === 'rename') onRename()
     else onDelete()
   }
   const dropdown = (
@@ -60,6 +64,10 @@ export function ProjectMenu({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="start" className="w-44" finalFocus={finalFocus}>
+        <DropdownMenuItem onClick={() => setNext('chat')}>
+          <Plus aria-hidden className="size-3.5 text-muted-foreground" />
+          New chat
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setNext('rename')}>
           <PenLine aria-hidden className="size-3.5 text-muted-foreground" />
           Rename
@@ -80,6 +88,10 @@ export function ProjectMenu({
         {dropdown}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-44" finalFocus={finalFocus}>
+        <ContextMenuItem onClick={() => setNext('chat')}>
+          <Plus aria-hidden className="size-3.5 text-muted-foreground" />
+          New chat
+        </ContextMenuItem>
         <ContextMenuItem onClick={() => setNext('rename')}>
           <PenLine aria-hidden className="size-3.5 text-muted-foreground" />
           Rename

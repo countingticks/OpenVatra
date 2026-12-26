@@ -6,7 +6,7 @@ import type { ModelInfo } from '@app/core/types'
 import { selectSched } from '@app/features/runs'
 import { Shell } from '@app/shell/Shell'
 import { routePath } from '@app/store/route'
-import { selectCanGoBack, selectRoute } from '@app/store/uiSlice'
+import { navigated, selectCanGoBack, selectRoute } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
 
@@ -263,7 +263,7 @@ describe('ProjectPage: rename', () => {
   }
   const nameInUse = 'There is already a project with this name.'
 
-  it('has Rename and Delete after the name', async () => {
+  it('has New chat, Rename and Delete after the name', async () => {
     show([taxes])
 
     const menu = await openMenu()
@@ -272,7 +272,7 @@ describe('ProjectPage: rename', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent)
-    ).toEqual(['Rename', 'Delete'])
+    ).toEqual(['New chat', 'Rename', 'Delete'])
     expect(within(menu).getByRole('separator')).toBeInTheDocument()
   })
 
@@ -459,5 +459,46 @@ describe('ProjectPage: delete', () => {
 
     await waitFor(() => expect(path(rendered)).toBe('chat'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProjectPage: new chat', () => {
+  it.each([
+    [
+      'the heading of its chats',
+      async () => fireEvent.click(await within(main()).findByRole('button', { name: 'New chat' }))
+    ],
+    [
+      'the menu after its name',
+      async () => fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'New chat' }))
+    ]
+  ])('starts one in the project from %s, with the focus in the box', async (_, start) => {
+    const rendered = show([taxes])
+    await heading('Taxes 2026')
+
+    await start()
+
+    await waitFor(() => expect(path(rendered)).toBe('chat/project/p1/new'))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
+  })
+
+  it('leaves the project with Ctrl+N and the + beside Chats', async () => {
+    const rendered = show([taxes], [], 'chat/project/p1/new')
+    await within(main()).findByRole('button', { name: 'Project Taxes 2026' })
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
+    )
+
+    expect(path(rendered)).toBe('chat')
+    expect(within(main()).queryByRole('button', { name: /^Project / })).not.toBeInTheDocument()
+
+    act(() => {
+      rendered.store.dispatch(navigated({ tab: 'chat', projectId: 'p1', newChat: true }))
+    })
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+
+    expect(path(rendered)).toBe('chat')
   })
 })

@@ -73,6 +73,8 @@ interface ComposerProps {
   imageWarning?: ChipWarning | null
   ref?: React.Ref<ComposerHandle>
   chatId: string | undefined
+  /** The project of a new chat: going to another one is going to another new chat, which takes the focus too. */
+  projectId?: string
   /** The chat's active run is queued or running: the button stops it, and Enter queues the message. */
   answering: boolean
   onSend(text: string, requestId: string, quotes: Quote[], attachments: string[]): Promise<void>
@@ -89,6 +91,7 @@ interface ComposerProps {
 export function Composer({
   ref,
   chatId,
+  projectId,
   answering,
   imageWarning,
   onSend,
@@ -155,7 +158,7 @@ export function Composer({
     const { activeElement } = document
     if (first && yieldsAtMount && activeElement !== null && activeElement !== document.body) return
     field.current?.focus()
-  }, [chatId, yieldsAtMount])
+  }, [chatId, projectId, yieldsAtMount])
 
   function change(next: string): void {
     setText(next)

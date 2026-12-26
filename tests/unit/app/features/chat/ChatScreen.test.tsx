@@ -2401,3 +2401,125 @@ describe('ChatScreen with an archived chat', () => {
     expect(unarchive()).toBeInTheDocument()
   })
 })
+
+describe('ChatScreen in a project', () => {
+  const projects = [
+    { id: 'p1', name: 'Taxes', instructions: '', createdAt: 1 },
+    { id: 'p2', name: 'Kitchen', instructions: '', createdAt: 1 }
+  ]
+  const inProject = (projectId: string): ChatBody => {
+    const body = chatBody()
+    return { ...body, chat: { ...body.chat, projectId } }
+  }
+  function showIn(options: Options & { lastRoute?: string } = {}): ReturnType<typeof show> {
+    const rendered = show(options)
+    rendered.coreHttp.answer('/api/projects', { seq: 1, projects })
+    if (options.lastRoute !== undefined) {
+      const [, , projectId] = options.lastRoute.split('/')
+      act(() => {
+        rendered.store.dispatch(navigated({ tab: 'chat', projectId, newChat: true }))
+      })
+    }
+    return rendered
+  }
+  const crumb = (name: string): Promise<HTMLElement> =>
+    screen.findByRole('button', { name: `Project ${name}` })
+  const anyCrumb = (): HTMLElement | null => screen.queryByRole('button', { name: /^Project / })
+  const go = (rendered: ReturnType<typeof show>, projectId?: string): void => {
+    act(() => {
+      rendered.store.dispatch(
+        navigated(projectId ? { tab: 'chat', projectId, newChat: true } : { tab: 'chat' })
+      )
+    })
+  }
+
+  it('sends the project with the first message of a new chat in it, then opens the chat', async () => {
+    const rendered = showIn({ lastRoute: 'chat/project/p1/new' })
+    await crumb('Taxes')
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    expect(screen.queryByRole('heading', { level: 1, name: 'Quantization formats' })).toBeNull()
+    expect(screen.queryByText('/')).not.toBeInTheDocument()
+
+    await type('hi')
+    enter()
+
+    await waitFor(() =>
+      expect(runPosts(rendered.coreHttp)).toEqual([
+        { requestId: expect.any(String), text: 'hi', model: 'tiny', projectId: 'p1' }
+      ])
+    )
+    await waitFor(() => expect(selectRoute(rendered.store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+  })
+
+  it('sends no project for a new chat outside one', async () => {
+    const { coreHttp } = showIn()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+
+    await type('hi')
+    enter()
+
+    await waitFor(() => expect(runPosts(coreHttp)).toHaveLength(1))
+    expect(runPosts(coreHttp)[0]).not.toHaveProperty('projectId')
+    expect(anyCrumb()).not.toBeInTheDocument()
+  })
+
+  it('keeps the draft and takes the focus from one new chat to another', async () => {
+    const rendered = showIn()
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    await type('half a thought')
+
+    message().blur()
+    go(rendered, 'p1')
+
+    expect(message()).toHaveValue('half a thought')
+    expect(message()).toHaveFocus()
+    expect(await crumb('Taxes')).toBeInTheDocument()
+
+    message().blur()
+    go(rendered, 'p2')
+
+    expect(message()).toHaveValue('half a thought')
+    expect(message()).toHaveFocus()
+
+    message().blur()
+    go(rendered)
+
+    expect(message()).toHaveValue('half a thought')
+    expect(message()).toHaveFocus()
+    expect(anyCrumb()).not.toBeInTheDocument()
+  })
+
+  it('leads to a new chat when the project is not in the list', async () => {
+    const { store } = showIn({ lastRoute: 'chat/project/gone/new' })
+
+    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat' }))
+    expect(selectCanGoBack(store.getState())).toBe(true)
+  })
+
+  it("names a chat's project before its title, and the name opens its page", async () => {
+    const { store } = showIn({ open: { chat: inProject('p1') } })
+
+    const button = await crumb('Taxes')
+    expect(button).toHaveTextContent('Taxes')
+    expect(screen.getByRole('heading', { level: 1, name: 'Quantization formats' })).toBeInTheDocument()
+    expect(screen.getByText('/')).toBeInTheDocument()
+
+    fireEvent.click(button)
+
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p1' })
+  })
+
+  it('changes the name when the open chat is moved', async () => {
+    const { push } = showIn({ open: { chat: inProject('p1') } })
+    await crumb('Taxes')
+
+    await push(event('chat.project', 1, { projectId: 'p2' }, 'chat:c1'))
+
+    expect(await crumb('Kitchen')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Project Taxes' })).not.toBeInTheDocument()
+
+    await push(event('chat.project', 2, { projectId: '' }, 'chat:c1'))
+
+    await waitFor(() => expect(anyCrumb()).not.toBeInTheDocument())
+  })
+})

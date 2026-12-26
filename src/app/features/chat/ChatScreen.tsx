@@ -6,6 +6,7 @@ import {
   useCompactChatMutation,
   useGetChatQuery,
   useGetSearchQuery,
+  useListProjectsQuery,
   useResumeRunMutation,
   useRewindChatMutation,
   useStartRunMutation,
@@ -119,10 +120,22 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const route = useAppSelector(selectRoute)
   const scroller = useRef<HTMLDivElement>(null)
   const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
+  // The project a new chat will be in.
+  const newIn =
+    route.tab === 'chat' && !route.chatId && route.newChat ? route.projectId || undefined : undefined
+  const projects = useListProjectsQuery()
   const showFile = useShowFile(chatId)
   const showPage = useShowPage(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
+  const inProject = chatId === undefined ? newIn : chat?.chat.projectId
+  const project = projects.data?.projects.find((item) => item.id === inProject)
+  // Not in the list, and no newer list on its way: there is no such project to make a chat in.
+  const noProject =
+    newIn !== undefined && projects.data !== undefined && !projects.isFetching && project === undefined
+  useEffect(() => {
+    if (noProject) dispatch(routeReplaced({ tab: 'chat' }))
+  }, [noProject, dispatch])
   const { model, loading, pick: pickModel } = useChatModel(chatId)
   const { options: chatOptions, modelPicked } = useChatOptions(chatId, model)
   const modelEffort = shownEffort(useModels().find((entry) => entry.id === model)?.thinking, chatOptions)
@@ -233,6 +246,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
         requestId,
         text,
         ...(chatId ? { chatId } : model ? { model } : {}),
+        ...(newIn ? { projectId: newIn } : {}),
         ...(options ? { options } : {}),
         ...(quotes.length > 0 ? { quotes } : {}),
         ...(attachments.length > 0 ? { attachments } : {})
@@ -451,6 +465,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
           key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}
           title={chatId === undefined ? null : (chat?.chat.title ?? '')}
+          project={project}
           onUnarchive={chat?.chat.archivedAt === undefined ? undefined : unarchive}
         />
         <OverlayScroll
@@ -551,6 +566,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 yieldFocus={afterWelcome}
                 ref={composer}
                 chatId={chatId}
+                projectId={newIn}
                 answering={answering}
                 imageWarning={imageWarning}
                 onSend={send}

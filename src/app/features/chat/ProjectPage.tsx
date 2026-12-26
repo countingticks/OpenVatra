@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
@@ -205,7 +206,19 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
         <div className="mx-auto max-w-[720px]">
           {(chats.data !== undefined || !chats.isFetching) && (
             <>
-              <SettingGroup title="Chats">
+              <SettingGroup
+                title="Chats"
+                action={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => dispatch(navigated({ tab: 'chat', projectId, newChat: true }))}
+                  >
+                    <Plus aria-hidden />
+                    New chat
+                  </Button>
+                }
+              >
                 {chats.data === undefined ? (
                   <p className="py-2 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
                 ) : (
