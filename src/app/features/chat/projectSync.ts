@@ -4,6 +4,7 @@ import type { Event, ProjectList } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
 import type { AppStartListening } from '@app/store/store'
+import { routeReplaced, selectRoute } from '@app/store/uiSlice'
 
 const streamPrefix = 'project:'
 
@@ -53,7 +54,15 @@ export function registerProjects(startListening: AppStartListening): void {
     actionCreator: coreEvent,
     effect: (action, api) => {
       const event = action.payload
-      if (projectIdOf(event) === null) return
+      const id = projectIdOf(event)
+      if (id === null) return
+      // The page that is open, or a new chat in the project, has nothing left to show.
+      if (event.type === 'project.deleted') {
+        const route = selectRoute(api.getState())
+        if (route.tab === 'chat' && !route.chatId && route.projectId === id) {
+          api.dispatch(routeReplaced({ tab: 'chat' }))
+        }
+      }
       const entry = listProjects.select()(api.getState())
       if (entry.status === 'pending') {
         // The list on its way may or may not hold this event; decide when it lands.

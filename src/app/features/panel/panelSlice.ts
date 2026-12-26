@@ -71,7 +71,7 @@ export interface ChatPanel {
 }
 
 interface PanelState {
-  /** By chat id, or newChatKey. */
+  /** By chat id, newChatKey or projectPanelKey. */
   chats: Record<string, ChatPanel>
   /** The width the user gave it, in px; null: half of the room. */
   width: number | null
@@ -88,6 +88,11 @@ export function zoomStepsOf(tab: PanelTab): { min: number; max: number; by: numb
 
 /** Stands for the chat that has no id yet. */
 export const newChatKey = 'new'
+const projectKeyPrefix = 'project:'
+/** Stands for a project's page. */
+export const projectPanelKey = (projectId: string): string => `${projectKeyPrefix}${projectId}`
+/** Whether the key is a saved chat's id. */
+export const isChatId = (key: string): boolean => key !== newChatKey && !key.startsWith(projectKeyPrefix)
 /** The start page's key; a file's tab has the file's id. */
 const startKey = 'start'
 
@@ -297,7 +302,9 @@ export const panelSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(coreEvent, (state, action) => {
-      if (action.payload.type === 'chat.deleted') delete state.chats[action.payload.data.chatId]
+      const event = action.payload
+      if (event.type === 'chat.deleted') delete state.chats[event.data.chatId]
+      else if (event.type === 'project.deleted') delete state.chats[projectPanelKey(event.data.projectId)]
     })
   }
 })
@@ -333,9 +340,13 @@ export const selectChatPanels = (state: RootState): PanelState['chats'] => state
 
 export const selectPanelWidth = (state: RootState): number | null => state.panel?.width ?? null
 
-/** The chat on screen, as the panel's key for it; null outside the Chat tab. */
-export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null =>
-  route.tab === 'chat' ? route.chatId || newChatKey : null
+/** The chat or the project's page on screen, as the panel's key for it; null outside the Chat tab. */
+export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null => {
+  if (route.tab !== 'chat') return null
+  if (route.chatId) return route.chatId
+  // A new chat in a project shares its panel with any other new chat.
+  return route.projectId && !route.newChat ? projectPanelKey(route.projectId) : newChatKey
+}
 
 type PageTab = PanelTab & { page: PanelPage }
 

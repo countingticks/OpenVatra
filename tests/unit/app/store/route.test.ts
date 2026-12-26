@@ -4,6 +4,8 @@ import { parseRoute, routePath, sameRoute, type Route } from '@app/store/route'
 const shapes: Route[] = [
   { tab: 'chat' },
   { tab: 'chat', chatId: 'a' },
+  { tab: 'chat', projectId: 'p' },
+  { tab: 'chat', projectId: 'p', newChat: true },
   { tab: 'code' },
   { tab: 'code', project: 'p' },
   { tab: 'code', project: 'p', runId: 'r' },
@@ -35,6 +37,11 @@ describe('routes', () => {
     'chat/',
     '/chat',
     'chat/a/b',
+    'chat/a/new',
+    'chat/project',
+    'chat/project/',
+    'chat/project/p/old',
+    'chat/project/p/new/x',
     'code//x',
     'code/a/b/c',
     'automations/a/b',
@@ -45,6 +52,19 @@ describe('routes', () => {
 
   it('writes a code route with a run but no project as code', () => {
     expect(routePath({ tab: 'code', runId: 'r' })).toBe('code')
+  })
+
+  it('writes the paths of a project', () => {
+    expect(routePath({ tab: 'chat', projectId: 'p/1' })).toBe('chat/project/p%2F1')
+    expect(routePath({ tab: 'chat', projectId: 'p', newChat: true })).toBe('chat/project/p/new')
+  })
+
+  it('writes the chat when a route has a chat and a project', () => {
+    expect(routePath({ tab: 'chat', chatId: 'a', projectId: 'p', newChat: true })).toBe('chat/a')
+  })
+
+  it('writes a new chat without a project as chat', () => {
+    expect(routePath({ tab: 'chat', newChat: true })).toBe('chat')
   })
 
   it('compares routes by path', () => {

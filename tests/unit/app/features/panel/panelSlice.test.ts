@@ -17,7 +17,9 @@ import {
   panelResized,
   panelSlice,
   panelToggled,
+  projectPanelKey,
   selectChatPanel,
+  selectShownChat,
   stepped,
   tabAdded,
   tabClosed,
@@ -29,6 +31,7 @@ import {
   type PanelPlace,
   type PanelTab
 } from '@app/features/panel/panelSlice'
+import type { Route } from '@app/store/route'
 import type { AppStore } from '@app/store/store'
 import { navigated, selectSidebarOpen, sidebarToggled, sidebarYieldsSet } from '@app/store/uiSlice'
 import type { PageState } from '@shared/browser'
@@ -409,6 +412,42 @@ describe('in the app', () => {
 
     expect(selectChatPanel(store.getState(), chat).tabs).toEqual([])
     expect(selectChatPanel(store.getState(), 'c2').tabs).toHaveLength(1)
+  })
+
+  it.each<[string, Route, string | null]>([
+    ['a chat', { tab: 'chat', chatId: 'c1' }, 'c1'],
+    ['a new chat', { tab: 'chat' }, newChatKey],
+    ["a project's page", { tab: 'chat', projectId: 'p1' }, 'project:p1'],
+    ['a new chat in a project', { tab: 'chat', projectId: 'p1', newChat: true }, newChatKey],
+    ['another tab', { tab: 'code' }, null]
+  ])('knows the panel of %s', (_name, route, key) => {
+    const { store } = app()
+    store.dispatch(navigated({ tab: 'automations' }))
+
+    store.dispatch(navigated(route))
+
+    expect(selectShownChat(store.getState())).toBe(key)
+  })
+
+  it("drops a deleted project's panel, and only that one", () => {
+    const { store } = app()
+    const [gone, other] = [projectPanelKey('p1'), projectPanelKey('p2')]
+    store.dispatch(fileShown({ chat: gone, file: file('b'), place: null }))
+    store.dispatch(fileShown({ chat: other, file: file('b'), place: null }))
+
+    store.dispatch(
+      coreEvent({
+        type: 'project.deleted',
+        stream: 'system',
+        v: 1,
+        time: 0,
+        data: { projectId: 'p1' }
+      } as Event)
+    )
+
+    expect(selectChatPanel(store.getState(), gone).tabs).toEqual([])
+    expect(selectChatPanel(store.getState(), other).tabs).toHaveLength(1)
+    expect(selectChatPanel(store.getState(), chat).tabs).toHaveLength(1)
   })
 
   it('bringing back a sidebar that yields closes the panel on screen at once', () => {

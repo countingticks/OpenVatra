@@ -4,6 +4,7 @@ export {
   newChatKey,
   panelMoved,
   panelToggled,
+  projectPanelKey,
   registerPanel,
   selectChatPanel,
   selectShownChat

@@ -42,6 +42,7 @@ import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { ChatTitle } from './ChatTitle'
+import { ProjectPage } from './ProjectPage'
 import { Composer, type ComposerHandle } from './Composer'
 import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
@@ -81,9 +82,15 @@ function LiveContextPopover({
   )
 }
 
-/** The Chat tab: one chat's transcript and its message box. The welcome page replaces it while no chat model is installed. */
+/**
+ * The Chat tab: one chat's transcript and its message box, or a project's page. The welcome page replaces it while no
+ * chat model is installed.
+ */
 export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
+  const route = useAppSelector(selectRoute)
+  const projectId =
+    route.tab === 'chat' && !route.chatId && !route.newChat ? route.projectId || undefined : undefined
   const { shown, finished } = useHeldWelcome(showWelcome)
   // The chat that takes the page's place fades its greeting and message box in; one that was there from the start doesn't.
   const [wasShown, setWasShown] = useState(shown)
@@ -92,6 +99,8 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
     setWasShown(shown)
     setAfterWelcome(!shown)
   }
+  // A chat opened from a project's page comes after that page, not after the welcome page.
+  if (afterWelcome && projectId !== undefined) setAfterWelcome(false)
   if (shown)
     return (
       <WelcomePage
@@ -99,6 +108,8 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
         onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))}
       />
     )
+  // Keyed: another project starts with its first chats, at the top.
+  if (projectId !== undefined) return <ProjectPage key={projectId} projectId={projectId} />
   return <ChatView afterWelcome={afterWelcome} />
 }
 

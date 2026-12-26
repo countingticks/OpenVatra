@@ -3,7 +3,8 @@
 import type { TabId } from '@shared/settings'
 
 export type Route =
-  | { tab: 'chat'; chatId?: string }
+  /** A chat, or a project's page, or with `newChat` a new chat in that project. Never a chat and a project. */
+  | { tab: 'chat'; chatId?: string; projectId?: string; newChat?: true }
   | { tab: 'code'; project?: string; runId?: string }
   | { tab: 'automations'; triggerId?: string }
 
@@ -13,12 +14,20 @@ type _RouteCoversTabs = Assert<TabId extends Route['tab'] ? true : false>
 type _TabsCoverRoute = Assert<Route['tab'] extends TabId ? true : false>
 export type RouteTabsMatch = [_RouteCoversTabs, _TabsCoverRoute]
 
-/** The route as a path: `chat`, `chat/<chatId>`, `code/<project>/<runId>`. Ids are URI-encoded; '' counts as absent. */
+/** What stands in a chat path where a chat's id would. Ids are UUIDs, so none is called this. */
+const projectSegment = 'project'
+const newSegment = 'new'
+
+/** The route as a path: `chat`, `chat/<chatId>`, `chat/project/<projectId>[/new]`, `code/<project>/<runId>`. Ids are URI-encoded; '' counts as absent. */
 export function routePath(route: Route): string {
   let ids: (string | undefined)[]
   switch (route.tab) {
     case 'chat':
-      ids = [route.chatId]
+      // An open chat says by itself which project it is in.
+      ids =
+        route.chatId || !route.projectId
+          ? [route.chatId]
+          : [projectSegment, route.projectId, route.newChat ? newSegment : undefined]
       break
     case 'code':
       // A run belongs to a project, so one without it has nowhere to go.
@@ -36,7 +45,7 @@ export function routePath(route: Route): string {
   return parts.join('/')
 }
 
-const maxSegments = { chat: 2, code: 3, automations: 2 } as const
+const maxSegments = { chat: 4, code: 3, automations: 2 } as const
 
 /** The route a path names, or null when it names none. Never throws. */
 export function parseRoute(path: string): Route | null {
@@ -53,8 +62,14 @@ export function parseRoute(path: string): Route | null {
   }
   // Only the keys present, so toEqual and round trips hold without `undefined` entries.
   switch (tab) {
-    case 'chat':
-      return ids[0] === undefined ? { tab } : { tab, chatId: ids[0] }
+    case 'chat': {
+      const [first, projectId, last] = ids
+      if (first === undefined) return { tab }
+      if (first !== projectSegment) return ids.length === 1 ? { tab, chatId: first } : null
+      if (projectId === undefined) return null
+      if (last === undefined) return { tab, projectId }
+      return last === newSegment ? { tab, projectId, newChat: true } : null
+    }
     case 'automations':
       return ids[0] === undefined ? { tab } : { tab, triggerId: ids[0] }
     case 'code': {

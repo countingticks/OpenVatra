@@ -1,13 +1,7 @@
-import { cn } from '@app/lib/utils'
-import { selectChatPanel } from '@app/features/panel'
-import { useAppSelector } from '@app/store/hooks'
-import { selectSidebarOpen } from '@app/store/uiSlice'
 import { Button } from '@app/ui/button'
+import { TitleRow } from './TitleRow'
 
-/**
- * The row at the top of the chat, between the title bar's buttons. Its sides ease with the sidebar and the side panel. A
- * component of its own, so that a slide doesn't start with rendering the whole chat again.
- */
+/** The open chat's title row. */
 export function ChatTitle({
   panel,
   title,
@@ -20,18 +14,8 @@ export function ChatTitle({
   /** Set while the chat is archived: takes it out of the archive. */
   onUnarchive?(): void
 }): React.JSX.Element {
-  const sidebarOpen = useAppSelector(selectSidebarOpen)
-  const panelOpen = useAppSelector((state) => selectChatPanel(state, panel).open)
   return (
-    // A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region.
-    <div
-      data-sidebar={sidebarOpen ? 'open' : 'closed'}
-      className={cn(
-        'flex h-10 shrink-0 items-center pl-5 transition-[padding] duration-200 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]',
-        // The title bar's buttons on the right are over the side panel while it is open.
-        panelOpen ? 'pr-5' : 'pr-44'
-      )}
-    >
+    <TitleRow panel={panel}>
       {title !== null && <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>}
       {onUnarchive && (
         <>
@@ -47,6 +31,6 @@ export function ChatTitle({
           </Button>
         </>
       )}
-    </div>
+    </TitleRow>
   )
 }

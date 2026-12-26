@@ -45,7 +45,7 @@ export function SidePanel({
   chat,
   toggle
 }: {
-  /** The chat's id or newChatKey. */
+  /** The chat's id, newChatKey or a project page's key. */
   chat: string
   /** The title bar's button, which gets the focus when what opened the panel is gone. */
   toggle: React.RefObject<HTMLButtonElement | null>
