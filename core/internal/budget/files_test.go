@@ -132,7 +132,7 @@ func TestFilePassages(t *testing.T) {
 			block(labelled("p.txt · page 2 · # Heat › ## Boiler", section), "(1 of 3 passages of p.txt)"), "p"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, ids := filePassages(rag.Rank(c.docs, query), c.carried, c.limit)
+			got, ids := filePassages(passagesHeading, rag.Rank(c.docs, query), c.carried, c.limit)
 			if got != c.want {
 				t.Fatalf("got\n%.3000s\nwant\n%.3000s", got, c.want)
 			}
@@ -145,7 +145,7 @@ func TestFilePassages(t *testing.T) {
 	t.Run("the block is never over the limit", func(t *testing.T) {
 		ranked := rag.Rank([]rag.Doc{paged, a, mixed, doc("d", para("boiler serial 0123456789"), para("7"))}, query)
 		for limit := 0; limit <= 2000; limit += 50 {
-			block, _ := filePassages(ranked, []string{"d", "a"}, limit)
+			block, _ := filePassages(passagesHeading, ranked, []string{"d", "a"}, limit)
 			if got := EstimateTokens(block); got > limit {
 				t.Errorf("limit %d: block of %d", limit, got)
 			}
@@ -177,7 +177,7 @@ func TestAssembleFilePassages(t *testing.T) {
 
 	t.Run("the block goes after the text, before the recalled messages and the web results", func(t *testing.T) {
 		p := Assemble(full, w)
-		block, _ := filePassages(passages, []string{"manual"}, w.Room/4)
+		block, _ := filePassages(passagesHeading, passages, []string{"manual"}, w.Room/4)
 		want := "user:" + strings.Join([]string{searchedLine("manual.txt"), query, block, recalled, "Web results"}, "\n\n")
 		if got := sentTexts(p); got[len(got)-1] != want || !strings.Contains(block, "KX4471") {
 			t.Fatalf("got %q, want %q", got[len(got)-1], want)
@@ -241,4 +241,147 @@ func TestAssembleFilePassages(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAssembleProjectPassages(t *testing.T) {
+	w := NewWindow(8192) // Trigger 4,916, Room 6,144
+	const query = "boiler serial number"
+	fact := para("the boiler serial number is KX4471")
+	project := rag.RankRelated([]rag.Doc{doc("law", para("garden"), fact, para("kitchen")), doc("tax", para("roof"))}, query)
+	block := func(pieces ...string) string { return projectHeading + "\n\n" + strings.Join(pieces, "\n\n") }
+	matching := block("[law.txt]\n"+fact, "(1 of 3 passages of law.txt)")
+	// facts is a file of n passages that all match query.
+	facts := func(id string, n int) []rag.Passage {
+		lines := make([]string, n)
+		for i := range lines {
+			lines[i] = fact
+		}
+		return rag.RankRelated([]rag.Doc{doc(id, lines...)}, query)
+	}
+	input := func(m Message) Input { return Input{Fixed: "S", Messages: []Message{m}, Project: project} }
+	without := func(in Input, w Window) Plan {
+		in.Project, in.ProjectNamed = nil, nil
+		return Assemble(in, w)
+	}
+	last := func(p Plan) string {
+		texts := sentTexts(p)
+		return texts[len(texts)-1]
+	}
+
+	t.Run("the most it costs is a fifth of the room and 4,000 tokens", func(t *testing.T) {
+		for context, limit := range map[int]int{4096: 614, 16384: 2457, 131072: 4000} {
+			p := Assemble(Input{Fixed: "S", Messages: []Message{msg(1, "user", query)}, Project: facts("law", 100)}, NewWindow(context))
+			// The next passage, of about 270 tokens, had no room.
+			if p.Verdict != Send || p.Parts.Project > limit || p.Parts.Project < limit-300 {
+				t.Errorf("context %d: verdict %d, a block of %d, want just under %d", context, p.Verdict, p.Parts.Project, limit)
+			}
+		}
+	})
+
+	t.Run("the chat's own files come first and leave it less room, or none", func(t *testing.T) {
+		own := File{ID: "own", Name: "own.txt", Text: strings.Repeat(fact+"\n", 20)}
+		for _, c := range []struct {
+			name           string
+			message        int // tokens of the last message
+			least, atMost  int // of the project's block
+			withoutOwnFile bool
+		}{
+			{"room for all of it", 1000, 900, w.Room / 5, false},
+			{"less", 3900, 200, 900, false},
+			{"none", 4500, 0, 0, false},
+			{"the same message without the file's passages", 4500, 900, w.Room / 5, true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				in := Input{Fixed: "S", Messages: []Message{withFiles(msg(1, "user", query+" "+words(c.message)), own)},
+					Passages: facts("own", 20), Project: facts("law", 20)}
+				if c.withoutOwnFile {
+					in.Passages = nil
+				}
+				p, base := Assemble(in, w), without(in, w)
+				if p.Verdict != Send || p.Tokens > w.Room || p.Parts.Passages != base.Parts.Passages {
+					t.Fatalf("verdict %d, tokens %d, parts %+v, without %+v", p.Verdict, p.Tokens, p.Parts, base.Parts)
+				}
+				if p.Parts.Project < c.least || p.Parts.Project > c.atMost {
+					t.Fatalf("a block of %d, want %d to %d", p.Parts.Project, c.least, c.atMost)
+				}
+			})
+		}
+	})
+
+	t.Run("it goes after the files' block, before the recalled messages and the web results", func(t *testing.T) {
+		manual := doc("manual", para("garden"), fact)
+		carried := file("manual", 4000)
+		said := "boiler serial number " + strings.Repeat("w", 579)
+		in := input(withFiles(msg(2, "user", query), carried))
+		in.Passages = rag.Rank([]rag.Doc{manual}, query)
+		in.Summary, in.Earlier, in.Search = &Summary{Text: "x"}, []Message{msg(1, "user", said)}, "Web results"
+		p := Assemble(in, w)
+		files, _ := filePassages(passagesHeading, in.Passages, []string{"manual"}, w.Room/4)
+		want := "user:" + strings.Join([]string{searchedLine("manual.txt"), query, files, matching,
+			recallBlock([]string{"User: " + said}), "Web results"}, "\n\n")
+		if got := last(p); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		if want := []string{"manual", "law"}; !reflect.DeepEqual(p.Files, want) {
+			t.Fatalf("files %q, want %q", p.Files, want)
+		}
+
+		base := without(in, w)
+		if p.Parts.Project != EstimateTokens(matching) || p.Tokens != base.Tokens+p.Parts.Project ||
+			p.Parts.Files != base.Parts.Files+p.Parts.Project || p.Parts.Messages != base.Parts.Messages ||
+			p.Parts.System+p.Parts.Messages+p.Parts.Search+p.Parts.Files != p.Tokens {
+			t.Fatalf("with %d %+v, without %d %+v", p.Tokens, p.Parts, base.Tokens, base.Parts)
+		}
+	})
+
+	t.Run("alone it goes after the message", func(t *testing.T) {
+		if got, want := last(Assemble(input(msg(1, "user", query)), w)), "user:"+query+"\n\n"+matching; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a named file is given from its start, matching or not", func(t *testing.T) {
+		lines := make([]string, 20)
+		for i := range lines {
+			lines[i] = para(fmt.Sprintf("paragraph %c", 'a'+i))
+		}
+		lines[10] = para("paragraph about kitchens")
+		ranked := rag.RankRelated([]rag.Doc{doc("tax", fact), doc("contract", lines...)}, "which paragraph mentions kitchens")
+		in := Input{Fixed: "S", Messages: []Message{msg(1, "user", "which paragraph of contract.txt mentions kitchens?")}, Project: ranked,
+			ProjectNamed: []string{"contract"}}
+		p := Assemble(in, w) // room for four passages; the one that matches is one of them
+		want := block("[contract.txt]\n"+lines[0], "[contract.txt]\n"+lines[1], "[contract.txt]\n"+lines[2], "[contract.txt]\n"+lines[10],
+			"(4 of 20 passages of contract.txt)")
+		if got := last(p); got != "user:which paragraph of contract.txt mentions kitchens?\n\n"+want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		if want := []string{"contract"}; !reflect.DeepEqual(p.Files, want) {
+			t.Fatalf("files %q, want %q", p.Files, want)
+		}
+	})
+
+	t.Run("without a match, or without room, there is no block", func(t *testing.T) {
+		nothing := input(msg(1, "user", "plan a trip"))
+		nothing.Project = rag.RankRelated([]rag.Doc{doc("law", para("garden"), fact)}, "plan a trip")
+		for name, in := range map[string]Input{
+			"no match":                 nothing,
+			"no room":                  input(msg(1, "user", query+" "+words(6040))),
+			"a last assistant message": {Fixed: "S", Messages: []Message{msg(1, "user", query), msg(2, "assistant", query)}, Project: project},
+			"a prompt to compact":      {Fixed: "S", Messages: append(chat(4, 700), msg(9, "user", query)), Project: project},
+			"a refused prompt":         input(msg(1, "user", words(7000))),
+		} {
+			if got, want := Assemble(in, w), without(in, w); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: got %+v, want %+v", name, got, want)
+			}
+		}
+	})
+
+	t.Run("over the trigger with the block is still sent", func(t *testing.T) {
+		in := input(msg(5, "user", query))
+		in.Messages = append(chat(2, 1200), in.Messages...)
+		p, base := Assemble(in, w), without(in, w)
+		if base.Tokens > w.Trigger || p.Tokens <= w.Trigger || p.Verdict != Send {
+			t.Fatalf("without %d; with %d, verdict %d", base.Tokens, p.Tokens, p.Verdict)
+		}
+	})
 }

@@ -62,6 +62,8 @@ type Input struct {
 	Messages        []Message     // from the summary's first kept message on; a last "user" message is the input being answered
 	Earlier         []Message     // the messages before the summary's first kept one, oldest first; nil without a summary
 	Passages        []rag.Passage // every passage of the files searched for the last message, best first; nil = none
+	Project         []rag.Passage // every passage of the project's files, best first; nil = none
+	ProjectNamed    []string      // ids of the project's files the last message names: given from their start, matching or not
 	Known           Known
 	PruneTo         int64  // tool messages with Seq <= PruneTo are sent as stubs
 	Force           bool   // plan as if over Trigger: the retry after the provider said the prompt is too long
@@ -85,9 +87,10 @@ type Parts struct {
 	System        int // the fixed prompt: FixedTokens (or its estimate) plus perMessageTokens
 	Messages      int // Tokens - System - Search - Files, never below 0; the summary counts here
 	MessageCount  int // messages sent; the summary is not a message
-	Search, Files int // Search: the web results block; Files: the attachments' blocks in the messages sent
+	Search, Files int // Search: the web results block; Files: the attachments' and the project's blocks in the messages sent
 	Recall        int // the recalled passages' block; part of Messages, not a part of its own
 	Passages      int // the file passages' block; part of Files, not a part of its own
+	Project       int // the project's passages' block; part of Files, not a part of its own
 }
 
 // Plan is the outcome of Assemble.
@@ -333,7 +336,7 @@ func Assemble(in Input, w Window) Plan {
 		return plan
 	}
 
-	// The files' passages and then recall only use the room left over, so they never cause a compaction or a refusal
+	// The files' passages, the project's and then recall only use the room left over, so they never cause a compaction or a refusal
 	// (decision 147).
 	addPassages := func() {
 		n := len(in.Messages)
@@ -341,15 +344,22 @@ func Assemble(in Input, w Window) Plan {
 			return
 		}
 		last := in.Messages[n-1]
-		fromFiles, ids := filePassages(in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
-		for _, id := range ids {
-			if !slices.Contains(plan.Files, id) {
-				plan.Files = append(plan.Files, id)
+		count := func(block string, ids []string) int {
+			for _, id := range ids {
+				if !slices.Contains(plan.Files, id) {
+					plan.Files = append(plan.Files, id)
+				}
 			}
+			cost := EstimateTokens(block)
+			plan.Parts.Files += cost
+			plan.Tokens += cost
+			return cost
 		}
-		plan.Parts.Passages = EstimateTokens(fromFiles)
-		plan.Parts.Files += plan.Parts.Passages
-		plan.Tokens += plan.Parts.Passages
+		fromFiles, ids := filePassages(passagesHeading, in.Passages, carriedIDs(last), min(w.Room/4, w.Room-plan.Tokens))
+		plan.Parts.Passages = count(fromFiles, ids)
+		fromProject, ids := filePassages(projectHeading, fromStart(in.Project, in.ProjectNamed), in.ProjectNamed,
+			min(w.Room/5, projectCap, w.Room-plan.Tokens))
+		plan.Parts.Project = count(fromProject, ids)
 		recalled := ""
 		if in.Summary != nil {
 			query, _ := ownText(last)
@@ -358,12 +368,12 @@ func Assemble(in Input, w Window) Plan {
 			plan.Parts.Messages += plan.Parts.Recall
 			plan.Tokens += plan.Parts.Recall
 		}
-		if fromFiles == "" && recalled == "" {
+		if fromFiles == "" && fromProject == "" && recalled == "" {
 			return
 		}
 		// Written again from its parts: the blocks go between the input and the web results.
 		text, _ := sentText(last, window[n-1])
-		sent[len(sent)-1].text = joinBlocks(text, fromFiles, recalled, in.Search)
+		sent[len(sent)-1].text = joinBlocks(text, fromFiles, fromProject, recalled, in.Search)
 	}
 
 	send := func() Plan {
