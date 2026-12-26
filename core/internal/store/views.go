@@ -179,10 +179,11 @@ type ChatHit struct {
 
 const (
 	searchTerms = 10
-	searchHits  = 50
-	searchScan  = 500
-	matchStart  = "\x02"
-	matchEnd    = "\x03"
+	searchHits  = 500
+	// The best-ranked message rows the snippets are taken from: what keeps a common word from costing seconds.
+	searchSnippets = 5000
+	matchStart     = "\x02"
+	matchEnd       = "\x03"
 )
 
 // searchQuery turns what a user typed into an FTS5 query: every word as a prefix term, all required. "" when q has
@@ -221,62 +222,50 @@ func splitSnippet(s string) []SnippetPart {
 }
 
 // SearchChats finds the chats whose title or message text holds every word of q (each as a prefix, diacritics
-// ignored), most recently updated first, at most 50. Like Chats, it leaves out temporary chats and those with no
+// ignored), most recently updated first, at most 500. Like Chats, it leaves out temporary chats and those with no
 // messages.
 func (s *Store) SearchChats(ctx context.Context, q string) (hits []ChatHit, seq int64, err error) {
 	match := searchQuery(q)
 	seq, err = s.readAtHead(ctx, func(tx *sql.Tx) error {
 		hits = []ChatHit{}
+		// FTS5 answers an empty MATCH with a syntax error.
 		if match == "" {
 			return nil
 		}
-		type found struct {
-			chatID  string
-			snippet sql.NullString
-		}
-		// Only the searchScan best-ranked rows count, so a common word costs a bounded scan; of those, each chat's
-		// best message row makes its snippet (snippet() needs the match, hence the outer MATCH) and every chat is
-		// listed once more without one, for the chats found only by their title.
-		rows, err := queryAll(ctx, tx, func(r rowScanner) (found, error) {
-			var f found
-			err := r.Scan(&f.chatID, &f.snippet)
-			return f, err
-		}, `WITH top AS (
-				SELECT rowid AS id, chat_id, rank AS r FROM messages_fts WHERE messages_fts MATCH ? ORDER BY rank LIMIT ?
-			), best AS (
-				SELECT id FROM (
-					SELECT id, row_number() OVER (PARTITION BY chat_id ORDER BY r) AS n FROM top WHERE id > 0
-				) WHERE n = 1
-			)
-			SELECT chat_id, snippet(messages_fts, 1, char(2), char(3), '…', 12) FROM messages_fts
-				WHERE messages_fts MATCH ? AND rowid IN (SELECT id FROM best)
-			UNION ALL
-			SELECT DISTINCT chat_id, NULL FROM top`, match, searchScan, match)
-		if err != nil {
+		// Every matching chat is looked at, without rank: a few chats with many good matches can't hide the others.
+		chats, err := queryAll(ctx, tx, scanChat, `SELECT `+chatColumns+` FROM chats
+			WHERE id IN (SELECT chat_id FROM messages_fts WHERE messages_fts MATCH ?) AND temporary = 0
+				AND EXISTS (SELECT 1 FROM messages WHERE chat_id = chats.id)
+			ORDER BY updated_at DESC, rowid DESC LIMIT ?`, match, searchHits)
+		if err != nil || len(chats) == 0 {
 			return err
 		}
-		snippets := map[string][]SnippetPart{}
-		ids := []string{}
-		for _, f := range rows {
-			got, seen := snippets[f.chatID]
-			if !seen {
-				ids = append(ids, f.chatID)
-			}
-			if got == nil && f.snippet.Valid {
-				got = splitSnippet(f.snippet.String)
-			}
-			snippets[f.chatID] = got
+		ids := make([]string, len(chats))
+		for i, c := range chats {
+			ids[i] = c.ID
 		}
 		idList, err := json.Marshal(ids)
 		if err != nil {
 			return err
 		}
-		chats, err := queryAll(ctx, tx, scanChat, `SELECT `+chatColumns+` FROM chats
-			WHERE id IN (SELECT value FROM json_each(?)) AND temporary = 0
-				AND EXISTS (SELECT 1 FROM messages WHERE chat_id = chats.id)
-			ORDER BY updated_at DESC, rowid DESC LIMIT ?`, string(idList), searchHits)
+		// snippet() stays in this ranked query: asked by rowid on a second MATCH it costs milliseconds a row. Rows
+		// come best first, so a chat's first one is its snippet; rowid > 0 leaves out the rows of titles.
+		type found struct{ chatID, snippet string }
+		rows, err := queryAll(ctx, tx, func(r rowScanner) (found, error) {
+			var f found
+			err := r.Scan(&f.chatID, &f.snippet)
+			return f, err
+		}, `SELECT chat_id, snippet(messages_fts, 1, char(2), char(3), '…', 12) FROM messages_fts
+			WHERE messages_fts MATCH ? AND rowid > 0 AND chat_id IN (SELECT value FROM json_each(?))
+			ORDER BY rank LIMIT ?`, match, string(idList), searchSnippets)
 		if err != nil {
 			return err
+		}
+		snippets := map[string][]SnippetPart{}
+		for _, f := range rows {
+			if _, seen := snippets[f.chatID]; !seen {
+				snippets[f.chatID] = splitSnippet(f.snippet)
+			}
 		}
 		for _, c := range chats {
 			hits = append(hits, ChatHit{Chat: c, Snippet: snippets[c.ID]})

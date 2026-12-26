@@ -34,6 +34,8 @@ const searchDelayMs = 200
 // A group draws this many trees, and this many more per "Show more": thousands of rows with a menu each freeze the window.
 const shownAtFirst = 100
 const shownPerPress = 200
+// A search draws this many of core's hits: a row with its menu is too dear for all 500. Slice 3 removes this search.
+const hitsShown = 50
 const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
@@ -92,12 +94,13 @@ export function ChatList(): React.JSX.Element {
   const projectName = (chat: ChatItem): string | undefined =>
     projects.data?.projects.find((project) => project.id === chat.projectId)?.name
   const typedName = q.toLowerCase()
+  const coreHits = data?.chats.slice(0, hitsShown) ?? []
   const found =
     q === '' || data === undefined
       ? []
       : [
           // Events don't reach the cached hits: the full list says what a chat is now.
-          ...data.chats.map((hit) => ({
+          ...coreHits.map((hit) => ({
             chat: all.data?.chats.find((item) => item.id === hit.id) ?? hit,
             snippet: hit.snippet
           })),
@@ -105,7 +108,7 @@ export function ChatList(): React.JSX.Element {
             .filter(
               (chat) =>
                 projectName(chat)?.toLowerCase().includes(typedName) &&
-                !data.chats.some((hit) => hit.id === chat.id)
+                !coreHits.some((hit) => hit.id === chat.id)
             )
             .map((chat) => ({ chat, snippet: undefined }))
         ]
