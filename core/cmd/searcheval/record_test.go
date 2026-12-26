@@ -225,6 +225,21 @@ func TestRecordIndexesFailedPages(t *testing.T) {
 	}
 }
 
+func TestRecordLeavesOutAPDF(t *testing.T) {
+	llm := newFakeLLM(t, `["q1"]`)
+	dir := writeFixture(t, fixture{questions: []question{recordQuestion("a")}})
+	s := &fakeSearcher{results: map[string][]web.Result{"q1": hits(u1)}}
+	g := fakeGet{raws: map[string]web.Raw{u1: {Status: 200, ContentType: "application/pdf", Body: []byte("%PDF-1.7"), PDF: true}}}
+	runWith(append([]string{"--record"}, recordArgs(dir, llm)...), io.Discard, io.Discard, g.env(s))
+	fx, _ := loadFixtures(dir)
+	if e := fx.index[u1]; e.Status != 200 || e.ContentType != "application/pdf" || e.File != "" {
+		t.Errorf("pdf: %+v", e)
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "pages", "*.gz")); len(files) != 0 {
+		t.Errorf("files written: %v", files)
+	}
+}
+
 func TestRecordStopsWhenTurnedAway(t *testing.T) {
 	llm := newFakeLLM(t, `["q1"]`)
 	dir := writeFixture(t, fixture{questions: []question{recordQuestion("a"), recordQuestion("b"), recordQuestion("c")}})

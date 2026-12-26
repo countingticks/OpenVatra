@@ -154,7 +154,8 @@ func (r *recorder) fetchOne(ctx context.Context, dir, url string) (pageEntry, er
 		return pageEntry{Error: err.Error()}, nil
 	}
 	e := pageEntry{Status: raw.Status, ContentType: raw.ContentType}
-	if raw.Status >= 200 && raw.Status <= 299 && len(raw.Body) > 0 {
+	// A PDF is left out of the recording: a replay gives the same results as before.
+	if raw.Status >= 200 && raw.Status <= 299 && len(raw.Body) > 0 && !raw.PDF {
 		e.File = pageFile(url)
 		var buf bytes.Buffer
 		zw := gzip.NewWriter(&buf)
