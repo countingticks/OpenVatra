@@ -36,24 +36,28 @@ func NewBM25(docs [][]string) *BM25 {
 	return x
 }
 
+// Weight is what t counts for in Score: its inverse document frequency, and the most there is for a term in no doc.
+func (x *BM25) Weight(t string) float64 {
+	n, df := float64(len(x.tf)), float64(x.df[t])
+	return math.Log(1 + (n-df+0.5)/(df+0.5))
+}
+
 // Score returns one score per document, in the order of NewBM25's docs. A query term counts once.
 func (x *BM25) Score(query []string) []float64 {
 	scores := make([]float64, len(x.tf))
 	if x.avgdl == 0 {
 		return scores
 	}
-	n := float64(len(x.tf))
 	seen := map[string]bool{}
 	for _, t := range query {
 		if seen[t] {
 			continue
 		}
 		seen[t] = true
-		df := float64(x.df[t])
-		if df == 0 {
+		if x.df[t] == 0 {
 			continue
 		}
-		idf := math.Log(1 + (n-df+0.5)/(df+0.5))
+		idf := x.Weight(t)
 		for i, tf := range x.tf {
 			f := float64(tf[t])
 			if f == 0 {
