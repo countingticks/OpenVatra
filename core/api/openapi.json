@@ -610,6 +610,10 @@
               }
             ]
           },
+          "archivedAt": {
+            "description": "Unix ms; absent = not archived",
+            "type": "integer"
+          },
           "branchedFrom": {
             "description": "the chat this one was branched from",
             "oneOf": [
@@ -637,6 +641,10 @@
                 "type": "null"
               }
             ]
+          },
+          "pinnedAt": {
+            "description": "Unix ms; absent = not pinned",
+            "type": "integer"
           },
           "snippet": {
             "description": "search only: the best matching message",
@@ -5061,6 +5069,12 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "archived": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "model": {
                     "type": [
                       "string",
@@ -5076,6 +5090,12 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "pinned": {
+                    "type": [
+                      "boolean",
+                      "null"
                     ]
                   },
                   "title": {
@@ -5113,7 +5133,7 @@
             "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, chat_unavailable."
           }
         },
-        "summary": "Rename a chat or change its model",
+        "summary": "Rename a chat, change its model or options, pin or archive it",
         "tags": [
           "chats"
         ],

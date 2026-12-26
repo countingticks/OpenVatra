@@ -637,6 +637,67 @@ func TestUpdateRenamesAsUserAndChangesModel(t *testing.T) {
 	}
 }
 
+func TestUpdatePinsAndArchivesOneAtATimeAndPublishesNoContext(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+	f.publishedContexts()
+
+	yes, no := true, false
+	steps := []struct {
+		name             string
+		change           ChatChange
+		added            int // events appended
+		pinned, archived bool
+	}{
+		{"pin", ChatChange{Pinned: &yes}, 1, true, false},
+		{"pin again", ChatChange{Pinned: &yes}, 0, true, false},
+		{"archive", ChatChange{Archived: &yes}, 1, false, true},
+		{"pin an archived chat", ChatChange{Pinned: &yes}, 1, true, false},
+		{"unpin", ChatChange{Pinned: &no}, 1, false, false},
+	}
+	for _, step := range steps {
+		before := f.logLen()
+		chat, _, err := f.svc.Update(bg, ref.ChatID, step.change)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if n := f.logLen() - before; n != step.added {
+			t.Errorf("%s: %d events appended, want %d", step.name, n, step.added)
+		}
+		if (chat.PinnedAt != 0) != step.pinned || (chat.ArchivedAt != 0) != step.archived {
+			t.Errorf("%s: PinnedAt %d, ArchivedAt %d", step.name, chat.PinnedAt, chat.ArchivedAt)
+		}
+	}
+	if p, a := f.countType("chat.pinned"), f.countType("chat.archived"); p != 3 || a != 1 {
+		t.Errorf("%d chat.pinned and %d chat.archived, want 3 and 1", p, a)
+	}
+
+	title, before := "Trip", f.logLen()
+	_, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{Title: &title, Pinned: &yes, Archived: &yes})
+	if !errors.Is(err, run.ErrBadInput) || f.logLen() != before {
+		t.Errorf("both true = %v with %d events appended, want ErrBadInput and none", err, f.logLen()-before)
+	}
+	if n := f.publishedContexts(); n != 0 {
+		t.Errorf("%d chat.context published, want none", n)
+	}
+}
+
+func TestArchivingLeavesARunningAnswerRunning(t *testing.T) {
+	f := newFixture(t, installed, providertest.Turn{Text: []string{"so far"}, Hang: true})
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})
+	f.waitFor("message.delta", "run:"+ref.RunID)
+
+	yes := true
+	if _, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{Archived: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := f.svc.Run(bg, ref.RunID)
+	if err != nil || got.State != "running" {
+		t.Errorf("run = %q, %v; want running", got.State, err)
+	}
+}
+
 func TestDeleteStopsTheActiveRunThenRemovesTheChat(t *testing.T) {
 	f := newFixture(t, installed, providertest.Turn{Text: []string{"so far"}, Hang: true})
 	ref := f.send(SendInput{RequestID: "r1", Text: "hello"})

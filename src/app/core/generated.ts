@@ -418,9 +418,11 @@ export type UpdateChatApiResponse = /** status 200 OK */ ChatBody
 export type UpdateChatApiArg = {
   id: string
   body: {
+    archived?: boolean | null
     model?: string | null
     /** the full set; the same set again writes nothing */
     options?: ChatOptions | null
+    pinned?: boolean | null
     title?: string | null
   }
 }
@@ -766,12 +768,16 @@ export type SnippetPart = {
 }
 export type ChatItem = {
   activeRun?: ActiveRun | null
+  /** Unix ms; absent = not archived */
+  archivedAt?: number
   /** the chat this one was branched from */
   branchedFrom?: BranchedFrom | null
   id: string
   model: string
   /** getChat and updateChat only */
   options?: ChatOptions | null
+  /** Unix ms; absent = not pinned */
+  pinnedAt?: number
   /** search only: the best matching message */
   snippet?: SnippetPart[]
   title: string

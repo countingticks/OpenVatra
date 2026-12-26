@@ -105,6 +105,8 @@ type ChatItem struct {
 	Snippet      []SnippetPart      `json:"snippet,omitempty" doc:"search only: the best matching message"`
 	Options      *event.ChatOptions `json:"options,omitempty" doc:"getChat and updateChat only"`
 	BranchedFrom *BranchedFrom      `json:"branchedFrom,omitempty" doc:"the chat this one was branched from"`
+	PinnedAt     int64              `json:"pinnedAt,omitempty" doc:"Unix ms; absent = not pinned"`
+	ArchivedAt   int64              `json:"archivedAt,omitempty" doc:"Unix ms; absent = not archived"`
 }
 
 type ChatList struct {
@@ -196,6 +198,9 @@ type UpdateChat struct {
 	Title   *string            `json:"title,omitempty"`
 	Model   *string            `json:"model,omitempty"`
 	Options *event.ChatOptions `json:"options,omitempty" doc:"the full set; the same set again writes nothing"`
+
+	Pinned   *bool `json:"pinned,omitempty"`
+	Archived *bool `json:"archived,omitempty"`
 }
 
 // runRoutes are the run and chat endpoints. Without a database each one answers 503, instead of not existing.
@@ -350,12 +355,13 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				return out, nil
 			}).
 			WithErrors("chat_not_found", "chat_unavailable"),
-		JSON(http.MethodPatch, "/api/chats/{id}", UI, "updateChat", "Rename a chat or change its model",
+		JSON(http.MethodPatch, "/api/chats/{id}", UI, "updateChat", "Rename a chat, change its model or options, pin or archive it",
 			func(ctx context.Context, in UpdateChat) (ChatBody, error) {
 				if err := ready(); err != nil {
 					return ChatBody{}, err
 				}
-				c, seq, err := svc.Update(ctx, in.ID, chats.ChatChange{Title: in.Title, Model: in.Model, Options: in.Options})
+				c, seq, err := svc.Update(ctx, in.ID, chats.ChatChange{Title: in.Title, Model: in.Model, Options: in.Options,
+					Pinned: in.Pinned, Archived: in.Archived})
 				return chatBody(seq, c), err
 			}).
 			WithErrors("invalid_request", "bad_request", "chat_not_found", "model_not_found", "chat_unavailable"),
@@ -405,7 +411,8 @@ func chatBody(seq int64, c store.ChatRow) ChatBody {
 }
 
 func chatItem(c store.ChatRow) ChatItem {
-	item := ChatItem{ID: c.ID, Title: c.Title, TitleSource: c.TitleSource, Model: c.Model, UpdatedAt: c.UpdatedAt}
+	item := ChatItem{ID: c.ID, Title: c.Title, TitleSource: c.TitleSource, Model: c.Model, UpdatedAt: c.UpdatedAt,
+		PinnedAt: c.PinnedAt, ArchivedAt: c.ArchivedAt}
 	if c.ActiveRun != "" {
 		item.ActiveRun = &ActiveRun{ID: c.ActiveRun, State: c.ActiveState}
 	}
