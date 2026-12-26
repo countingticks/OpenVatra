@@ -153,15 +153,15 @@ func (e *Engine) summary(row store.MessageRow) (budget.Summary, error) {
 	return budget.Summary{Text: textOf(parts), FirstKeptSeq: stats.FirstKeptSeq, Seq: row.Seq}, nil
 }
 
-// known is the exact prompt size an answer reports, if it does, less its web results, recalled and file passages
-// blocks, which the next prompt doesn't send.
+// known is the exact prompt size an answer reports, if it does, less its web results, recalled, file passages and
+// project's passages blocks, which the next prompt doesn't send.
 func known(m store.MessageRow) (budget.Known, bool) {
 	var s event.MessageStats
 	if len(m.Stats) == 0 || json.Unmarshal(m.Stats, &s) != nil || !s.Exact {
 		return budget.Known{}, false
 	}
-	return budget.Known{PromptTokens: max(s.PromptTokens-s.SearchTokens-s.RecallTokens-s.FileTokens, 0), Seq: m.Seq,
-		Searched: s.SearchedFiles}, true
+	sent := s.SearchTokens + s.RecallTokens + s.FileTokens + s.ProjectTokens
+	return budget.Known{PromptTokens: max(s.PromptTokens-sent, 0), Seq: m.Seq, Searched: s.SearchedFiles}, true
 }
 
 // Conversation puts msgs (by seq) in the order the model reads them, ending with the input runID answers now (every

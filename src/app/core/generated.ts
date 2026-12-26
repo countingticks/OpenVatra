@@ -988,6 +988,8 @@ export type MessageStats = {
   firstTokenMs: number
   /** the model repeated itself; the repeats were cut and it was asked once more to go on */
   looped?: boolean
+  /** estimated tokens of the project's files' passages in this answer's prompt */
+  projectTokens?: number
   promptTokens: number
   reasoningMs: number
   /** estimated tokens of the earlier messages recalled into this answer's prompt */
