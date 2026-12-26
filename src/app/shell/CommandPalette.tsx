@@ -39,6 +39,8 @@ interface Row {
   group: GroupName
   label: string
   shortcut?: string
+  /** A quiet word where the shortcut would be. */
+  note?: string
   /** Why it can't run now, or null. */
   disabled: string | null
   current?: boolean
@@ -125,12 +127,17 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
   const chats =
     searching && hits !== undefined
       ? hits.slice(0, chatLimit)
-      : (recent ?? []).slice(0, chatLimit).filter((chat) => matches(chat.title, query))
+      : (recent ?? [])
+          .filter((chat) => chat.archivedAt === undefined)
+          .slice(0, chatLimit)
+          .filter((chat) => matches(chat.title, query))
 
   const chatRows = chats.map((chat): Row => ({
     key: `chat:${chat.id}`,
     group: 'Chats',
     label: chat.title,
+    // Only core's hits can be archived: the recent chats leave those out.
+    note: chat.archivedAt === undefined ? undefined : 'Archived',
     disabled: null,
     run: () => dispatch(navigated({ tab: 'chat', chatId: chat.id }))
   }))
@@ -225,6 +232,7 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
                       <span className="sr-only">Current</span>
                     </>
                   ) : null}
+                  {row.note ? <span className="text-xs text-muted-foreground">{row.note}</span> : null}
                   {row.shortcut ? (
                     <span className="text-xs text-muted-foreground">{shortcutLabel(row.shortcut)}</span>
                   ) : null}

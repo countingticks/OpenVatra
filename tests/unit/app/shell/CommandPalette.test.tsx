@@ -188,6 +188,31 @@ describe('CommandPalette chats', () => {
     expect(chatRows()).toEqual(chats.slice(0, 8).map((item) => item.title))
   })
 
+  it('leaves archived chats out of the recent ones before taking 8', async () => {
+    const chats = Array.from({ length: 10 }, (_, i) => chat(`c${i + 1}`, `Chat ${i + 1}`))
+    showChats([{ ...chats[0]!, archivedAt: 1 }, ...chats.slice(1)])
+    await screen.findByRole('textbox', { name: 'Message' })
+    press('k')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+
+    await waitFor(() => expect(chatRows()).toHaveLength(8))
+    expect(chatRows()).toEqual(chats.slice(1, 9).map((item) => item.title))
+  })
+
+  it('says which hit is archived', async () => {
+    showChats([], [{ ...chat('c9', 'Weekend plans'), archivedAt: 1 }, chat('c8', 'Week ahead')])
+    await screen.findByRole('textbox', { name: 'Message' })
+    press('k')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    type('week')
+    act(() => vi.advanceTimersByTime(200))
+
+    await vi.waitFor(() => expect(chatRows()).toEqual(['Weekend plansArchived', 'Week ahead']))
+    vi.useRealTimers()
+  })
+
   it('filters the recent chats by title for one character, without asking core', async () => {
     const rendered = showChats([chat('c1', 'Trip'), chat('c2', 'Pasta'), chat('c3', 'Gym')])
     await screen.findByRole('textbox', { name: 'Message' })
