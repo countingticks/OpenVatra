@@ -337,6 +337,7 @@ func (e *Engine) start(ctx context.Context, spec engine.Spec, path string) (engi
 	if spec.Embedding {
 		cmd := e.command(spec, path)
 		cmd.Started = e.track
+		cmd.Env = embeddingEnv
 		return e.runner.Start(ctx, cmd, logs.Prefixed(out, spec.Model))
 	}
 	m := &measurer{}
@@ -407,12 +408,18 @@ func (e *Engine) Needs(spec engine.Spec) engine.Resources {
 const (
 	// embeddingContext is the size an embedding server starts with (decision 154).
 	embeddingContext = 4096
-	// embeddingCompute is what its compute buffers take, rounded up: 41 MiB with Qwen3-Embedding-0.6B.
-	embeddingCompute int64 = 64 << 20
+	// embeddingCompute is what it takes besides, rounded up. With Qwen3-Embedding-0.6B its buffers are 41 MiB at the start
+	// and the driver adds 250 MiB within seconds of steady work (decision 327).
+	embeddingCompute int64 = 320 << 20
 )
 
+// embeddingEnv keeps llama.cpp's Vulkan backend from using cooperative matrix 2 in an embedding server. With it, the
+// server grows by over 1 GB while it indexes, and Windows moves parts of the chat model out of the GPU's memory to make
+// room (decision 327). A CUDA build ignores it.
+var embeddingEnv = []string{"GGML_VK_DISABLE_COOPMAT2=1"}
+
 // EmbeddingRoom is the VRAM in bytes that the embedding server for a model of this shape takes: the weights, a f16 KV
-// cache (llama-server's default) of embeddingContext and the compute buffers. An unknown shape counts its file only;
+// cache (llama-server's default) of embeddingContext and what it uses to compute. An unknown shape counts its file only;
 // an encoder keeps no KV cache, so for one it is somewhat more than needed.
 func EmbeddingRoom(s engine.Shape) int64 {
 	attn := s.AttentionLayers

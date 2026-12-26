@@ -51,7 +51,7 @@ func main() {
 	loadLog := flag.String("load-log", "", "copy this file to stdout before the listening line")
 	stderrLog := flag.String("stderr-log", "", "copy this file to stderr first thing after the flags, before --exit")
 	exitCode := flag.Int("exit", -1, "exit immediately with this code (>= 0)")
-	// Chat answers; the environment variables let e2e set them through core, which starts us without cmd.Env.
+	// Chat answers; the environment variables let e2e set them through core, which passes its own environment on.
 	reply := flag.String("reply", envOr("FAKE_SERVER_REPLY", "Hello from the fake model."), "the answer to a chat")
 	replyFile := flag.String("reply-file", os.Getenv("FAKE_SERVER_REPLY_FILE"), "read the answer from this file (wins over --reply)")
 	reasoning := flag.String("reasoning", os.Getenv("FAKE_SERVER_REASONING"), "thinking sent before the answer")
@@ -236,6 +236,9 @@ func main() {
 			os.Exit(1)
 		}
 		os.Stdout.Write(data)
+	}
+	if name := os.Getenv("FAKE_SERVER_LOG_ENV"); name != "" {
+		fmt.Printf("env %s=%s\n", name, os.Getenv(name))
 	}
 	fmt.Printf("fake-server listening on 127.0.0.1:%d\n", *port)
 	fmt.Printf("fake-server args: %s\n", strings.Join(os.Args[1:], " "))

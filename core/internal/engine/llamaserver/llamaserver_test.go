@@ -806,13 +806,37 @@ func TestMeasuringKeepsTheLogWhole(t *testing.T) {
 	}
 }
 
-func TestEmbeddingRoom(t *testing.T) {
-	// Qwen3-Embedding-0.6B Q8 took 1,099 MiB when measured.
-	qwen := engine.Shape{FileBytes: 639150592, Layers: 28, KVHeads: 8, KeyLen: 128, ValueLen: 128, MaxContext: 32768}
-	if got := EmbeddingRoom(qwen) >> 20; got < 1099 || got > 1150 {
-		t.Errorf("EmbeddingRoom = %d MiB, want a little over the measured 1099", got)
+// Only an embedding server is started without cooperative matrix 2, which makes it grow (decision 327).
+func TestEmbeddingEnv(t *testing.T) {
+	const name = "GGML_VK_DISABLE_COOPMAT2"
+	t.Setenv("FAKE_SERVER_LOG_ENV", name)
+	t.Setenv(name, "")
+	for _, tc := range []struct {
+		embedding bool
+		want      string
+	}{{true, "env " + name + "=1\n"}, {false, "env " + name + "=\n"}} {
+		var out bytes.Buffer
+		e := New(fakeBuild, &out)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		inst, err := e.Start(ctx, engine.Spec{Model: "fake", Path: "model.gguf", Embedding: tc.embedding})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst.Stop(5 * time.Second)
+		if !strings.Contains(out.String(), tc.want) {
+			t.Errorf("embedding %v: log = %q, want it to hold %q", tc.embedding, out.String(), tc.want)
+		}
 	}
-	if got := EmbeddingRoom(engine.Shape{FileBytes: 100 << 20}); got != 164<<20 {
-		t.Errorf("an unknown shape: EmbeddingRoom = %d MiB, want 164", got>>20)
+}
+
+func TestEmbeddingRoom(t *testing.T) {
+	// Qwen3-Embedding-0.6B Q8 took 1,338 MiB when measured over 2,400 passages.
+	qwen := engine.Shape{FileBytes: 639150592, Layers: 28, KVHeads: 8, KeyLen: 128, ValueLen: 128, MaxContext: 32768}
+	if got := EmbeddingRoom(qwen) >> 20; got < 1338 || got > 1400 {
+		t.Errorf("EmbeddingRoom = %d MiB, want a little over the measured 1338", got)
+	}
+	if got := EmbeddingRoom(engine.Shape{FileBytes: 100 << 20}); got != 420<<20 {
+		t.Errorf("an unknown shape: EmbeddingRoom = %d MiB, want 420", got>>20)
 	}
 }
