@@ -45,6 +45,8 @@ var eventDocs = []eventDoc{
 	{event.ChatBranched{}.EventType(), reflect.TypeFor[event.ChatBranched]()},
 	{event.TurnRetracted{}.EventType(), reflect.TypeFor[event.TurnRetracted]()},
 	{event.ChatDeleted{}.EventType(), reflect.TypeFor[event.ChatDeleted]()},
+	{event.ChatPinned{}.EventType(), reflect.TypeFor[event.ChatPinned]()},
+	{event.ChatArchived{}.EventType(), reflect.TypeFor[event.ChatArchived]()},
 	{event.ChatContext{}.EventType(), reflect.TypeFor[ChatContextBody]()},
 	{event.RunQueued{}.EventType(), reflect.TypeFor[event.RunQueued]()},
 	{event.InputReceived{}.EventType(), reflect.TypeFor[event.InputReceived]()},

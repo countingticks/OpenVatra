@@ -418,9 +418,11 @@ export type UpdateChatApiResponse = /** status 200 OK */ ChatBody
 export type UpdateChatApiArg = {
   id: string
   body: {
+    archived?: boolean | null
     model?: string | null
     /** the full set; the same set again writes nothing */
     options?: ChatOptions | null
+    pinned?: boolean | null
     title?: string | null
   }
 }
@@ -766,12 +768,16 @@ export type SnippetPart = {
 }
 export type ChatItem = {
   activeRun?: ActiveRun | null
+  /** Unix ms; absent = not archived */
+  archivedAt?: number
   /** the chat this one was branched from */
   branchedFrom?: BranchedFrom | null
   id: string
   model: string
   /** getChat and updateChat only */
   options?: ChatOptions | null
+  /** Unix ms; absent = not pinned */
+  pinnedAt?: number
   /** search only: the best matching message */
   snippet?: SnippetPart[]
   title: string
@@ -1269,6 +1275,30 @@ export type ChatDeletedEvent = {
   type: 'chat.deleted'
   v: number
 }
+export type ChatPinned = {
+  pinned: boolean
+}
+export type ChatPinnedEvent = {
+  data: ChatPinned
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'chat.pinned'
+  v: number
+}
+export type ChatArchived = {
+  archived: boolean
+}
+export type ChatArchivedEvent = {
+  data: ChatArchived
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'chat.archived'
+  v: number
+}
 export type ChatContextBody = {
   chatId: string
   parts: ContextParts
@@ -1636,6 +1666,8 @@ export type Event =
   | ChatBranchedEvent
   | TurnRetractedEvent
   | ChatDeletedEvent
+  | ChatPinnedEvent
+  | ChatArchivedEvent
   | ChatContextEvent
   | RunQueuedEvent
   | InputReceivedEvent

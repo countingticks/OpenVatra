@@ -336,6 +336,51 @@
         ],
         "type": "object"
       },
+      "ChatArchived": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "type": "object"
+      },
+      "ChatArchivedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatArchived"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.archived"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "chat": {
@@ -565,6 +610,10 @@
               }
             ]
           },
+          "archivedAt": {
+            "description": "Unix ms; absent = not archived",
+            "type": "integer"
+          },
           "branchedFrom": {
             "description": "the chat this one was branched from",
             "oneOf": [
@@ -592,6 +641,10 @@
                 "type": "null"
               }
             ]
+          },
+          "pinnedAt": {
+            "description": "Unix ms; absent = not pinned",
+            "type": "integer"
           },
           "snippet": {
             "description": "search only: the best matching message",
@@ -757,6 +810,51 @@
           "type": {
             "enum": [
               "chat.options"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ChatPinned": {
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "ChatPinnedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatPinned"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.pinned"
             ],
             "type": "string"
           },
@@ -1520,6 +1618,12 @@
           },
           {
             "$ref": "#/components/schemas/ChatDeletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatPinnedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatArchivedEvent"
           },
           {
             "$ref": "#/components/schemas/ChatContextEvent"
@@ -4965,6 +5069,12 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "archived": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "model": {
                     "type": [
                       "string",
@@ -4980,6 +5090,12 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "pinned": {
+                    "type": [
+                      "boolean",
+                      "null"
                     ]
                   },
                   "title": {
@@ -5017,7 +5133,7 @@
             "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, chat_unavailable."
           }
         },
-        "summary": "Rename a chat or change its model",
+        "summary": "Rename a chat, change its model or options, pin or archive it",
         "tags": [
           "chats"
         ],

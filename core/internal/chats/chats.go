@@ -534,15 +534,21 @@ func (s *Service) Run(ctx context.Context, id string) (store.RunRow, int64, erro
 type ChatChange struct {
 	Title, Model *string
 	Options      *event.ChatOptions
+	// Pinned and Archived can't both be true: a chat is never in both.
+	Pinned, Archived *bool
 }
 
-// Update renames the chat as the user, moves it to another installed chat model and/or sets its answer options, and
-// returns it after.
+// Update renames the chat as the user, moves it to another installed chat model, sets its answer options and/or
+// pins or archives it, and returns it after.
 func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.ChatRow, int64, error) {
 	title, model := c.Title, c.Model
 	chat, seq, err := s.c.Store.Chat(ctx, id)
 	if err != nil {
 		return store.ChatRow{}, 0, err
+	}
+	pin := c.Pinned != nil && *c.Pinned
+	if pin && c.Archived != nil && *c.Archived {
+		return store.ChatRow{}, 0, run.ErrBadInput
 	}
 	var payloads []event.Payload
 	if title != nil {
@@ -574,6 +580,12 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 		if !o.Equal(chat.Options) {
 			payloads = append(payloads, o)
 		}
+	}
+	if c.Pinned != nil && *c.Pinned != (chat.PinnedAt != 0) {
+		payloads = append(payloads, event.ChatPinned{Pinned: *c.Pinned})
+	}
+	if c.Archived != nil && *c.Archived != (chat.ArchivedAt != 0) {
+		payloads = append(payloads, event.ChatArchived{Archived: *c.Archived})
 	}
 	if len(payloads) == 0 {
 		return chat, seq, nil

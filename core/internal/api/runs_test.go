@@ -482,6 +482,43 @@ func TestPatchRenamesAndDeleteRemoves(t *testing.T) {
 	wantErrorCode(t, f.call(http.MethodGet, "/api/chats/"+ref.ChatID, ""), 404, "chat_not_found")
 }
 
+func TestPatchArchivesAndUnarchivesAndTheListKeepsTheChat(t *testing.T) {
+	f := newRunsFixture(t, chatModels, hiTurn)
+	ref := f.start(`{"requestId":"r1","text":"hello"}`)
+	f.waitFor("run.finished", ref.RunID)
+	chat := "/api/chats/" + ref.ChatID
+
+	noKeys := func(path string) {
+		t.Helper()
+		rec := f.call(http.MethodGet, path, "")
+		if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, ref.ChatID) ||
+			strings.Contains(body, `"pinnedAt"`) || strings.Contains(body, `"archivedAt"`) {
+			t.Errorf("GET %s = %d %s, want the chat with neither pinnedAt nor archivedAt", path, rec.Code, body)
+		}
+	}
+	noKeys("/api/chats")
+
+	rec := f.call(http.MethodPatch, chat, `{"archived":true}`)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"archivedAt"`) ||
+		strings.Contains(body, `"pinnedAt"`) {
+		t.Fatalf("PATCH archived = %d %s, want archivedAt and no pinnedAt", rec.Code, body)
+	}
+	for _, path := range []string{"/api/chats", "/api/chats?q=hello"} {
+		var list ChatList
+		f.get(path, &list)
+		if len(list.Chats) != 1 || list.Chats[0].ID != ref.ChatID || list.Chats[0].ArchivedAt == 0 {
+			t.Errorf("GET %s = %+v, want the chat with archivedAt", path, list.Chats)
+		}
+	}
+
+	rec = f.call(http.MethodPatch, chat, `{"archived":false}`)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(body, `"archivedAt"`) {
+		t.Errorf("PATCH unarchived = %d %s, want no archivedAt", rec.Code, body)
+	}
+	wantErrorCode(t, f.call(http.MethodPatch, chat, `{"pinned":true,"archived":true}`), 400, "bad_request")
+	noKeys("/api/chats")
+}
+
 func TestRunAndChatRoutesWithoutADatabaseAre503(t *testing.T) {
 	h := testHandler(t, Deps{})
 	for _, c := range []struct{ method, path, body string }{

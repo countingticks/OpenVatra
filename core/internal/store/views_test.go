@@ -455,6 +455,8 @@ func TestViewsRebuiltByReplayEqualTheLiveOnes(t *testing.T) {
 		Error: event.RunError{Code: "summary_failed", Message: "x"}}, event.CompactionSkipped{ChatID: chatID, RequestSeq: reqs[1].Seq})
 	another, _ := newChat(t, s, "another chat")
 	appendTo(t, s, "chat:"+another, event.ChatBranched{FromChatID: chatID, FromSeq: 3})
+	appendTo(t, s, "chat:"+chatID, event.ChatPinned{Pinned: true})
+	appendTo(t, s, "chat:"+another, event.ChatArchived{Archived: true})
 
 	events, err := s.Log().Read(ctx, 0, event.Filter{}, 1000)
 	if err != nil {
@@ -714,7 +716,7 @@ func TestVersion6DatabaseWithChatsMigratesTo7AndFindsThemByTitleAndText(t *testi
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 21 {
+	if v, _ := s.Version(); v != 22 {
 		t.Fatalf("version = %d", v)
 	}
 	for q, want := range map[string]int{"cluj": 1, "eat": 1, "the bistro": 1, "zebras": 0, "walrus": 0, "penguin": 0} {
@@ -743,7 +745,7 @@ func TestVersion5DatabaseWithOldChatsMigratesAndHasNoChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 21 {
+	if v, _ := s.Version(); v != 22 {
 		t.Fatalf("version = %d", v)
 	}
 	for _, table := range viewTables {
@@ -1188,11 +1190,110 @@ func TestMigration0020LeavesEarlierAnswersUnmatched(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 21 {
+	if v, _ := s.Version(); v != 22 {
 		t.Fatalf("version = %d", v)
 	}
 	if got := linksOf(t, s, chatID); len(got) != 2 || got[0] != nil || got[1] != nil {
 		t.Errorf("links = %s, want two messages without", got)
+	}
+}
+
+// tickClock gives each of the store's appends its own millisecond.
+func tickClock(s *Store) {
+	at := int64(1000)
+	s.now = func() time.Time { at++; return time.UnixMilli(at) }
+}
+
+func TestPinAndArchiveEventsSetTheirTimesAndKeepUpdatedAt(t *testing.T) {
+	s, _ := newEventStore(t)
+	tickClock(s)
+	chatID, _ := newChat(t, s, "one")
+	before, _, err := s.Chat(ctx, chatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, unpin := event.ChatPinned{Pinned: true}, event.ChatPinned{}
+	archive, unarchive := event.ChatArchived{Archived: true}, event.ChatArchived{}
+	steps := []struct {
+		name             string
+		event            event.Payload
+		pinned, archived bool // which column holds this event's time
+	}{
+		{"pinned", pin, true, false},
+		{"unpinned", unpin, false, false},
+		{"archived", archive, false, true},
+		{"unarchived", unarchive, false, false},
+		{"pinned again", pin, true, false},
+		{"pinned then archived", archive, false, true},
+		{"archived then pinned", pin, true, false},
+	}
+	for _, step := range steps {
+		e := appendTo(t, s, "chat:"+chatID, step.event)[0]
+		c, _, err := s.Chat(ctx, chatID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pinnedAt, archivedAt int64
+		if step.pinned {
+			pinnedAt = e.Time
+		}
+		if step.archived {
+			archivedAt = e.Time
+		}
+		if c.PinnedAt != pinnedAt || c.ArchivedAt != archivedAt {
+			t.Errorf("%s: PinnedAt %d, ArchivedAt %d, want %d, %d", step.name, c.PinnedAt, c.ArchivedAt, pinnedAt, archivedAt)
+		}
+		if c.UpdatedAt != before.UpdatedAt || c.LastSeq != e.Seq {
+			t.Errorf("%s: UpdatedAt %d, LastSeq %d, want %d, %d", step.name, c.UpdatedAt, c.LastSeq, before.UpdatedAt, e.Seq)
+		}
+	}
+}
+
+func TestArchivedChatsKeepTheirPlaceInTheListAndSearch(t *testing.T) {
+	s, _ := newEventStore(t)
+	tickClock(s)
+	oldest, _ := newChat(t, s, "first")
+	middle, _ := newChat(t, s, "needle")
+	newest, _ := newChat(t, s, "third")
+	appendTo(t, s, "chat:"+middle, event.ChatArchived{Archived: true})
+
+	chats, _, err := s.Chats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, c := range chats {
+		ids = append(ids, c.ID)
+	}
+	if want := []string{newest, middle, oldest}; !slices.Equal(ids, want) {
+		t.Errorf("Chats = %v, want %v", ids, want)
+	}
+	if hits := search(t, s, "needle"); len(hits) != 1 || hits[0].Chat.ID != middle || hits[0].Chat.ArchivedAt == 0 {
+		t.Errorf("hits = %+v, want the archived chat with ArchivedAt", hits)
+	}
+}
+
+func TestMigration0022LeavesEarlierChatsNeitherPinnedNorArchived(t *testing.T) {
+	dir := t.TempDir()
+	old, err := open(dir, event.NewBus(16), embeddedUpTo(t, 21), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The views write no column of 0022 for these events, so the older schema takes them.
+	chatID, _ := newChat(t, old, "one")
+	old.Close()
+
+	s := openPicksStore(t, dir)
+	defer s.Close()
+	if v, _ := s.Version(); v != 22 {
+		t.Fatalf("version = %d", v)
+	}
+	c, _, err := s.Chat(ctx, chatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PinnedAt != 0 || c.ArchivedAt != 0 {
+		t.Errorf("PinnedAt %d, ArchivedAt %d, want 0, 0", c.PinnedAt, c.ArchivedAt)
 	}
 }
 

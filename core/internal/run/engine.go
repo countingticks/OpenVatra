@@ -275,7 +275,16 @@ func (e *Engine) Resume(ctx context.Context, runID string) error {
 	if Status(row.State) != Interrupted {
 		return ErrNotInterrupted
 	}
-	if _, err := e.c.Log.Append(ctx, "run:"+runID, event.RunResumed{ChatID: row.ChatID}); err != nil {
+	chat, err := e.chatLocked(ctx, row.ChatID)
+	if err != nil {
+		return err
+	}
+	var unarchive []event.Payload
+	if chat.ArchivedAt != 0 {
+		unarchive = []event.Payload{event.ChatArchived{}}
+	}
+	if _, err := e.appendBatches(ctx, store.Batch{Stream: "chat:" + row.ChatID, Payloads: unarchive},
+		store.Batch{Stream: "run:" + runID, Payloads: []event.Payload{event.RunResumed{ChatID: row.ChatID}}}); err != nil {
 		return err
 	}
 	e.log.Info("run resumed", "run", runID, "chat", row.ChatID)

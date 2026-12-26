@@ -93,7 +93,7 @@ var errorTable = []mapped{
 	{ocr.ErrFailed, http.StatusInternalServerError, "ocr_failed", "The text of this file couldn't be read."},
 	{ocr.ErrImage, http.StatusUnprocessableEntity, "attachment_unreadable", "This file couldn't be read."},
 	{run.ErrBadInput, http.StatusBadRequest, "bad_request",
-		"the request id is required; the text 1 to 200,000 characters (optional with replace); quotes each 1 to 4,000 with a reply of at most 4,000; at most 10 attachments, each once; the text may be blank when a quote has a reply or there are attachments; replace and replaceFrom not together; a title 1 to 200"},
+		"the request id is required; the text 1 to 200,000 characters (optional with replace); quotes each 1 to 4,000 with a reply of at most 4,000; at most 10 attachments, each once; the text may be blank when a quote has a reply or there are attachments; replace and replaceFrom not together; a title 1 to 200; a chat not both pinned and archived"},
 	{run.ErrRunNotFound, http.StatusNotFound, "run_not_found", "no run with that id"},
 	{run.ErrChatBusy, http.StatusConflict, "chat_busy", "the chat is answering; stop it first"},
 	{run.ErrNotInterrupted, http.StatusConflict, "run_not_interrupted", "only a run a restart cut off can be resumed"},

@@ -125,6 +125,20 @@ type ChatDeleted struct {
 
 func (ChatDeleted) EventType() Type { return Type{Name: "chat.deleted", V: 1, Class: Durable} }
 
+// ChatPinned puts a chat in the pinned group or takes it out. Pinning takes it out of the archive.
+type ChatPinned struct {
+	Pinned bool `json:"pinned"`
+}
+
+func (ChatPinned) EventType() Type { return Type{Name: "chat.pinned", V: 1, Class: Durable} }
+
+// ChatArchived puts a chat in the archive or takes it out. Archiving unpins it.
+type ChatArchived struct {
+	Archived bool `json:"archived"`
+}
+
+func (ChatArchived) EventType() Type { return Type{Name: "chat.archived", V: 1, Class: Durable} }
+
 // RunQueued opens a run on run:<id>. RequestID is the client's retry key for the send that made it.
 type RunQueued struct {
 	ChatID    string `json:"chatId"`
@@ -519,7 +533,7 @@ func (AttachmentIndexing) EventType() Type {
 var Types = []Payload{
 	ConfigChanged{}, ModelState{}, DownloadProgress{},
 	ChatCreated{}, ChatTitled{}, ChatModel{}, ChatOptions{}, ChatBranched{}, TurnRetracted{}, ChatDeleted{},
-	ChatContext{},
+	ChatPinned{}, ChatArchived{}, ChatContext{},
 	RunQueued{}, InputReceived{}, RunStarted{}, RunPaused{}, RunResumed{}, RunFinished{},
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
 	CompactionStarted{}, CompactRequested{}, CompactionFailed{}, CompactionSkipped{},
