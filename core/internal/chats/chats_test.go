@@ -698,6 +698,90 @@ func TestArchivingLeavesARunningAnswerRunning(t *testing.T) {
 	}
 }
 
+// seedProject writes a project named name.
+func (f *fixture) seedProject(name string) string {
+	f.t.Helper()
+	id := store.NewID()
+	f.write("project:"+id, event.ProjectCreated{Name: name})
+	return id
+}
+
+func (f *fixture) chat(id string) store.ChatRow {
+	f.t.Helper()
+	chat, _, err := f.svc.Get(bg, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return chat
+}
+
+func TestUpdateMovesAChatToAProjectAndOut(t *testing.T) {
+	f := newFixture(t, installed, answer)
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})
+	f.waitFor("run.finished", "run:"+ref.RunID)
+	trip, work := f.seedProject("Trip"), f.seedProject("Work")
+	yes := true
+	if _, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{Pinned: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	pinnedAt := f.chat(ref.ChatID).PinnedAt
+	f.publishedContexts()
+
+	out := ""
+	steps := []struct {
+		name  string
+		to    *string
+		added int // events appended
+	}{
+		{"in", &trip, 1},
+		{"again", &trip, 0},
+		{"to another", &work, 1},
+		{"out", &out, 1},
+		{"out again", &out, 0},
+		{"back in", &trip, 1},
+	}
+	for _, step := range steps {
+		before := f.logLen()
+		chat, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{ProjectID: step.to})
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if n := f.logLen() - before; n != step.added {
+			t.Errorf("%s: %d events appended, want %d", step.name, n, step.added)
+		}
+		if chat.ProjectID != *step.to || chat.PinnedAt != pinnedAt || chat.ArchivedAt != 0 {
+			t.Errorf("%s: chat = %+v, want project %q and the pin unchanged", step.name, chat, *step.to)
+		}
+	}
+
+	title, unknown, was, before := "Renamed", "nope", f.chat(ref.ChatID).Title, f.logLen()
+	_, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{Title: &title, ProjectID: &unknown})
+	if !errors.Is(err, ErrNoProject) || f.logLen() != before {
+		t.Errorf("an unknown project = %v with %d events appended, want ErrNoProject and none", err, f.logLen()-before)
+	}
+	if chat := f.chat(ref.ChatID); chat.Title != was || chat.ProjectID != trip {
+		t.Errorf("chat = %+v, want the title and project as they were", chat)
+	}
+	if n := f.publishedContexts(); n != 0 {
+		t.Errorf("%d chat.context published, want none", n)
+	}
+}
+
+func TestMovingAChatLeavesARunningAnswerRunning(t *testing.T) {
+	f := newFixture(t, installed, providertest.Turn{Text: []string{"so far"}, Hang: true})
+	ref := f.send(SendInput{RequestID: "r1", Model: "m1", Text: "hello"})
+	f.waitFor("message.delta", "run:"+ref.RunID)
+
+	id := f.seedProject("Trip")
+	if chat, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{ProjectID: &id}); err != nil || chat.ProjectID != id {
+		t.Fatalf("Update = %+v, %v; want the chat in the project", chat, err)
+	}
+	got, _, err := f.svc.Run(bg, ref.RunID)
+	if err != nil || got.State != "running" {
+		t.Errorf("run = %q, %v; want running", got.State, err)
+	}
+}
+
 func TestDeleteStopsTheActiveRunThenRemovesTheChat(t *testing.T) {
 	f := newFixture(t, installed, providertest.Turn{Text: []string{"so far"}, Hang: true})
 	ref := f.send(SendInput{RequestID: "r1", Text: "hello"})
@@ -1980,9 +2064,14 @@ func TestBranchCopiesAnAnswersLinksWithTheCopiedFilesID(t *testing.T) {
 	a, b := f.seedFile(src, "notes.md", "# Notes"), f.seedFile(src, "other.md", "other")
 	run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "one", a, b), seedAnswer(src, "a1", false))
 	f.seedLinks(src, run, seqs[1], b.ID, a.ID)
+	project := f.seedProject("Trip")
+	f.write("chat:"+src, event.ChatProject{ProjectID: project})
 
 	id := f.branch(src, seqs[1])
 
+	if got := f.chat(id).ProjectID; got != project {
+		t.Errorf("branch project = %q, want the source's %q", got, project)
+	}
 	files := f.inputFiles(id)
 	want := []event.AnswerLink{
 		{From: 0, To: 1, AttachmentID: files[1].ID, Page: 2, At: 3, Len: 4, Text: "passage 0"},
@@ -2011,9 +2100,14 @@ func TestBranchWithLinksKeepsTheSummarysKeptMessage(t *testing.T) {
 		event.CompactionCompleted{ChatID: src, Summary: "they said one", FirstKeptSeq: kept[0], TokensBefore: 300, TokensAfter: 40},
 		seedAnswer(src, "a3", false))
 	f.seedLinks(src, last, seqs[2], a.ID)
+	project := f.seedProject("Trip")
+	f.write("chat:"+src, event.ChatProject{ProjectID: project})
 
 	id := f.branch(src, seqs[2])
 
+	if got := f.chat(id).ProjectID; got != project {
+		t.Errorf("branch project = %q, want the source's %q", got, project)
+	}
 	msgs, _ := f.transcript(id)
 	var texts []string
 	for _, m := range msgs {

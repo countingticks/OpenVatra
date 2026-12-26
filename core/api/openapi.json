@@ -646,6 +646,10 @@
             "description": "Unix ms; absent = not pinned",
             "type": "integer"
           },
+          "projectId": {
+            "description": "the project it is in; absent = none",
+            "type": "string"
+          },
           "snippet": {
             "description": "search only: the best matching message",
             "items": {
@@ -5363,6 +5367,13 @@
                       "null"
                     ]
                   },
+                  "projectId": {
+                    "description": "empty = out of its project",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "title": {
                     "type": [
                       "string",
@@ -5395,10 +5406,10 @@
                 }
               }
             },
-            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, chat_unavailable."
+            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, project_not_found, chat_unavailable."
           }
         },
-        "summary": "Rename a chat, change its model or options, pin or archive it",
+        "summary": "Rename a chat, change its model or options, pin or archive it, move it to a project",
         "tags": [
           "chats"
         ],

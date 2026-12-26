@@ -536,10 +536,26 @@ type ChatChange struct {
 	Options      *event.ChatOptions
 	// Pinned and Archived can't both be true: a chat is never in both.
 	Pinned, Archived *bool
+	ProjectID        *string // "" = out of its project
 }
 
-// Update renames the chat as the user, moves it to another installed chat model, sets its answer options and/or
-// pins or archives it, and returns it after.
+// ErrNoProject is a chat put in a project that doesn't exist.
+var ErrNoProject = errors.New("no project with that id")
+
+// checkProject is ErrNoProject unless id is "" (no project) or an existing project's.
+func (s *Service) checkProject(ctx context.Context, id string) error {
+	if id == "" {
+		return nil
+	}
+	_, _, err := s.c.Store.Project(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNoProject
+	}
+	return err
+}
+
+// Update renames the chat as the user, moves it to another installed chat model, sets its answer options, pins or
+// archives it and/or moves it to a project, and returns it after.
 func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.ChatRow, int64, error) {
 	title, model := c.Title, c.Model
 	chat, seq, err := s.c.Store.Chat(ctx, id)
@@ -586,6 +602,12 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 	}
 	if c.Archived != nil && *c.Archived != (chat.ArchivedAt != 0) {
 		payloads = append(payloads, event.ChatArchived{Archived: *c.Archived})
+	}
+	if c.ProjectID != nil && *c.ProjectID != chat.ProjectID {
+		if err := s.checkProject(ctx, *c.ProjectID); err != nil {
+			return store.ChatRow{}, 0, err
+		}
+		payloads = append(payloads, event.ChatProject{ProjectID: *c.ProjectID})
 	}
 	if len(payloads) == 0 {
 		return chat, seq, nil
@@ -677,6 +699,9 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 		event.ChatTitled{Title: branchTitle(chat.Title), Source: "user"},
 		chat.Options,
 		event.ChatBranched{FromChatID: chatID, FromSeq: seq},
+	}
+	if chat.ProjectID != "" {
+		chatPayloads = append(chatPayloads, event.ChatProject{ProjectID: chat.ProjectID})
 	}
 	// Each message's payload index is fixed here, so build can turn a summary's kept message into its new seq.
 	index := int64(len(chatPayloads))
