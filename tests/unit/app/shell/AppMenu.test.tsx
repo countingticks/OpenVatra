@@ -77,7 +77,7 @@ describe('app menu', () => {
     })
 
     it('New chat opens a new chat', async () => {
-      const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+      const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
       fireEvent.click(item(await openSubmenu('File'), /New chat/))
 
@@ -85,7 +85,7 @@ describe('app menu', () => {
     })
 
     it('New temporary chat, after New chat, opens a temporary one', async () => {
-      const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+      const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
       const file = await openSubmenu('File')
       const items = within(file)
         .getAllByRole('menuitem')

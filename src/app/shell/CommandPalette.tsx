@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { CheckIcon } from 'lucide-react'
 import { useListChatsQuery, useListProjectsQuery, type ChatItem, type SnippetPart } from '@app/core/generated'
-import { Snippet } from '@app/features/chat'
+import { openNewChat, Snippet } from '@app/features/chat'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
   navigated,
@@ -185,7 +185,7 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
       label: 'New chat',
       shortcut: 'Control+N',
       disabled: null,
-      run: () => dispatch(navigated({ tab: 'chat' }))
+      run: () => dispatch(openNewChat())
     },
     {
       key: 'new-temporary-chat',

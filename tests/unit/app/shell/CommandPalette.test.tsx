@@ -83,7 +83,7 @@ describe('CommandPalette', () => {
   })
 
   it('runs the first match on Enter', async () => {
-    const { store } = show({ lastRoute: 'code' })
+    const { store } = show({ lastRoute: 'chat/c1' })
     await screen.findByRole('button', { name: 'Chat' })
     press('k')
     await screen.findByRole('dialog', { name: 'Command palette' })

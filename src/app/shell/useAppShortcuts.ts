@@ -1,6 +1,7 @@
 // App-wide shortcuts: Ctrl+K (command palette), Ctrl+N (new chat), Ctrl+Shift+N (new temporary chat), Ctrl+, (Settings),
 // Ctrl+W (close window), Ctrl+Q (quit), Alt+← / Alt+→ (back / forward).
 import { useEffect } from 'react'
+import { openNewChat } from '@app/features/chat'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
@@ -47,7 +48,7 @@ export function useAppShortcuts(): void {
         }
         dispatch(paletteToggled())
       } else if (key === ',') dispatch(settingsOpened())
-      else if (key === 'n') dispatch(navigated({ tab: 'chat' }))
+      else if (key === 'n') dispatch(openNewChat())
       else if (key === 'w' && platform.window)
         void platform.window.close().catch((error) => console.error(error))
       else if (key === 'q' && platform.quit) void platform.quit().catch((error) => console.error(error))

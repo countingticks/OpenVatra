@@ -13,6 +13,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
+import { openNewChat } from '@app/features/chat'
 import { useAltMenu, type MenuName } from './useAltMenu'
 import { Hint } from '@app/ui/Hint'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -144,7 +145,7 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
             <DropdownMenuSubContent data-app-menu aria-label={name} className="min-w-56">
               {name === 'File' && (
                 <>
-                  <DropdownMenuItem onClick={() => dispatch(navigated({ tab: 'chat' }))}>
+                  <DropdownMenuItem onClick={() => dispatch(openNewChat())}>
                     New chat <DropdownMenuShortcut>Ctrl+N</DropdownMenuShortcut>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => dispatch(navigated({ tab: 'chat', temporary: true }))}>
