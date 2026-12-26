@@ -60,7 +60,7 @@ func parseHex(s string) (uint64, bool) {
 	return n, err == nil
 }
 
-// pickGPU is the GPU models run on, with the free memory Windows reports when it can; own is what core's chat servers
+// pickGPU is the GPU models run on, with the free memory Windows reports when it can; own is what core's servers
 // hold of used, by adapter. devices is never written to.
 func pickGPU(devices []GPU, adapters []adapter, used, own map[uint64]uint64) *GPU {
 	if len(devices) == 0 {

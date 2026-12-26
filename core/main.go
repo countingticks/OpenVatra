@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -299,7 +300,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if llama == nil {
 			return nil
 		}
-		return llama.ChatPIDs()
+		return llama.PIDs()
 	}, logger)
 	env.NVIDIA = func() bool {
 		g := hardware.Get().GPU
@@ -338,6 +339,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// The serving embedding model, kept current by every model list and every change of the provider's settings.
 	emb := &servingEmbedding{}
 	emb.Refresh(resolve())
+	// What every plan reads.
+	planned := func() llamacpp.Resolved {
+		var total uint64
+		if g := hardware.Get().GPU; g != nil {
+			total = g.TotalBytes
+		}
+		return emb.KeepRoom(resolve(), total)
+	}
+	// What a loaded model's key reads: an embedding model that arrives later makes room for itself, as the chat model
+	// loads again at its next request. Without the GPU's size, as a failed hardware check must not reload a model.
+	keyed := func() llamacpp.Resolved { return emb.KeepRoom(resolve(), math.MaxUint64) }
 	// Set below once the database is known to be writable; read at call time, so the provider can be made first.
 	var files *attachments.Service
 	// Declared first: its own List asks it what is loaded.
@@ -354,12 +366,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return mime, data, err
 		},
 		ThinkingBudget: func(id string) *int { return resolve().ThinkingBudget(id) },
-		Plan: planFunc(resolve, hardware.Get, needs, logger, mixedKV,
+		Plan: planFunc(planned, hardware.Get, needs, logger, mixedKV,
 			func() uint64 { return hardware.EngineFree(enginePath().Path) }),
 		Record:         recordFunc(chatStore, fits, logger),
 		Start:          startFunc(llama, logger),
 		EmbeddingModel: emb.Get,
-		Key:            modelKeyFunc(resolve, wantedBuild),
+		Key:            modelKeyFunc(keyed, wantedBuild),
 		IdleTimeout:    func(string) time.Duration { return resolve().IdleTimeout() },
 		List: func() ([]provider.Model, error) {
 			c := resolve() // one snapshot, so a config change mid-call can't mix old and new values
@@ -368,7 +380,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 				return nil, err
 			}
 			emb.Update(c, found)
-			return toProviderModels(c, found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec), nil
+			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec), nil
 		},
 		CacheDir: *cacheDir,
 		CacheLimit: func() int64 {
@@ -510,9 +522,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// The list and the models event show what a loaded model runs with, and for the others the choice each loads with,
 	// for the config and hardware of the moment.
 	choose := func(m models.Model) *fit.Choice {
-		return currentChoice(resolve(), m, hardware.Get(), needs, mixedKV(), lc.LoadedSpec)
+		return currentChoice(planned(), m, hardware.Get(), needs, mixedKV(), lc.LoadedSpec)
 	}
-	fitAt := fitFunc(resolve, hardware.Get, needs, mixedKV)
+	fitAt := fitFunc(planned, hardware.Get, needs, mixedKV)
 	feed.Start(ctx, eventLog, lc, listModels, choose, dl)
 	defer lc.Close() // after the server is down, so no request is mid-stream
 	// Runs need a writable database; without one the run and chat routes answer 503 and /v1 takes no lease.

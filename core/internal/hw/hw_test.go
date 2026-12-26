@@ -217,7 +217,7 @@ func TestCheckerOwnMemoryComesWithTheUse(t *testing.T) {
 	clock := time.Unix(1000, 0)
 	live(c, &used, &clock)
 	pids := []int{42}
-	c.chatPIDs = func() []int { return pids }
+	c.pids = func() []int { return pids }
 	c.own = func(pids []int) (map[uint64]uint64, error) {
 		return map[uint64]uint64{1: uint64(len(pids)) * 7000 * mib}, nil
 	}

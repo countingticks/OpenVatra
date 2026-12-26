@@ -41,11 +41,12 @@ type GPU struct {
 	// Live: FreeBytes is what Windows says is free now. False means llama.cpp's own number, which doesn't see
 	// other programs.
 	Live bool `json:"-"`
-	// OwnBytes is what core's chat servers hold; a new chat model replaces them, so it may use this too. 0 unless Live.
+	// OwnBytes is what core's servers hold. A plan may use this too: a new chat model replaces the one loaded, and the
+	// embedding server's room is kept free apart. 0 unless Live.
 	OwnBytes uint64 `json:"-"`
 }
 
-// AvailableBytes is what a new chat model can use: the free memory and what the one it replaces gives back.
+// AvailableBytes is what core's servers can use together: the free memory and what they hold now.
 func (g GPU) AvailableBytes() uint64 { return g.FreeBytes + g.OwnBytes }
 
 // CPU is what core reads of the processor. Cores are physical cores; PerformanceCores is 0 unless the CPU is hybrid
@@ -136,7 +137,7 @@ type slowPart struct {
 // the UI never waits on llama-server and the free memory shown is the memory of the moment.
 type Checker struct {
 	serverPath func() string // read live: the engine can change while core runs
-	chatPIDs   func() []int  // core's chat servers; called with mu held
+	pids       func() []int  // core's servers; called with mu held
 	log        *slog.Logger
 	// Seams for tests.
 	listDevices func(ctx context.Context, path string) ([]byte, error)
@@ -160,13 +161,13 @@ type Checker struct {
 	listed                                   bool // devices were just listed: the next report logs the check
 }
 
-// NewChecker returns a Checker that runs the llama-server at serverPath(). chatPIDs are core's running chat servers,
-// whose memory a new chat model may use; nil = none.
-func NewChecker(serverPath func() string, chatPIDs func() []int, log *slog.Logger) *Checker {
-	if chatPIDs == nil {
-		chatPIDs = func() []int { return nil }
+// NewChecker returns a Checker that runs the llama-server at serverPath(). pids are core's running servers,
+// whose memory a new plan may use; nil = none.
+func NewChecker(serverPath func() string, pids func() []int, log *slog.Logger) *Checker {
+	if pids == nil {
+		pids = func() []int { return nil }
 	}
-	return &Checker{serverPath: serverPath, chatPIDs: chatPIDs, log: log, listDevices: runListDevices, ram: totalRAM,
+	return &Checker{serverPath: serverPath, pids: pids, log: log, listDevices: runListDevices, ram: totalRAM,
 		cores: cpuCores, adapters: videoAdapters, used: videoMemoryUsed, own: videoMemoryOf, now: time.Now}
 }
 
@@ -290,10 +291,10 @@ func (c *Checker) readUsed() {
 }
 
 func (c *Checker) readOwn() map[uint64]uint64 {
-	own, err := c.own(c.chatPIDs())
+	own, err := c.own(c.pids())
 	if err != nil {
 		if !c.ownFailing {
-			c.log.Info("hardware check: video memory of the chat server unreadable", "err", err)
+			c.log.Info("hardware check: video memory of core's servers unreadable", "err", err)
 		}
 		c.ownFailing = true
 		return nil

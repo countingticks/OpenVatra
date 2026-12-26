@@ -11,8 +11,10 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/chats"
 	"github.com/countingticks/openvatra/core/internal/config"
+	"github.com/countingticks/openvatra/core/internal/engine"
 	"github.com/countingticks/openvatra/core/internal/engine/llamaserver"
 	"github.com/countingticks/openvatra/core/internal/event"
+	"github.com/countingticks/openvatra/core/internal/models"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
@@ -147,4 +149,44 @@ func TestRefreshEmbeddingOnChange(t *testing.T) {
 	if got := emb.Get(); got != "e2" {
 		t.Errorf("after a put of %s: Get = %q, want e2 (no refresh)", chats.ID, got)
 	}
+}
+
+func TestKeepRoom(t *testing.T) {
+	shape := engine.Shape{FileBytes: 639150592, Layers: 28, KVHeads: 8, KeyLen: 128, ValueLen: 128}
+	room := int(llamaserver.EmbeddingRoom(shape) >> 20)
+	found := []models.Model{
+		{ID: "chat", Kind: models.KindChat, Shape: engine.Shape{FileBytes: 20 << 30}},
+		{ID: "e", Kind: models.KindEmbedding, Shape: shape},
+	}
+	c := llamacpp.LlamaCppSettings{}.Resolve("")
+	for _, tt := range []struct {
+		name  string
+		found []models.Model
+		total uint64
+		want  int
+	}{
+		{"no embedding model", found[:1], 12 << 30, 384},
+		{"its room on top of the setting", found, 12 << 30, 384 + room},
+		{"at most a quarter of the GPU", found, 4 << 30, 384 + 1024},
+		{"no GPU", found, 0, 384},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			emb := &servingEmbedding{}
+			emb.Update(c, tt.found)
+			if got := emb.KeepRoom(c, tt.total).VRAMHeadroomMiB; got != tt.want {
+				t.Errorf("headroom = %d MiB, want %d", got, tt.want)
+			}
+		})
+	}
+	t.Run("a chat model loaded before the embedding model came has another key", func(t *testing.T) {
+		emb := &servingEmbedding{}
+		key := modelKeyFunc(func() llamacpp.Resolved { return emb.KeepRoom(c, 12<<30) },
+			func() llamaserver.Build { return llamaserver.Build{} })
+		emb.Update(c, found[:1])
+		chat, embedding := key("chat", false), key("e", true)
+		emb.Update(c, found)
+		if key("chat", false) == chat || key("e", true) != embedding {
+			t.Error("want a new key for the chat model and the same one for the embedding server")
+		}
+	})
 }
