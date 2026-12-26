@@ -519,12 +519,15 @@ func run(args []string, stdout, stderr io.Writer) error {
 	var engine *runengine.Engine
 	var chatService *chats.Service
 	var projectService *projects.Service
-	var scheduler sched.Scheduler // an untyped nil without a database, never a nil *sched.FIFO inside the interface
+	// Untyped nils without a database, never a nil pointer inside the interface.
+	var scheduler sched.Scheduler
+	var fileIndex api.FileIndex
 	if chatStore != nil && chatStore.ReadOnly() == nil {
 		index := rag.NewIndex(rag.IndexConfig{Embed: lc, Model: emb.Get, Store: chatStore, Logger: logger,
 			Publish: func(e event.AttachmentIndexing) { eventLog.Publish("system", e) }})
 		// Deferred before engine.Close, so it runs after it, and before the provider and the store close.
 		defer index.Close()
+		fileIndex = index
 		files = attachments.New(attachments.Config{Dir: filepath.Join(*dataDir, "attachments"), Store: chatStore,
 			Logger: logger, Index: index})
 		go cleanAttachments(ctx, files, time.Hour, logger)
@@ -537,7 +540,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})
-		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Logger: logger})
+		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Files: files, Logger: logger})
 		scheduler = fifo
 		// Before serving, so no client sees a run that is open but has no worker. Not fatal: those runs stay open
 		// and the next start tries again.
@@ -557,7 +560,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Attachments: files, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Attachments: files, FileIndex: fileIndex, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).

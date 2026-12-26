@@ -53,7 +53,7 @@ func attachmentRoutes(files *attachments.Service) []Route {
 					writeError(w, r, err)
 					return
 				}
-				a, err := upload(w, r, files)
+				a, err := upload(w, r, files, "")
 				if err != nil {
 					writeError(w, r, err)
 					return
@@ -124,8 +124,9 @@ func attachmentRoutes(files *attachments.Service) []Route {
 	}
 }
 
-// upload reads one multipart upload, held in memory, and stores it. The body is never logged.
-func upload(w http.ResponseWriter, r *http.Request, files *attachments.Service) (event.Attachment, error) {
+// upload reads one multipart upload, held in memory, and stores it, in the project unless projectID is ""; the form's
+// chatId doesn't count then. The body is never logged.
+func upload(w http.ResponseWriter, r *http.Request, files *attachments.Service, projectID string) (event.Attachment, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, uploadCap)
 	if err := r.ParseMultipartForm(uploadCap); err != nil {
 		if r.MultipartForm != nil {
@@ -161,8 +162,8 @@ func upload(w http.ResponseWriter, r *http.Request, files *attachments.Service) 
 	if err != nil {
 		return event.Attachment{}, err
 	}
-	u := attachments.Upload{Name: part.Filename, Data: data}
-	if len(chatID) > 0 {
+	u := attachments.Upload{Name: part.Filename, Data: data, ProjectID: projectID}
+	if projectID == "" && len(chatID) > 0 {
 		u.ChatID = chatID[0]
 	}
 	if len(source) == 1 {

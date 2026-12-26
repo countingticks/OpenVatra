@@ -106,16 +106,16 @@ func TestPutInAProjectRefuses(t *testing.T) {
 		{"the 50th file", func(t *testing.T, f *fixture, project string) { f.seed(t, project, 49, 1) }, small, nil},
 		{"the 51st file", func(t *testing.T, f *fixture, project string) { f.seed(t, project, 50, 1) }, small, ErrProjectFull},
 		{"text exactly at the limit", func(t *testing.T, f *fixture, project string) {
-			f.seed(t, project, 1, maxProjectTokens-tokens)
+			f.seed(t, project, 1, MaxProjectTokens-tokens)
 		}, small, nil},
 		{"text one token over the limit", func(t *testing.T, f *fixture, project string) {
-			f.seed(t, project, 1, maxProjectTokens-tokens+1)
+			f.seed(t, project, 1, MaxProjectTokens-tokens+1)
 		}, small, ErrProjectTooMuch},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, x := newIndexedFixture(t)
 			project := f.newProject(t)
-			f.seed(t, f.newProject(t), 50, maxProjectTokens) // another project's files don't count
+			f.seed(t, f.newProject(t), 50, MaxProjectTokens) // another project's files don't count
 			if c.before != nil {
 				c.before(t, f, project)
 			}

@@ -13,16 +13,16 @@ import (
 )
 
 const (
-	maxProjectFiles  = 50
-	maxProjectTokens = 3_000_000 // about 10 million characters, 9,800 passages (decision 304)
+	MaxProjectFiles  = 50
+	MaxProjectTokens = 3_000_000 // about 10 million characters, 9,800 passages (decision 304)
 )
 
 var (
 	// ErrProjectImage is an image: it has no text to search.
 	ErrProjectImage = errors.New("images can't be added to a project")
-	// ErrProjectFull is a file over maxProjectFiles.
+	// ErrProjectFull is a file over MaxProjectFiles.
 	ErrProjectFull = errors.New("the project has too many files")
-	// ErrProjectTooMuch is a file whose text would take the project over maxProjectTokens.
+	// ErrProjectTooMuch is a file whose text would take the project over MaxProjectTokens.
 	ErrProjectTooMuch = errors.New("the project has too much text")
 	// ErrProjectFileNamed is a second file with one name, whatever its case.
 	ErrProjectFileNamed = errors.New("the project has a file with that name")
@@ -71,9 +71,9 @@ func (s *Service) checkProjectRoom(ctx context.Context, row store.AttachmentRow)
 		tokens += r.Tokens
 	}
 	switch {
-	case len(rows) >= maxProjectFiles:
+	case len(rows) >= MaxProjectFiles:
 		return ErrProjectFull
-	case tokens > maxProjectTokens:
+	case tokens > MaxProjectTokens:
 		return ErrProjectTooMuch
 	}
 	return nil
