@@ -80,6 +80,28 @@ export function ChatList(): React.JSX.Element {
     ? groupSidebar(all.data?.chats ?? [], projects.data?.projects ?? [], now)
     : undefined
 
+  // Core's search doesn't look at the names of projects, so the chats of those that match are added after its hits.
+  const projectName = (chat: ChatItem): string | undefined =>
+    projects.data?.projects.find((project) => project.id === chat.projectId)?.name
+  const typedName = q.toLowerCase()
+  const found =
+    q === '' || data === undefined
+      ? []
+      : [
+          // Events don't reach the cached hits: the full list says what a chat is now.
+          ...data.chats.map((hit) => ({
+            chat: all.data?.chats.find((item) => item.id === hit.id) ?? hit,
+            snippet: hit.snippet
+          })),
+          ...(all.data?.chats ?? [])
+            .filter(
+              (chat) =>
+                projectName(chat)?.toLowerCase().includes(typedName) &&
+                !data.chats.some((hit) => hit.id === chat.id)
+            )
+            .map((chat) => ({ chat, snippet: undefined }))
+        ]
+
   // The row a request may move to another group, and which rows take the focus in its place: those after it, then
   // those before it from the nearest.
   const moving = useRef<{ row: HTMLElement; heirs: string[] } | null>(null)
@@ -274,26 +296,23 @@ export function ChatList(): React.JSX.Element {
         )}
         {isError ? (
           <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
-        ) : data === undefined ? null : data.chats.length === 0 ? (
+        ) : data === undefined ? null : (q === '' ? data.chats : found).length === 0 ? (
           <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
             {q === '' ? 'No chats yet' : 'No chats found'}
           </p>
         ) : q !== '' ? (
           <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">
-            {data.chats.map((hit) => {
-              // Events don't reach the cached hits: the full list says what a chat is now.
-              const chat = all.data?.chats.find((item) => item.id === hit.id) ?? hit
-              return (
-                <ChatRow
-                  key={hit.id}
-                  chat={chat}
-                  current={hit.id === openChat}
-                  snippet={hit.snippet}
-                  onUnfold={unfold}
-                  onNewProject={newProject}
-                />
-              )
-            })}
+            {found.map(({ chat, snippet }) => (
+              <ChatRow
+                key={chat.id}
+                chat={chat}
+                current={chat.id === openChat}
+                snippet={snippet}
+                project={projectName(chat)}
+                onUnfold={unfold}
+                onNewProject={newProject}
+              />
+            ))}
           </ul>
         ) : sidebar === undefined || sidebar.groups.length === 0 ? null : ( // Loading, or every chat is in a project.
           <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">

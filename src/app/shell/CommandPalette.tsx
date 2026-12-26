@@ -2,7 +2,7 @@
 // and from screens through the command registry; choosing one closes the palette first, then runs it.
 import { useEffect, useId, useRef, useState } from 'react'
 import { CheckIcon } from 'lucide-react'
-import { useListChatsQuery } from '@app/core/generated'
+import { useListChatsQuery, useListProjectsQuery, type ChatItem } from '@app/core/generated'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
   navigated,
@@ -122,22 +122,35 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
   const recent = useListChatsQuery({}).data?.chats
   const searching = query.length >= 2 && asked === query
   const hits = useListChatsQuery({ q: asked }, { skip: !searching }).currentData?.chats
+  const projects = useListProjectsQuery().data?.projects
+  const projectName = (chat: ChatItem): string | undefined =>
+    projects?.find((project) => project.id === chat.projectId)?.name
   // Core matches titles and message text, so its hits are shown as they come. Until they arrive (or if the
   // request fails) the newest chats whose title contains the text stand in.
-  const chats =
+  const titled =
     searching && hits !== undefined
-      ? hits.slice(0, chatLimit)
+      ? hits
       : (recent ?? [])
           .filter((chat) => chat.archivedAt === undefined)
           .slice(0, chatLimit)
           .filter((chat) => matches(chat.title, query))
+  // Core doesn't look at the names of projects: the chats of those that match come after its hits.
+  const named =
+    query === ''
+      ? []
+      : (recent ?? []).filter(
+          (chat) => matches(projectName(chat) ?? '', query) && !titled.some((other) => other.id === chat.id)
+        )
+  const chats = [...titled, ...named].slice(0, chatLimit)
 
   const chatRows = chats.map((chat): Row => ({
     key: `chat:${chat.id}`,
     group: 'Chats',
     label: chat.title,
-    // Only core's hits can be archived: the recent chats leave those out.
-    note: chat.archivedAt === undefined ? undefined : 'Archived',
+    note:
+      [projectName(chat), chat.archivedAt === undefined ? undefined : 'Archived']
+        .filter((part) => part !== undefined)
+        .join(' · ') || undefined,
     disabled: null,
     run: () => dispatch(navigated({ tab: 'chat', chatId: chat.id }))
   }))
@@ -232,7 +245,9 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
                       <span className="sr-only">Current</span>
                     </>
                   ) : null}
-                  {row.note ? <span className="text-xs text-muted-foreground">{row.note}</span> : null}
+                  {row.note ? (
+                    <span className="max-w-[40%] truncate text-xs text-muted-foreground">{row.note}</span>
+                  ) : null}
                   {row.shortcut ? (
                     <span className="text-xs text-muted-foreground">{shortcutLabel(row.shortcut)}</span>
                   ) : null}

@@ -48,6 +48,8 @@ interface ChatRowProps {
   current: boolean
   /** Where a search matched this chat's messages. */
   snippet?: SnippetPart[]
+  /** The name of a search hit's project, on a line of its own. */
+  project?: string
   /** The rows of the chats branched from this one, listed under its row. */
   branches?: React.ReactNode
   /** How far a branch is indented (0 = a top-level chat); undefined for a search hit, which has no gutter. */
@@ -87,6 +89,7 @@ export function ChatRow({
   chat,
   current,
   snippet,
+  project,
   branches,
   depth,
   expanded,
@@ -268,6 +271,11 @@ export function ChatRow({
                     </>
                   )}
                 </span>{' '}
+                {project !== undefined && (
+                  <>
+                    <span className="truncate text-xs text-muted-foreground">{project}</span>{' '}
+                  </>
+                )}
                 {snippet && snippet.length > 0 && (
                   <span className="truncate text-xs text-muted-foreground">
                     <Snippet parts={snippet} />

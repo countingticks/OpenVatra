@@ -1225,3 +1225,54 @@ describe('Move to project', () => {
     await waitFor(() => expect(anyRow('Branch one')).toHaveFocus())
   })
 })
+
+describe('search and projects', () => {
+  const taxes: ProjectItem = { id: 'p1', name: 'Taxes 2026', instructions: '', createdAt: 1 }
+  const records = chat('c1', 'Which records', { projectId: 'p1' })
+  const deduction = chat('c2', 'Standard deduction', { projectId: 'p1', archivedAt: 5 })
+  const trip = chat('c3', 'Trip to Cluj')
+
+  async function searchFor(text: string, hits: ChatItem[]): Promise<void> {
+    const rendered = show([records, deduction, trip])
+    rendered.coreHttp.answer('/api/projects', { seq: 1, projects: [taxes] })
+    rendered.coreHttp.respond('GET', '/api/chats', (call) => ({
+      body: {
+        seq: 1,
+        chats: new URL(call.url).searchParams.has('q') ? hits : [records, deduction, trip]
+      }
+    }))
+    await screen.findByRole('list', { name: 'Chats' })
+    fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), { target: { value: text } })
+  }
+  const hitTitles = (): string[] =>
+    within(chatList())
+      .getAllByRole('button', { name: (_, element) => element.hasAttribute('title') })
+      .map((button) => button.getAttribute('title') ?? '')
+
+  it("has the project's name on a line of its own above the snippet, and Archived by the title", async () => {
+    await searchFor('forms', [{ ...deduction, snippet: [{ text: 'the forms', match: false }] }])
+
+    await waitFor(() => expect(hitTitles()).toEqual(['Standard deduction']))
+    expect(row('Standard deduction')).toHaveAccessibleName('Standard deduction Archived Taxes 2026 the forms')
+  })
+
+  it("adds the chats of a project whose name matches, after core's hits and in any case", async () => {
+    await searchFor('tAXES', [trip])
+
+    await waitFor(() => expect(hitTitles()).toEqual(['Trip to Cluj', 'Which records', 'Standard deduction']))
+  })
+
+  it('finds them by the name alone', async () => {
+    await searchFor('2026', [])
+
+    await waitFor(() => expect(hitTitles()).toEqual(['Which records', 'Standard deduction']))
+    expect(screen.queryByText('No chats found')).not.toBeInTheDocument()
+  })
+
+  it('lists no chat twice', async () => {
+    await searchFor('taxes', [records])
+
+    await waitFor(() => expect(hitTitles()).toEqual(['Which records', 'Standard deduction']))
+  })
+})
