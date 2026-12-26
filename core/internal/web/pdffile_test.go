@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,13 @@ func TestPDFOverLimit(t *testing.T) {
 		}},
 		{"objects", func() []byte { return pdf(make([]string, pdfObjects+1)...) }},
 		{"values", func() []byte { return pdf("[" + strings.Repeat("1 ", pdfValues+1) + "]") }},
+		{"names that are all different", func() []byte {
+			b := []byte("[")
+			for i := range pdfValues/2 + pdfInterns {
+				b = strconv.AppendInt(append(b, "/n"...), int64(i), 36)
+			}
+			return pdf(string(b) + "]")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

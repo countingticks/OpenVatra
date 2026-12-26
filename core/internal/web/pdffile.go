@@ -545,7 +545,7 @@ func (l *pdfLexer) name(t []byte) any {
 		return v
 	}
 	if !l.content {
-		l.file.keep(len(t) / 16)
+		l.file.keep(1 + len(t)/16) // its bytes, besides the value that points to them
 	}
 	v := any(pdfName(t))
 	if len(t) <= pdfIntern && len(l.file.names) < pdfInterns {
