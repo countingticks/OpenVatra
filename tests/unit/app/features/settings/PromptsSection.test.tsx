@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { PromptItem } from '@app/core/generated'
 import { Shell } from '@app/shell/Shell'
 import { settingsOpened } from '@app/store/uiSlice'
+import { coreWrites } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
 
 const prompt = (name: string, over: Partial<PromptItem> = {}): PromptItem => ({
@@ -108,5 +109,57 @@ describe('Settings › Prompts', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /^written-elsewhere/ })).toBeInTheDocument()
     )
+  })
+
+  const broken = (name: string, over: Partial<PromptItem> = {}): PromptItem =>
+    prompt(name, { body: '', description: '', problem: { message: 'Broken.' }, ...over })
+  const press = (name: string): void => {
+    fireEvent.click(screen.getByRole('button', { name }))
+  }
+
+  it('asks under a row with a problem, and Keep gives the focus back to Delete…', async () => {
+    const { coreHttp } = await show([broken('notes')])
+    await screen.findByText('Broken.')
+
+    press('Delete…')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Move “notes” to the Recycle Bin?')
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus()
+    press('Keep')
+    expect(screen.getByRole('button', { name: 'Delete…' })).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+
+  it('deletes a file with a space and a capital by the name core gave, and focuses the next row', async () => {
+    const { coreHttp } = await show([broken('meeting notes'), prompt('summary')])
+    coreHttp.respond('DELETE', '/api/prompts/meeting%20notes', () => {
+      coreHttp.answer('/api/prompts', { prompts: [prompt('summary')] })
+      return { status: 204 }
+    })
+    await screen.findByText('Broken.')
+
+    press('Delete…')
+    press('Move to Recycle Bin')
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^summary/ })).toHaveFocus())
+    expect(screen.queryByText('meeting notes')).not.toBeInTheDocument()
+    expect(coreWrites(coreHttp)).toMatchObject([{ method: 'DELETE', path: '/api/prompts/meeting%20notes' }])
+  })
+
+  it('shows why a row could not be deleted, under it', async () => {
+    const { coreHttp } = await show([broken('notes')])
+    const message = "The prompt couldn't be moved to the Recycle Bin."
+    coreHttp.respond('DELETE', '/api/prompts/notes', () => ({
+      status: 500,
+      body: { error: 'trash_failed', message }
+    }))
+    await screen.findByText('Broken.')
+
+    press('Delete…')
+    press('Move to Recycle Bin')
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'alert')
+    expect(screen.getByText('Broken.')).toBeInTheDocument()
   })
 })

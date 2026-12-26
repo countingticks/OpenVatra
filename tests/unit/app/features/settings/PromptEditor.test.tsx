@@ -513,3 +513,112 @@ describe('the prompt editor', () => {
     expect(field('Name')).toHaveValue('summary')
   })
 })
+
+describe('deleting from the editor', () => {
+  /** Core's answer to a DELETE: the file is gone from the next list. */
+  const deleted = (shown: Awaited<ReturnType<typeof show>>, name: string, left: PromptItem[]): void => {
+    shown.coreHttp.respond('DELETE', `/api/prompts/${name}`, () => {
+      shown.files(left)
+      return { status: 204 }
+    })
+  }
+  const open = async (name: string): Promise<void> => {
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
+  }
+
+  it.each([
+    [false, 'Move “summary” to the Recycle Bin?'],
+    [true, 'Move “summary” to the Recycle Bin? Chats that use it go on without it.']
+  ])(
+    'asks in the footer, focused on Keep, which gives it back to Delete… (persona: %s)',
+    async (persona, question) => {
+      const { coreHttp } = await show([prompt('summary', { persona })])
+      await open('summary')
+
+      press('Delete…')
+
+      const asked = screen.getByRole('alert')
+      expect(asked.querySelector('p')).toHaveTextContent(question)
+      expect(button('Keep')).toHaveFocus()
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+      press('Keep')
+      expect(button('Delete…')).toHaveFocus()
+      expect(button('Save')).toBeInTheDocument()
+      expect(coreWrites(coreHttp)).toEqual([])
+    }
+  )
+
+  it('has no Delete… for a new one, nor for a draft whose file is gone', async () => {
+    const { files } = await show([prompt('summary')])
+    press('New prompt')
+    expect(screen.queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument()
+    press('Back to Prompts')
+    await open('summary')
+    type('Text', 'mine')
+
+    files([])
+    windowFocused()
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ['the next row of its group', 'b', /^c/],
+    ['else the previous one', 'c', /^b/],
+    ['else the group’s New', 'only', 'New persona']
+  ])('leads to the lists with the focus on %s', async (_name, name, focused) => {
+    const all = [prompt('b'), prompt('c'), prompt('only', { persona: true })]
+    const shown = await show(all)
+    const { coreHttp } = shown
+    deleted(
+      shown,
+      name,
+      all.filter((item) => item.name !== name)
+    )
+    await open(name)
+    type(name === 'only' ? 'Instructions' : 'Text', 'a draft that goes')
+
+    press('Delete…')
+    press('Move to Recycle Bin')
+
+    await waitFor(() => expect(button(focused)).toHaveFocus())
+    expect(screen.queryByRole('button', { name: new RegExp(`^${name} `) })).not.toBeInTheDocument()
+    expect(screen.queryByText('Not saved yet')).not.toBeInTheDocument()
+    expect(coreWrites(coreHttp)).toEqual([
+      { method: 'DELETE', path: `/api/prompts/${name}`, body: undefined }
+    ])
+  })
+
+  it('takes a file that is gone already as deleted', async () => {
+    const { coreHttp } = await show([prompt('summary')])
+    coreHttp.respond('DELETE', '/api/prompts/summary', () => ({
+      status: 404,
+      body: { error: 'prompt_not_found', message: 'No prompt with that name.' }
+    }))
+    await open('summary')
+
+    press('Delete…')
+    press('Move to Recycle Bin')
+
+    await waitFor(() => expect(button('New prompt')).toHaveFocus())
+  })
+
+  it('shows why it could not, where a failed save says so', async () => {
+    const { coreHttp } = await show([prompt('summary')])
+    const message = "The prompt couldn't be moved to the Recycle Bin."
+    coreHttp.respond('DELETE', '/api/prompts/summary', () => ({
+      status: 500,
+      body: { error: 'trash_failed', message }
+    }))
+    await open('summary')
+
+    press('Delete…')
+    press('Move to Recycle Bin')
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'alert')
+    expect(title()).toBe('summary')
+    expect(button('Delete…')).toBeInTheDocument()
+    type('Text', 'other')
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+  })
+})

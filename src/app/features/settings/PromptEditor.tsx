@@ -9,8 +9,10 @@ import {
   textLength,
   type PromptDraft
 } from './promptDrafts'
+import { DeletePrompt } from './DeletePrompt'
 import { refusal } from './refusal'
 import { textField } from './textField'
+import { rowAfter, useDeletePrompt } from './useDeletePrompt'
 import { Button } from '@app/ui/button'
 import { coreApi } from '@app/core/coreApi'
 import { useCreatePromptMutation, useUpdatePromptMutation, type PromptItem } from '@app/core/generated'
@@ -51,6 +53,15 @@ export function PromptEditor({
   const [nameProblem, setNameProblem] = useState<string>()
   const [failed, setFailed] = useState(false)
   const nameField = useRef<HTMLInputElement>(null)
+  const deletion = useDeletePrompt(file?.name ?? '')
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  // Keep gives the focus back to the button the question took the place of.
+  const kept = useRef(false)
+  useLayoutEffect(() => {
+    if (deletion.asking || !kept.current) return
+    kept.current = false
+    deleteButton.current?.focus()
+  }, [deletion.asking])
   const nameId = useId()
   const nameNoteId = useId()
   const descriptionId = useId()
@@ -61,7 +72,12 @@ export function PromptEditor({
   const length = textLength(values.body)
   const tooLong = length > limit
   const canSave =
-    draft !== undefined && !saving && values.name.trim() !== '' && values.body.trim() !== '' && !tooLong
+    draft !== undefined &&
+    !saving &&
+    !deletion.asking &&
+    values.name.trim() !== '' &&
+    values.body.trim() !== '' &&
+    !tooLong
 
   // A save goes on after the editor is left, but then nothing may move.
   const shown = useRef(true)
@@ -78,7 +94,7 @@ export function PromptEditor({
   }, [isNew])
 
   // Nothing typed and nothing to show: the file went, or can't be used any more.
-  const lost = page.page === 'edit' && !draft && !saving && (!file || !!file.problem)
+  const lost = page.page === 'edit' && !draft && !saving && !deletion.deleting && (!file || !!file.problem)
   const persona = useRef(values.persona)
   useLayoutEffect(() => {
     if (lost) onDone({ name: page.page === 'edit' ? page.name : undefined, persona: persona.current })
@@ -93,6 +109,13 @@ export function PromptEditor({
     dispatch(same ? draftDropped(key) : draftKept({ key, draft: edited }))
     setNameProblem(undefined)
     setFailed(false)
+    deletion.clear()
+  }
+
+  async function remove(): Promise<void> {
+    if (!file) return
+    const next = rowAfter(prompts, file)
+    if ((await deletion.remove()) && shown.current) onDone(next)
   }
 
   async function save(): Promise<void> {
@@ -103,6 +126,7 @@ export function PromptEditor({
     setSaving(true)
     setNameProblem(undefined)
     setFailed(false)
+    deletion.clear()
     try {
       const saved =
         old !== undefined && file
@@ -216,27 +240,52 @@ export function PromptEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2">
-        {failed && (
-          <p role="alert" className="text-xs text-destructive">
-            Couldn&apos;t save. Try again.
-          </p>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={saving}
-          onClick={() => {
-            dispatch(draftDropped(key))
-            onDone({ name: file && page.page === 'edit' ? page.name : undefined, persona: values.persona })
+      {file && deletion.asking ? (
+        <DeletePrompt
+          name={file.name}
+          persona={file.persona}
+          deleting={deletion.deleting}
+          onDelete={() => void remove()}
+          onKeep={() => {
+            kept.current = true
+            deletion.keep()
           }}
-        >
-          Cancel
-        </Button>
-        <Button size="sm" disabled={!canSave} onClick={() => void save()}>
-          Save
-        </Button>
-      </div>
+        />
+      ) : (
+        <div className="flex items-center justify-end gap-2">
+          {file && (
+            <Button
+              ref={deleteButton}
+              variant="ghost"
+              size="sm"
+              className="mr-auto -ml-2.5 text-destructive"
+              disabled={saving}
+              onClick={deletion.ask}
+            >
+              Delete…
+            </Button>
+          )}
+          {(failed || deletion.problem) && (
+            <p role="alert" className="text-xs text-destructive select-text">
+              {failed ? "Couldn't save. Try again." : deletion.problem}
+            </p>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={saving}
+            onClick={() => {
+              dispatch(draftDropped(key))
+              onDone({ name: file && page.page === 'edit' ? page.name : undefined, persona: values.persona })
+            }}
+          >
+            Cancel
+          </Button>
+          <Button size="sm" disabled={!canSave} onClick={() => void save()}>
+            Save
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

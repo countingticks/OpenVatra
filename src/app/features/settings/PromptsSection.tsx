@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { PromptEditor } from './PromptEditor'
 import { draftKey, selectPromptDrafts, type PromptDraft } from './promptDrafts'
 import { PromptRow } from './PromptRow'
+import { rowAfter } from './useDeletePrompt'
 import { Button } from '@app/ui/button'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow } from '@app/ui/SettingRow'
@@ -64,6 +65,19 @@ export function PromptsSection(): React.JSX.Element {
   const list = useRef<HTMLDivElement>(null)
   const last = useRef(page)
   const done = useRef<{ name?: string; persona: boolean } | null>(null)
+  /** The row, or else its group's New, takes the focus. */
+  function focusRow({ name, persona }: { name?: string; persona: boolean }): void {
+    const buttons = [...(list.current?.querySelectorAll('button') ?? [])]
+    const target =
+      buttons.find((button) => name !== undefined && button.dataset.prompt === name) ??
+      buttons.find((button) => button.dataset.new === String(persona))
+    target?.focus({ preventScroll: true })
+  }
+  // A row deleted in the list: state, so the focus moves once the row is gone from the page.
+  const [afterDelete, setAfterDelete] = useState<{ name?: string; persona: boolean }>()
+  useLayoutEffect(() => {
+    if (afterDelete) focusRow(afterDelete)
+  }, [afterDelete])
   useLayoutEffect(() => {
     const from = last.current
     last.current = page
@@ -76,11 +90,7 @@ export function PromptsSection(): React.JSX.Element {
     const persona =
       asked?.persona ??
       (from.page === 'new' ? from.persona : !!prompts.find((prompt) => prompt.name === name)?.persona)
-    const buttons = [...(list.current?.querySelectorAll('button') ?? [])]
-    const target =
-      buttons.find((button) => name !== undefined && button.dataset.prompt === name) ??
-      buttons.find((button) => button.dataset.new === String(persona))
-    target?.focus({ preventScroll: true })
+    focusRow({ name, persona })
   })
 
   const slide =
@@ -119,6 +129,7 @@ export function PromptsSection(): React.JSX.Element {
             {...group}
             prompts={prompts.filter((prompt) => prompt.persona === group.persona)}
             drafts={drafts}
+            onDeleted={(gone) => setAfterDelete(rowAfter(prompts, gone))}
             onNew={() => dispatch(promptsPageOpened({ page: 'new', persona: group.persona }))}
             onOpen={(name) => dispatch(promptsPageOpened({ page: 'edit', name }))}
           />
@@ -145,7 +156,8 @@ function PromptGroup({
   prompts,
   drafts,
   onNew,
-  onOpen
+  onOpen,
+  onDeleted
 }: {
   title: string
   add: string
@@ -156,6 +168,7 @@ function PromptGroup({
   drafts: Drafts
   onNew: () => void
   onOpen: (name: string) => void
+  onDeleted: (prompt: PromptItem) => void
 }): React.JSX.Element {
   return (
     <SettingGroup
@@ -182,6 +195,7 @@ function PromptGroup({
               prompt={prompt}
               unsaved={drafts[`edit:${prompt.name}`] !== undefined}
               onOpen={() => onOpen(prompt.name)}
+              onDeleted={() => onDeleted(prompt)}
             />
           ))}
         </ul>
