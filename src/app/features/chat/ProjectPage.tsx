@@ -19,8 +19,11 @@ import { relativeTime } from '@app/ui/relativeTime'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { useNow } from '@app/ui/useNow'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
+import { DropFrame } from './DropFrame'
+import { ProjectFiles } from './ProjectFiles'
 import { ProjectMenu } from './ProjectMenu'
 import { ProjectNameField } from './ProjectNameField'
+import { useProjectUploads } from './projectUploads'
 import { TitleRow } from './TitleRow'
 
 const shownAtFirst = 5
@@ -170,6 +173,7 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
   const dispatch = useAppDispatch()
   const projects = useListProjectsQuery()
   const chats = useListChatsQuery({})
+  const { add } = useProjectUploads(projectId)
   const panel = projectPanelKey(projectId)
   const project = projects.data?.projects.find((item) => item.id === projectId)
 
@@ -198,7 +202,11 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <DropFrame
+      label="Drop files to add them to this project"
+      onDrop={add}
+      className="relative flex h-full flex-col"
+    >
       <TitleRow panel={panel}>
         <Title key={project.id} project={project} />
       </TitleRow>
@@ -226,10 +234,11 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
                 )}
               </SettingGroup>
               <Instructions key={project.id} project={project} />
+              <ProjectFiles projectId={projectId} />
             </>
           )}
         </div>
       </OverlayScroll>
-    </div>
+    </DropFrame>
   )
 }

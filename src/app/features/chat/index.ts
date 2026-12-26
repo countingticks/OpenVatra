@@ -1,4 +1,5 @@
 export { ChatList } from './ChatList'
 export { ChatScreen } from './ChatScreen'
 export { registerChatList } from './chatListSync'
-export { registerProjects } from './projectSync'
+export { registerProjectFiles, registerProjects } from './projectSync'
+export { registerProjectUploads } from './projectUploads'

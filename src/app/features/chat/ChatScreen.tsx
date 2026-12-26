@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createSelector } from '@reduxjs/toolkit'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
 import {
@@ -6,6 +7,7 @@ import {
   useCompactChatMutation,
   useGetChatQuery,
   useGetSearchQuery,
+  useListProjectFilesQuery,
   useListProjectsQuery,
   useResumeRunMutation,
   useRewindChatMutation,
@@ -13,6 +15,8 @@ import {
   useStopRunMutation,
   useUpdateChatMutation,
   type ContextUse,
+  type ProjectFile,
+  type ProjectFiles,
   type Quote,
   type RunSnapshot
 } from '@app/core/generated'
@@ -49,6 +53,7 @@ import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
 import { compactDescription, compactReason, compactState } from './compactState'
 import { ContextPopover } from './ContextPopover'
+import { DropFrame } from './DropFrame'
 import { withLive } from './contextRows'
 import { useAnnouncer } from './useAnnouncer'
 import { useChatModel } from './useChatModel'
@@ -59,6 +64,25 @@ import { Greeting } from './Greeting'
 import { LiveEmber } from './LiveEmber'
 import { useFollowEnd } from './useFollowEnd'
 import { useSendSlide } from './useSendSlide'
+
+const noFiles: readonly ProjectFile[] = []
+
+/**
+ * A project's files; the same array while their ids and names are the same, so the index of one going on doesn't draw
+ * the transcript again.
+ */
+const selectFiles = createSelector(
+  [(list: ProjectFiles | undefined) => list?.files ?? noFiles],
+  (files) => files,
+  {
+    memoizeOptions: {
+      resultEqualityCheck: (a: readonly ProjectFile[], b: readonly ProjectFile[]) =>
+        a.length === b.length && a.every(({ id, name }, i) => id === b[i].id && name === b[i].name)
+    },
+    // It gives its input back on purpose: what counts is the check above.
+    devModeChecks: { identityFunctionCheck: 'never' }
+  }
+)
 
 /** The polite status region: one sentence when an answer finishes or fails, never word by word. */
 function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
@@ -130,6 +154,15 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   const inProject = chatId === undefined ? newIn : chat?.chat.projectId
   const project = projects.data?.projects.find((item) => item.id === inProject)
+  // Of a saved chat only: a new one has no answer with links yet.
+  const chatProject = chat?.chat.projectId
+  const { projectFiles } = useListProjectFilesQuery(
+    { id: chatProject ?? '' },
+    {
+      skip: !chatProject,
+      selectFromResult: ({ currentData }) => ({ projectFiles: selectFiles(currentData) })
+    }
+  )
   // Not in the list, and no newer list on its way: there is no such project to make a chat in.
   const noProject =
     newIn !== undefined && projects.data !== undefined && !projects.isFetching && project === undefined
@@ -173,9 +206,6 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     setOverPanel(true)
     return () => setOverPanel(false)
   }, [away])
-  // Files dragged over the chat: the depth counts enters minus leaves, as children fire their own.
-  const dragDepth = useRef(0)
-  const [dropping, setDropping] = useState(false)
   const { storage } = usePlatform()
   const { showLatest, jumpToLatest, followLatest } = useFollowEnd(scroller, chatId)
   const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
@@ -410,37 +440,13 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
       .catch((error: unknown) => console.error('Could not continue the answer', error))
   }
 
-  const carriesFiles = (event: React.DragEvent): boolean => event.dataTransfer.types.includes('Files')
-  function dragOver(event: React.DragEvent): void {
-    if (!carriesFiles(event)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setDropping(true)
-  }
-
   return (
-    <div
+    <DropFrame
       ref={area}
+      label="Drop to attach"
+      onDrop={(files) => composer.current?.attach(files)}
       // Away from home Ember shows over the sidebar and the window's edge, so the root lets it out.
       className={cn('relative h-full', away ? 'overflow-visible' : 'overflow-hidden')}
-      onDragEnter={(event) => {
-        if (!carriesFiles(event)) return
-        dragDepth.current += 1
-        dragOver(event)
-      }}
-      onDragOver={dragOver}
-      onDragLeave={(event) => {
-        if (!carriesFiles(event)) return
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (dragDepth.current === 0) setDropping(false)
-      }}
-      onDrop={(event) => {
-        if (!carriesFiles(event)) return
-        event.preventDefault()
-        dragDepth.current = 0
-        setDropping(false)
-        composer.current?.attach(Array.from(event.dataTransfer.files))
-      }}
     >
       {find !== null && view !== null && (
         <div data-glide="" className="absolute top-11 right-7 z-10">
@@ -526,6 +532,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
                 onBranch={(seq) => void branch(seq)}
                 onOpenFile={showFile}
                 onOpenPage={showPage}
+                projectFiles={projectFiles}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }
@@ -622,14 +629,6 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
           </div>
         </div>
       </div>
-      {dropping && (
-        // Inset from the edges so no side is clipped by the window or the sidebar: one even, solid outline.
-        <div className="pointer-events-none absolute inset-0 z-20 bg-background/80 p-3">
-          <div className="grid size-full place-items-center rounded-xl border-2 border-ring text-sm font-medium">
-            Drop to attach
-          </div>
-        </div>
-      )}
-    </div>
+    </DropFrame>
   )
 }

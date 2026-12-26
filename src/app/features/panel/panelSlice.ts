@@ -91,8 +91,11 @@ export const newChatKey = 'new'
 const projectKeyPrefix = 'project:'
 /** Stands for a project's page. */
 export const projectPanelKey = (projectId: string): string => `${projectKeyPrefix}${projectId}`
+/** The project whose page the key stands for, or null. */
+export const projectOfKey = (key: string): string | null =>
+  key.startsWith(projectKeyPrefix) ? key.slice(projectKeyPrefix.length) : null
 /** Whether the key is a saved chat's id. */
-export const isChatId = (key: string): boolean => key !== newChatKey && !key.startsWith(projectKeyPrefix)
+export const isChatId = (key: string): boolean => key !== newChatKey && projectOfKey(key) === null
 /** The start page's key; a file's tab has the file's id. */
 const startKey = 'start'
 

@@ -58,6 +58,32 @@ describe('uploadAttachment', () => {
   })
 })
 
+describe('addProjectFile', () => {
+  useNodeUploads()
+
+  it.each([
+    ['text', undefined, {}],
+    ['the text of a PDF', 'pdf' as const, { source: 'pdf' }]
+  ])('sends %s with its name and resolves to the file core made', async (_, source, fields) => {
+    const { store, coreHttp } = await ready()
+    coreHttp.respond('POST', '/api/projects/p1/files', () => ({ status: 201, body: answer }))
+    const result = await store
+      .dispatch(
+        attachmentsApi.endpoints.addProjectFile.initiate({
+          projectId: 'p1',
+          file: new Blob(['hello']),
+          name: 'notes.txt',
+          source
+        })
+      )
+      .unwrap()
+    expect(result).toEqual(answer)
+    const sent = coreHttp.requests.find((r) => r.method === 'POST')
+    expect(sent?.files).toEqual([{ field: 'file', filename: 'notes.txt', text: 'hello' }])
+    expect(sent?.body).toEqual(fields)
+  })
+})
+
 describe('recognizePages', () => {
   useNodeUploads()
 

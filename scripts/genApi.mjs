@@ -30,6 +30,7 @@ const skipped = [
   'getOpenapi',
   'uploadAttachment',
   'recognizePages',
+  'addProjectFile',
   'getAttachmentContent',
   'linkSource',
   'openSource',

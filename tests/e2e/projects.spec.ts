@@ -14,18 +14,33 @@ import {
 import type { Api } from '../../src/shared/ipc'
 import { windowMinSize } from '../../src/shared/settings'
 import { ggufHeader } from './ggufHeader'
+import { minimalPdf } from './pdfFixture'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
 const run = promisify(execFile)
 
 // These callbacks run inside the app's page, where the preload put the API on `window`.
 type WithApi = typeof globalThis & { api: Api }
+/** A project's file as core lists it. */
+interface ProjectFile {
+  id: string
+  name: string
+  kind: 'text'
+  mime: string
+  size: number
+  tokens: number
+  index?: { state: 'waiting' | 'indexing' | 'failed'; done?: number; total?: number }
+}
 type Box = { x: number; y: number; width: number; height: number }
 
 const longName = 'Regulatory compliance review for the new cooperative housing development, step 2'
 const sidebarWidth = 224
 /** What a row keeps free at its end for its … button. */
 const actionsWidth = 32
+
+const copied =
+  'The lighthouse keeper recorded every passing vessel in a leather notebook, and the harbour master read the notebook aloud each winter evening.'
+const other = 'Bananas ripen faster beside apples because ethylene gas speeds softening.'
 
 let app: ElectronApplication
 let mainWindow: Page
@@ -37,6 +52,7 @@ async function launch(): Promise<void> {
     args: appArgs(userDataDir),
     env: {
       ...process.env,
+      FAKE_SERVER_REPLY_FILE: join(workDir, 'reply.md'),
       FAKE_SERVER_TOKEN_DELAY: '1ms',
       FAKE_SERVER_REQUEST_LOG: join(workDir, 'requests.jsonl')
     }
@@ -141,6 +157,7 @@ test.beforeAll(async () => {
   const modelsDir = join(workDir, 'models')
   await mkdir(modelsDir)
   await writeFile(join(modelsDir, 'tiny.gguf'), ggufHeader('llama'))
+  await writeFile(join(workDir, 'reply.md'), `${copied} ${other}\n`)
   userDataDir = await createUserDataDir()
   await launch()
   await seedCoreModels(userDataDir, { llamaServerPath: fakeServer, modelsDir })
@@ -529,5 +546,209 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     console.log(`${at} delete dialog ${JSON.stringify(rounded(await insideWindow(dialog)))}`)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toHaveCount(0)
+  })
+}
+
+const files = (): Locator => mainWindow.getByRole('main').getByRole('region', { name: 'Files' })
+const fileRows = (): Locator => files().getByRole('listitem')
+const opener = (name: string): Locator => files().getByRole('button', { name: `Open ${name}`, exact: true })
+const addFiles = (paths: string[]): Promise<void> =>
+  mainWindow.getByRole('main').locator('input[type="file"]').setInputFiles(paths)
+
+/** Writes a file to add; its path. */
+async function onDisk(name: string, content: string | Buffer): Promise<string> {
+  const path = join(workDir, name)
+  await writeFile(path, content)
+  return path
+}
+
+/** Holds the text recognition until the returned function is called; every page then says this. */
+async function holdRecognition(text: string): Promise<() => Promise<void>> {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const route = '**/api/attachments/ocr'
+  await mainWindow.route(route, async (call) => {
+    await promise
+    await call.fulfill({
+      json: { texts: [text], language: 'en-US', unsure: [] },
+      headers: { 'Access-Control-Allow-Origin': '*' }
+    })
+  })
+  return async () => {
+    resolve()
+    await expect(files().getByText(/^Page \d/)).toHaveCount(0)
+    await mainWindow.unroute(route)
+  }
+}
+
+async function emulateFocus(): Promise<void> {
+  // The focus is emulated: taking the real one would take it from the developer.
+  const cdp = await mainWindow.context().newCDPSession(mainWindow)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+}
+
+test("an answer's sentence leads to the project's file, until that is removed", async () => {
+  test.slow()
+  await emulateFocus()
+  await resize({ width: 1200, height: 800 })
+  await newProject('Lighthouse')
+  const main = mainWindow.getByRole('main')
+  const tower = [
+    ...Array.from({ length: 300 }, (_, i) => `Page ${i + 1} of the album is empty.`),
+    copied,
+    'Visitors climb the spiral staircase during summer weekends.'
+  ].join('\n\n')
+  await addFiles([
+    await onDisk('tower.txt', tower),
+    await onDisk('paper.pdf', minimalPdf(['A paper about the tides of the northern coast.']))
+  ])
+  await expect(fileRows()).toHaveText(['paper.pdf', 'tower.txt'], { timeout: 20_000 })
+
+  await main.getByRole('button', { name: 'New chat', exact: true }).click()
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await message.fill('Which notebook did the lighthouse keeper read?')
+  await message.press('Enter')
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+  const linked = conversation.locator('[aria-description="Closest passage: tower.txt"]')
+  await expect(linked).toHaveText(copied, { timeout: 20_000 })
+  await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(1)
+
+  await linked.focus()
+  await mainWindow.keyboard.press('Enter')
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  await expect(panel.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
+  await expect(panel.locator('[data-place]').filter({ hasText: copied })).toBeVisible()
+  await mainWindow.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(linked).toBeFocused()
+
+  await mainWindow.getByRole('button', { name: 'Project Lighthouse' }).click()
+  await opener('tower.txt').hover()
+  await files().getByRole('button', { name: 'Remove tower.txt' }).click()
+  await expect(fileRows()).toHaveText(['paper.pdf'])
+  await main.getByRole('region', { name: 'Chats' }).getByRole('listitem').getByRole('button').click()
+  await expect(conversation.getByText(copied)).toBeVisible()
+  await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(0)
+})
+
+test('a file is still being read after a visit to a chat', async () => {
+  await newProject('Scans')
+  const release = await holdRecognition('what the scanned page says')
+  // Too little text for a page, so it is recognised.
+  await addFiles([await onDisk('scan.pdf', minimalPdf(['Short'])), await onDisk('next.txt', 'The next one.')])
+  await expect(fileRows()).toHaveText(['scan.pdfPage 0 of 1', 'next.txtReading…'])
+
+  await mainWindow.locator('#sidebar').getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await projectRow('Scans').click()
+  await expect(fileRows()).toHaveText(['scan.pdfPage 0 of 1', 'next.txtReading…'])
+
+  await release()
+  await expect(fileRows()).toHaveText(['next.txt', 'scan.pdf'])
+})
+
+for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
+  const at = `${size.width}×${size.height}`
+  test(`the files of a project fit ${at}`, async () => {
+    test.slow()
+    await emulateFocus()
+    await resize(size)
+    await toggled(true, 'sidebar')
+    // In capitals, so that it is wider than the page.
+    const name = (label: string): string =>
+      `${label} ${'OF THE EXTRAORDINARY GENERAL MEETING '.repeat(3)}`.slice(0, 96)
+    const states: Pick<ProjectFile, 'index'>[] = [
+      { index: { state: 'waiting' } },
+      { index: { state: 'indexing', done: 42, total: 100 } },
+      { index: { state: 'failed' } },
+      {}
+    ]
+    const others = Array.from({ length: 49 }, (_, i): ProjectFile => ({
+      id: `file-${i}`,
+      name: `${name(`Receipt ${i}`)}.txt`,
+      kind: 'text',
+      mime: 'text/plain',
+      size: 5,
+      tokens: 2,
+      ...states[i % states.length]
+    }))
+    // Without an embedding model core indexes nothing: the window is told of more files than core has, in every state.
+    let told = others.slice(0, states.length)
+    const route = '**/api/projects/*/files'
+    await mainWindow.route(route, async (call) => {
+      if (call.request().method() !== 'GET') return call.continue()
+      const response = await call.fetch()
+      const list = (await response.json()) as { files: ProjectFile[] }
+      await call.fulfill({ response, json: { ...list, files: [...list.files, ...told] } })
+    })
+    await newProject(`Files ${at}`)
+    await expect(fileRows()).toHaveCount(states.length)
+
+    const release = await holdRecognition('what the scanned page says')
+    const added = `${name('Minutes')}.pdf`
+    expect(added).toHaveLength(100)
+    await addFiles([await onDisk(added, minimalPdf(['Short'])), await onDisk('photo.png', 'x')])
+    const ends = ['Page 0 of 1', 'Waiting', 'Indexing 42%', 'Found by its words only']
+    await expect(files().getByText(ends[0])).toBeVisible()
+
+    const scroller = mainWindow.getByRole('main').locator('[data-scroller]')
+    const sideways = (): Promise<number> =>
+      scroller.evaluate((element) => element.scrollWidth - element.clientWidth)
+    const row = (file: string): Locator =>
+      fileRows().filter({ has: mainWindow.getByTitle(file, { exact: true }) })
+    /** Where the end texts end; each file's name is cut before its own. */
+    const edges = async (): Promise<number[]> => {
+      const found: number[] = []
+      for (const end of ends) {
+        const text = files().getByText(end)
+        const title = fileRows().filter({ hasText: end }).locator('[title]')
+        const [textBox, titleBox] = [await box(text), await box(title)]
+        expect(right(titleBox)).toBeLessThanOrEqual(textBox.x)
+        expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+        found.push(right(textBox))
+      }
+      return found
+    }
+
+    // 1. The end texts stand on one edge, also while a row's remove button shows.
+    const quiet = await edges()
+    await row(others[0].name).hover()
+    const hovered = await edges()
+    for (const edge of [...quiet, ...hovered]) expect(edge).toBeCloseTo(quiet[0], 1)
+    expect(await sideways()).toBe(0)
+
+    // 2. A row is as high while its file is read as once it is there.
+    const heights = [(await box(row(added))).height]
+    told = others
+    await release()
+    await expect(opener(added)).toBeVisible()
+    heights.push((await box(row(added))).height)
+    expect(heights[1]).toBe(heights[0])
+
+    // 3. The last of 50 files is whole above the window's edge, and the page says that it is full.
+    await expect(fileRows()).toHaveCount(51)
+    await expect(files().getByText(/^This project has 50 files, the most it can hold\./)).toBeVisible()
+    await expect(files().getByRole('button', { name: 'Add files' })).toBeDisabled()
+    await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+    const last = await insideWindow(fileRows().last())
+    const { height } = await inner()
+    expect(await sideways()).toBe(0)
+
+    // 4. The file in the side panel, and the focus back on its name.
+    await opener(added).click()
+    const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+    await expect(panel.getByRole('tab', { name: added, selected: true })).toBeVisible()
+    await expect(panel.getByRole('tabpanel').locator('canvas').first()).toBeVisible()
+    await settled()
+    const panelBox = await insideWindow(panel)
+    await mainWindow.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(opener(added)).toBeFocused()
+
+    console.log(
+      `${at} files: end texts at ${[...quiet, ...hovered].map((edge) => edge.toFixed(1)).join(' ')}; ` +
+        `row ${heights.join(' then ')}; last row ends at ${last.y + last.height} of ${height}; ` +
+        `panel ${JSON.stringify(rounded(panelBox))}`
+    )
+    await mainWindow.unroute(route)
   })
 }

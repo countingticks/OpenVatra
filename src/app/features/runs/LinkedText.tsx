@@ -9,7 +9,7 @@ import { siteOf } from './answerText'
 /** What an answer's links need to be shown. */
 export interface LinkedAnswer {
   links: readonly AnswerLink[]
-  /** The files sent in the chat. */
+  /** The files sent in the chat, then those of its project. */
   files: readonly Attachment[]
   /** The pages the answer's search found. */
   pages: readonly SearchSource[]
@@ -29,7 +29,7 @@ interface ShownLink {
   site?: string
 }
 
-/** The links to files the chat still has and to pages the search found. */
+/** The links to files the chat or its project still has and to pages the search found. */
 function shownLinks(
   links: readonly AnswerLink[],
   files: readonly Attachment[],

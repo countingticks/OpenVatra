@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -7,11 +8,13 @@ import {
   type ChatBody,
   type Event,
   type MessageStats,
+  type ProjectFile,
   type RunSnapshot,
   type Thinking,
   type Transcript,
   type TranscriptItem
 } from '@app/core/generated'
+import { coreApi } from '@app/core/coreApi'
 import type { ModelInfo } from '@app/core/types'
 import { ChatScreen } from '@app/features/chat'
 import { newChatKey, panelToggled, selectChatPanel } from '@app/features/panel'
@@ -2521,5 +2524,97 @@ describe('ChatScreen in a project', () => {
     await push(event('chat.project', 2, { projectId: '' }, 'chat:c1'))
 
     await waitFor(() => expect(anyCrumb()).not.toBeInTheDocument())
+  })
+
+  describe("links to the project's files", () => {
+    const text = 'The keeper read the notebook.'
+    const tower: ProjectFile = {
+      id: 'f1',
+      name: 'tower.txt',
+      kind: 'text',
+      mime: 'text/plain',
+      size: 5,
+      tokens: 2
+    }
+    const filesPath = '/api/projects/p1/files'
+    const list = (...files: ProjectFile[]): object => ({ files, maxFiles: 50, maxTokens: 3_000_000 })
+    const linked = (): HTMLElement | null =>
+      document.querySelector('[aria-description="Closest passage: tower.txt"]')
+
+    /** A chat with an answer close to tower.txt; `drawn` counts how often React drew something of it. */
+    async function showLinked(
+      projectId: string | undefined,
+      file: ProjectFile = tower
+    ): Promise<ReturnType<typeof show> & { drawn: () => number }> {
+      let drawn = 0
+      const rendered = renderWithStore(
+        <Profiler id="chat" onRender={() => drawn++}>
+          <ChatScreen showWelcome={false} />
+        </Profiler>,
+        { lastRoute: 'chat/c1' },
+        { models: [model('tiny')] }
+      )
+      const { coreHttp } = rendered
+      const answered = {
+        ...answer(2, text),
+        links: [{ from: 0, to: text.length, attachmentId: 'f1', at: 0, len: 5, text }]
+      }
+      coreHttp.answer('/api/projects', { seq: 1, projects })
+      coreHttp.answer(filesPath, list(file))
+      coreHttp.answer('/api/chats/c1', projectId === undefined ? chatBody() : inProject(projectId))
+      coreHttp.answer('/api/chats/c1/messages', transcript({ items: [answered] }))
+      const push = async (...events: Event[]): Promise<void> => {
+        await waitFor(() => expect(coreHttp.openStreams()).toBeGreaterThan(0))
+        act(() => events.forEach((data) => coreHttp.push({ data })))
+      }
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      return { ...rendered, push, drawn: () => drawn }
+    }
+
+    it('go when the chat is moved out, and when the file is removed', async () => {
+      const { push, store, coreHttp } = await showLinked('p1')
+      await waitFor(() => expect(linked()).toHaveTextContent(text))
+
+      coreHttp.answer(filesPath, list())
+      act(() => void store.dispatch(coreApi.util.invalidateTags(['projects'])))
+      await waitFor(() => expect(linked()).toBeNull())
+
+      coreHttp.answer(filesPath, list(tower))
+      act(() => void store.dispatch(coreApi.util.invalidateTags(['projects'])))
+      await waitFor(() => expect(linked()).toHaveTextContent(text))
+
+      await push(event('chat.project', 1, { projectId: '' }, 'chat:c1'))
+      await waitFor(() => expect(linked()).toBeNull())
+      expect(screen.getByText(text)).toBeInTheDocument()
+    })
+
+    it('are not asked for in a chat outside a project', async () => {
+      const { coreHttp } = await showLinked(undefined)
+
+      expect(linked()).toBeNull()
+      expect(coreHttp.requests.filter(({ url }) => url.endsWith('/files'))).toEqual([])
+    })
+
+    it("don't draw the chat again while a file is indexed", async () => {
+      const { push, store, drawn } = await showLinked('p1', { ...tower, index: { state: 'waiting' } })
+      await waitFor(() => expect(linked()).not.toBeNull())
+      const files = (): ProjectFile[] | undefined =>
+        coreApi.endpoints.listProjectFiles.select({ id: 'p1' })(store.getState()).data?.files
+      const before = drawn()
+
+      for (const done of [1, 2, 3]) {
+        await push(event('attachment.indexing', undefined, { id: 'f1', done, total: 4 }, 'system'))
+        await waitFor(() =>
+          expect(files()).toEqual([{ ...tower, index: { state: 'indexing', done, total: 4 } }])
+        )
+      }
+      await push(event('attachment.indexing', undefined, { id: 'f1', done: 4, total: 4 }, 'system'))
+      await waitFor(() => expect(files()).toEqual([tower]))
+      // The store tells its readers on the next frame.
+      await act(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+      expect(drawn()).toBe(before)
+      expect(linked()).toHaveTextContent(text)
+    })
   })
 })

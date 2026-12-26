@@ -1,6 +1,14 @@
 // The multipart routes: openapi cannot describe a file part, so the generated client has no endpoint for them.
-import type { Attachment } from './generated'
+import type { Attachment, ProjectFile } from './generated'
 import { coreApi } from './coreApi'
+
+export interface ProjectFileArg {
+  projectId: string
+  file: Blob
+  /** The file's name as the user sees it; sent as the part's filename. */
+  name: string
+  source?: 'pdf'
+}
 
 export interface UploadArg {
   file: Blob
@@ -36,6 +44,16 @@ export const attachmentsApi = coreApi.injectEndpoints({
         if (chatId !== undefined) body.append('chatId', chatId)
         if (source !== undefined) body.append('source', source)
         return { url: '/api/attachments', method: 'POST', body }
+      },
+      invalidatesTags: []
+    }),
+    // The list is asked for by whoever adds the file, who waits for it.
+    addProjectFile: build.mutation<ProjectFile, ProjectFileArg>({
+      query: ({ projectId, file, name, source }) => {
+        const body = new FormData()
+        body.append('file', file, name)
+        if (source !== undefined) body.append('source', source)
+        return { url: `/api/projects/${encodeURIComponent(projectId)}/files`, method: 'POST', body }
       },
       invalidatesTags: []
     }),
