@@ -1,4 +1,4 @@
-import type { ChatItem } from '@app/core/generated'
+import type { ChatItem, ProjectItem } from '@app/core/generated'
 
 export type ChatGroupId = 'pinned' | 'today' | 'week' | 'older' | 'archived'
 export const chatGroupIds: readonly ChatGroupId[] = ['pinned', 'today', 'week', 'older', 'archived']
@@ -7,6 +7,12 @@ export const chatGroupIds: readonly ChatGroupId[] = ['pinned', 'today', 'week', 
 export interface ChatNode {
   chat: ChatItem
   branches: ChatNode[]
+}
+
+/** A project and the trees that stand under it: without its pinned and archived chats, which have their own groups. */
+export interface ProjectNode {
+  project: ProjectItem
+  families: ChatNode[]
 }
 
 /** How far a branch is indented: deeper ones stay at this depth, still nested under their source. */
@@ -27,20 +33,32 @@ const labels: Record<ChatGroupId, string> = {
 }
 
 /**
- * Builds the branch trees and splits them: archived roots, pinned roots (both latest filed first), the others by
- * updatedAt in local time (a tree's time is its newest member's); empty groups left out; trees and siblings are newest
- * subtree first, ties in the input order. Calendar days, not 24 h blocks, so a DST change moves no chat.
+ * The projects, the one with the newest chat first (without one: by createdAt), each with its trees, and the groups of
+ * the other chats. The groups: archived roots, pinned roots (both latest filed first), the others by updatedAt in local
+ * time (a tree's time is its newest member's); empty groups left out. Trees and siblings are newest subtree first, ties in
+ * the input order. Calendar days, not 24 h blocks, so a DST change moves no chat.
  */
-export function groupChats(chats: readonly ChatItem[], now: number): ChatGroup[] {
+export function groupSidebar(
+  chats: readonly ChatItem[],
+  projects: readonly ProjectItem[],
+  now: number
+): { projects: ProjectNode[]; groups: ChatGroup[] } {
   const d = new Date(now)
   const startOfToday = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7).getTime()
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  // A pinned chat leaves its source's tree, and archived chats and the others never share one.
+  const byProject = new Map<string, ProjectNode & { newest: number | null }>(
+    projects.map((project) => [project.id, { project, families: [], newest: null }])
+  )
+  // A chat whose project isn't in the list stands with those that have none.
+  const projectOf = (chat: ChatItem): (ProjectNode & { newest: number | null }) | undefined =>
+    chat.projectId === undefined ? undefined : byProject.get(chat.projectId)
+  // A pinned chat leaves its source's tree; archived chats and the others never share one, nor do two projects.
   const parentOf = (chat: ChatItem): ChatItem | undefined => {
     const source = chat.branchedFrom?.chatId
     const parent = source === undefined ? undefined : byId.get(source)
     if (parent === undefined || chat.pinnedAt !== undefined) return undefined
+    if (projectOf(chat) !== projectOf(parent)) return undefined
     return (chat.archivedAt === undefined) === (parent.archivedAt === undefined) ? parent : undefined
   }
   // A chat that reaches itself through its parents is a root, so a loop cannot hang the walk or hide a chat.
@@ -80,6 +98,11 @@ export function groupChats(chats: readonly ChatItem[], now: number): ChatGroup[]
     archived: []
   }
   for (const root of roots) {
+    const project = projectOf(root.chat)
+    if (project !== undefined && root.chat.archivedAt === undefined && root.chat.pinnedAt === undefined) {
+      project.families.push(root)
+      continue
+    }
     const id: ChatGroupId =
       root.chat.archivedAt !== undefined
         ? 'archived'
@@ -95,9 +118,37 @@ export function groupChats(chats: readonly ChatItem[], now: number): ChatGroup[]
   // Stable, so ties keep the order above.
   buckets.pinned.sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!)
   buckets.archived.sort((a, b) => b.chat.archivedAt! - a.chat.archivedAt!)
-  return chatGroupIds
+  const groups = chatGroupIds
     .filter((id) => buckets[id].length > 0)
     .map((id) => ({ id, label: labels[id], families: buckets[id] }))
+
+  // Every chat of a project counts for its place, the pinned and archived ones too.
+  for (const chat of chats) {
+    const project = projectOf(chat)
+    if (project !== undefined) project.newest = Math.max(project.newest ?? chat.updatedAt, chat.updatedAt)
+  }
+  const placeOf = ({ newest, project }: ProjectNode & { newest: number | null }): number =>
+    newest ?? project.createdAt
+  const sorted = [...byProject.values()].sort((a, b) => placeOf(b) - placeOf(a))
+  return { projects: sorted.map(({ project, families }) => ({ project, families })), groups }
+}
+
+/** Whether the tree has this chat. */
+export const holdsChat = (node: ChatNode, id: string | undefined): boolean =>
+  node.chat.id === id || node.branches.some((branch) => holdsChat(branch, id))
+
+/** How many chats the tree has. */
+export const chatCount = (node: ChatNode): number =>
+  node.branches.reduce((sum, branch) => sum + chatCount(branch), 1)
+
+/** A stored list of ids; anything else reads as an empty one. */
+export function parseIds(raw: string | null): string[] {
+  try {
+    const value: unknown = raw === null ? [] : JSON.parse(raw)
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 /** Unix ms of the next local midnight after `now`. */

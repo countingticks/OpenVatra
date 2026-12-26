@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { isCoreUnavailable } from '@app/core/baseQuery'
 import { useListChatsQuery, useListProjectsQuery, type ChatItem } from '@app/core/generated'
 import { projectPanelKey } from '@app/features/panel'
 import { useAppDispatch } from '@app/store/hooks'
@@ -81,9 +82,7 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
 
   if (project === undefined) {
     // One made a moment ago may be in the list that is on its way. Before core is there, nothing has failed yet.
-    const { error } = projects
-    const unavailable = error !== undefined && 'status' in error && error.status === 'CORE_UNAVAILABLE'
-    const settled = !projects.isFetching && !projects.isUninitialized && !unavailable
+    const settled = !projects.isFetching && !isCoreUnavailable(projects.error)
     return (
       <div className="flex h-full flex-col">
         <TitleRow panel={panel} />
