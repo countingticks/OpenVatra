@@ -336,6 +336,51 @@
         ],
         "type": "object"
       },
+      "ChatArchived": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "type": "object"
+      },
+      "ChatArchivedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatArchived"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.archived"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "chat": {
@@ -757,6 +802,51 @@
           "type": {
             "enum": [
               "chat.options"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ChatPinned": {
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "ChatPinnedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatPinned"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.pinned"
             ],
             "type": "string"
           },
@@ -1520,6 +1610,12 @@
           },
           {
             "$ref": "#/components/schemas/ChatDeletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatPinnedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatArchivedEvent"
           },
           {
             "$ref": "#/components/schemas/ChatContextEvent"

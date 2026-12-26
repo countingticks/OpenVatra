@@ -1269,6 +1269,30 @@ export type ChatDeletedEvent = {
   type: 'chat.deleted'
   v: number
 }
+export type ChatPinned = {
+  pinned: boolean
+}
+export type ChatPinnedEvent = {
+  data: ChatPinned
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'chat.pinned'
+  v: number
+}
+export type ChatArchived = {
+  archived: boolean
+}
+export type ChatArchivedEvent = {
+  data: ChatArchived
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'chat.archived'
+  v: number
+}
 export type ChatContextBody = {
   chatId: string
   parts: ContextParts
@@ -1636,6 +1660,8 @@ export type Event =
   | ChatBranchedEvent
   | TurnRetractedEvent
   | ChatDeletedEvent
+  | ChatPinnedEvent
+  | ChatArchivedEvent
   | ChatContextEvent
   | RunQueuedEvent
   | InputReceivedEvent

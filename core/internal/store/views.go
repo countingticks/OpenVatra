@@ -19,6 +19,7 @@ type ChatRow struct {
 	ActiveRun, ActiveState                 string
 	LastSeq                                int64
 	Options                                event.ChatOptions
+	PinnedAt, ArchivedAt                   int64 // Unix ms; 0 = not pinned, not archived; never both set
 	// Every chat read fills these two.
 	BranchedFrom      string  // the source chat's id; "" = not a branch
 	BranchedFromTitle *string // the source's title; nil when it was deleted or this is not a branch
@@ -49,7 +50,8 @@ type RequestRef struct{ RunID, ChatID string }
 
 const chatColumns = `id, title, title_source, model, profile, created_at, updated_at, COALESCE(active_run, ''),
 	COALESCE(active_state, ''), last_seq, options, COALESCE(branched_from, ''),
-	(SELECT title FROM chats AS src WHERE src.id = chats.branched_from)`
+	(SELECT title FROM chats AS src WHERE src.id = chats.branched_from),
+	COALESCE(pinned_at, 0), COALESCE(archived_at, 0)`
 
 const runColumns = `id, chat_id, profile, model, state, origin, action, first_seq, last_seq, created_at,
 	COALESCE(finished_at, 0), COALESCE(error_code, ''), COALESCE(error_message, '')`
@@ -61,7 +63,8 @@ func scanChat(r rowScanner) (ChatRow, error) {
 	var options string
 	var from sql.NullString
 	err := r.Scan(&c.ID, &c.Title, &c.TitleSource, &c.Model, &c.Profile, &c.CreatedAt, &c.UpdatedAt, &c.ActiveRun,
-		&c.ActiveState, &c.LastSeq, &options, &c.BranchedFrom, &from)
+		&c.ActiveState, &c.LastSeq, &options, &c.BranchedFrom, &from,
+		&c.PinnedAt, &c.ArchivedAt)
 	if from.Valid {
 		c.BranchedFromTitle = &from.String
 	}
@@ -448,6 +451,26 @@ func applyChatEvent(tx *sql.Tx, chatID string, e event.Event) error {
 			return derr
 		}
 		_, err = tx.Exec(`UPDATE chats SET branched_from = ? WHERE id = ?`, p.FromChatID, chatID)
+	case "chat.pinned":
+		p, derr := decode[event.ChatPinned](e)
+		if derr != nil {
+			return derr
+		}
+		if p.Pinned {
+			_, err = tx.Exec(`UPDATE chats SET pinned_at = ?, archived_at = NULL WHERE id = ?`, e.Time, chatID)
+		} else {
+			_, err = tx.Exec(`UPDATE chats SET pinned_at = NULL WHERE id = ?`, chatID)
+		}
+	case "chat.archived":
+		p, derr := decode[event.ChatArchived](e)
+		if derr != nil {
+			return derr
+		}
+		if p.Archived {
+			_, err = tx.Exec(`UPDATE chats SET archived_at = ?, pinned_at = NULL WHERE id = ?`, e.Time, chatID)
+		} else {
+			_, err = tx.Exec(`UPDATE chats SET archived_at = NULL WHERE id = ?`, chatID)
+		}
 	case "chat.titled":
 		p, derr := decode[event.ChatTitled](e)
 		if derr != nil {
