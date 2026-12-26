@@ -1,6 +1,7 @@
 // Keeps the list of projects current from core's events, the way chatListSync.ts keeps the chats: events past the
-// list's seq are applied, and events that arrive while the list loads wait for it.
-import type { Event, ProjectList } from '@app/core/generated'
+// list's seq are applied, and events that arrive while the list loads wait for it. And how far the index of each
+// project's files is.
+import type { AttachmentIndexing, Event, ProjectFiles, ProjectList } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
 import type { AppStartListening } from '@app/store/store'
@@ -95,6 +96,64 @@ export function registerProjects(startListening: AppStartListening): void {
     effect: (action) => {
       // A request skipped because one is already on its way is not the answer the held events wait for.
       if (!action.meta.condition) held = []
+    }
+  })
+}
+
+function applyIndexing(list: ProjectFiles, { id, done, total, failed }: AttachmentIndexing): void {
+  const file = list.files.find((item) => item.id === id)
+  if (!file) return
+  if (failed) file.index = { state: 'failed' }
+  else if (done >= total) delete file.index
+  else file.index = { state: 'indexing', done, total }
+}
+
+/** Keeps the index of the files in every listProjectFiles current from attachment.indexing. */
+export function registerProjectFiles(startListening: AppStartListening): void {
+  const { listProjectFiles } = coreApi.endpoints
+  // The last event of each file that came while a project's list was loading, by project. These events have no seq: the
+  // list may be older or newer, but the last event of a file always comes after what the list says of it.
+  const held = new Map<string, Map<string, AttachmentIndexing>>()
+
+  startListening({
+    actionCreator: coreEvent,
+    effect: ({ payload: event }, api) => {
+      if (event.type !== 'attachment.indexing') return
+      const { data } = event
+      for (const arg of coreApi.util.selectCachedArgsForQuery(api.getState(), 'listProjectFiles')) {
+        const entry = listProjectFiles.select(arg)(api.getState())
+        if (entry.status === 'pending') {
+          held.set(arg.id, (held.get(arg.id) ?? new Map<string, AttachmentIndexing>()).set(data.id, data))
+        }
+        // An event of another project's file, or of a chat's, changes nothing.
+        if (entry.data?.files.some((file) => file.id === data.id)) {
+          api.dispatch(
+            coreApi.util.updateQueryData('listProjectFiles', arg, (list) => applyIndexing(list, data))
+          )
+        }
+      }
+    }
+  })
+
+  startListening({
+    matcher: listProjectFiles.matchFulfilled,
+    effect: ({ meta }, api) => {
+      const arg = meta.arg.originalArgs
+      const events = held.get(arg.id)
+      if (!events) return
+      held.delete(arg.id)
+      api.dispatch(
+        coreApi.util.updateQueryData('listProjectFiles', arg, (list) =>
+          events.forEach((data) => applyIndexing(list, data))
+        )
+      )
+    }
+  })
+
+  startListening({
+    matcher: listProjectFiles.matchRejected,
+    effect: ({ meta }) => {
+      if (!meta.condition) held.delete(meta.arg.originalArgs.id)
     }
   })
 }

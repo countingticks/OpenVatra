@@ -347,14 +347,6 @@ const injectedRtkApi = api
         query: (queryArg) => ({ url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files` }),
         providesTags: ['projects']
       }),
-      addProjectFile: build.mutation<AddProjectFileApiResponse, AddProjectFileApiArg>({
-        query: (queryArg) => ({
-          url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files`,
-          method: 'POST',
-          body: queryArg.body
-        }),
-        invalidatesTags: ['projects']
-      }),
       removeProjectFile: build.mutation<RemoveProjectFileApiResponse, RemoveProjectFileApiArg>({
         query: (queryArg) => ({
           url: `/api/projects/${encodeURIComponent(String(queryArg.id))}/files/${encodeURIComponent(String(queryArg.fileId))}`,
@@ -701,16 +693,6 @@ export type UpdateProjectApiArg = {
 export type ListProjectFilesApiResponse = /** status 200 OK */ ProjectFiles
 export type ListProjectFilesApiArg = {
   id: string
-}
-export type AddProjectFileApiResponse = /** status 201 Created */ ProjectFile
-export type AddProjectFileApiArg = {
-  id: string
-  body: {
-    /** the file, at most 20 MB; not an image */
-    file: Blob
-    /** pdf: the file is text the client extracted from a PDF, named as the PDF */
-    source?: 'pdf'
-  }
 }
 export type RemoveProjectFileApiResponse = unknown
 export type RemoveProjectFileApiArg = {
@@ -2043,7 +2025,6 @@ export const {
   useGetProjectQuery,
   useUpdateProjectMutation,
   useListProjectFilesQuery,
-  useAddProjectFileMutation,
   useRemoveProjectFileMutation,
   useStartRunMutation,
   useGetRunQuery,

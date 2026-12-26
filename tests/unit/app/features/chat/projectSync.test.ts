@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '@app/createApp'
 import { coreApi } from '@app/core/coreApi'
-import type { Event, ProjectItem, ProjectList, SchedState } from '@app/core/generated'
+import type { Event, ProjectFiles, ProjectItem, ProjectList, SchedState } from '@app/core/generated'
 import { selectSched } from '@app/features/runs'
 import type { AppStore } from '@app/store/store'
-import { createFakeCoreHttp } from '../../../fakeCoreHttp'
+import { createFakeCoreHttp, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import { fakePlatform } from '../../../fakePlatform'
 
 const project = (id: string, name: string, overrides: Partial<ProjectItem> = {}): ProjectItem => ({
@@ -24,6 +24,7 @@ let marker = 0
 
 interface Connected {
   store: AppStore
+  http: FakeCoreHttp
   push(...events: Event[]): void
   /** Pushes a sched.state marker after what came before and waits for it: everything before it has been applied. */
   flush(): Promise<void>
@@ -35,7 +36,10 @@ interface Connected {
 }
 
 /** An app connected to a fake core that has these projects. */
-async function connect(body: ProjectList, options: { gated?: boolean } = {}): Promise<Connected> {
+async function connect(
+  body: ProjectList,
+  options: { gated?: boolean; gatedPath?: string } = {}
+): Promise<Connected> {
   const http = createFakeCoreHttp()
   http.answer('/api/projects', body)
   let release = (): void => {}
@@ -44,7 +48,7 @@ async function connect(body: ProjectList, options: { gated?: boolean } = {}): Pr
   })
   const fetch: typeof globalThis.fetch = async (request, init) => {
     const url = request instanceof Request ? request.url : String(request)
-    if (options.gated && url.endsWith('/api/projects')) await opened
+    if (options.gated && url.endsWith(options.gatedPath ?? '/api/projects')) await opened
     return http.fetch(request, init)
   }
   vi.stubGlobal('fetch', fetch)
@@ -61,6 +65,7 @@ async function connect(body: ProjectList, options: { gated?: boolean } = {}): Pr
   const push = (...events: Event[]): void => events.forEach((data) => http.push({ data }))
   return {
     store,
+    http,
     push,
     flush: async () => {
       const sched: SchedState = { holder: `marker-${++marker}`, waiting: [] }
@@ -145,5 +150,100 @@ describe('registerProjects', () => {
     await flush()
 
     expect(list()).toEqual({ seq: 5, projects: [project('p1', 'Taxes')] })
+  })
+})
+
+describe('registerProjectFiles', () => {
+  const file = (
+    id: string,
+    index?: ProjectFiles['files'][number]['index']
+  ): ProjectFiles['files'][number] => ({
+    id,
+    name: `${id}.txt`,
+    kind: 'text',
+    mime: 'text/plain',
+    size: 5,
+    tokens: 2,
+    ...(index && { index })
+  })
+  const indexing = (id: string, done: number, failed?: boolean): Event =>
+    ({
+      type: 'attachment.indexing',
+      stream: 'system',
+      v: 1,
+      time: 0,
+      data: { id, done, total: 4, ...(failed && { failed }) }
+    }) as Event
+
+  /** An app whose project p1 has these files; `gated`: their list waits for release. */
+  async function connectFiles(
+    files: ProjectFiles['files'],
+    options: { gated?: boolean } = {}
+  ): Promise<
+    Pick<Connected, 'push' | 'flush' | 'release' | 'load'> & { files(): ProjectFiles['files'] | undefined }
+  > {
+    const { http, store, push, flush, release } = await connect(
+      { seq: 1, projects: [project('p1', 'Taxes')] },
+      { gated: options.gated, gatedPath: '/api/projects/p1/files' }
+    )
+    http.answer('/api/projects/p1/files', { files, maxFiles: 50, maxTokens: 3_000_000 })
+    const { listProjectFiles } = coreApi.endpoints
+    return {
+      push,
+      flush,
+      release,
+      load: () => store.dispatch(listProjectFiles.initiate({ id: 'p1' })),
+      files: () => listProjectFiles.select({ id: 'p1' })(store.getState()).data?.files
+    }
+  }
+
+  it.each([
+    ['its numbers while it goes on', indexing('f1', 1), file('f1', { state: 'indexing', done: 1, total: 4 })],
+    ['that it failed', indexing('f1', 1, true), file('f1', { state: 'failed' })],
+    ['nothing once it is done', indexing('f1', 4), file('f1')]
+  ])("gives a file's index %s, and leaves the others", async (_, sent, expected) => {
+    const { push, flush, load, files } = await connectFiles([
+      file('f1', { state: 'waiting' }),
+      file('f2', { state: 'waiting' })
+    ])
+    await load()
+
+    push(sent)
+    await flush()
+
+    expect(files()).toEqual([expected, file('f2', { state: 'waiting' })])
+  })
+
+  it('applies the last event of a file that came while the list loaded', async () => {
+    const { push, flush, load, release, files } = await connectFiles(
+      [file('f1', { state: 'indexing', done: 1, total: 4 }), file('f2', { state: 'waiting' })],
+      { gated: true }
+    )
+    const loading = load()
+
+    push(indexing('f1', 2), indexing('f1', 4), indexing('unknown', 1))
+    await flush()
+    expect(files()).toBeUndefined()
+    release()
+    await loading
+
+    await vi.waitFor(() => expect(files()).toEqual([file('f1'), file('f2', { state: 'waiting' })]))
+  })
+
+  it('asks for the files again after a gap in the stream', async () => {
+    const { http, store } = await connect({ seq: 1, projects: [project('p1', 'Taxes')] })
+    const path = '/api/projects/p1/files'
+    http.answer(path, { files: [file('f1', { state: 'waiting' })], maxFiles: 50, maxTokens: 3_000_000 })
+    const { listProjectFiles } = coreApi.endpoints
+    await store.dispatch(listProjectFiles.initiate({ id: 'p1' }))
+
+    http.answer(path, { files: [file('f1')], maxFiles: 50, maxTokens: 3_000_000 })
+    http.hello = { log: 'log-2', head: 0, reset: true }
+    http.endStreams()
+
+    await vi.waitFor(
+      () => expect(listProjectFiles.select({ id: 'p1' })(store.getState()).data?.files).toEqual([file('f1')]),
+      { timeout: 5000 }
+    )
   })
 })
