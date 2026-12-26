@@ -152,14 +152,28 @@ func (s *Store) ProjectAttachments(ctx context.Context, projectID string) ([]Att
 
 // LostProjects is the ids that attachments name as their project and no project has: it was deleted, its files not.
 func (s *Store) LostProjects(ctx context.Context) ([]string, error) {
+	return s.lostOwners(ctx, "lost projects", `SELECT DISTINCT project_id FROM attachments
+		WHERE project_id IS NOT NULL AND project_id NOT IN (SELECT id FROM projects) ORDER BY project_id`)
+}
+
+// LostChats is the ids that attachments name as their chat and that have neither a chat nor an event: it was deleted,
+// its files not. A branch copies its files before its chat exists, so a chat is
+// named only when its newest file is from before the given Unix ms.
+func (s *Store) LostChats(ctx context.Context, before int64) ([]string, error) {
+	return s.lostOwners(ctx, "lost chats", `SELECT chat_id FROM attachments
+		WHERE chat_id IS NOT NULL AND chat_id NOT IN (SELECT id FROM chats)
+			AND NOT EXISTS (SELECT 1 FROM events WHERE stream = 'chat:' || chat_id)
+		GROUP BY chat_id HAVING MAX(created_at) < ? ORDER BY chat_id`, before)
+}
+
+func (s *Store) lostOwners(ctx context.Context, verb, query string, args ...any) ([]string, error) {
 	ids, err := queryAll(ctx, s.reader(), func(r rowScanner) (string, error) {
 		var id string
 		err := r.Scan(&id)
 		return id, err
-	}, `SELECT DISTINCT project_id FROM attachments
-		WHERE project_id IS NOT NULL AND project_id NOT IN (SELECT id FROM projects) ORDER BY project_id`)
+	}, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("lost projects: %w", err)
+		return nil, fmt.Errorf("%s: %w", verb, err)
 	}
 	return ids, nil
 }

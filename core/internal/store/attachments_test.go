@@ -245,3 +245,17 @@ func TestLostProjectsNamesOnlyProjectsThatAreGone(t *testing.T) {
 		t.Fatalf("lost projects = %v, want gone", got)
 	}
 }
+
+func TestLostChatsNamesOnlyOldChatsThatAreGone(t *testing.T) {
+	s := newStore(t)
+	must(s.Log().Append(ctx, "chat:kept", event.ChatCreated{Model: "m"}))
+	for _, r := range []AttachmentRow{
+		attachmentFixture("a", "kept", 1000), attachmentFixture("b", "gone", 1000), attachmentFixture("c", "gone", 1999),
+		attachmentFixture("d", "being-made", 1000), attachmentFixture("e", "being-made", 2000), attachmentFixture("f", "", 1000),
+	} {
+		must(0, s.InsertAttachment(ctx, r))
+	}
+	if got := must(s.LostChats(ctx, 2000)); !reflect.DeepEqual(got, []string{"gone"}) {
+		t.Fatalf("lost chats = %v, want gone", got)
+	}
+}

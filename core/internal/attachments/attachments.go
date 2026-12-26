@@ -34,7 +34,8 @@ const (
 	pending = "pending"
 	// pendingAge is how long an upload that was never sent is kept.
 	pendingAge = 24 * time.Hour
-	// orphanAge is how old a file in pending/ with no row must be before the cleanup removes it.
+	// orphanAge is how old a file in pending/ with no row, or the newest file of a chat that doesn't exist, must be before
+	// the cleanup removes it.
 	orphanAge = time.Hour
 	// maxNameRunes caps the stored file name.
 	maxNameRunes = 255
@@ -413,7 +414,8 @@ func copyFile(src, dst string) (err error) {
 	return nil
 }
 
-// DeleteChat removes a chat's attachment rows and its folder.
+// DeleteChat removes a chat's attachments. The rows go last: while one is left, CleanPending finds the chat again, so a
+// folder that can't be removed now is not forgotten.
 func (s *Service) DeleteChat(ctx context.Context, chatID string) error {
 	if !validID(chatID) {
 		return store.ErrNotFound
@@ -426,18 +428,15 @@ func (s *Service) DeleteChat(ctx context.Context, chatID string) error {
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
-	if err := s.store.DeleteAttachments(ctx, ids); err != nil {
-		return err
-	}
 	s.unindex(ids...)
 	if err := os.RemoveAll(s.path(chatID)); err != nil {
 		return fmt.Errorf("delete chat attachments: %w", err)
 	}
-	return nil
+	return s.store.DeleteAttachments(ctx, ids)
 }
 
 // CleanPending removes uploads no sent message uses within 24 h, pending and chat ones alike, files in pending/ that
-// have no row and are over an hour old, and the files of projects that don't exist any more.
+// have no row and are over an hour old, and the files of projects and chats that don't exist any more.
 func (s *Service) CleanPending(ctx context.Context) error {
 	// The rows go first, in one statement that skips any row a send has claimed; a file left behind is only logged.
 	stale, err := s.store.TakeUnclaimedAttachments(ctx, s.now().Add(-pendingAge).UnixMilli())
@@ -454,6 +453,9 @@ func (s *Service) CleanPending(ctx context.Context) error {
 	}
 	removed := len(stale)
 	if err := s.cleanLostProjects(ctx); err != nil {
+		return err
+	}
+	if err := s.cleanLostChats(ctx); err != nil {
 		return err
 	}
 
@@ -484,6 +486,22 @@ func (s *Service) CleanPending(ctx context.Context) error {
 	removed += len(orphans)
 	if removed > 0 {
 		s.log.Info("removed stale attachments", "count", removed)
+	}
+	return nil
+}
+
+// cleanLostChats deletes the files of chats that are gone: core stopped or failed between the two deletes.
+func (s *Service) cleanLostChats(ctx context.Context) error {
+	lost, err := s.store.LostChats(ctx, s.now().Add(-orphanAge).UnixMilli())
+	if err != nil {
+		return err
+	}
+	for _, id := range lost {
+		if err := s.DeleteChat(ctx, id); err != nil {
+			s.log.Warn("remove the files of a deleted chat", "chat", id, "err", err)
+			continue
+		}
+		s.log.Info("removed the files of a deleted chat", "chat", id)
 	}
 	return nil
 }
