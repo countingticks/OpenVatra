@@ -75,7 +75,7 @@ export const StartPage = memo(function StartPage({ chat }: { chat: string }): Re
       {files.map((file) => (
         <button key={file.id} type="button" onClick={() => open(file)} className={rowClass}>
           <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span title={file.name} className="truncate">
+          <span title={file.name} className="fade-cut">
             {file.name}
           </span>
         </button>

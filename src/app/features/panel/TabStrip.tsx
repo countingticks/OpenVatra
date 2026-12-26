@@ -96,11 +96,11 @@ export const TabStrip = memo(function TabStrip({
                   onClick={() => select(tab.key)}
                   onKeyDown={(event) => onTabKey(event, index)}
                   className={cn(
-                    'h-7 min-w-0 flex-1 truncate rounded-lg pr-0.5 outline-hidden',
+                    'h-7 min-w-0 flex-1 rounded-lg pr-0.5 outline-hidden',
                     muted ? 'pl-1' : 'pl-[9px]'
                   )}
                 >
-                  {name}
+                  <span className="block fade-cut">{name}</span>
                 </button>
                 <button
                   type="button"

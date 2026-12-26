@@ -48,6 +48,21 @@ describe('Settings › Prompts', () => {
     )
   })
 
+  it("has a prompt's name and description whole in titles, and its name on its page's heading", async () => {
+    await show([prompt('summary')])
+
+    const row = await screen.findByRole('button', { name: /^summary/ })
+    expect(within(row).getByTitle('summary')).toHaveTextContent('summary')
+    expect(within(row).getByTitle('summary description')).toHaveTextContent('summary description')
+
+    fireEvent.click(row)
+
+    expect(await within(dialog()).findByRole('heading', { level: 2, name: 'summary' })).toHaveAttribute(
+      'title',
+      'summary'
+    )
+  })
+
   it('says when a group is empty', async () => {
     await show([])
 

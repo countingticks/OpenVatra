@@ -4,7 +4,7 @@ import { ChatSection } from './ChatSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
 import { PromptsSection } from './PromptsSection'
-import { ModelPageTitle, useOpenModel } from '@app/features/models'
+import { ModelPageTitle, nameTitle, useOpenModel } from '@app/features/models'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@app/ui/dialog'
 import { Hint } from '@app/ui/Hint'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
@@ -167,8 +167,14 @@ export function SettingsDialog(): React.JSX.Element {
                 )}
                 <h2
                   id={headingId}
-                  title={onModel ? modelsPage.id : undefined}
-                  className="truncate text-base font-semibold"
+                  title={
+                    openModel
+                      ? nameTitle(openModel)
+                      : onPrompt && promptsPage.page === 'edit'
+                        ? promptsPage.name
+                        : undefined
+                  }
+                  className="fade-cut text-base font-semibold"
                 >
                   {title}
                 </h2>

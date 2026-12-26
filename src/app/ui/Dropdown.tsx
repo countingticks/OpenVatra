@@ -45,7 +45,11 @@ function DropdownItem<T extends string>({
         </span>
       </Select.ItemText>
       {option.note && (
-        <span id={noteId} className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+        <span
+          id={noteId}
+          title={option.note}
+          className="min-w-0 fade-cut text-xs font-normal text-muted-foreground"
+        >
           {option.note}
         </span>
       )}
@@ -80,7 +84,7 @@ export function Dropdown<T extends string>({
           className
         )}
       >
-        <Select.Value className="truncate" />
+        <Select.Value className="fade-cut" title={options.find((option) => option.value === value)?.label} />
         <Select.Icon>
           <ChevronDown
             aria-hidden

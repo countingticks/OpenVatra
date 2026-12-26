@@ -26,7 +26,7 @@ export function AttachmentPreview({
           <>
             {/* Name and size on one line; a long name is cut, the whole name is its tooltip. */}
             <div className="flex min-w-0 items-baseline gap-2 pr-8">
-              <DialogTitle title={image.name} className="min-w-0 truncate leading-normal">
+              <DialogTitle title={image.name} className="min-w-0 fade-cut leading-normal">
                 {image.name}
               </DialogTitle>
               <DialogDescription className="shrink-0">{formatFileSize(image.size)}</DialogDescription>

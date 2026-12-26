@@ -458,6 +458,16 @@ describe('CommandPalette and projects', () => {
     )
   })
 
+  it("has a chat's label and note whole in titles, the option's name as before", async () => {
+    await open([records], [records])
+
+    type('re')
+
+    const found = await within(palette()).findByRole('option', { name: 'Which recordsTaxes 2026' })
+    expect(within(found).getByTitle('Which records')).toHaveTextContent('Which records')
+    expect(within(found).getByTitle('Taxes 2026')).toHaveTextContent('Taxes 2026')
+  })
+
   it("adds the chats of a project whose name matches, after core's hits, none twice", async () => {
     await open([records, deduction, trip], [trip, deduction])
 
