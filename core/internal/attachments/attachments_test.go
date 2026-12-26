@@ -601,3 +601,55 @@ func TestImageAndThumbnail(t *testing.T) {
 		t.Fatalf("image without its file: %v", err)
 	}
 }
+
+func TestCleanPendingFinishesAChatDeleteThatFailed(t *testing.T) {
+	f, x := newIndexedFixture(t)
+	gone, kept := f.newChat(t), f.newChat(t)
+	a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ChatID: gone})
+	b := f.put(t, Upload{Name: "b.txt", Data: []byte("b"), ChatID: kept})
+	f.send(t, gone, a)
+	f.send(t, kept, b)
+	if err := f.store.DeleteChat(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(f.dir, gone)) // Windows doesn't remove a folder a process is in
+	if err := f.svc.DeleteChat(ctx, gone); err == nil {
+		t.Fatal("DeleteChat = nil, want an error")
+	}
+	if err := os.Chdir(f.dir); err != nil { // not t.Chdir, which would keep the chat's folder open
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(2 * time.Hour)
+	if err := f.svc.CleanPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Attachment(ctx, a.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("row = %v, want ErrNotFound", err)
+	}
+	if !slices.Contains(x.removed, a.ID) || slices.Contains(x.removed, b.ID) {
+		t.Errorf("left the index: %v, want only %s", x.removed, a.ID)
+	}
+	if f.exists(gone) {
+		t.Error("the folder is still there")
+	}
+	f.wantFiles(t, onDisk(kept, b)...)
+}
+
+// A branch copies its files, which are already sent, before its chat exists.
+func TestCleanPendingKeepsTheFilesOfABranchBeingMade(t *testing.T) {
+	f := newFixture(t)
+	chat, branch := f.newChat(t), store.NewID()
+	a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ChatID: chat})
+	f.send(t, chat, a)
+	f.now = f.now.Add(48 * time.Hour)
+	copies, err := f.svc.CopyToChat(ctx, []string{a.ID}, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.CleanPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.text(t, copies[a.ID]); got != "a" {
+		t.Fatalf("text = %q, want a", got)
+	}
+}
