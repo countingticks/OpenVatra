@@ -5,7 +5,7 @@ export function FileNameRow({ file }: { file: string }): React.JSX.Element {
   return (
     <SettingRow label="File name">
       {/* As wide and padded as the model name's box, so the two texts line up. */}
-      <span className="w-[300px] truncate px-2.5 text-right font-mono text-xs select-text" title={file}>
+      <span className="w-[300px] fade-cut px-2.5 text-right font-mono text-xs select-text" title={file}>
         {file}
       </span>
     </SettingRow>

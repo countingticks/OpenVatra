@@ -32,7 +32,7 @@ export function HfRepoRow({ repo, open, onToggle }: HfRepoRowProps): React.JSX.E
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2.5">
-            <span className="min-w-0 truncate text-[13.5px]" title={repo.id}>
+            <span className="min-w-0 fade-cut text-[13.5px]" title={repo.id}>
               {repo.name}
             </span>
             {repo.gated && <Lock aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
@@ -47,7 +47,7 @@ export function HfRepoRow({ repo, open, onToggle }: HfRepoRowProps): React.JSX.E
               </span>
             )}
           </span>
-          <span id={facts} className="truncate text-xs text-muted-foreground">
+          <span id={facts} title={repoFacts(repo, now)} className="fade-cut text-xs text-muted-foreground">
             {repoFacts(repo, now)}
           </span>
         </span>

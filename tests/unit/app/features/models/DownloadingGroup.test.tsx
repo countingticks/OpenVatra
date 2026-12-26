@@ -93,7 +93,7 @@ describe('the Downloading group', () => {
     const region = await screen.findByRole('region', { name: 'Downloading' })
     // A queue that starts paused opens the resume dialog; a download that pauses in this run does not.
     setup.emitDownloads([item({ state: 'paused', speed: 0 })])
-    await within(region).findByText(/^Paused/)
+    expect(await within(region).findByText(/^Paused/)).not.toHaveAttribute('title')
     expect(within(region).getByRole('progressbar', { name: 'Download progress' })).toBeInTheDocument()
     fireEvent.click(within(region).getByRole('button', { name: 'Resume Qwen3 8B' }))
     await waitFor(() =>
@@ -103,7 +103,8 @@ describe('the Downloading group', () => {
     )
 
     setup.emitDownloads([item({ state: 'error', error: 'disk full', speed: 0 })])
-    await within(region).findByText(/The download stopped: disk full/)
+    const stopped = await within(region).findByText(/The download stopped: disk full/)
+    expect(stopped).toHaveAttribute('title', stopped.textContent)
     expect(within(region).queryByRole('progressbar')).not.toBeInTheDocument()
     expect(within(region).getByRole('button', { name: 'Resume Qwen3 8B' })).toHaveTextContent('Try again')
   })

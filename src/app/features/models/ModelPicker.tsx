@@ -52,7 +52,7 @@ function PickerOption({
         <span aria-hidden className={cn('size-[7px] shrink-0 rounded-full', stateDot(model.state))} />
         <span
           id={`${id}-name`}
-          className="min-w-0 flex-1 truncate text-[13px] font-medium"
+          className="min-w-0 flex-1 fade-cut text-[13px] font-medium"
           title={full ? undefined : model.name}
         >
           {model.name}

@@ -3,7 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@app/ui/popover'
 import { ModelPicker } from './ModelPicker'
 import { useCoreState } from '@app/core/useCoreState'
 import { useModels } from './useModels'
-import { stateDot } from './modelText'
+import { nameTitle, stateDot } from './modelText'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { settingsOpened } from '@app/store/uiSlice'
@@ -73,7 +73,7 @@ export function ModelButton({
         className="group/model flex h-7 items-center gap-2 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
       >
         <span aria-hidden className={cn('size-[7px] rounded-full', dot)} />
-        <span className="max-w-[120px] truncate" title={model ?? undefined}>
+        <span className="max-w-[120px] fade-cut" title={chosen ? nameTitle(chosen) : (model ?? undefined)}>
           {name ?? 'No model'}
         </span>
         {shownEffort && (

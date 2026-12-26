@@ -71,7 +71,7 @@ function WithCard({
         title={`${gpu.name}, ${formatSize(gpu.totalBytes)} of video memory`}
         className="flex min-w-0 items-baseline justify-between gap-4"
       >
-        <span className="truncate text-sm font-medium">{gpu.name}</span>
+        <span className="fade-cut text-sm font-medium">{gpu.name}</span>
         <span className={cn('shrink-0', small, hidden && 'invisible')}>
           {amount(memory.freeBytes)} free of {total}
         </span>
@@ -89,7 +89,10 @@ function WithCard({
         {model && (
           <span className="flex min-w-0 items-center gap-1.5">
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand" />
-            <span className="max-w-[300px] truncate">
+            <span
+              title={`${model.name}${model.others > 0 ? ` + ${model.others}` : ''}`}
+              className="max-w-[300px] fade-cut"
+            >
               {model.name}
               {model.others > 0 && ` + ${model.others}`}
             </span>

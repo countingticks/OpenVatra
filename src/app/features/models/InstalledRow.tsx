@@ -4,7 +4,7 @@ import { RemoveConfirm } from './RemoveModel'
 import { useRemove } from './useRemove'
 import { Button } from '@app/ui/button'
 import { Fold } from '@app/ui/Fold'
-import { formatSize, shortContext, shortReason, stateDot } from './modelText'
+import { formatSize, nameTitle, shortContext, shortReason, stateDot } from './modelText'
 import { cn } from '@app/lib/utils'
 import type { ModelInfo } from '@app/core/types'
 
@@ -33,11 +33,11 @@ export function UnreadableRow({ model }: { model: ModelInfo }): React.JSX.Elemen
   return (
     <li className="flex flex-col">
       <div className="flex h-11 items-center gap-2.5">
-        <span className="max-w-[40%] shrink-0 truncate font-mono text-[13px]" title={model.id}>
+        <span className="max-w-[40%] shrink-0 fade-cut font-mono text-[13px]" title={model.id}>
           {model.id}
         </span>
         <span
-          className="min-w-0 flex-1 truncate text-xs text-destructive select-text"
+          className="min-w-0 flex-1 fade-cut text-xs text-destructive select-text"
           title={model.error ?? 'The file could not be read.'}
         >
           {model.error ?? 'The file could not be read.'}
@@ -95,7 +95,7 @@ export function InstalledRow({ model, onOpen, focused = false }: InstalledRowPro
         onClick={onOpen}
         className="-mx-2.5 flex h-11 w-[calc(100%+20px)] items-center gap-2.5 rounded-md px-2.5 text-left text-[13.5px] hover:bg-hover-fill focus-visible:bg-focus-fill focus-visible:outline-hidden"
       >
-        <span className="min-w-0 truncate" title={model.id}>
+        <span className="min-w-0 fade-cut" title={nameTitle(model)}>
           {model.name}
         </span>
         {model.state !== 'stopped' && (

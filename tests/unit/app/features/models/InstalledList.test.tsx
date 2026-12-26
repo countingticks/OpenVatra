@@ -23,12 +23,13 @@ describe('the installed list', () => {
     expect(screen.queryByText(/^(Loaded|Not loaded)$/)).not.toBeInTheDocument()
   })
 
-  it('shows a row’s tags, 32k for a chat model with a context choice, and its size; the file id is in title', async () => {
+  it('shows a row’s tags, 32k for a chat model with a context choice, and its size; the name and the file id are in title', async () => {
     const sized: ModelInfo = { ...qwen, tags: ['Code', 'MoE'], context: choice(32768) }
     await openModels(chosen, { coreState: ready, models: [sized, nomic] })
 
     const list = await screen.findByRole('list', { name: 'Installed models' })
-    const name = within(list).getByTitle(sized.id)
+    // getByTitle reads the line break between them as a space.
+    const name = within(list).getByTitle(`${sized.name} ${sized.id}`)
     const row = name.closest('li') as HTMLElement
     expect(name).toHaveTextContent('Qwen3 8B')
     expect(within(row).getByText('Code')).toBeInTheDocument()

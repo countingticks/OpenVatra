@@ -38,7 +38,7 @@ export function SuggestedRow({ entry, word, item, asking, onAsking }: SuggestedR
   return (
     <li className="flex flex-col">
       <div className="flex h-11 items-center gap-2.5 text-[13.5px]">
-        <span className="min-w-0 truncate" title={entry.name}>
+        <span className="min-w-0 fade-cut" title={entry.name}>
           {entry.name}
         </span>
         {tags && <span className="shrink-0 text-xs text-muted-foreground">{tags}</span>}

@@ -156,7 +156,7 @@ export function WelcomePage({
                 )}
               {state === 'failed' && (
                 <>
-                  <p className={cn(content, 'truncate px-2.5 text-sm')}>
+                  <p className={cn(content, 'fade-cut px-2.5 text-sm')}>
                     Couldn&apos;t load the suggestions.
                   </p>
                   <div data-actions className="flex shrink-0 items-center pl-1">
@@ -168,7 +168,7 @@ export function WelcomePage({
               )}
               {state === 'nothing' && (
                 <>
-                  <p className={cn(content, 'truncate px-2.5 text-sm')}>
+                  <p className={cn(content, 'fade-cut px-2.5 text-sm')}>
                     None of our models will run well on this PC.
                   </p>
                   <div data-actions className="flex shrink-0 items-center pl-1">
@@ -206,15 +206,15 @@ export function WelcomePage({
           <div className="mt-2 flex h-7 items-center justify-between gap-3 px-1 text-xs">
             <div className="flex min-w-0 items-center gap-1">
               {refusal ? (
-                <p role="alert" className="truncate text-destructive">
+                <p role="alert" title={refusal.reason} className="fade-cut text-destructive">
                   {refusal.reason}
                 </p>
               ) : short > 0 ? (
-                <p role="alert" className="truncate text-destructive">
+                <p role="alert" className="fade-cut text-destructive">
                   Needs about {formatSize(short)} more free space.
                 </p>
               ) : slow ? (
-                <p className="truncate text-muted-foreground">{slow}</p>
+                <p className="fade-cut text-muted-foreground">{slow}</p>
               ) : null}
               {changeFolder && (
                 <Button variant="ghost" size="sm" className={quiet} onClick={calls.changeFolder}>
