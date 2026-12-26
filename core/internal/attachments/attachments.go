@@ -7,10 +7,12 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,15 +70,22 @@ type Upload struct {
 	Data   []byte
 	ChatID string // "" = pending (the message isn't sent yet)
 	Source string // "pdf": Data is text the client extracted from the PDF called Name
+	// ProjectID is the project the file is added to, not with ChatID; the caller has checked that the project exists.
+	ProjectID string
 }
 
-// Service keeps uploaded files and their text: pending ones in Dir/pending, a chat's in Dir/<chatID>.
+// Service keeps uploaded files and their text: pending ones in Dir/pending, a chat's in Dir/<chatID>, a project's in
+// Dir/<projectID>.
 type Service struct {
 	dir   string
 	store *store.Store
 	now   func() time.Time
 	log   *slog.Logger
 	index Index
+
+	// projectMu covers a project file's checks and its insert, so two uploads can't pass a limit together, and keeps
+	// deletes of project files out of that.
+	projectMu sync.Mutex
 
 	openedMu sync.Mutex
 	opened   map[string]string // id → final path of the files opened from the panel
@@ -97,7 +106,9 @@ func New(c Config) *Service {
 
 // Put checks and stores an upload, and returns its metadata. Nothing is written when the file is refused.
 func (s *Service) Put(ctx context.Context, u Upload) (event.Attachment, error) {
-	folder := pending
+	if u.ProjectID != "" {
+		return s.putInProject(ctx, u)
+	}
 	if u.ChatID != "" {
 		if !validID(u.ChatID) {
 			return event.Attachment{}, store.ErrNotFound
@@ -105,39 +116,56 @@ func (s *Service) Put(ctx context.Context, u Upload) (event.Attachment, error) {
 		if _, _, err := s.store.Chat(ctx, u.ChatID); err != nil {
 			return event.Attachment{}, err
 		}
-		folder = u.ChatID
 	}
-	name := cleanName(u.Name)
-	ex, err := Extract(name, u.Data, u.Source)
+	row, text, err := s.extract(u)
 	if err != nil {
 		return event.Attachment{}, err
 	}
-	row := store.AttachmentRow{ID: store.NewID(), ChatID: u.ChatID, Kind: ex.Kind, Name: name, Mime: ex.Mime,
-		Size: int64(len(u.Data)), CreatedAt: s.now().UnixMilli()}
-	data, text := s.path(folder, row.ID), s.path(folder, row.ID+".txt")
-	files := map[string][]byte{data: u.Data}
-	if ex.Kind == "image" {
-		row.Tokens = budget.ImageTokens
-		text = ""
-	} else {
-		row.Tokens = budget.EstimateTokens(budget.FileBlock(name, ex.Text))
-		row.TextPath = folder + "/" + row.ID + ".txt"
-		files[text] = []byte(ex.Text)
-	}
-	if err := os.MkdirAll(s.path(folder), 0o700); err != nil {
-		return event.Attachment{}, fmt.Errorf("put attachment: %w", err)
-	}
-	if err := writeFiles(files); err != nil {
-		return event.Attachment{}, fmt.Errorf("put attachment: %w", err)
-	}
-	if err := s.store.InsertAttachment(ctx, row); err != nil {
-		removeQuietly(data, text)
+	row.ChatID = u.ChatID
+	if row, err = s.save(ctx, row, u.Data, text); err != nil {
 		return event.Attachment{}, err
 	}
-	if s.index != nil && ex.Kind == "text" && row.Tokens > indexAtOnce {
-		s.index.Ensure(rag.Doc{ID: row.ID, Name: name, Text: ex.Text})
+	if s.index != nil && row.Kind == "text" && row.Tokens > indexAtOnce {
+		s.index.Ensure(rag.Doc{ID: row.ID, Name: row.Name, Text: text})
 	}
 	return toEvent(row), nil
+}
+
+// extract is the row of an upload, for its caller to place in a chat or a project, and its text.
+func (s *Service) extract(u Upload) (row store.AttachmentRow, text string, err error) {
+	name := cleanName(u.Name)
+	ex, err := Extract(name, u.Data, u.Source)
+	if err != nil {
+		return store.AttachmentRow{}, "", err
+	}
+	row = store.AttachmentRow{ID: store.NewID(), Kind: ex.Kind, Name: name, Mime: ex.Mime,
+		Size: int64(len(u.Data)), CreatedAt: s.now().UnixMilli(), Tokens: budget.ImageTokens}
+	if ex.Kind != "image" {
+		row.Tokens = budget.EstimateTokens(budget.FileBlock(name, ex.Text))
+	}
+	return row, ex.Text, nil
+}
+
+// save writes the files of a row from extract into its folder, then the row, and returns it with its text path.
+// Nothing is left on an error.
+func (s *Service) save(ctx context.Context, row store.AttachmentRow, data []byte, text string) (store.AttachmentRow, error) {
+	folder := dataFolder(row)
+	files := map[string][]byte{s.path(folder, row.ID): data}
+	if row.Kind != "image" {
+		row.TextPath = folder + "/" + row.ID + ".txt"
+		files[s.path(row.TextPath)] = []byte(text)
+	}
+	if err := os.MkdirAll(s.path(folder), 0o700); err != nil {
+		return store.AttachmentRow{}, fmt.Errorf("put attachment: %w", err)
+	}
+	if err := writeFiles(files); err != nil {
+		return store.AttachmentRow{}, fmt.Errorf("put attachment: %w", err)
+	}
+	if err := s.store.InsertAttachment(ctx, row); err != nil {
+		removeQuietly(slices.Collect(maps.Keys(files))...)
+		return store.AttachmentRow{}, err
+	}
+	return row, nil
 }
 
 // unindex stops the indexing of files whose rows are gone.
@@ -218,7 +246,7 @@ func (s *Service) Check(ctx context.Context, chatID string, ids []string) ([]eve
 		if err != nil {
 			return nil, err
 		}
-		if row.ChatID != "" && row.ChatID != chatID {
+		if row.ProjectID != "" || (row.ChatID != "" && row.ChatID != chatID) {
 			return nil, ErrNotFound
 		}
 		out = append(out, toEvent(row))
@@ -248,7 +276,7 @@ func (s *Service) Claim(ctx context.Context, chatID string, ids []string) error 
 		if row.ChatID == chatID {
 			continue
 		}
-		if row.ChatID != "" {
+		if row.ChatID != "" || row.ProjectID != "" {
 			keep(ErrNotFound)
 			continue
 		}
@@ -349,11 +377,13 @@ func (s *Service) CopyToChat(ctx context.Context, ids []string, chatID string) (
 	return out, nil
 }
 
-// dataFolder is where a row's uploaded bytes are: next to its text, else in its chat's folder or pending.
+// dataFolder is where a row's uploaded bytes are: next to its text, else in its project's or chat's folder, or pending.
 func dataFolder(row store.AttachmentRow) string {
 	switch {
 	case row.TextPath != "":
 		return path.Dir(row.TextPath)
+	case row.ProjectID != "":
+		return row.ProjectID
 	case row.ChatID != "":
 		return row.ChatID
 	default:
@@ -406,8 +436,8 @@ func (s *Service) DeleteChat(ctx context.Context, chatID string) error {
 	return nil
 }
 
-// CleanPending removes uploads no sent message uses within 24 h, pending and chat ones alike, and files in pending/
-// that have no row and are over an hour old.
+// CleanPending removes uploads no sent message uses within 24 h, pending and chat ones alike, files in pending/ that
+// have no row and are over an hour old, and the files of projects that don't exist any more.
 func (s *Service) CleanPending(ctx context.Context) error {
 	// The rows go first, in one statement that skips any row a send has claimed; a file left behind is only logged.
 	stale, err := s.store.TakeUnclaimedAttachments(ctx, s.now().Add(-pendingAge).UnixMilli())
@@ -423,6 +453,9 @@ func (s *Service) CleanPending(ctx context.Context) error {
 		s.removeFiles(r)
 	}
 	removed := len(stale)
+	if err := s.cleanLostProjects(ctx); err != nil {
+		return err
+	}
 
 	entries, err := os.ReadDir(s.path(pending))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

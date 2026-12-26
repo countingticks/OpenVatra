@@ -2977,6 +2977,99 @@
         ],
         "type": "object"
       },
+      "ProjectFile": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "description": "absent = nothing left to index",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectFileIndex"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "image"
+            ],
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "description": "bytes as uploaded",
+            "type": "integer"
+          },
+          "tokens": {
+            "description": "estimated tokens of its block in the prompt",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "size",
+          "mime",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "ProjectFileIndex": {
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "indexing",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProjectFiles": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFile"
+            },
+            "type": "array"
+          },
+          "maxFiles": {
+            "type": "integer"
+          },
+          "maxTokens": {
+            "description": "the most the files' tokens may add up to",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "maxFiles",
+          "maxTokens"
+        ],
+        "type": "object"
+      },
       "ProjectItem": {
         "properties": {
           "createdAt": {
@@ -7427,6 +7520,158 @@
           }
         },
         "summary": "Rename a project or change its instructions",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/projects/{id}/files": {
+      "get": {
+        "operationId": "listProjectFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectFiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: project_not_found, chat_unavailable."
+          }
+        },
+        "summary": "List a project's files, newest first",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      },
+      "post": {
+        "operationId": "addProjectFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "the file, at most 20 MB; not an image",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "pdf: the file is text the client extracted from a PDF, named as the PDF",
+                    "enum": [
+                      "pdf"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectFile"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: bad_request, project_not_found, project_full, project_file_exists, attachment_too_large, attachment_type, attachment_empty, attachment_unreadable, chat_unavailable."
+          }
+        },
+        "summary": "Add a text file to a project",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/projects/{id}/files/{fileId}": {
+      "delete": {
+        "operationId": "removeProjectFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: project_not_found, attachment_not_found, chat_unavailable."
+          }
+        },
+        "summary": "Remove a file from a project",
         "tags": [
           "projects"
         ],

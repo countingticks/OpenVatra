@@ -78,20 +78,21 @@ type Index struct {
 	current *job
 	files   map[string]*vectors // by doc id
 	uses    int64               // counts uses of files, to order them by the last one
+	failed  map[string]bool     // by doc id: the last try ended in an error; not kept over a restart
 	// held are the files a Pending asked for, by doc id, with its ctx: they stay in memory until their Rank, or until
 	// that ctx ends and no Rank comes.
 	held    map[string]context.Context
 	waiters map[*waiter]struct{}
 }
 
-// job is one file being indexed. Only the worker touches it, except removed, which Index.mu guards.
+// job is one file being indexed. Only the worker touches it, except what Index.mu guards.
 type job struct {
 	doc         Doc
 	ctx         context.Context
 	cancel      context.CancelFunc
-	removed     bool
+	removed     bool // guarded by Index.mu
 	model       string
-	done, total int
+	done, total int       // written by the worker under Index.mu, which it doesn't need to read them
 	released    []*waiter // had only this file left; the worker wakes them after the file's last event
 }
 
@@ -122,7 +123,7 @@ func NewIndex(c IndexConfig) *Index {
 		c.LinkWait = defaultLinkWait
 	}
 	x := &Index{c: c, wake: make(chan struct{}, 1), done: make(chan struct{}), files: map[string]*vectors{},
-		held: map[string]context.Context{}, waiters: map[*waiter]struct{}{}}
+		failed: map[string]bool{}, held: map[string]context.Context{}, waiters: map[*waiter]struct{}{}}
 	x.ctx, x.cancel = context.WithCancel(context.Background())
 	go x.work()
 	return x
@@ -140,6 +141,37 @@ func (x *Index) Ensure(doc Doc) {
 		return
 	}
 	x.enqueue(doc)
+}
+
+// Work is what the Index has to do for a file.
+type Work struct {
+	State       string // "waiting", "indexing", "failed"; "" = nothing to do or not known
+	Done, Total int    // while indexing
+}
+
+// Work is the state of each id, in order.
+func (x *Index) Work(ids []string) []Work {
+	out := make([]Work, len(ids))
+	if x.c.Model() == "" {
+		return out
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	waiting := map[string]bool{}
+	for _, d := range x.queue {
+		waiting[d.ID] = true
+	}
+	for i, id := range ids {
+		switch {
+		case x.indexing(id):
+			out[i] = Work{State: "indexing", Done: x.current.done, Total: x.current.total}
+		case waiting[id]:
+			out[i].State = "waiting"
+		case x.failed[id]:
+			out[i].State = "failed"
+		}
+	}
+	return out
 }
 
 // indexing reports whether the worker is on the file. x.mu is held.
@@ -162,6 +194,7 @@ func (x *Index) enqueue(doc Doc) {
 	if slices.ContainsFunc(x.queue, func(d Doc) bool { return d.ID == doc.ID }) {
 		return
 	}
+	delete(x.failed, doc.ID)
 	x.queue = append(x.queue, doc)
 	select {
 	case x.wake <- struct{}{}:
@@ -225,6 +258,7 @@ func (x *Index) pending(ctx context.Context, doc Doc, model string) (bool, error
 	f := newVectors(model, total)
 	f.put(rows)
 	x.files[doc.ID] = f
+	delete(x.failed, doc.ID)
 	x.use(f)
 	x.evict()
 	return false, nil
@@ -292,6 +326,7 @@ func (x *Index) Remove(ids []string) {
 	for _, id := range ids {
 		delete(x.files, id)
 		delete(x.held, id)
+		delete(x.failed, id)
 		wakeAll(x.over(id))
 	}
 	if x.current != nil && slices.Contains(ids, x.current.doc.ID) {
@@ -472,7 +507,9 @@ func (x *Index) index(j *job) error {
 		return nil
 	}
 	ps := split(0, j.doc)
+	x.mu.Lock()
 	j.total = len(ps)
+	x.mu.Unlock()
 	stored, err := x.stored(j.ctx, j.doc.ID, j.model, len(ps))
 	if err != nil {
 		return err
@@ -632,6 +669,9 @@ func (x *Index) end(j *job, err error) {
 	if errors.Is(err, store.ErrNotFound) && !j.removed {
 		delete(x.files, j.doc.ID)
 		quiet = true
+	}
+	if err != nil && !quiet {
+		x.failed[j.doc.ID] = true
 	}
 	x.mu.Unlock()
 	if err == nil || quiet {

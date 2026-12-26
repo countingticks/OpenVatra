@@ -31,9 +31,15 @@ type Chats interface {
 	Delete(ctx context.Context, id string) error
 }
 
+// Files deletes the files of a deleted project; *attachments.Service implements it.
+type Files interface {
+	DeleteProject(ctx context.Context, projectID string) error
+}
+
 type Config struct {
 	Store  *store.Store
 	Chats  Chats
+	Files  Files        // nil = no files
 	Logger *slog.Logger // nil = discard
 }
 
@@ -113,15 +119,25 @@ func (s *Service) Update(ctx context.Context, id string, c Change) (store.Projec
 	return s.append(ctx, id, next)
 }
 
-// Delete deletes a project and all its chats, one by one as from the sidebar. When one fails, the project stays with
-// the chats that are left, so the delete can be tried again.
+// Delete deletes a project and all its chats, one by one as from the sidebar, then its files. When a chat fails, the
+// project stays with the chats that are left, so the delete can be tried again. When the files fail, the delete stands:
+// the clean-up of attachments removes them later.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.deleteChats(ctx, id); err != nil {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return mapNotFound(s.c.Store.DeleteProject(ctx, id))
+	err := s.c.Store.DeleteProject(ctx, id)
+	s.mu.Unlock()
+	if err != nil {
+		return mapNotFound(err)
+	}
+	if s.c.Files != nil {
+		if err := s.c.Files.DeleteProject(ctx, id); err != nil {
+			s.log.Warn("delete project files", "project", id, "error", err)
+		}
+	}
+	return nil
 }
 
 // deleteChats deletes the project's chats until none is left: one may be added while the others go.
