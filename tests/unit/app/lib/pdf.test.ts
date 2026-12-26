@@ -86,6 +86,12 @@ describe('pageText', () => {
   const sliced = (from: number, to: number): string[] =>
     page.itemsIn(from, to).map((part) => strings[part.item].slice(part.from, part.to))
 
+  it('reads NUL as a space, one for one, as core takes text with one for a binary file', () => {
+    const odd = pageText([item('(\0pi\0)')])
+    expect(odd.text).toBe('( pi )')
+    expect(odd.itemsIn(2, 4)).toEqual([{ item: 0, from: 2, to: 4 }])
+  })
+
   it('joins the items, ends lines, reads U+FFFF as a space and trims', () => {
     expect(page.text).toBe('Coolant is\nkept cold.')
   })

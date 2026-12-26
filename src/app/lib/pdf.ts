@@ -83,8 +83,9 @@ export function pageText(items: readonly (TextItem | TextMarkedContent)[]): {
     lengths.push(item.str.length)
     raw += item.str + (item.hasEOL ? '\n' : '')
   }
-  // Some PDFs map their space glyph to U+FFFF, which is no character at all.
-  const spaced = raw.replaceAll('\uffff', ' ')
+  // Some PDFs map their space glyph to U+FFFF, which is no character at all, and parts of formulas to NUL, by which core
+  // tells a binary file.
+  const spaced = raw.replaceAll('\uffff', ' ').replaceAll('\0', ' ')
   const cut = spaced.length - spaced.trimStart().length
   return {
     text: spaced.trim(),
