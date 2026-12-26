@@ -362,13 +362,13 @@ type AnswerLinked struct {
 func (AnswerLinked) EventType() Type { return Type{Name: "answer.linked", V: 1, Class: Durable} }
 
 // AnswerLink is one of them; every place counts UTF-16 units, as the window does. Exactly one of AttachmentID and
-// Source is set; a link to a source has no Page, At or Len, because the page's text isn't stored.
+// Source is set; a link to a source has no At or Len, because the page's text isn't stored.
 type AnswerLink struct {
 	From         int    `json:"from" doc:"in the answer's text, in UTF-16 units like every place here"`
 	To           int    `json:"to"`
 	AttachmentID string `json:"attachmentId,omitempty"`
 	Source       int    `json:"source,omitempty" doc:"the web source: SearchSource.n of the answer's search"`
-	Page         int    `json:"page,omitempty" doc:"absent = the file has no pages"`
+	Page         int    `json:"page,omitempty" doc:"in a PDF; absent = no pages"`
 	At           int    `json:"at,omitempty" doc:"the passage in the file's text; absent = 0"`
 	Len          int    `json:"len,omitempty"`
 	Text         string `json:"text" doc:"the passage, from the line closest to the stretch on"`

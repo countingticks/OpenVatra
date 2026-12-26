@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,12 +17,15 @@ import (
 
 var (
 	ErrBlocked   = errors.New("address not allowed") // scheme, port, or a non-public address
-	ErrNotPage   = errors.New("not a web page")      // status not 2xx, or a content type other than HTML or text
+	ErrNotPage   = errors.New("not a web page")      // status not 2xx, or a content type other than HTML, text or PDF
 	ErrRedirects = errors.New("too many redirects")
 )
 
 // MaxPageBytes is how much of a body is read; the rest is left out.
 const MaxPageBytes = 2 << 20
+
+// MaxPDFBytes is the largest PDF that is read. A longer one isn't read at all: its end is needed.
+const MaxPDFBytes = 10 << 20
 
 const (
 	defaultFetchTimeout = 5 * time.Second
@@ -37,7 +41,10 @@ type FetchConfig struct {
 }
 
 // Page is a fetched page as the model reads it.
-type Page struct{ Title, Text string }
+type Page struct {
+	Title, Text string
+	Paged       bool // Text has a line "--- Page N ---" before each page, as the text of an attached PDF has
+}
 
 // Fetcher GETs web pages from public addresses only: a page named by a search result must not reach the user's
 // own machine or network (SSRF).
@@ -77,15 +84,19 @@ func NewFetcher(c FetchConfig) *Fetcher {
 // Close ends the connections that are kept open.
 func (f *Fetcher) Close() { f.client.CloseIdleConnections() }
 
-// Raw is a response as received. Body is read only for a 2xx HTML or text page, and is at most MaxPageBytes.
+// Raw is a response as received. Body is read only for a 2xx HTML or text page, at most MaxPageBytes of it, or a
+// 2xx PDF, whole and at most MaxPDFBytes.
 type Raw struct {
 	Status      int
 	ContentType string // the header as sent
 	Body        []byte
+	PDF         bool // Body is a PDF
 }
 
-// Fetch GETs rawURL and returns its readable text.
+// Fetch GETs rawURL and returns its readable text. Downloading and reading a PDF share one Timeout.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (Page, error) {
+	ctx, cancel := context.WithTimeout(ctx, f.cfg.Timeout)
+	defer cancel()
 	raw, err := f.Get(ctx, rawURL)
 	if err != nil {
 		return Page{}, err
@@ -93,11 +104,28 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (Page, error) {
 	if raw.Status < 200 || raw.Status > 299 {
 		return Page{}, fmt.Errorf("%w: status %d", ErrNotPage, raw.Status)
 	}
-	return PageFrom(raw.ContentType, raw.Body)
+	if !raw.PDF {
+		return PageFrom(raw.ContentType, raw.Body)
+	}
+	pages, err := PDFText(ctx, raw.Body)
+	if err != nil {
+		return Page{}, err
+	}
+	var b strings.Builder
+	for i, p := range pages {
+		if p == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "--- Page %d ---\n%s", i+1, p)
+	}
+	return Page{Text: b.String(), Paged: true}, nil
 }
 
 // Get GETs rawURL under the same address rules as Fetch and returns the response whatever its status. The body is
-// read only for a 2xx HTML or text page: a PDF is not downloaded.
+// read only for a 2xx HTML or text page or PDF.
 func (f *Fetcher) Get(ctx context.Context, rawURL string) (Raw, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -116,7 +144,7 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (Raw, error) {
 		return Raw{}, ErrBlocked
 	}
 	req.Header.Set("User-Agent", f.cfg.UserAgent)
-	req.Header.Set("Accept", "text/html, text/plain;q=0.9")
+	req.Header.Set("Accept", "text/html, application/pdf;q=0.9, text/plain;q=0.9")
 
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -127,17 +155,49 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (Raw, error) {
 	}
 	defer resp.Body.Close()
 	raw := Raw{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type")}
-	if raw.Status < 200 || raw.Status > 299 || !readable(raw.ContentType) {
+	if raw.Status < 200 || raw.Status > 299 {
 		return raw, nil
 	}
-	raw.Body, err = io.ReadAll(io.LimitReader(resp.Body, MaxPageBytes))
+	pdf := isPDF(raw.ContentType, resp.Request.URL)
+	limit := int64(MaxPageBytes)
+	switch {
+	case pdf && resp.ContentLength > MaxPDFBytes:
+		return raw, nil
+	case pdf:
+		limit = MaxPDFBytes + 1
+	case !readable(raw.ContentType):
+		return raw, nil
+	}
+	raw.Body, err = io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		if ctx.Err() != nil {
 			return Raw{}, ctx.Err()
 		}
 		return Raw{}, err
 	}
+	if pdf {
+		// A page or an error sent under a PDF's type isn't one, and a PDF cut at the limit can't be read.
+		raw.PDF = len(raw.Body) <= MaxPDFBytes && bytes.Contains(raw.Body[:min(len(raw.Body), 1024)], []byte("%PDF-"))
+		if !raw.PDF {
+			raw.Body = nil
+		}
+	}
 	return raw, nil
+}
+
+// isPDF goes by the type; a server that names none, or only bytes, is believed by the path of the final address.
+func isPDF(contentType string, u *url.URL) bool {
+	media, _, _ := mime.ParseMediaType(contentType)
+	switch media {
+	case "application/pdf", "application/x-pdf":
+		return true
+	case "application/octet-stream", "binary/octet-stream":
+	default:
+		if contentType != "" {
+			return false
+		}
+	}
+	return strings.HasSuffix(strings.ToLower(u.Path), ".pdf")
 }
 
 func readable(contentType string) bool {

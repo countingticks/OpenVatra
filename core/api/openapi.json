@@ -38,7 +38,7 @@
             "type": "integer"
           },
           "page": {
-            "description": "absent = the file has no pages",
+            "description": "in a PDF; absent = no pages",
             "type": "integer"
           },
           "source": {

@@ -835,7 +835,7 @@ export type AnswerLink = {
   /** in the answer's text, in UTF-16 units like every place here */
   from: number
   len?: number
-  /** absent = the file has no pages */
+  /** in a PDF; absent = no pages */
   page?: number
   /** the web source: SearchSource.n of the answer's search */
   source?: number

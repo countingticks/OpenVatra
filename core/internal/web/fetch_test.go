@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,7 +211,7 @@ func TestGet(t *testing.T) {
 		t.Errorf("404: %+v, %v", raw, err)
 	}
 	raw, err = f.Get(ctx, srv.URL+"/pdf")
-	if err != nil || raw.Status != 200 || raw.Body != nil {
+	if err != nil || raw.Status != 200 || string(raw.Body) != "%PDF-1.4" || !raw.PDF {
 		t.Errorf("pdf: %+v, %v", raw, err)
 	}
 	raw, err = f.Get(ctx, srv.URL+"/page")
@@ -232,5 +233,115 @@ func TestPageFrom(t *testing.T) {
 		if _, err := PageFrom(ct, []byte("{}")); !errors.Is(err, ErrNotPage) {
 			t.Errorf("%q: err = %v", ct, err)
 		}
+	}
+}
+
+// threePages is a PDF whose second page has no text.
+func threePages() []byte {
+	text := func(words string) string {
+		return stream("", "BT /F1 10 Tf 0 700 Td ("+words+") Tj ET"+filler)
+	}
+	return pdf(
+		"<</Type/Catalog/Pages 2 0 R>>",
+		"<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]"+f1+">>",
+		"<</Type/Page/Contents 6 0 R>>",
+		"<</Type/Page/Contents 7 0 R>>",
+		"<</Type/Page/Contents 8 0 R>>",
+		text("first page"),
+		stream("", ""),
+		text("third page"),
+	)
+}
+
+// bigPDF has its page behind padding of size bytes, so that a cut file has no text.
+func bigPDF(size int) []byte {
+	return pdf(
+		"<</Type/Catalog/Pages 2 0 R>>",
+		"<</Type/Pages/Kids[4 0 R]"+f1+">>",
+		stream("", strings.Repeat("x", size)),
+		"<</Type/Page/Contents 5 0 R>>",
+		stream("", "BT /F1 10 Tf 0 700 Td (behind it) Tj ET"+filler),
+	)
+}
+
+func TestFetchPDF(t *testing.T) {
+	over := append([]byte("%PDF-1.7\n"), make([]byte, MaxPDFBytes+1-len("%PDF-1.7\n"))...)
+	ended := make(chan bool, 1)
+	var accept atomic.Value
+	srv, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		accept.Store(r.Header.Get("Accept"))
+		kind := func(ct string) { w.Header().Set("Content-Type", ct) }
+		switch r.URL.Path {
+		case "/pages":
+			kind("application/pdf")
+			w.Write(threePages())
+		case "/a.PDF":
+			kind("application/octet-stream")
+			w.Write(threePages())
+		case "/moved":
+			http.Redirect(w, r, "/a.PDF", http.StatusFound)
+		case "/a.bin":
+			kind("application/octet-stream")
+			w.Write(threePages())
+		case "/html":
+			kind("application/pdf")
+			fmt.Fprint(w, "<p>please sign in</p>")
+		case "/over-length":
+			kind("application/pdf")
+			w.Header().Set("Content-Length", strconv.Itoa(len(over)))
+			w.Write(over[:64<<10])
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				ended <- true
+			case <-time.After(5 * time.Second):
+				ended <- false
+				w.Write(over[64<<10:])
+			}
+		case "/over":
+			kind("application/pdf")
+			w.(http.Flusher).Flush() // chunked: no length
+			w.Write(over)
+		case "/large":
+			kind("application/pdf")
+			w.Write(bigPDF(3 << 20))
+		case "/half":
+			kind("application/pdf")
+			file := threePages()
+			w.Header().Set("Content-Length", strconv.Itoa(len(file)))
+			w.Write(file[:len(file)/2])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}
+	})
+	f := newTestFetcher(5*time.Second, "127.0.0.1")
+	ctx := context.Background()
+	want := Page{Text: "--- Page 1 ---\nfirst page\n" + fillerText + "\n--- Page 3 ---\nthird page\n" + fillerText, Paged: true}
+
+	for _, path := range []string{"/pages", "/a.PDF", "/moved"} {
+		if p, err := f.Fetch(ctx, srv.URL+path); err != nil || p != want {
+			t.Errorf("%s: %+v, %v", path, p, err)
+		}
+	}
+	if got, _ := accept.Load().(string); !strings.Contains(got, "application/pdf") {
+		t.Errorf("Accept = %q", got)
+	}
+	for _, path := range []string{"/a.bin", "/html", "/over", "/over-length"} {
+		if _, err := f.Fetch(ctx, srv.URL+path); !errors.Is(err, ErrNotPage) {
+			t.Errorf("%s: err = %v, want ErrNotPage", path, err)
+		}
+	}
+	if !<-ended {
+		t.Error("over-length: the connection stayed open")
+	}
+	p, err := f.Fetch(ctx, srv.URL+"/large")
+	if err != nil || p.Text != "--- Page 1 ---\nbehind it\n"+fillerText {
+		t.Errorf("large: %+v, %v", p, err)
+	}
+
+	start := time.Now()
+	_, err = newTestFetcher(200*time.Millisecond, "127.0.0.1").Fetch(ctx, srv.URL+"/half")
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+		t.Errorf("half: err = %v after %v", err, time.Since(start))
 	}
 }

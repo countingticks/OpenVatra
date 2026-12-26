@@ -315,6 +315,21 @@ func TestLinkWebPages(t *testing.T) {
 			t.Fatalf("log:\n%s\nwant the counts and no address, title or text", got)
 		}
 	})
+	t.Run("a PDF's link names the page", func(t *testing.T) {
+		f := newFixture(t)
+		paged := pagesFor(three[0].URL)
+		page := paged[three[0].URL]
+		page.Paged = true
+		paged[three[0].URL] = page
+		useWeb(f, &fakeSearch{results: map[string][]web.Result{"q": three}, pages: paged},
+			[]rag.Link{{From: 0, To: 2, DocID: "web:1", Page: 7, At: 4, Len: 5, Text: "from the PDF"}},
+			answer(`["q"]`), answer("a1"))
+		ref, _ := f.searchSend("hello")
+		want := []event.AnswerLink{{From: 0, To: 2, Source: 1, Page: 7, Text: "from the PDF"}}
+		if got := linksOf(f, ref); !slices.Equal(got, want) {
+			t.Fatalf("links %+v, want %+v", got, want)
+		}
+	})
 	t.Run("beside a file", func(t *testing.T) {
 		f := newFixture(t)
 		f.search = first
