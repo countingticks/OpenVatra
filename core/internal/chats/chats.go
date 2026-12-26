@@ -186,6 +186,8 @@ type Config struct {
 type ChatFiles interface {
 	DeleteChat(ctx context.Context, chatID string) error
 	CopyToChat(ctx context.Context, ids []string, chatID string) (map[string]string, error)
+	// OfProjects is which of ids are files of a project, so a branch links to them as they are.
+	OfProjects(ctx context.Context, ids []string) (map[string]bool, error)
 }
 
 // SendInput is one send from a client; ChatID "" makes a new chat, Model "" keeps the chat's or picks the default.
@@ -702,6 +704,20 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 			return "", 0, err
 		}
 	}
+	dropCopies := func() {
+		if copies != nil {
+			if derr := s.c.Files.DeleteChat(ctx, newChatID); derr != nil {
+				s.log.Warn("delete branch attachments", "chat", newChatID, "error", derr)
+			}
+		}
+	}
+	var ofProjects map[string]bool // the linked files that belong to a project; they aren't copied
+	if ids := uncopiedLinks(plan, copies); len(ids) > 0 && s.c.Files != nil {
+		if ofProjects, err = s.c.Files.OfProjects(ctx, ids); err != nil {
+			dropCopies()
+			return "", 0, err
+		}
+	}
 	chatPayloads := []event.Payload{
 		event.ChatCreated{Model: chat.Model, Profile: chat.Profile},
 		event.ChatTitled{Title: branchTitle(chat.Title), Source: "user"},
@@ -720,7 +736,7 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 			m.index = index
 			bySeq[m.row.Seq] = m
 			index++
-			if m.links = copyLinks(m.links, copies); len(m.links) > 0 {
+			if m.links = copyLinks(m.links, copies, ofProjects); len(m.links) > 0 {
 				index++ // answer.linked
 			}
 		}
@@ -736,23 +752,34 @@ func (s *Service) Branch(ctx context.Context, chatID string, seq int64) (newChat
 		return batches, nil
 	})
 	if err != nil {
-		if copies != nil {
-			if derr := s.c.Files.DeleteChat(ctx, newChatID); derr != nil {
-				s.log.Warn("delete branch attachments", "chat", newChatID, "error", derr)
-			}
-		}
+		dropCopies()
 		return "", 0, err
 	}
 	s.c.Engine.PublishContext(ctx, newChatID)
 	return newChatID, events[len(events)-1].Seq, nil
 }
 
-// copyLinks is links with each file replaced by its copy; a link whose file has none is left out. One to a web source
-// stays as it is: the search part is copied with its numbers.
-func copyLinks(links []event.AnswerLink, copies map[string]string) []event.AnswerLink {
+// uncopiedLinks is the id of every file a copied answer links to that has no copy, each once, in order.
+func uncopiedLinks(plan []branchRun, copies map[string]string) []string {
+	var ids []string
+	for _, r := range plan {
+		for _, m := range r.msgs {
+			for _, l := range m.links {
+				if _, copied := copies[l.AttachmentID]; l.Source == 0 && !copied && !slices.Contains(ids, l.AttachmentID) {
+					ids = append(ids, l.AttachmentID)
+				}
+			}
+		}
+	}
+	return ids
+}
+
+// copyLinks is links with each file replaced by its copy; a link whose file has none is left out. One to a project's
+// file stays as it is, and one to a web source too: the search part is copied with its numbers.
+func copyLinks(links []event.AnswerLink, copies map[string]string, ofProjects map[string]bool) []event.AnswerLink {
 	var out []event.AnswerLink
 	for _, l := range links {
-		if l.Source != 0 {
+		if l.Source != 0 || ofProjects[l.AttachmentID] {
 			out = append(out, l)
 		} else if id, ok := copies[l.AttachmentID]; ok {
 			l.AttachmentID = id

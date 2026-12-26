@@ -3,6 +3,7 @@ package attachments
 import (
 	"errors"
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -249,6 +250,21 @@ func TestAProjectsFileIsNotAMessagesAttachment(t *testing.T) {
 	}
 	f.wantProjectFiles(t, project, a)
 	f.wantFiles(t, append(onDisk(project, a), onDisk(chat, own)...)...)
+}
+
+func TestOfProjects(t *testing.T) {
+	f, _ := newIndexedFixture(t)
+	project := f.newProject(t)
+	a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ProjectID: project})
+	gone := f.put(t, Upload{Name: "gone.txt", Data: []byte("b"), ProjectID: project})
+	own := f.put(t, Upload{Name: "own.txt", Data: []byte("own"), ChatID: f.newChat(t)})
+	if err := f.svc.DeleteProjectFile(ctx, project, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.OfProjects(ctx, []string{own.ID, a.ID, gone.ID, store.NewID(), "../x"})
+	if want := map[string]bool{a.ID: true}; err != nil || !maps.Equal(got, want) {
+		t.Fatalf("OfProjects = %v, %v, want %v", got, err, want)
+	}
 }
 
 func TestDeleteProjectFiles(t *testing.T) {

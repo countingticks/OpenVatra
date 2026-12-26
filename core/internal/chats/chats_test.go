@@ -2184,6 +2184,148 @@ func TestBranchLeavesOutLinksItHasNoFileFor(t *testing.T) {
 	}
 }
 
+// branchFiles is ChatFiles that counts the OfProjects calls, fails them with err when it is set, and keeps what
+// CopyToChat last returned.
+type branchFiles struct {
+	ChatFiles
+	err    error
+	asked  int
+	copies map[string]string
+}
+
+func (b *branchFiles) CopyToChat(ctx context.Context, ids []string, chatID string) (map[string]string, error) {
+	copies, err := b.ChatFiles.CopyToChat(ctx, ids, chatID)
+	b.copies = copies
+	return copies, err
+}
+
+func (b *branchFiles) OfProjects(ctx context.Context, ids []string) (map[string]bool, error) {
+	b.asked++
+	if b.err != nil {
+		return nil, b.err
+	}
+	return b.ChatFiles.OfProjects(ctx, ids)
+}
+
+// useBranchFiles gives the service a branchFiles whose OfProjects fails with err; nil = it answers.
+func (f *fixture) useBranchFiles(err error) *branchFiles {
+	b := &branchFiles{ChatFiles: f.files, err: err}
+	f.svc = New(Config{Store: f.store, Engine: f.eng, Config: f.cfg, Files: b,
+		Models: func(context.Context) ([]provider.Model, error) { return installed, nil }})
+	return b
+}
+
+func TestBranchKeepsLinksToTheProjectsFiles(t *testing.T) {
+	// seed is a chat of a project whose first answer links to a removed file of the project, an attachment, a file of
+	// the project that is there, and the attachment again.
+	seed := func(t *testing.T) (f *fixture, src string, law, own event.Attachment) {
+		f = newFixture(t, installed)
+		project := f.seedProject("Trip")
+		put := func(name string) event.Attachment {
+			a, err := f.files.Put(bg, attachments.Upload{Name: name, Data: []byte(name), ProjectID: project})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		}
+		law, removed := put("law.txt"), put("removed.txt")
+		src = f.seedChat("Trip")
+		f.write("chat:"+src, event.ChatProject{ProjectID: project})
+		own = f.seedFile(src, "notes.md", "# Notes")
+		run, seqs := f.seedRun(src, "m1", runDone, seedFileInput(src, "one", own), seedAnswer(src, "a1", false))
+		f.seedLinks(src, run, seqs[1], removed.ID, own.ID, law.ID, own.ID)
+		if err := f.files.DeleteProjectFile(bg, project, removed.ID); err != nil {
+			t.Fatal(err)
+		}
+		return f, src, law, own
+	}
+
+	t.Run("beside an attachment's, without a removed file's", func(t *testing.T) {
+		f, src, law, _ := seed(t)
+		id := f.branch(src, 0)
+		copied := f.inputFiles(id)[0].ID
+		want := []event.AnswerLink{
+			{From: 1, To: 2, AttachmentID: copied, Page: 2, At: 3, Len: 4, Text: "passage 1"},
+			{From: 2, To: 3, AttachmentID: law.ID, Page: 2, At: 3, Len: 4, Text: "passage 2"},
+			{From: 3, To: 4, AttachmentID: copied, Page: 2, At: 3, Len: 4, Text: "passage 3"},
+		}
+		if got := f.answerLinks(id); len(got) != 1 || !slices.Equal(got[0], want) {
+			t.Fatalf("branch links = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("an answer that loses its only link doesn't move the seqs of what follows", func(t *testing.T) {
+		f, src, law, _ := seed(t)
+		run, seqs := f.seedRun(src, "m1", runDone, seedInput(src, "two"), seedAnswer(src, "a2", false))
+		f.seedLinks(src, run, seqs[1], store.NewID())
+		_, kept := f.seedRun(src, "m1", runDone, seedInput(src, "three"), seedAnswer(src, "a3", false))
+		last, seqs := f.seedRun(src, "m1", runDone, seedInput(src, "four"),
+			event.CompactionCompleted{ChatID: src, Summary: "they said one", FirstKeptSeq: kept[0], TokensBefore: 300, TokensAfter: 40},
+			seedAnswer(src, "a4", false))
+		f.seedLinks(src, last, seqs[2], law.ID)
+
+		id := f.branch(src, seqs[2])
+		links := f.answerLinks(id)
+		if len(links) != 4 || len(links[0]) != 3 || links[1] != nil || links[2] != nil || len(links[3]) != 1 ||
+			links[3][0].AttachmentID != law.ID {
+			t.Fatalf("links = %+v, want three on the first answer and the project's file on the last", links)
+		}
+		msgs, _ := f.transcript(id)
+		var three int64
+		var stats struct{ FirstKeptSeq int64 }
+		for _, m := range msgs {
+			if m.Role == "user" && strings.Contains(string(m.Parts), "three") {
+				three = m.Seq
+			}
+			if m.Role == "summary" {
+				if err := json.Unmarshal(m.Stats, &stats); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if three == 0 || stats.FirstKeptSeq != three {
+			t.Errorf("the summary keeps from %d, want %d", stats.FirstKeptSeq, three)
+		}
+	})
+
+	t.Run("asks only for a file that wasn't copied", func(t *testing.T) {
+		f, src, _, _ := seed(t)
+		files := f.useBranchFiles(nil)
+		f.branch(src, 0)
+		if files.asked != 1 {
+			t.Errorf("%d calls, want 1", files.asked)
+		}
+
+		plain := f.seedChat("Plain")
+		a := f.seedFile(plain, "notes.md", "# Notes")
+		run, seqs := f.seedRun(plain, "m1", runDone, seedFileInput(plain, "one", a), seedAnswer(plain, "a1", false))
+		f.seedLinks(plain, run, seqs[1], a.ID)
+		f.branch(plain, seqs[1])
+		if files.asked != 1 {
+			t.Errorf("%d calls after a branch with only copied files, want still 1", files.asked)
+		}
+	})
+
+	t.Run("an error fails the branch and removes the copies", func(t *testing.T) {
+		f, src, _, own := seed(t)
+		lost := errors.New("disk lost")
+		files := f.useBranchFiles(lost)
+		before := f.logLen()
+		if id, _, err := f.svc.Branch(bg, src, 0); !errors.Is(err, lost) || id != "" {
+			t.Fatalf("Branch = %q, %v, want the error", id, err)
+		}
+		if n := f.logLen(); n != before {
+			t.Errorf("%d events, want %d as before", n, before)
+		}
+		if _, err := f.files.Get(bg, files.copies[own.ID]); files.copies[own.ID] == "" || !errors.Is(err, attachments.ErrNotFound) {
+			t.Errorf("the copy %q: %v, want ErrNotFound", files.copies[own.ID], err)
+		}
+		if _, err := f.files.Text(bg, own.ID); err != nil {
+			t.Errorf("the source's file: %v", err)
+		}
+	})
+}
+
 func TestBranchKeepsLinksToWebSources(t *testing.T) {
 	toSource := event.AnswerLink{From: 0, To: 1, Source: 1, Text: "from the page"}
 	t.Run("in a chat without files, also on the branch's branch", func(t *testing.T) {
