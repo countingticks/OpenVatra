@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRecognizePagesMutation, useUploadAttachmentMutation } from '@app/core/attachments'
 import { useDeleteAttachmentMutation, type Attachment } from '@app/core/generated'
-import { sha256 } from '@app/lib/sha256'
 import { usePlatform } from '@app/platform/usePlatform'
 import { sendErrorMessage } from './composerMachine'
+import { linkToDisk, readForUpload, recognizeBy, sizeError } from './fileReading'
 import { isImageFile, prepareImage } from './imageFile'
-import { readPdfText } from './pdfText'
 
 export interface ComposerFile {
   /** React key, stable for the chip's life. */
@@ -26,11 +25,6 @@ export interface ComposerFile {
 }
 
 const MAX_FILES = 10
-const MAX_BYTES = 20 * 1024 * 1024
-// A PDF is attached as its text, so its limit is its own: the file itself never goes to core.
-const MAX_PDF_BYTES = 100 * 1024 * 1024
-
-const isPdf = (file: File): boolean => /\.pdf$/i.test(file.name)
 
 const storeKey = (chatId: string | undefined): string => `chat.attachments:${chatId || 'new'}`
 
@@ -153,16 +147,6 @@ export function useComposerFiles(chatId: string | undefined): {
     show(latest.current.files.map((file) => (file.key === fileKey ? { ...file, note } : file)))
   }
 
-  /** Tells core where the file is on disk, so it can be opened again later. Without it the file still attaches. */
-  async function link(id: string, file: File, hash: () => Promise<string>): Promise<void> {
-    if (!platformFiles) return
-    try {
-      await platformFiles.linkSource(id, file, await hash())
-    } catch (error) {
-      console.error('Could not link an attached file to its place on disk', error)
-    }
-  }
-
   function start(file: File, fileKey: string): void {
     const forKey = latest.current.key
     const send = async (): Promise<Uploaded | string> => {
@@ -172,32 +156,18 @@ export function useComposerFiles(chatId: string | undefined): {
         if (!image.ok) return image.error
         return { attachment: await upload({ file: image.blob, name: file.name, ...chat }).unwrap() }
       }
-      if (!isPdf(file)) {
-        const attachment = await upload({ file, name: file.name, ...chat }).unwrap()
-        return { attachment, hash: async () => sha256(await file.arrayBuffer()) }
-      }
       const stop = new AbortController()
       readings.current.set(fileKey, { chat: forKey, stop })
-      const data = await file.arrayBuffer()
-      // Before the read: pdf.js moves the buffer to its worker and leaves it empty. A failure waits for `link`.
-      const hash = platformFiles ? sha256(data) : undefined
-      await hash?.catch(() => undefined)
-      const pdf = await readPdfText(data, {
+      const read = await readForUpload(file, {
+        hashed: platformFiles !== undefined,
         signal: stop.signal,
-        recognize: (pages, language, signal) => {
-          const call = recognizePages({ pages, language })
-          signal?.addEventListener('abort', () => call.abort(), { once: true })
-          return call.unwrap()
-        },
+        recognize: recognizeBy(recognizePages),
         onPage: (done, of) => setNote(fileKey, `Page ${done} of ${of}`)
-      })
-      readings.current.delete(fileKey)
-      if (!pdf.ok) return pdf.error
-      // Stopped after the last page was read: still nothing to upload.
-      if (stop.signal.aborted) return 'Stopped.'
-      const text = new Blob([pdf.text], { type: 'text/plain;charset=utf-8' })
-      const attachment = await upload({ file: text, name: file.name, source: 'pdf', ...chat }).unwrap()
-      return { attachment, hash: hash && (() => hash), warning: pdf.warning }
+      }).finally(() => readings.current.delete(fileKey))
+      if (typeof read === 'string') return read
+      const { blob, source, hash, warning } = read
+      const attachment = await upload({ file: blob, name: file.name, source, ...chat }).unwrap()
+      return { attachment, hash, warning }
     }
     const run = send().then(
       (result) => {
@@ -215,7 +185,7 @@ export function useComposerFiles(chatId: string | undefined): {
         const done = { status: 'done' as const, attachment, size: attachment.size, warning }
         patch(fileKey, forKey, { ...done, error: undefined, note: undefined })
         // Not awaited: neither the chip nor a send waits for it.
-        if (hash) void link(attachment.id, file, hash)
+        if (platformFiles && hash) void linkToDisk(platformFiles, attachment.id, file, hash)
       },
       (error: unknown) => {
         removed.current.delete(fileKey)
@@ -241,12 +211,12 @@ export function useComposerFiles(chatId: string | undefined): {
           image: isImageFile(file.name),
           status: 'uploading'
         }
-        if (next.filter((c) => c.status !== 'error').length >= MAX_FILES) {
-          next.push({ ...chip, status: 'error', error: `A message can have at most ${MAX_FILES} files.` })
-        } else if (isPdf(file) && file.size > MAX_PDF_BYTES) {
-          next.push({ ...chip, status: 'error', error: 'This PDF is too large to attach (at most 100 MB).' })
-        } else if (!isPdf(file) && file.size > MAX_BYTES) {
-          next.push({ ...chip, status: 'error', error: 'This file is too large to attach (at most 20 MB).' })
+        const error =
+          next.filter((c) => c.status !== 'error').length >= MAX_FILES
+            ? `A message can have at most ${MAX_FILES} files.`
+            : sizeError(file)
+        if (error !== null) {
+          next.push({ ...chip, status: 'error', error })
         } else {
           next.push(chip)
           uploads.push({ file, key: chip.key })
