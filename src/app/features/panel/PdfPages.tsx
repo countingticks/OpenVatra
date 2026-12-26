@@ -49,6 +49,7 @@ export function PdfPages({
   zoom,
   text,
   place,
+  page: named,
   asked,
   tabId,
   scrolls
@@ -63,6 +64,8 @@ export function PdfPages({
   text: string | undefined | null
   /** The passage to go to, in that text. */
   place: PanelPlace | null
+  /** The page (from 1) to open at when there is no passage to look for. */
+  page?: number
   /** Changes each time the place is asked for. */
   asked: number
   tabId: number
@@ -217,7 +220,9 @@ export function PdfPages({
     const top = target && now.layout.tops[target.page - 1]
     if (!target || typeof top !== 'number') {
       now.going = target === undefined
-      settle(0)
+      // The page that was named, or the last one shown when there are fewer; else the start.
+      const namedTop = target === null && named ? now.layout.tops[Math.min(named, count) - 1] : 0
+      settle(namedTop)
     } else if (!found || found.passage !== target) {
       // The page first: where the passage is on it is known once it is drawn.
       settle(top)
@@ -229,7 +234,7 @@ export function PdfPages({
           : top + found.top * now.layout.heights[target.page - 1] - scroller.clientHeight / 3
       )
     }
-  }, [ready, asked, target, found, settle])
+  }, [ready, asked, target, named, count, found, settle])
 
   // Another height of the view shows other pages.
   useLayoutEffect(look, [look, box])

@@ -81,6 +81,12 @@ export function fileKind(name: string): FileKind {
   return entry(kinds, endOf(name)) ?? 'code'
 }
 
+/** The page (from 1) that '#page=N' in an address names. */
+export function pageInUrl(url: string): number | undefined {
+  const named = /#page=(\d+)(&|$)/.exec(url)
+  return Number(named?.[1]) || undefined
+}
+
 /** A language the highlighter knows, or null. */
 export function codeLanguage(name: string): string | null {
   return entry(languages, endOf(name)) ?? null

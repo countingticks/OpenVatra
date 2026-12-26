@@ -226,6 +226,7 @@ describe('web pages', () => {
     expect(addresses(panel)).toEqual(['https://a.test/#:~:text=two', 'b'])
     expect(panel).toMatchObject({ active: 'page-1', open: true })
     expect(active(panel)?.page).toMatchObject({ failure: null })
+    expect(active(panel)?.asked).toBeGreaterThan(after(...before).tabs[0].asked)
   })
 
   it('a page that moved on from there is reused too, by the address it was opened with', () => {

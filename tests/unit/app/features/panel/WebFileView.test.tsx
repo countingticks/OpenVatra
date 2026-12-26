@@ -2,7 +2,8 @@ import { act, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SidePanel } from '@app/features/panel'
-import { pageOpened } from '@app/features/panel/panelSlice'
+import { pageOpened, pageShown } from '@app/features/panel/panelSlice'
+import { layOut } from '@app/features/panel/pdfLayout'
 import { maxTextBytes, webFileContent } from '@app/features/panel/webFileContent'
 import { fakePdfjs } from '../../../fakePdfjs'
 import { renderWithStore } from '../../../renderWithStore'
@@ -26,10 +27,10 @@ const bytesOf = (content: string | number[]): ArrayBuffer =>
 type Shown = ReturnType<typeof renderWithStore>
 
 /** The panel with a page's tab whose address answered with this file. */
-function show(name: string, content: string | number[]): Shown {
+function show(name: string, content: string | number[], fragment = ''): Shown {
   const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
   shown.platform.browser.readFile.mockImplementation(async () => bytesOf(content))
-  act(() => void shown.store.dispatch(pageOpened({ chat, url: `https://a.test/${name}` })))
+  act(() => void shown.store.dispatch(pageOpened({ chat, url: `https://a.test/${name}${fragment}` })))
   say(shown, name)
   return shown
 }
@@ -88,6 +89,57 @@ describe('a file from the web in the panel', () => {
     pdf.current.next({ error: 'PasswordException' })
     show('locked.pdf', '%PDF-1.7')
     expect(await screen.findByRole('alert')).toHaveTextContent('This PDF is password-protected.')
+  })
+})
+
+describe('a PDF from the web at a page', () => {
+  // As wide as the view less the space around the pages, each 1.5 times as high.
+  const { tops } = layOut(5, 600, () => 1.5)
+  const pages = Array.from({ length: 5 }, () => [])
+  const scrolled = (): number => screen.getByRole('tabpanel').scrollTop
+  const drawn = (): Promise<HTMLElement> => screen.findByRole('group', { name: 'Page 1 of 5' })
+
+  it('opens at the page its address names, and at another one asked for later', async () => {
+    pdf.current.next(pages)
+    const shown = show('a.pdf', '%PDF-1.7', '#page=3')
+    await drawn()
+    expect(scrolled()).toBe(tops[2])
+
+    pdf.current.next(pages)
+    act(() => void shown.store.dispatch(pageShown({ chat, url: 'https://a.test/a.pdf#page=5' })))
+    say(shown, 'a.pdf')
+
+    await vi.waitFor(() => expect(scrolled()).toBe(tops[4]))
+  })
+
+  it.each([
+    ['without a fragment', '', 0],
+    ['with #page=0', '#page=0', 0],
+    ['with #page=99', '#page=99', 4]
+  ])('%s', async (_name, fragment, page) => {
+    pdf.current.next(pages)
+    show('a.pdf', '%PDF-1.7', fragment)
+    await drawn()
+
+    expect(scrolled()).toBe(page === 0 ? 0 : tops[page])
+  })
+
+  it('takes an address main wrote with escapes as the same one', async () => {
+    pdf.current.next(pages)
+    const shown = show('ă.pdf', '%PDF-1.7', '#page=3')
+    say(shown, '%C4%83.pdf')
+    await drawn()
+
+    await vi.waitFor(() => expect(scrolled()).toBe(tops[2]))
+  })
+
+  it('opens at the start when the tab is at another address', async () => {
+    pdf.current.next(pages)
+    const shown = show('a.pdf', '%PDF-1.7', '#page=3')
+    say(shown, 'b.pdf')
+    await drawn()
+
+    expect(scrolled()).toBe(0)
   })
 })
 
