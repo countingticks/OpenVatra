@@ -1,18 +1,15 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { cn } from '@app/lib/utils'
-import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
-import { chatCount, holdsChat, parseIds, type ChatNode, type ProjectNode } from './chatGroups'
+import { chatCount, holdsChat, type ChatNode, type ProjectNode } from './chatGroups'
 import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectRow } from './ProjectRow'
 
 const shownAtFirst = 5
-// Projects are folded until opened, so the open ones are stored: none stored means all folded.
-const openKey = 'chat.projects.open'
 const moreClass =
   'w-full rounded-sm py-1.5 pr-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
@@ -23,6 +20,8 @@ export function ProjectSection({
   page,
   held,
   openChat,
+  open,
+  onToggle,
   renderNode
 }: {
   /** Undefined while they load. */
@@ -33,25 +32,19 @@ export function ProjectSection({
   /** The project of what is open, which is always drawn. */
   held: string | undefined
   openChat: string | undefined
+  /** The unfolded projects. */
+  open: string[]
+  onToggle(projectId: string): void
   /** Draws a tree of chats; pathOnly: only the branches that lead to the open chat. */
   renderNode(node: ChatNode, depth: number, pathOnly: boolean): React.JSX.Element
 }): React.JSX.Element {
   const dispatch = useAppDispatch()
-  const { storage } = usePlatform()
-  const [open, setOpen] = useState(() => parseIds(storage.get(openKey)))
   const [all, setAll] = useState(false)
   const [creating, setCreating] = useState(false)
 
   const few = projects?.filter(({ project }, i) => i < shownAtFirst || project.id === held) ?? []
   const shown = all && projects ? projects : few
   const hidden = (projects?.length ?? 0) - few.length
-
-  function toggle(id: string): void {
-    const next = open.includes(id) ? open.filter((other) => other !== id) : [...open, id]
-    setOpen(next)
-    const kept = next.filter((other) => projects?.some(({ project }) => project.id === other))
-    storage.set(openKey, kept.length === 0 ? null : JSON.stringify(kept))
-  }
 
   function renderProject({ project, families }: ProjectNode): React.JSX.Element {
     const isOpen = open.includes(project.id)
@@ -65,7 +58,7 @@ export function ProjectSection({
         project={project}
         current={project.id === page}
         expanded={families.length > 0 ? isOpen : undefined}
-        onToggle={() => toggle(project.id)}
+        onToggle={() => onToggle(project.id)}
       >
         {rows.length > 0 && (
           <>

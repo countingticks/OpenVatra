@@ -1,7 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { isCoreUnavailable } from '@app/core/baseQuery'
-import { useListChatsQuery, useListProjectsQuery } from '@app/core/generated'
+import {
+  useListChatsQuery,
+  useListProjectsQuery,
+  useUpdateChatMutation,
+  type ChatItem
+} from '@app/core/generated'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { navigated, selectRoute } from '@app/store/uiSlice'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -16,6 +21,7 @@ import {
   type ChatNode
 } from './chatGroups'
 import { ChatRow } from './ChatRow'
+import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectSection } from './ProjectSection'
 import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
@@ -26,6 +32,8 @@ const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
 const collapsedKey = 'chat.branches.collapsed'
+// Projects are folded until opened, so the open ones are stored: none stored means all folded.
+const openProjectsKey = 'chat.projects.open'
 
 function loadFolded(raw: string | null): ChatGroupId[] {
   const ids = parseIds(raw)
@@ -45,6 +53,11 @@ export function ChatList(): React.JSX.Element {
   const [folded, setFolded] = useState(() => loadFolded(storage.get(foldedKey)))
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => parseIds(storage.get(collapsedKey)))
+  const [openProjects, setOpenProjects] = useState(() => parseIds(storage.get(openProjectsKey)))
+  // The chat New project… was chosen for; kept while the dialog closes.
+  const [newProjectFor, setNewProjectFor] = useState<ChatItem | null>(null)
+  const [naming, setNaming] = useState(false)
+  const [updateChat] = useUpdateChatMutation()
   const now = useLocalDay()
   const listId = useId()
   // Both sections: a chat can move from one to the other.
@@ -74,7 +87,7 @@ export function ChatList(): React.JSX.Element {
   const drawnRows = (): HTMLElement[] =>
     Array.from(sections.current?.querySelectorAll<HTMLElement>('[data-chat-row]') ?? [])
 
-  function move(id: string | null): void {
+  function move(id: string | null, alone = false): void {
     const rows = drawnRows()
     const index = rows.findIndex((row) => row.dataset.chatRow === id)
     const row = rows[index]
@@ -82,13 +95,47 @@ export function ChatList(): React.JSX.Element {
       moving.current = null
       return
     }
-    // Its branches go with it, so none of them can take its place.
-    const own = row.closest('li')
+    // Branches that go with it can't take its place.
+    const own = alone ? undefined : row.closest('li')
     const others = [...rows.slice(index + 1), ...rows.slice(0, index).reverse()]
     moving.current = {
       row,
       heirs: others.filter((other) => !own?.contains(other)).map((other) => other.dataset.chatRow!)
     }
+  }
+
+  function storeOpenProjects(ids: string[]): void {
+    setOpenProjects(ids)
+    storage.set(openProjectsKey, ids.length === 0 ? null : JSON.stringify(ids))
+  }
+
+  function unfold(projectId: string): void {
+    if (!openProjects.includes(projectId)) storeOpenProjects([...openProjects, projectId])
+  }
+
+  function toggleProject(projectId: string): void {
+    const next = openProjects.includes(projectId)
+      ? openProjects.filter((id) => id !== projectId)
+      : [...openProjects, projectId]
+    const known = new Set(projects.data?.projects.map((project) => project.id))
+    storeOpenProjects(next.filter((id) => known.has(id)))
+  }
+
+  function newProject(chat: ChatItem): void {
+    setNewProjectFor(chat)
+    setNaming(true)
+  }
+
+  function moveToNewProject(projectId: string): void {
+    if (newProjectFor === null) return
+    move(newProjectFor.id, true)
+    unfold(projectId)
+    updateChat({ id: newProjectFor.id, body: { projectId } })
+      .unwrap()
+      .catch((error: unknown) => {
+        move(null)
+        console.error('Could not move the chat to the project', error)
+      })
   }
 
   // A row in another group is drawn anew, which drops the focus it had. Checked once it is gone, not in move(): the
@@ -155,6 +202,8 @@ export function ChatList(): React.JSX.Element {
         expanded={node.branches.length > 0 ? !isCollapsed : undefined}
         onToggleBranches={() => toggleBranches(chat.id)}
         onMove={move}
+        onUnfold={unfold}
+        onNewProject={newProject}
         branches={
           shown.length > 0 ? shown.map((branch) => renderNode(branch, depth + 1, pathOnly)) : undefined
         }
@@ -171,6 +220,8 @@ export function ChatList(): React.JSX.Element {
           page={inProject?.newChat ? undefined : inProject?.projectId}
           held={inProject?.projectId ?? all.data?.chats.find((chat) => chat.id === openChat)?.projectId}
           openChat={openChat}
+          open={openProjects}
+          onToggle={toggleProject}
           renderNode={renderNode}
         />
       )}
@@ -232,7 +283,16 @@ export function ChatList(): React.JSX.Element {
             {data.chats.map((hit) => {
               // Events don't reach the cached hits: the full list says what a chat is now.
               const chat = all.data?.chats.find((item) => item.id === hit.id) ?? hit
-              return <ChatRow key={hit.id} chat={chat} current={hit.id === openChat} snippet={hit.snippet} />
+              return (
+                <ChatRow
+                  key={hit.id}
+                  chat={chat}
+                  current={hit.id === openChat}
+                  snippet={hit.snippet}
+                  onUnfold={unfold}
+                  onNewProject={newProject}
+                />
+              )
             })}
           </ul>
         ) : sidebar === undefined || sidebar.groups.length === 0 ? null : ( // Loading, or every chat is in a project.
@@ -263,6 +323,11 @@ export function ChatList(): React.JSX.Element {
           </ul>
         )}
       </section>
+      <NewProjectDialog
+        open={naming}
+        onOpenChange={setNaming}
+        onCreated={(project) => moveToNewProject(project.id)}
+      />
     </div>
   )
 }

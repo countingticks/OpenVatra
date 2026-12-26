@@ -40,6 +40,7 @@ import { sidebarCurrent } from '@app/ui/sidebarStyles'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { DeleteChatDialog } from './DeleteChatDialog'
+import { MoveToProject } from './MoveToProject'
 import { Snippet } from './Snippet'
 
 interface ChatRowProps {
@@ -54,15 +55,25 @@ interface ChatRowProps {
   /** Whether the branches are listed; undefined when this chat has none (no chevron). */
   expanded?: boolean
   onToggleBranches?(): void
-  /** The chat's id before a request that may move its row to another group; null when the request failed. */
-  onMove?(id: string | null): void
+  /**
+   * The chat's id before a request that may move its row to another place; null when the request failed. `alone`: the
+   * chats branched from it stay where they are.
+   */
+  onMove?(id: string | null, alone?: boolean): void
+  /** The chat goes into this project, which the sidebar unfolds. */
+  onUnfold?(projectId: string): void
+  /** Opens New project for this chat; the row does the move once the dialog has closed. */
+  onNewProject?(chat: ChatItem): void
 }
 
 /** A change that moves the chat to another group, and what the log says when core refuses it. */
 interface Filing {
-  body: { pinned: boolean } | { archived: boolean }
+  body: { pinned: boolean } | { archived: boolean } | { projectId: string }
   failure: string
 }
+
+/** The place of Move to project among the actions: a submenu, not an action of its own. */
+const moveEntry = 'move'
 
 interface Action {
   label: string
@@ -80,7 +91,9 @@ export function ChatRow({
   depth,
   expanded,
   onToggleBranches,
-  onMove
+  onMove,
+  onUnfold,
+  onNewProject
 }: ChatRowProps): React.JSX.Element {
   const dispatch = useAppDispatch()
   const platform = usePlatform()
@@ -92,7 +105,7 @@ export function ChatRow({
   const [saving, setSaving] = useState<{ title: string; over: string } | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   // What the chosen menu item does once the menu has closed and given the focus back.
-  const [next, setNext] = useState<'rename' | Filing | null>(null)
+  const [next, setNext] = useState<'rename' | 'newProject' | Filing | null>(null)
   const branchesId = useId()
   const rowButton = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -138,7 +151,8 @@ export function ChatRow({
   }
 
   function file({ body, failure }: Filing): void {
-    onMove?.(chat.id)
+    onMove?.(chat.id, 'projectId' in body)
+    if ('projectId' in body && body.projectId !== '') onUnfold?.(body.projectId)
     updateChat({ id: chat.id, body })
       .unwrap()
       .catch((error: unknown) => {
@@ -149,7 +163,9 @@ export function ChatRow({
 
   const pinned = chat.pinnedAt !== undefined
   const archived = chat.archivedAt !== undefined
-  const actions: Action[] = [
+  const moveTo = (projectId: string): void =>
+    setNext({ body: { projectId }, failure: 'Could not move the chat to the project' })
+  const actions: (Action | typeof moveEntry)[] = [
     ...(archived
       ? []
       : [
@@ -165,6 +181,7 @@ export function ChatRow({
         ]),
     { label: 'Rename', icon: PenLine, run: () => setNext('rename') },
     { label: 'Branch', icon: GitBranch, run: branch },
+    moveEntry,
     ...(platform.files
       ? [
           {
@@ -195,6 +212,7 @@ export function ChatRow({
     if (open || next === null) return
     setNext(null)
     if (next === 'rename') setEditing(true)
+    else if (next === 'newProject') onNewProject?.(chat)
     else file(next)
   }
 
@@ -298,38 +316,61 @@ export function ChatRow({
                 </DropdownMenuTrigger>
               </Hint>
               <DropdownMenuContent align="start" className="w-44" finalFocus={finalFocus}>
-                {actions.map((action) => (
-                  <Fragment key={action.label}>
-                    {action.destructive && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      variant={action.destructive ? 'destructive' : 'default'}
-                      onClick={action.run}
-                    >
-                      <action.icon
-                        aria-hidden
-                        className={cn('size-3.5', !action.destructive && 'text-muted-foreground')}
-                      />
-                      {action.label}
-                    </DropdownMenuItem>
-                  </Fragment>
-                ))}
+                {actions.map((action) =>
+                  action === moveEntry ? (
+                    <MoveToProject
+                      key={action}
+                      menu="dropdown"
+                      chat={chat}
+                      onChoose={moveTo}
+                      onNew={() => setNext('newProject')}
+                    />
+                  ) : (
+                    <Fragment key={action.label}>
+                      {action.destructive && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        variant={action.destructive ? 'destructive' : 'default'}
+                        onClick={action.run}
+                      >
+                        <action.icon
+                          aria-hidden
+                          className={cn('size-3.5', !action.destructive && 'text-muted-foreground')}
+                        />
+                        {action.label}
+                      </DropdownMenuItem>
+                    </Fragment>
+                  )
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
         </ContextMenuTrigger>
         <ContextMenuContent className="w-44" finalFocus={finalFocus}>
-          {actions.map((action) => (
-            <Fragment key={action.label}>
-              {action.destructive && <ContextMenuSeparator />}
-              <ContextMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
-                <action.icon
-                  aria-hidden
-                  className={cn('size-3.5', !action.destructive && 'text-muted-foreground')}
-                />
-                {action.label}
-              </ContextMenuItem>
-            </Fragment>
-          ))}
+          {actions.map((action) =>
+            action === moveEntry ? (
+              <MoveToProject
+                key={action}
+                menu="context"
+                chat={chat}
+                onChoose={moveTo}
+                onNew={() => setNext('newProject')}
+              />
+            ) : (
+              <Fragment key={action.label}>
+                {action.destructive && <ContextMenuSeparator />}
+                <ContextMenuItem
+                  variant={action.destructive ? 'destructive' : 'default'}
+                  onClick={action.run}
+                >
+                  <action.icon
+                    aria-hidden
+                    className={cn('size-3.5', !action.destructive && 'text-muted-foreground')}
+                  />
+                  {action.label}
+                </ContextMenuItem>
+              </Fragment>
+            )
+          )}
         </ContextMenuContent>
       </ContextMenu>
       <DeleteChatDialog

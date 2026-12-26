@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ChatItem, Event, Transcript } from '@app/core/generated'
+import type { ChatItem, Event, ProjectItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { routePath } from '@app/store/route'
 import { sidebarCurrent } from '@app/ui/sidebarStyles'
@@ -471,9 +471,9 @@ describe('chat actions', () => {
   const patches = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
     coreWrites(rendered.coreHttp).filter((write) => write.method === 'PATCH')
 
-  const allItems = ['Pin', 'Rename', 'Branch', 'Export as Markdown', 'Archive', 'Delete']
+  const allItems = ['Pin', 'Rename', 'Branch', 'Move to project', 'Export as Markdown', 'Archive', 'Delete']
 
-  it('offers Pin, Rename, Branch, Export as Markdown, Archive and Delete from … and from a right-click', async () => {
+  it('offers Pin, Rename, Branch, Move to project, Export as Markdown, Archive and Delete from … and from a right-click', async () => {
     show([chat('c1', 'Trip to Cluj')])
 
     expect(itemNames(await openActions('Trip to Cluj'))).toEqual(allItems)
@@ -485,8 +485,16 @@ describe('chat actions', () => {
   })
 
   it.each<[string, Partial<ChatItem>, string[]]>([
-    ['pinned', { pinnedAt: 1 }, ['Unpin', 'Rename', 'Branch', 'Export as Markdown', 'Archive', 'Delete']],
-    ['archived', { archivedAt: 1 }, ['Rename', 'Branch', 'Export as Markdown', 'Unarchive', 'Delete']]
+    [
+      'pinned',
+      { pinnedAt: 1 },
+      ['Unpin', 'Rename', 'Branch', 'Move to project', 'Export as Markdown', 'Archive', 'Delete']
+    ],
+    [
+      'archived',
+      { archivedAt: 1 },
+      ['Rename', 'Branch', 'Move to project', 'Export as Markdown', 'Unarchive', 'Delete']
+    ]
   ])('offers a %s chat its own items', async (_, filed, items) => {
     show([chat('c1', 'Trip to Cluj', filed)], {}, [], { 'chat.groups.archivedOpen': 'true' })
 
@@ -520,7 +528,7 @@ describe('chat actions', () => {
     expect(separator.compareDocumentPosition(within(menu).getByRole('menuitem', { name: 'Delete' }))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     )
-    expect(itemNames(menu)).toEqual(['Pin', 'Rename', 'Branch', 'Archive', 'Delete'])
+    expect(itemNames(menu)).toEqual(['Pin', 'Rename', 'Branch', 'Move to project', 'Archive', 'Delete'])
   })
 
   it('renames on Enter with the trimmed text', async () => {
@@ -591,6 +599,7 @@ describe('chat actions', () => {
       'Pin',
       'Rename',
       'Branch',
+      'Move to project',
       'Archive',
       'Delete'
     ])
@@ -962,5 +971,257 @@ describe('chat actions', () => {
       expect(screen.queryByRole('textbox', { name: 'Search chats' })).toBeNull()
       expect(screen.getByRole('button', { name: 'Search chats' })).toHaveFocus()
     })
+  })
+})
+
+describe('Move to project', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const now = Date.now()
+  const projectOf = (id: string, name: string): ProjectItem => ({ id, name, instructions: '', createdAt: 1 })
+  const taxes = projectOf('p1', 'Taxes')
+  const kitchen = projectOf('p2', 'Kitchen')
+  // Kitchen holds the newer chat, so it is first in the sidebar.
+  const chats = [
+    chat('c1', 'Stove', { projectId: 'p2', updatedAt: now }),
+    chat('c2', 'Records', { projectId: 'p1', updatedAt: now - 1 }),
+    chat('c3', 'First', { updatedAt: now - 2 }),
+    chat('c4', 'Second', { updatedAt: now - 3 }),
+    chat('c5', 'Third', { updatedAt: now - 4 })
+  ]
+  const unfolded = { 'chat.projects.open': '["p1","p2"]' }
+
+  function showProjects(
+    list: ChatItem[] = chats,
+    storage: Record<string, string> = unfolded,
+    projects: ProjectItem[] = [taxes, kitchen]
+  ): ReturnType<typeof renderWithStore> {
+    const rendered = show(list, {}, [], storage)
+    rendered.coreHttp.answer('/api/projects', { seq: 1, projects })
+    for (const item of list) {
+      rendered.coreHttp.respond('PATCH', `/api/chats/${item.id}`, () => ({
+        body: { seq: 2, chat: item }
+      }))
+    }
+    return rendered
+  }
+
+  const projectsRegion = (): HTMLElement => screen.getByRole('region', { name: 'Projects' })
+  const anyRow = (title: string): HTMLElement => screen.getByRole('button', { name: new RegExp(`^${title}`) })
+  const moved = (seq: number, id: string, projectId: string): Event =>
+    ({ type: 'chat.project', stream: `chat:${id}`, seq, v: 1, time: 10, data: { projectId } }) as Event
+  const writes = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
+    coreWrites(rendered.coreHttp).map(({ method, path, body }) => ({ method, path, body }))
+  const patch = (id: string, projectId: string): object => ({
+    method: 'PATCH',
+    path: `/api/chats/${id}`,
+    body: { projectId }
+  })
+  const closed = (): Promise<void> =>
+    waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+  const choiceNames = (): string[] =>
+    screen.getAllByRole('menuitemradio').map((item) => item.textContent ?? '')
+
+  /** Opens the submenu of a chat's … menu (or its right-click menu). */
+  async function openMove(title: string, by: '…' | 'right-click' = '…'): Promise<void> {
+    await screen.findByRole('button', { name: `Actions for ${title}` })
+    // The projects are read with the chats; the rows wait for both.
+    if (by === '…') {
+      const actions = screen.getByRole('button', { name: `Actions for ${title}` })
+      actions.focus()
+      fireEvent.click(actions)
+    } else {
+      anyRow(title).focus()
+      fireEvent.contextMenu(anyRow(title))
+    }
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move to project' }))
+    await screen.findByRole('menuitemradio', { name: 'No project' })
+  }
+  const choose = (name: string): void => {
+    fireEvent.click(screen.getByRole('menuitemradio', { name }))
+  }
+
+  it.each(['…', 'right-click'] as const)(
+    'offers no project, the projects in the sidebar order and a new one from %s, the own one checked',
+    async (by) => {
+      const rendered = showProjects()
+
+      await openMove('Records', by)
+
+      expect(choiceNames()).toEqual(['No project', 'Kitchen', 'Taxes'])
+      expect(screen.getByRole('menuitemradio', { name: 'Taxes' })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('menuitemradio', { name: 'Kitchen' })).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveAttribute(
+        'aria-checked',
+        'false'
+      )
+      const create = screen.getByRole('menuitem', { name: 'New project…' })
+      const last = screen.getByRole('menuitemradio', { name: 'Taxes' })
+      const separators = screen.getAllByRole('separator')
+      expect(
+        separators.some(
+          (separator) =>
+            last.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING &&
+            separator.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ).toBe(true)
+
+      choose('Taxes')
+
+      await closed()
+      expect(writes(rendered)).toEqual([])
+    }
+  )
+
+  it('checks No project for a chat without one', async () => {
+    showProjects()
+
+    await openMove('First')
+
+    expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('works by the keyboard: Right opens the submenu, Left closes it', async () => {
+    const rendered = showProjects()
+    await screen.findByRole('button', { name: 'Actions for First' })
+    const actions = screen.getByRole('button', { name: 'Actions for First' })
+    actions.focus()
+    fireEvent.click(actions)
+    const trigger = await screen.findByRole('menuitem', { name: 'Move to project' })
+
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveFocus())
+
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
+    await waitFor(() => expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument())
+    expect(trigger).toHaveFocus()
+
+    fireEvent.keyDown(trigger, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveFocus())
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Kitchen' })).toHaveFocus())
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+
+    await waitFor(() => expect(writes(rendered)).toEqual([patch('c3', 'p2')]))
+  })
+
+  it('gives the focus of a chat moved out of Today to the nearest row, and unfolds its project', async () => {
+    const rendered = showProjects(chats, {})
+    await openMove('Second')
+
+    choose('Taxes')
+    await closed()
+    await waitFor(() => expect(writes(rendered)).toEqual([patch('c4', 'p1')]))
+    expect(within(projectsRegion()).getByRole('button', { name: 'Chats of Taxes' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    await push(rendered, moved(2, 'c4', 'p1'))
+
+    await waitFor(() => expect(within(projectsRegion()).getByTitle('Second')).toBeInTheDocument())
+    await waitFor(() => expect(anyRow('Third')).toHaveFocus())
+  })
+
+  it('gives the focus of a chat moved out of a project to the row after it', async () => {
+    const rendered = showProjects()
+    await openMove('Stove', 'right-click')
+
+    choose('No project')
+    await closed()
+    await waitFor(() => expect(writes(rendered)).toEqual([patch('c1', '')]))
+    await push(rendered, moved(2, 'c1', ''))
+
+    await waitFor(() =>
+      expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Stove')).toBeInTheDocument()
+    )
+    await waitFor(() => expect(anyRow('Records')).toHaveFocus())
+  })
+
+  it('leaves the row where it is when core refuses, which is logged', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = showProjects()
+    rendered.coreHttp.respond('PATCH', '/api/chats/c4', () => ({
+      status: 404,
+      body: { error: 'project_not_found', message: 'no such project' }
+    }))
+    await openMove('Second')
+
+    choose('Taxes')
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Could not move the chat to the project', expect.anything())
+    )
+    expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Second')).toBeInTheDocument()
+  })
+
+  it('makes a new project for the chat, after a name in use, and leaves the page alone', async () => {
+    const rendered = showProjects()
+    const made = projectOf('p9', 'Garden')
+    rendered.coreHttp.respond('POST', '/api/projects', (call) => {
+      if ((call.body as { name: string }).name === 'Kitchen') {
+        return { status: 409, body: { error: 'project_exists', message: 'a project has this name' } }
+      }
+      rendered.coreHttp.answer('/api/projects', { seq: 2, projects: [made, taxes, kitchen] })
+      return { status: 201, body: { seq: 2, project: made } }
+    })
+    await openMove('Second')
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New project' })
+    const field = within(dialog).getByRole('textbox', { name: 'Name' })
+    fireEvent.change(field, { target: { value: 'Kitchen' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'There is already a project with this name.'
+    )
+    expect(writes(rendered).filter((write) => (write as { method: string }).method === 'PATCH')).toEqual([])
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(writes(rendered)).toContainEqual(patch('c4', 'p9')))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat')
+    await push(rendered, moved(2, 'c4', 'p9'))
+    await waitFor(() => expect(within(projectsRegion()).getByTitle('Second')).toBeInTheDocument())
+    await waitFor(() => expect(anyRow('Third')).toHaveFocus())
+  })
+
+  it('changes nothing when New project is cancelled', async () => {
+    const rendered = showProjects()
+    await openMove('Second')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New project' })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(writes(rendered)).toEqual([])
+    expect(screen.getByRole('button', { name: 'Actions for Second' })).toHaveFocus()
+  })
+
+  it('moves a chat alone: its two branches become rows of their own where they were', async () => {
+    const branch = (id: string, title: string): ChatItem =>
+      chat(id, title, { updatedAt: now, branchedFrom: { chatId: 'c3', title: 'First' } })
+    const source = chat('c3', 'First', { updatedAt: now })
+    const rendered = showProjects([source, branch('c6', 'Branch one'), branch('c7', 'Branch two')])
+    await openMove('First')
+
+    choose('Taxes')
+    await closed()
+    await waitFor(() => expect(writes(rendered)).toEqual([patch('c3', 'p1')]))
+    await push(rendered, moved(2, 'c3', 'p1'))
+
+    await waitFor(() => expect(within(projectsRegion()).getByTitle('First')).toBeInTheDocument())
+    const today = screen.getByRole('list', { name: 'Today' })
+    expect(within(today).getByTitle('Branch one')).toBeInTheDocument()
+    expect(within(today).getByTitle('Branch two')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Branches of First' })).not.toBeInTheDocument()
+    await waitFor(() => expect(anyRow('Branch one')).toHaveFocus())
   })
 })
