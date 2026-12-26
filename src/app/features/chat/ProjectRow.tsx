@@ -58,7 +58,7 @@ export function ProjectRow({
             : 'text-muted-foreground group-hover:bg-sidebar-accent/60 group-hover:text-sidebar-foreground'
         )}
       >
-        <span className="min-w-0 truncate">{name}</span>
+        <span className="min-w-0 fade-cut">{name}</span>
       </button>
       {expanded !== undefined && (
         <button

@@ -14,7 +14,7 @@ export function QuoteCard({ quote, onRemove }: { quote: Quote; onRemove(): void 
       <Reply aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span
         title={quote.reply ? `${quote.text}\n\n${quote.reply}` : quote.text}
-        className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+        className="min-w-0 flex-1 fade-cut text-sm text-muted-foreground"
       >
         {`“${quote.text}”`}
       </span>

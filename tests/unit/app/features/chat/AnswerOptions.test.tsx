@@ -343,6 +343,17 @@ describe('AnswerOptions persona', () => {
     expect(trigger).toHaveTextContent('tutor')
   })
 
+  it('has the value on its row and a choice in its menu whole in titles', async () => {
+    showPersonas({ options: { ...defaults, persona: 'tutor' } })
+    const dialog = await open()
+
+    const trigger = await within(dialog).findByRole('button', { name: 'Persona: tutor' })
+    expect(within(trigger).getByTitle('tutor')).toHaveTextContent('tutor')
+    await submenu(dialog, 'tutor')
+    const choice = await screen.findByRole('menuitemradio', { name: 'critic' })
+    expect(within(choice).getByTitle('critic')).toHaveTextContent('critic')
+  })
+
   it("lists None, the personas in core's order and Manage personas…", async () => {
     showPersonas({ options: defaults })
     const dialog = await open()

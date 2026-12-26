@@ -527,6 +527,24 @@
   }
 }
 
+/* One-line text that can be cut fades over its last 24 px. The scroll timeline exists only while the text is wider
+   than its box, so a text that fits has no mask, with no measuring in JS. The longhands on purpose: beside
+   animation-timeline the production build folds the `animation` shorthand into one declaration that Chromium drops. */
+@utility fade-cut {
+  overflow: hidden;
+  white-space: nowrap;
+  animation-name: fade-cut;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: scroll(self inline);
+}
+@keyframes fade-cut {
+  from,
+  to {
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+}
+
 /* Animations off (Settings, or Windows via System): data-motion on <html> is the app's one decision.
    0.01ms, not none, so animationend/transitionend still fire: Base UI waits on them to unmount a closing
    popup. */

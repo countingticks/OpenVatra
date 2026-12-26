@@ -101,7 +101,9 @@ const middle = ({ y, height }: Box): number => y + height / 2
 async function settled(): Promise<void> {
   await mainWindow.evaluate(async () => {
     const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
-    await Promise.allSettled(moving.map((animation) => animation.finished))
+    // Not the ones on a scroll timeline (a cut text's fade): they never finish.
+    const timed = moving.filter((animation) => animation.timeline === document.timeline)
+    await Promise.allSettled(timed.map((animation) => animation.finished))
   })
 }
 
@@ -500,7 +502,8 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await core('PATCH', `/api/projects/${long.id}`, { name: 'Taxes 2026 b' })
     const short = mainWindow.getByRole('button', { name: 'Project Taxes 2026 b' })
     await expect(short).toBeVisible()
-    expect(await short.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    const shortName = short.getByText('Taxes 2026 b', { exact: true })
+    expect(await shortName.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
     await core('PATCH', `/api/projects/${long.id}`, { name: longName })
 
     // 3 and 4. The page's … and name field, and the message in both places.
@@ -702,7 +705,11 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
         const title = fileRows().filter({ hasText: end }).locator('[title]')
         const [textBox, titleBox] = [await box(text), await box(title)]
         expect(right(titleBox)).toBeLessThanOrEqual(textBox.x)
-        expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+        // A file's title is on its button, and the text that is cut stands inside it.
+        const cut = await title.evaluate((element) =>
+          [element, ...element.querySelectorAll('*')].some((node) => node.scrollWidth > node.clientWidth)
+        )
+        expect(cut).toBe(true)
         found.push(right(textBox))
       }
       return found

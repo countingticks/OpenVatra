@@ -86,14 +86,16 @@ export function SlashMenu({
             {name === null ? (
               <span className="shrink-0">New prompt…</span>
             ) : (
-              <span title={`/${name}`} className="max-w-[60%] shrink-0 truncate font-mono">
+              <span title={`/${name}`} className="max-w-[60%] shrink-0 fade-cut font-mono">
                 /{name}
               </span>
             )}
             {args !== null && hint && (
               <span className="shrink-0 font-mono text-muted-foreground">{hint}</span>
             )}
-            <span className="min-w-0 truncate text-muted-foreground">{description}</span>
+            <span title={description} className="min-w-0 fade-cut text-muted-foreground">
+              {description}
+            </span>
           </div>
         )
       })}

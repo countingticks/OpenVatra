@@ -74,7 +74,7 @@ function Choices({
         </RadioItem>
         {ordered.map(({ project }) => (
           <RadioItem key={project.id} value={project.id} closeOnClick title={project.name}>
-            <span className="min-w-0 truncate">{project.name}</span>
+            <span className="min-w-0 fade-cut">{project.name}</span>
           </RadioItem>
         ))}
       </RadioGroup>

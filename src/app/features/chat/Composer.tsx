@@ -536,7 +536,7 @@ export function Composer({
       <div className="flex items-center gap-2">
         {error !== undefined ? (
           <Hint label={error}>
-            <p role="alert" className="min-w-0 truncate pl-2 text-xs text-destructive">
+            <p role="alert" className="min-w-0 fade-cut pl-2 text-xs text-destructive">
               {error}
             </p>
           </Hint>

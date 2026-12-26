@@ -261,7 +261,7 @@ export function ChatRow({
             >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-baseline gap-2">
-                  <span className="min-w-0 truncate">{title}</span>
+                  <span className="min-w-0 fade-cut">{title}</span>
                   {/* A search hit says it is from the archive; its group says so for the other rows. On the title's
                       line, so the snippet keeps its width. */}
                   {gutter === undefined && archived && (
@@ -273,11 +273,16 @@ export function ChatRow({
                 </span>{' '}
                 {project !== undefined && (
                   <>
-                    <span className="truncate text-xs text-muted-foreground">{project}</span>{' '}
+                    <span title={project} className="fade-cut text-xs text-muted-foreground">
+                      {project}
+                    </span>{' '}
                   </>
                 )}
                 {snippet && snippet.length > 0 && (
-                  <span className="truncate text-xs text-muted-foreground">
+                  <span
+                    title={snippet.map((part) => part.text).join('')}
+                    className="fade-cut text-xs text-muted-foreground"
+                  >
                     <Snippet parts={snippet} />
                   </span>
                 )}

@@ -41,12 +41,12 @@ export function ChatTitle({
             title={project.name}
             onClick={() => dispatch(navigated({ tab: 'chat', projectId: project.id }))}
             className={cn(
-              '-ml-1.5 min-w-0 truncate rounded-sm px-1.5 py-0.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground [-webkit-app-region:no-drag]',
+              '-ml-1.5 min-w-0 rounded-sm px-1.5 py-0.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground [-webkit-app-region:no-drag]',
               onUnarchive ? 'max-w-[30%]' : 'max-w-[45%]',
               crumbRoom
             )}
           >
-            {project.name}
+            <span className="block fade-cut">{project.name}</span>
           </button>
           {title !== null && (
             <span aria-hidden className={cn('mx-1.5 shrink-0 text-sm text-muted-foreground', crumbRoom)}>
@@ -62,7 +62,7 @@ export function ChatTitle({
           <TemporaryNotice chatId={temporary.chatId} onSaved={temporary.onSaved} />
         </>
       ) : (
-        title !== null && <h1 className="min-w-20 shrink-[999] truncate text-sm font-medium">{title}</h1>
+        title !== null && <h1 className="min-w-20 shrink-[999] fade-cut text-sm font-medium">{title}</h1>
       )}
       {onUnarchive && (
         <>

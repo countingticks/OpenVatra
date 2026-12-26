@@ -107,7 +107,7 @@ function UploadRow({
         <LoaderCircle aria-hidden className={cn(iconClass, 'motion-safe:animate-spin')} />
       )}
       <span className="flex min-w-0 flex-col">
-        <span title={name} className="truncate">
+        <span title={name} className="fade-cut">
           {name}
         </span>
         {failed && <RowError>{error}</RowError>}
@@ -164,9 +164,9 @@ function FileRow({
           aria-label={`Open ${file.name}`}
           onClick={(event) => showFile(file, null, event.currentTarget)}
           // The whole row opens the file.
-          className="truncate text-left outline-hidden after:absolute after:inset-0"
+          className="text-left outline-hidden after:absolute after:inset-0"
         >
-          {file.name}
+          <span className="block fade-cut">{file.name}</span>
         </button>
         {error !== null && <RowError>{error}</RowError>}
       </span>
