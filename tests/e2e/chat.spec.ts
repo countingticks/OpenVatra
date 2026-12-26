@@ -674,6 +674,45 @@ test('Branch from the sidebar opens a branch of the whole chat, nested under its
   ).toHaveCount(1)
 })
 
+test('a pinned chat stays pinned after a restart, and leaves the archive from its header', async () => {
+  // Every fake chat shares one title, so the row is found by being the current one.
+  const current = (group: string): Locator =>
+    mainWindow.getByRole('list', { name: group }).locator('[aria-current="page"]')
+  const choose = async (group: string, item: string): Promise<void> => {
+    await current(group).click({ button: 'right' })
+    await mainWindow.getByRole('menuitem', { name: item, exact: true }).click()
+  }
+
+  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  const box = mainWindow.getByRole('textbox', { name: 'Message' })
+  await box.fill('keep this')
+  await box.press('Enter')
+  await expect(
+    mainWindow.getByRole('log', { name: 'Conversation' }).getByRole('button', { name: 'Rewind message' })
+  ).not.toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 })
+
+  await choose('Chats', 'Pin')
+  await expect(current('Pinned')).toHaveCount(1)
+
+  await expect.poll(savedRoute).toMatch(/^chat\//)
+  await app.close()
+  await launch()
+  await expect(current('Pinned')).toHaveCount(1)
+
+  await choose('Pinned', 'Archive')
+  await expect(mainWindow.getByRole('list', { name: 'Pinned' })).toHaveCount(0)
+  await expect(mainWindow.getByRole('button', { name: 'Archived', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false'
+  )
+  await expect(current('Archived')).toHaveCount(1)
+
+  const unarchive = mainWindow.getByRole('button', { name: 'Unarchive', exact: true })
+  await unarchive.click()
+  await expect(unarchive).toHaveCount(0)
+  await expect(current('Today')).toHaveCount(1)
+})
+
 // Last in the file: it leaves web search on in lastOptions, which would make later new chats search.
 test("a search set up in Settings reaches the provider with its key, the page text reaches the model, and the answer's sentence opens the page in the side panel", async () => {
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
