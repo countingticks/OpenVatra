@@ -377,19 +377,19 @@ func TestStartLogsWithModelPrefix(t *testing.T) {
 	}
 }
 
-// waitPIDs waits (with a deadline) until e lists n chat servers.
+// waitPIDs waits (with a deadline) until e lists n servers.
 func waitPIDs(t *testing.T, e *Engine, n int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for len(e.ChatPIDs()) != n {
+	for len(e.PIDs()) != n {
 		if time.Now().After(deadline) {
-			t.Fatalf("ChatPIDs = %v, want %d", e.ChatPIDs(), n)
+			t.Fatalf("PIDs = %v, want %d", e.PIDs(), n)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 }
 
-func TestChatPIDs(t *testing.T) {
+func TestPIDs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Run("a chat server while it runs", func(t *testing.T) {
@@ -399,21 +399,21 @@ func TestChatPIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer inst.Stop(5 * time.Second)
-		if got := e.ChatPIDs(); len(got) != 1 || got[0] <= 0 {
-			t.Fatalf("ChatPIDs = %v, want one", got)
+		if got := e.PIDs(); len(got) != 1 || got[0] <= 0 {
+			t.Fatalf("PIDs = %v, want one", got)
 		}
 		inst.Stop(5 * time.Second)
 		waitPIDs(t, e, 0)
 	})
-	t.Run("an embedding server never counts", func(t *testing.T) {
+	t.Run("an embedding server counts too", func(t *testing.T) {
 		e := New(fakeBuild, nil)
 		inst, err := e.Start(ctx, engine.Spec{Model: "fake", Path: "model.gguf", Embedding: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer inst.Stop(5 * time.Second)
-		if got := e.ChatPIDs(); got != nil {
-			t.Fatalf("ChatPIDs = %v, want nil", got)
+		if got := e.PIDs(); len(got) != 1 {
+			t.Fatalf("PIDs = %v, want one", got)
 		}
 	})
 	t.Run("a chat server that is still loading", func(t *testing.T) {
@@ -803,5 +803,16 @@ func TestMeasuringKeepsTheLogWhole(t *testing.T) {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("log = %q, want it to hold %q", out.String(), line)
 		}
+	}
+}
+
+func TestEmbeddingRoom(t *testing.T) {
+	// Qwen3-Embedding-0.6B Q8 took 1,099 MiB when measured.
+	qwen := engine.Shape{FileBytes: 639150592, Layers: 28, KVHeads: 8, KeyLen: 128, ValueLen: 128, MaxContext: 32768}
+	if got := EmbeddingRoom(qwen) >> 20; got < 1099 || got > 1150 {
+		t.Errorf("EmbeddingRoom = %d MiB, want a little over the measured 1099", got)
+	}
+	if got := EmbeddingRoom(engine.Shape{FileBytes: 100 << 20}); got != 164<<20 {
+		t.Errorf("an unknown shape: EmbeddingRoom = %d MiB, want 164", got>>20)
 	}
 }

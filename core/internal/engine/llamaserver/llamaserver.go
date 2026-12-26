@@ -34,7 +34,7 @@ type Engine struct {
 	mu       sync.Mutex
 	failed   string // the CUDA build that didn't start in this core run while the bundled one did
 	fallback error  // failed's start error
-	chatPIDs map[int]struct{}
+	pids     map[int]struct{}
 }
 
 // New: build is read on every Command, Start and Check, so a Settings change applies to the next load.
@@ -67,28 +67,28 @@ func (e *Engine) Fallback() error {
 	return e.fallback
 }
 
-// ChatPIDs are the chat servers whose process is alive, starting and stopping ones included, in ascending order; nil
-// when there is none. The embedding server is left out on purpose: it runs beside the chat model, so while it is
-// loaded its memory counts as used (decision 75). It takes only e.mu, as the hardware checker calls it under its own
-// lock.
-func (e *Engine) ChatPIDs() []int {
+// PIDs are the servers whose process is alive, starting and stopping ones included, in ascending order; nil when there
+// is none. The embedding server counts too: a plan keeps EmbeddingRoom free for it whether or not it is loaded, so its
+// memory must not count as used as well (decision 325). It takes only e.mu, as the hardware checker calls it under its
+// own lock.
+func (e *Engine) PIDs() []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return slices.Sorted(maps.Keys(e.chatPIDs))
+	return slices.Sorted(maps.Keys(e.pids))
 }
 
-// trackChat keeps pid in ChatPIDs until exited closes. Called without e.mu.
-func (e *Engine) trackChat(pid int, exited <-chan struct{}) {
+// track keeps pid in PIDs until exited closes. Called without e.mu.
+func (e *Engine) track(pid int, exited <-chan struct{}) {
 	e.mu.Lock()
-	if e.chatPIDs == nil {
-		e.chatPIDs = map[int]struct{}{}
+	if e.pids == nil {
+		e.pids = map[int]struct{}{}
 	}
-	e.chatPIDs[pid] = struct{}{}
+	e.pids[pid] = struct{}{}
 	e.mu.Unlock()
 	go func() {
 		<-exited
 		e.mu.Lock()
-		delete(e.chatPIDs, pid)
+		delete(e.pids, pid)
 		e.mu.Unlock()
 	}()
 }
@@ -146,7 +146,7 @@ func (e *Engine) command(spec engine.Spec, path string) engine.Command {
 		// Embedding servers keep llama-server's own placement, and never take images (a projector would only cost
 		// memory there). The size is set because the model's own context and four slots take about 4.3 GB of graphics
 		// memory, against 1.1 GB with these (decision 154).
-		args = append(args, "--embeddings", "-c", "4096", "-np", "1")
+		args = append(args, "--embeddings", "-c", strconv.Itoa(embeddingContext), "-np", "1")
 	} else {
 		if spec.Context > 0 {
 			args = append(args, "-c", strconv.Itoa(spec.Context))
@@ -335,14 +335,16 @@ func (e *Engine) start(ctx context.Context, spec engine.Spec, path string) (engi
 		out = io.Discard
 	}
 	if spec.Embedding {
-		return e.runner.Start(ctx, e.command(spec, path), logs.Prefixed(out, spec.Model))
+		cmd := e.command(spec, path)
+		cmd.Started = e.track
+		return e.runner.Start(ctx, cmd, logs.Prefixed(out, spec.Model))
 	}
 	m := &measurer{}
 	if spec.Placement.Kind == engine.PlaceExperts {
 		m.layers = max(spec.Shape.Layers, 0)
 	}
 	cmd := e.command(spec, path)
-	cmd.Started = e.trackChat
+	cmd.Started = e.track
 	inst, err := e.runner.Start(ctx, cmd, io.MultiWriter(m, logs.Prefixed(out, spec.Model)))
 	if err != nil {
 		return nil, err
@@ -400,6 +402,25 @@ func (e *Engine) Needs(spec engine.Spec) engine.Resources {
 		r.VRAMBytes, r.RAMBytes = layered+fixed, s.InputBytes
 	}
 	return r
+}
+
+const (
+	// embeddingContext is the size an embedding server starts with (decision 154).
+	embeddingContext = 4096
+	// embeddingCompute is what its compute buffers take, rounded up: 41 MiB with Qwen3-Embedding-0.6B.
+	embeddingCompute int64 = 64 << 20
+)
+
+// EmbeddingRoom is the VRAM in bytes that the embedding server for a model of this shape takes: the weights, a f16 KV
+// cache (llama-server's default) of embeddingContext and the compute buffers. An unknown shape counts its file only;
+// an encoder keeps no KV cache, so for one it is somewhat more than needed.
+func EmbeddingRoom(s engine.Shape) int64 {
+	attn := s.AttentionLayers
+	if attn <= 0 {
+		attn = s.Layers
+	}
+	kv := embeddingContext * int64(attn) * int64(s.KVHeads) * int64(s.KeyLen+s.ValueLen) * 2
+	return s.FileBytes + kv + embeddingCompute
 }
 
 // cacheNum is a cache type's bytes per 32 values over 1 (f16 = 64); an unknown type counts as f16.
