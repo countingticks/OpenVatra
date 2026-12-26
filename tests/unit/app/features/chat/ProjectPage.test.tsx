@@ -1,12 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coreApi } from '@app/core/coreApi'
 import type { ChatItem, Event, ProjectItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { selectSched } from '@app/features/runs'
 import { Shell } from '@app/shell/Shell'
 import { routePath } from '@app/store/route'
-import { selectCanGoBack, selectRoute } from '@app/store/uiSlice'
+import { navigated, selectCanGoBack, selectRoute } from '@app/store/uiSlice'
+import { coreWrites } from '../../../fakeCoreHttp'
 import { renderWithStore } from '../../../renderWithStore'
 
 const day = 24 * 3_600_000
@@ -220,5 +221,284 @@ describe('ProjectPage', () => {
     const panel = await screen.findByRole('region', { name: 'Side panel' })
     expect(within(panel).getByRole('button', { name: /^Open a file/ })).toBeInTheDocument()
     expect(rendered.coreHttp.requests.filter(({ url }) => url.includes('/messages'))).toEqual([])
+  })
+})
+
+type Rendered = ReturnType<typeof renderWithStore>
+
+const patches = (rendered: Rendered): unknown[] =>
+  coreWrites(rendered.coreHttp).filter((write) => write.method === 'PATCH')
+const patch = (body: object): object => ({ method: 'PATCH', path: '/api/projects/p1', body })
+const answerPatch = (rendered: Rendered, status = 200): void =>
+  rendered.coreHttp.respond('PATCH', '/api/projects/p1', () =>
+    status === 200
+      ? { body: { seq: 2, project: taxes } }
+      : status === 409
+        ? { status, body: { error: 'project_exists', message: 'a project has this name' } }
+        : { status, body: { error: 'internal', message: 'disk full' } }
+  )
+
+async function openMenu(): Promise<HTMLElement> {
+  const trigger = await within(main()).findByRole('button', { name: 'Actions for Taxes 2026' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  return screen.findByRole('menu')
+}
+
+describe('ProjectPage: rename', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function startRename(): Promise<HTMLInputElement> {
+    fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Rename' }))
+    const field = (await within(main()).findByRole('textbox', {
+      name: 'Project name'
+    })) as HTMLInputElement
+    await waitFor(() => expect(field).toHaveFocus())
+    return field
+  }
+  const fieldGone = (): void => {
+    expect(within(main()).queryByRole('textbox', { name: 'Project name' })).not.toBeInTheDocument()
+  }
+  const nameInUse = 'There is already a project with this name.'
+
+  it('has New chat, Rename and Delete after the name', async () => {
+    show([taxes])
+
+    const menu = await openMenu()
+
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['New chat', 'Rename', 'Delete'])
+    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+  })
+
+  it('saves the trimmed name on Enter, shows it and gives the focus back to the menu button', async () => {
+    const rendered = show([taxes])
+    answerPatch(rendered)
+    const field = await startRename()
+    expect(field).toHaveValue('Taxes 2026')
+
+    fireEvent.change(field, { target: { value: '  Taxes 2027 ' } })
+    rendered.coreHttp.answer('/api/projects', { seq: 2, projects: [project('p1', 'Taxes 2027')] })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await heading('Taxes 2027')).toBeInTheDocument()
+    expect(patches(rendered)).toEqual([patch({ name: 'Taxes 2027' })])
+    await waitFor(() =>
+      expect(within(main()).getByRole('button', { name: 'Actions for Taxes 2027' })).toHaveFocus()
+    )
+    fieldGone()
+  })
+
+  it('saves on leaving the field', async () => {
+    const rendered = show([taxes])
+    answerPatch(rendered)
+    const field = await startRename()
+
+    fireEvent.change(field, { target: { value: 'Taxes 2027' } })
+    fireEvent.blur(field)
+
+    await waitFor(() => expect(patches(rendered)).toEqual([patch({ name: 'Taxes 2027' })]))
+    fieldGone()
+  })
+
+  it.each([
+    ['Esc', 'Taxes 2027', 'Escape'],
+    ['an empty name', '   ', 'Enter'],
+    ['the same name', 'Taxes 2026', 'Enter']
+  ])('sends nothing on %s', async (_, text, key) => {
+    const rendered = show([taxes])
+    const field = await startRename()
+
+    fireEvent.change(field, { target: { value: text } })
+    fireEvent.keyDown(field, { key })
+
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+    fieldGone()
+    expect(patches(rendered)).toEqual([])
+    await waitFor(() =>
+      expect(within(main()).getByRole('button', { name: 'Actions for Taxes 2026' })).toHaveFocus()
+    )
+  })
+
+  it('keeps the field with a message on Enter with a name in use, in any case, and drops it on leaving', async () => {
+    const rendered = show([taxes, project('p2', 'Kitchen')])
+    await within(screen.getByRole('region', { name: 'Projects' })).findByTitle('Kitchen')
+    const field = await startRename()
+
+    fireEvent.change(field, { target: { value: 'kITCHEN' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(within(main()).getByRole('alert')).toHaveTextContent(nameInUse)
+    expect(field).toHaveAccessibleDescription(nameInUse)
+    expect(field).toHaveFocus()
+
+    fireEvent.blur(field)
+
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+    fieldGone()
+    expect(patches(rendered)).toEqual([])
+  })
+
+  it("counts core's 409 the same: the field stays with the message after Enter", async () => {
+    const rendered = show([taxes])
+    answerPatch(rendered, 409)
+    const field = await startRename()
+
+    fireEvent.change(field, { target: { value: 'Kitchen' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await within(main()).findByRole('alert')).toHaveTextContent(nameInUse)
+    expect(field).toHaveValue('Kitchen')
+    fireEvent.blur(field)
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+    fieldGone()
+  })
+
+  it('brings the old name back when core refuses on leaving the field', async () => {
+    const rendered = show([taxes])
+    answerPatch(rendered, 409)
+    const field = await startRename()
+
+    fireEvent.change(field, { target: { value: 'Kitchen' } })
+    fireEvent.blur(field)
+
+    await waitFor(() => expect(patches(rendered)).toHaveLength(1))
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
+    expect(within(main()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProjectPage: instructions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const box = (): Promise<HTMLElement> => within(main()).findByRole('textbox', { name: 'Instructions' })
+  const commit = (field: HTMLElement, text: string): void => {
+    fireEvent.focus(field)
+    fireEvent.change(field, { target: { value: text } })
+    fireEvent.blur(field)
+  }
+
+  it('saves them on leaving the box, and says what they are for', async () => {
+    const rendered = show([taxes])
+    answerPatch(rendered)
+    const field = await box()
+    expect(field).toHaveAccessibleDescription('Added to every chat in this project')
+
+    commit(field, 'Answer in Romanian.')
+
+    await waitFor(() => expect(patches(rendered)).toEqual([patch({ instructions: 'Answer in Romanian.' })]))
+    expect(field).toHaveValue('Answer in Romanian.')
+  })
+
+  it('says that a save failed, until the next one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = show([taxes])
+    answerPatch(rendered, 500)
+    const field = await box()
+
+    commit(field, 'Be brief.')
+
+    expect(await within(main()).findByText("Couldn't save. Try again.")).toBeInTheDocument()
+    expect(field).toHaveValue('Be brief.')
+
+    answerPatch(rendered)
+    commit(field, 'Be brief and kind.')
+
+    await waitFor(() =>
+      expect(within(main()).queryByText("Couldn't save. Try again.")).not.toBeInTheDocument()
+    )
+    expect(patches(rendered)).toHaveLength(2)
+  })
+
+  it("starts another project's page with its own text", async () => {
+    show([
+      { ...taxes, instructions: 'About taxes' },
+      { ...project('p2', 'Kitchen'), instructions: 'About food' }
+    ])
+    const field = await box()
+    expect(field).toHaveValue('About taxes')
+    fireEvent.focus(field)
+    fireEvent.change(field, { target: { value: 'half typed' } })
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Projects' })).getByRole('button', { name: 'Kitchen' })
+    )
+
+    await heading('Kitchen')
+    expect(await box()).toHaveValue('About food')
+  })
+})
+
+describe('ProjectPage: delete', () => {
+  it('asks from the title row, and leads to a new chat once core has deleted it', async () => {
+    const rendered = show([taxes])
+    rendered.coreHttp.respond('DELETE', '/api/projects/p1', () => ({ status: 204 }))
+    fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete project' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(coreWrites(rendered.coreHttp).map((write) => write.path)).toEqual(['/api/projects/p1'])
+    )
+    await push(rendered, {
+      type: 'project.deleted',
+      stream: 'system',
+      seq: 2,
+      v: 1,
+      time: 0,
+      data: { projectId: 'p1' }
+    } as Event)
+
+    await waitFor(() => expect(path(rendered)).toBe('chat'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProjectPage: new chat', () => {
+  it.each([
+    [
+      'the heading of its chats',
+      async () => fireEvent.click(await within(main()).findByRole('button', { name: 'New chat' }))
+    ],
+    [
+      'the menu after its name',
+      async () => fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'New chat' }))
+    ]
+  ])('starts one in the project from %s, with the focus in the box', async (_, start) => {
+    const rendered = show([taxes])
+    await heading('Taxes 2026')
+
+    await start()
+
+    await waitFor(() => expect(path(rendered)).toBe('chat/project/p1/new'))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
+  })
+
+  it('leaves the project with Ctrl+N and the + beside Chats', async () => {
+    const rendered = show([taxes], [], 'chat/project/p1/new')
+    await within(main()).findByRole('button', { name: 'Project Taxes 2026' })
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
+    )
+
+    expect(path(rendered)).toBe('chat')
+    expect(within(main()).queryByRole('button', { name: /^Project / })).not.toBeInTheDocument()
+
+    act(() => {
+      rendered.store.dispatch(navigated({ tab: 'chat', projectId: 'p1', newChat: true }))
+    })
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+
+    expect(path(rendered)).toBe('chat')
   })
 })

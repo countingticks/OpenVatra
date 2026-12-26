@@ -1,5 +1,5 @@
 import { execFile } from 'child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
@@ -35,7 +35,11 @@ let workDir: string
 async function launch(): Promise<void> {
   app = await electron.launch({
     args: appArgs(userDataDir),
-    env: { ...process.env, FAKE_SERVER_TOKEN_DELAY: '1ms' }
+    env: {
+      ...process.env,
+      FAKE_SERVER_TOKEN_DELAY: '1ms',
+      FAKE_SERVER_REQUEST_LOG: join(workDir, 'requests.jsonl')
+    }
   })
   mainWindow = await app.firstWindow()
 }
@@ -237,3 +241,293 @@ test('five folded projects leave Chats on screen in the smallest window', async 
   expect(heading.y).toBeGreaterThanOrEqual(list.y)
   expect(heading.y + heading.height).toBeLessThanOrEqual(list.y + list.height)
 })
+
+/** The bodies of the chat requests the fake model server saw, as their JSON lines. */
+async function requests(): Promise<string[]> {
+  const log = await readFile(join(workDir, 'requests.jsonl'), 'utf8').catch(() => '')
+  return log.split('\n').filter((line) => line !== '')
+}
+
+const rowActions = (name: string): Locator =>
+  mainWindow.locator('#sidebar').getByRole('button', { name: `Actions for ${name}`, exact: true })
+
+test('a chat is moved into a project, answered with its instructions, and goes with it', async () => {
+  test.slow()
+  await resize({ width: 1200, height: 800 })
+  const instructions = 'Always quote the form number.'
+  await newChat('Move me')
+  await newChat('Stays outside')
+  await newProject('Flow')
+
+  await chats().getByTitle('Move me').hover()
+  await rowActions('Move me').click()
+  await mainWindow.getByRole('menuitem', { name: 'Move to project' }).click()
+  await mainWindow.getByRole('menuitemradio', { name: 'Flow', exact: true }).click()
+  await expect(projects().getByTitle('Move me')).toBeVisible()
+  await expect(chats().getByTitle('Move me')).toHaveCount(0)
+
+  const field = mainWindow.getByRole('textbox', { name: 'Instructions' })
+  await field.fill(instructions)
+  await field.press('Tab')
+  await expect
+    .poll(async () => {
+      const list = await core<{ projects: { instructions: string }[] }>('GET', '/api/projects')
+      return list.projects.some((item) => item.instructions === instructions)
+    })
+    .toBe(true)
+
+  await mainWindow.getByRole('main').getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(mainWindow.getByRole('button', { name: 'Project Flow' })).toBeVisible()
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await expect(message).toBeFocused()
+  await message.fill('Question in Flow')
+  await message.press('Enter')
+  await expect
+    .poll(async () =>
+      (await requests()).some((line) => line.includes('Question in Flow') && line.includes(instructions))
+    )
+    .toBe(true)
+
+  await projectRow('Flow').hover()
+  await rowActions('Flow').click()
+  await mainWindow.getByRole('menuitem', { name: 'Delete' }).click()
+  const dialog = mainWindow.getByRole('dialog', { name: 'Delete project' })
+  await expect(dialog).toContainText('Its 2 chats and instructions are deleted too.')
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+
+  await expect(projectRow('Flow')).toHaveCount(0)
+  await expect(mainWindow.locator('#sidebar').getByTitle('Move me')).toHaveCount(0)
+  await expect(mainWindow.locator('#sidebar').getByTitle('Question in Flow')).toHaveCount(0)
+  await expect(chats().getByTitle('Stays outside')).toBeVisible()
+  await expect(message).toBeVisible()
+})
+
+const titleBarButtons = 176
+const longTitle =
+  'What the standard deduction is this year and which receipts to keep for the next one, in detail'
+const inUse = 'There is already a project with this name.'
+
+const rounded = ({ x, y, width, height }: Box): Box => ({
+  x: Math.round(x),
+  y: Math.round(y),
+  width: Math.round(width),
+  height: Math.round(height)
+})
+
+const inner = (): Promise<{ width: number; height: number }> =>
+  mainWindow.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+
+async function insideWindow(target: Locator): Promise<Box> {
+  const found = await box(target)
+  const { width, height } = await inner()
+  expect(found.x).toBeGreaterThanOrEqual(0)
+  expect(found.y).toBeGreaterThanOrEqual(0)
+  expect(right(found)).toBeLessThanOrEqual(width)
+  expect(found.y + found.height).toBeLessThanOrEqual(height)
+  return found
+}
+
+/** It takes a click at its middle, and the title bar's drag region doesn't have it. */
+async function clickable(target: Locator): Promise<void> {
+  const found = await target.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2)
+    return {
+      hit: element === hit || element.contains(hit),
+      region: getComputedStyle(element).getPropertyValue('-webkit-app-region')
+    }
+  })
+  expect(found).toEqual({ hit: true, region: 'no-drag' })
+}
+
+/** All of the message is drawn: nothing cuts it or lies over its corners. */
+async function whole(target: Locator): Promise<Box> {
+  await expect(target).toHaveText(inUse)
+  const found = await insideWindow(target)
+  const cut = await target.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    const corners = [
+      [left + 4, top + 4],
+      [right - 4, top + 4],
+      [left + 4, bottom - 4],
+      [right - 4, bottom - 4]
+    ]
+    return {
+      covered: corners.filter(([x, y]) => !element.contains(document.elementFromPoint(x, y))).length,
+      overflow: element.scrollWidth - element.clientWidth
+    }
+  })
+  expect(cut).toEqual({ covered: 0, overflow: 0 })
+  return found
+}
+
+async function toggled(open: boolean, id: 'sidebar' | 'panel'): Promise<void> {
+  const isOpen = async (): Promise<boolean> =>
+    id === 'sidebar'
+      ? (await mainWindow.locator('#sidebar').getAttribute('data-state')) === 'open'
+      : (await mainWindow.getByRole('region', { name: 'Side panel' }).count()) > 0
+  if ((await isOpen()) !== open) {
+    if (id === 'sidebar') await mainWindow.keyboard.press('Control+b')
+    else await mainWindow.getByRole('button', { name: 'Side panel', exact: true }).click()
+    await expect.poll(isOpen).toBe(open)
+  }
+  await settled()
+}
+
+/** The header's parts from the left: nothing overlaps, the title keeps 80px, all end before the title bar's buttons. */
+async function header(label: string, archived: boolean): Promise<void> {
+  const main = mainWindow.getByRole('main')
+  const parts: [string, Locator][] = [
+    ['crumb', main.getByRole('button', { name: /^Project / })],
+    ['slash', main.getByText('/', { exact: true })],
+    ['title', main.getByRole('heading', { level: 1 })],
+    ...(archived
+      ? ([
+          ['archived', main.getByText('Archived', { exact: true })],
+          ['unarchive', main.getByRole('button', { name: 'Unarchive' })]
+        ] as [string, Locator][])
+      : [])
+  ]
+  const boxes: [string, Box][] = []
+  // Only a row without room for a name one could read leaves the project out, and then all of it.
+  const named = await parts[0][1].isVisible()
+  for (const [name, target] of named ? parts : parts.slice(2)) boxes.push([name, rounded(await box(target))])
+  if (named) expect(boxes[0][1].width).toBeGreaterThanOrEqual(60)
+  const panel = mainWindow.getByRole('region', { name: 'Side panel' })
+  const panelOpen = (await panel.count()) > 0
+  const end = panelOpen ? (await box(panel)).x : (await inner()).width - titleBarButtons
+  console.log(
+    `${label}: ends at ${Math.max(...boxes.map(([, found]) => right(found)))} of ${Math.round(end)}; ` +
+      boxes.map(([name, found]) => `${name} ${found.x}+${found.width}`).join(', ')
+  )
+  boxes.slice(1).forEach(([, found], i) => expect(found.x).toBeGreaterThanOrEqual(right(boxes[i][1]) - 1))
+  for (const [, found] of boxes) expect(right(found)).toBeLessThanOrEqual(end + 1)
+  expect(boxes.find(([name]) => name === 'title')![1].width).toBeGreaterThanOrEqual(80)
+}
+
+for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
+  const at = `${size.width}×${size.height}`
+  test(`the menus, the header, the dialog and the rename error fit ${at}`, async () => {
+    test.slow()
+    await resize(size)
+    await toggled(true, 'sidebar')
+    type Project = { id: string; name: string }
+    const listed = async (): Promise<Project[]> =>
+      (await core<{ projects: Project[] }>('GET', '/api/projects')).projects
+    for (let i = (await listed()).length; i < 12; i++) {
+      await core('POST', '/api/projects', { name: `Filler ${i}` })
+    }
+    const long = (await listed()).find(({ name }) => name === longName)!
+
+    // 1. The submenu of the sidebar's last row.
+    const title = `Last row ${at}`
+    const id = await newChat(title)
+    await core('PATCH', `/api/chats/${id}`, { archived: true })
+    const archived = mainWindow.locator('#sidebar').getByRole('button', { name: 'Archived' })
+    if ((await archived.getAttribute('aria-expanded')) !== 'true') await archived.click()
+    const last = mainWindow.locator('#sidebar [data-chat-row]').last()
+    await last.scrollIntoViewIfNeeded()
+    await last.hover()
+    await rowActions((await last.getAttribute('title'))!).click()
+    await mainWindow.getByRole('menuitem', { name: 'Move to project' }).click()
+    const create = mainWindow.getByRole('menuitem', { name: 'New project…' })
+    await expect(create).toBeVisible()
+    const submenu = mainWindow.getByRole('menu').last()
+    await submenu.evaluate((element) =>
+      Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+    )
+    const [menuBox, createBox] = [await insideWindow(submenu), await insideWindow(create)]
+    const names = mainWindow.getByRole('menuitemradio').first().locator('..')
+    const scroll = await names.evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }))
+    console.log(
+      `${at} submenu ${JSON.stringify(rounded(menuBox))}, New project… ${JSON.stringify(rounded(createBox))}, ` +
+        `names ${scroll.scrollHeight} in ${scroll.clientHeight}`
+    )
+    expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
+    await mainWindow.keyboard.press('Escape')
+    await mainWindow.keyboard.press('Escape')
+    await expect(mainWindow.getByRole('menu')).toHaveCount(0)
+
+    // 2 and 3. The header of a chat with a long title in the project with the long name.
+    const chatId = await newChat(`${longTitle} ${at}`)
+    await core('PATCH', `/api/chats/${chatId}`, { projectId: long.id })
+    await projectRow(longName).click()
+    await mainWindow.getByRole('main').getByTitle(`${longTitle} ${at}`).click()
+    const crumb = mainWindow.getByRole('button', { name: `Project ${longName}` })
+    await expect(crumb).toBeVisible()
+    for (const isArchived of [false, true]) {
+      await core('PATCH', `/api/chats/${chatId}`, { archived: isArchived })
+      await expect(mainWindow.getByRole('button', { name: 'Unarchive' })).toHaveCount(isArchived ? 1 : 0)
+      for (const sidebar of [true, false]) {
+        for (const panel of [false, true]) {
+          // A narrow window has room for one of the two: the second to open closes the first.
+          await toggled(panel, 'panel')
+          await toggled(sidebar, 'sidebar')
+          const sidebarIs = await mainWindow.locator('#sidebar').getAttribute('data-state')
+          const panelIs = (await mainWindow.getByRole('region', { name: 'Side panel' }).count()) > 0
+          await header(
+            `${at} ${isArchived ? 'archived' : 'open'} sidebar=${sidebarIs} panel=${panelIs}`,
+            isArchived
+          )
+          // At the smallest window the open panel leaves an archived chat's title no room for its project.
+          const tight = isArchived && panelIs && size === windowMinSize
+          await expect(crumb).toBeVisible({ visible: !tight })
+          if (!tight) await clickable(crumb)
+          if (isArchived) await clickable(mainWindow.getByRole('button', { name: 'Unarchive' }))
+        }
+      }
+    }
+    await toggled(false, 'panel')
+    await toggled(true, 'sidebar')
+    // A short name stays whole beside the long title of an archived chat.
+    await core('PATCH', `/api/projects/${long.id}`, { name: 'Taxes 2026 b' })
+    const short = mainWindow.getByRole('button', { name: 'Project Taxes 2026 b' })
+    await expect(short).toBeVisible()
+    expect(await short.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    await core('PATCH', `/api/projects/${long.id}`, { name: longName })
+
+    // 3 and 4. The page's … and name field, and the message in both places.
+    await projectRow(longName).click()
+    const main = mainWindow.getByRole('main')
+    const actions = main.getByRole('button', { name: `Actions for ${longName}` })
+    await clickable(actions)
+    const rename = async (): Promise<void> => {
+      await mainWindow.getByRole('menuitem', { name: 'Rename' }).click()
+    }
+    await actions.click()
+    await rename()
+    const name = main.getByRole('textbox', { name: 'Project name' })
+    await expect(name).toBeFocused()
+    await clickable(name)
+    await name.fill('Taxes 2026')
+    await name.press('Enter')
+    console.log(`${at} title row error ${JSON.stringify(rounded(await whole(main.getByRole('alert'))))}`)
+    await name.press('Escape')
+
+    // Another of the rows the sidebar draws.
+    const other = projects().locator('[data-project-row]').nth(1)
+    await other.hover()
+    await rowActions((await other.getAttribute('title'))!).click()
+    await rename()
+    const rowField = mainWindow.locator('#sidebar').getByRole('textbox', { name: 'Project name' })
+    await expect(rowField).toBeFocused()
+    await rowField.fill(longName)
+    await rowField.press('Enter')
+    const rowError = await whole(mainWindow.locator('#sidebar').getByRole('alert'))
+    console.log(`${at} sidebar error ${JSON.stringify(rounded(rowError))}`)
+    expect(right(rowError)).toBeLessThanOrEqual(sidebarWidth)
+    await rowField.press('Escape')
+
+    // 5. The delete dialog of the 80-character name.
+    await actions.click()
+    await mainWindow.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = mainWindow.getByRole('dialog', { name: 'Delete project' })
+    await expect(dialog).toBeVisible()
+    await dialog.evaluate((element) =>
+      Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+    )
+    console.log(`${at} delete dialog ${JSON.stringify(rounded(await insideWindow(dialog)))}`)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+}

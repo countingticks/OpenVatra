@@ -392,3 +392,72 @@ describe('CommandPalette chat rows', () => {
     expect(within(palette()).queryByRole('group', { name: 'Models' })).not.toBeInTheDocument()
   })
 })
+
+describe('CommandPalette and projects', () => {
+  const projects = [{ id: 'p1', name: 'Taxes 2026', instructions: '', createdAt: 1 }]
+  const chat = (id: string, title: string, overrides: Partial<ChatItem> = {}): ChatItem => ({
+    id,
+    title,
+    titleSource: 'auto',
+    model: 'tiny',
+    updatedAt: 1,
+    activeRun: null,
+    ...overrides
+  })
+  const records = chat('c1', 'Which records', { projectId: 'p1' })
+  const deduction = chat('c2', 'Standard deduction', { projectId: 'p1', archivedAt: 5 })
+  const trip = chat('c3', 'Trip to Cluj')
+  const old = chat('c4', 'Old trip', { archivedAt: 5 })
+
+  async function open(all: ChatItem[], hits: ChatItem[]): Promise<void> {
+    const { coreHttp } = show()
+    coreHttp.answer('/api/projects', { seq: 1, projects })
+    coreHttp.respond('GET', '/api/chats', (call) => ({
+      body: { seq: 1, chats: new URL(call.url).searchParams.has('q') ? hits : all }
+    }))
+    await openFromComposer()
+  }
+  const chatOptions = (): string[] =>
+    within(within(palette()).getByRole('group', { name: 'Chats' }))
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+
+  it("notes the project's name, with Archived for an archived hit", async () => {
+    await open([records, deduction, trip, old], [records, deduction, trip, old])
+
+    type('re')
+
+    await waitFor(() =>
+      expect(chatOptions()).toEqual([
+        'Which recordsTaxes 2026',
+        'Standard deductionTaxes 2026 · Archived',
+        'Trip to Cluj',
+        'Old tripArchived'
+      ])
+    )
+  })
+
+  it("adds the chats of a project whose name matches, after core's hits, none twice", async () => {
+    await open([records, deduction, trip], [trip, deduction])
+
+    type('taxes')
+
+    await waitFor(() =>
+      expect(chatOptions()).toEqual([
+        'Trip to Cluj',
+        'Standard deductionTaxes 2026 · Archived',
+        'Which recordsTaxes 2026'
+      ])
+    )
+  })
+
+  it('keeps to eight chats', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => chat(`m${i}`, `Chat ${i}`, { projectId: 'p1' }))
+    await open(many, [trip])
+
+    type('taxes')
+
+    await waitFor(() => expect(chatOptions()[0]).toBe('Trip to Cluj'))
+    expect(chatOptions()).toHaveLength(8)
+  })
+})

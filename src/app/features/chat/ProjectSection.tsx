@@ -1,18 +1,17 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import type { ProjectItem } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
-import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
-import { chatCount, holdsChat, parseIds, type ChatNode, type ProjectNode } from './chatGroups'
+import { chatCount, holdsChat, type ChatNode, type ProjectNode } from './chatGroups'
+import { DeleteProjectDialog } from './DeleteProjectDialog'
 import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectRow } from './ProjectRow'
 
 const shownAtFirst = 5
-// Projects are folded until opened, so the open ones are stored: none stored means all folded.
-const openKey = 'chat.projects.open'
 const moreClass =
   'w-full rounded-sm py-1.5 pr-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
 
@@ -23,6 +22,8 @@ export function ProjectSection({
   page,
   held,
   openChat,
+  open,
+  onToggle,
   renderNode
 }: {
   /** Undefined while they load. */
@@ -33,25 +34,42 @@ export function ProjectSection({
   /** The project of what is open, which is always drawn. */
   held: string | undefined
   openChat: string | undefined
+  /** The unfolded projects. */
+  open: string[]
+  onToggle(projectId: string): void
   /** Draws a tree of chats; pathOnly: only the branches that lead to the open chat. */
   renderNode(node: ChatNode, depth: number, pathOnly: boolean): React.JSX.Element
 }): React.JSX.Element {
   const dispatch = useAppDispatch()
-  const { storage } = usePlatform()
-  const [open, setOpen] = useState(() => parseIds(storage.get(openKey)))
   const [all, setAll] = useState(false)
   const [creating, setCreating] = useState(false)
+  // The project Delete was chosen for, and the rows that take the focus in its place; kept while the dialog closes.
+  const [deleting, setDeleting] = useState<{ project: ProjectItem; heirs: string[] } | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
+
+  const drawnRows = (): HTMLElement[] =>
+    Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? [])
+
+  function askDelete(project: ProjectItem): void {
+    const ids = drawnRows().map((row) => row.dataset.projectRow!)
+    const index = ids.indexOf(project.id)
+    setDeleting({ project, heirs: [...ids.slice(index + 1), ...ids.slice(0, index).reverse()] })
+    setConfirming(true)
+  }
+
+  function heir(): HTMLElement | null {
+    const rows = drawnRows()
+    const next = deleting?.heirs
+      .map((id) => rows.find((row) => row.dataset.projectRow === id))
+      .find((row) => row !== undefined)
+    return next ?? newButton.current
+  }
 
   const few = projects?.filter(({ project }, i) => i < shownAtFirst || project.id === held) ?? []
   const shown = all && projects ? projects : few
   const hidden = (projects?.length ?? 0) - few.length
-
-  function toggle(id: string): void {
-    const next = open.includes(id) ? open.filter((other) => other !== id) : [...open, id]
-    setOpen(next)
-    const kept = next.filter((other) => projects?.some(({ project }) => project.id === other))
-    storage.set(openKey, kept.length === 0 ? null : JSON.stringify(kept))
-  }
 
   function renderProject({ project, families }: ProjectNode): React.JSX.Element {
     const isOpen = open.includes(project.id)
@@ -65,7 +83,8 @@ export function ProjectSection({
         project={project}
         current={project.id === page}
         expanded={families.length > 0 ? isOpen : undefined}
-        onToggle={() => toggle(project.id)}
+        onToggle={() => onToggle(project.id)}
+        onDelete={() => askDelete(project)}
       >
         {rows.length > 0 && (
           <>
@@ -89,13 +108,14 @@ export function ProjectSection({
   }
 
   return (
-    <section aria-labelledby="projects-heading" className="flex flex-col">
+    <section ref={section} aria-labelledby="projects-heading" className="flex flex-col">
       <div className="flex items-center justify-between pt-[18px] pr-0.5 pb-1.5 pl-2.5">
         <h2 id="projects-heading" className="text-xs font-medium text-muted-foreground">
           Projects
         </h2>
         <Hint label="New project" side="bottom">
           <button
+            ref={newButton}
             type="button"
             aria-label="New project"
             onClick={() => setCreating(true)}
@@ -125,6 +145,12 @@ export function ProjectSection({
         open={creating}
         onOpenChange={setCreating}
         onCreated={({ id }) => dispatch(navigated({ tab: 'chat', projectId: id }))}
+      />
+      <DeleteProjectDialog
+        project={deleting?.project ?? null}
+        open={confirming}
+        onOpenChange={setConfirming}
+        focusAfterDelete={heir}
       />
     </section>
   )
