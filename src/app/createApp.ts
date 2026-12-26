@@ -11,6 +11,7 @@ import {
 import { registerModels } from './features/models'
 import { followPages, registerPanel } from './features/panel'
 import { registerRuns } from './features/runs'
+import { registerPromptDrafts } from './features/settings'
 import { createAppStore, type AppStore, type AppStoreOptions } from './store/store'
 
 /** Builds what the app runs on. Features register their slices and listeners here, as they gain them. */
@@ -26,6 +27,7 @@ export function createApp(options: AppStoreOptions): AppStore {
   registerProjects(startListening)
   registerProjectFiles(startListening)
   registerProjectUploads(startListening)
+  registerPromptDrafts()
   followCoreStream({ dispatch: store.dispatch, getState: store.getState, subscribe: store.subscribe })
   followCoreState(options.platform.core, store.dispatch)
   followPages(options.platform, store)

@@ -2,7 +2,16 @@ import { ChevronRight } from 'lucide-react'
 import type { PromptItem } from '@app/core/generated'
 
 /** A saved prompt on one line; a click opens its editor. */
-export function PromptRow({ prompt, onOpen }: { prompt: PromptItem; onOpen: () => void }): React.JSX.Element {
+export function PromptRow({
+  prompt,
+  unsaved,
+  onOpen
+}: {
+  prompt: PromptItem
+  /** A draft of it is kept. */
+  unsaved: boolean
+  onOpen: () => void
+}): React.JSX.Element {
   const { name, description, problem } = prompt
 
   if (problem) {
@@ -15,6 +24,7 @@ export function PromptRow({ prompt, onOpen }: { prompt: PromptItem; onOpen: () =
         <span className="min-w-0 flex-1 truncate text-xs text-destructive select-text" title={reason}>
           {reason}
         </span>
+        {unsaved && <span className="shrink-0 text-xs text-muted-foreground">Not saved yet</span>}
       </li>
     )
   }
@@ -29,6 +39,7 @@ export function PromptRow({ prompt, onOpen }: { prompt: PromptItem; onOpen: () =
       >
         <span className="max-w-[45%] shrink-0 truncate text-[13.5px] font-medium">{name}</span>
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{description}</span>
+        {unsaved && <span className="shrink-0 text-xs text-muted-foreground">Not saved yet</span>}
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
     </li>

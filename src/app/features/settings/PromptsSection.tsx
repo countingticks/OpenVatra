@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { PromptEditor } from './PromptEditor'
+import { draftKey, selectPromptDrafts, type PromptDraft } from './promptDrafts'
 import { PromptRow } from './PromptRow'
 import { Button } from '@app/ui/button'
 import { SettingGroup } from '@app/ui/SettingGroup'
@@ -27,6 +29,21 @@ const groups = [
   }
 ]
 
+type Drafts = ReturnType<typeof selectPromptDrafts>
+
+/** The files, and in their places the drafts whose file is gone, so they stay within reach. */
+function withLostDrafts(prompts: PromptItem[], drafts: Drafts): PromptItem[] {
+  const all = [...prompts]
+  for (const [key, draft] of Object.entries(drafts) as [string, PromptDraft][]) {
+    if (!key.startsWith('edit:')) continue
+    const name = key.slice('edit:'.length)
+    if (prompts.some((prompt) => prompt.name === name)) continue
+    const at = all.findIndex((prompt) => prompt.name > name)
+    all.splice(at < 0 ? all.length : at, 0, { ...draft, name, updatedAt: 0 })
+  }
+  return all
+}
+
 /** Settings → Prompts: the saved prompts and personas, which are files of the user's. */
 export function PromptsSection(): React.JSX.Element {
   const dispatch = useAppDispatch()
@@ -39,6 +56,32 @@ export function PromptsSection(): React.JSX.Element {
     slide: null
   })
   if (seen.page !== page) setSeen({ page, slide: page.page === 'list' ? 'left' : 'right' })
+  const drafts = useAppSelector(selectPromptDrafts)
+  const prompts = withLostDrafts(data?.prompts ?? [], drafts)
+
+  // Back from the editor the list takes the focus on the row it was about, or on its group's New. Through the nav
+  // the focus stays where it is.
+  const list = useRef<HTMLDivElement>(null)
+  const last = useRef(page)
+  const done = useRef<{ name?: string; persona: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const from = last.current
+    last.current = page
+    const asked = done.current
+    done.current = null
+    if (page.page !== 'list' || from.page === 'list') return
+    const active = document.activeElement
+    if (!asked && active && active !== document.body) return
+    const name = asked ? asked.name : from.page === 'edit' ? from.name : undefined
+    const persona =
+      asked?.persona ??
+      (from.page === 'new' ? from.persona : !!prompts.find((prompt) => prompt.name === name)?.persona)
+    const buttons = [...(list.current?.querySelectorAll('button') ?? [])]
+    const target =
+      buttons.find((button) => name !== undefined && button.dataset.prompt === name) ??
+      buttons.find((button) => button.dataset.new === String(persona))
+    target?.focus({ preventScroll: true })
+  })
 
   const slide =
     seen.slide === 'right'
@@ -47,19 +90,35 @@ export function PromptsSection(): React.JSX.Element {
         ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-left-3'
         : undefined
 
-  if (page.page !== 'list') return <div key="editor" className={cn('flex flex-col', slide)} />
+  // A saved file's editor needs the list; a new one doesn't.
+  if (page.page === 'new' || (page.page === 'edit' && data)) {
+    return (
+      <div key="editor" className={cn('flex flex-col', slide)}>
+        <PromptEditor
+          key={draftKey(page)}
+          page={page}
+          prompts={data?.prompts ?? []}
+          onDone={(focus) => {
+            done.current = focus
+            dispatch(promptsPageOpened({ page: 'list' }))
+          }}
+        />
+      </div>
+    )
+  }
 
   // Nothing while the first answer is on its way: empty groups would say there are no prompts.
   if (!data && !isError) return <div className="flex flex-col" />
 
   return (
-    <div key="list" className={cn('flex flex-col', slide)}>
+    <div key="list" ref={list} className={cn('flex flex-col', slide)}>
       {data ? (
         groups.map((group) => (
           <PromptGroup
             key={group.title}
             {...group}
-            prompts={data.prompts.filter((prompt) => prompt.persona === group.persona)}
+            prompts={prompts.filter((prompt) => prompt.persona === group.persona)}
+            drafts={drafts}
             onNew={() => dispatch(promptsPageOpened({ page: 'new', persona: group.persona }))}
             onOpen={(name) => dispatch(promptsPageOpened({ page: 'edit', name }))}
           />
@@ -82,7 +141,9 @@ function PromptGroup({
   add,
   hint,
   none,
+  persona,
   prompts,
+  drafts,
   onNew,
   onOpen
 }: {
@@ -90,7 +151,9 @@ function PromptGroup({
   add: string
   hint: string
   none: string
+  persona: boolean
   prompts: PromptItem[]
+  drafts: Drafts
   onNew: () => void
   onOpen: (name: string) => void
 }): React.JSX.Element {
@@ -98,7 +161,13 @@ function PromptGroup({
     <SettingGroup
       title={title}
       action={
-        <Button variant="ghost" size="sm" className="-mr-2.5 text-muted-foreground" onClick={onNew}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mr-2.5 text-muted-foreground"
+          data-new={persona}
+          onClick={onNew}
+        >
           <Plus aria-hidden />
           {add}
         </Button>
@@ -108,7 +177,12 @@ function PromptGroup({
       {prompts.length > 0 ? (
         <ul className="flex flex-col">
           {prompts.map((prompt) => (
-            <PromptRow key={prompt.name} prompt={prompt} onOpen={() => onOpen(prompt.name)} />
+            <PromptRow
+              key={prompt.name}
+              prompt={prompt}
+              unsaved={drafts[`edit:${prompt.name}`] !== undefined}
+              onOpen={() => onOpen(prompt.name)}
+            />
           ))}
         </ul>
       ) : (

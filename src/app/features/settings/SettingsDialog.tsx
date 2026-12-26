@@ -82,15 +82,19 @@ export function SettingsDialog(): React.JSX.Element {
     if (body.current) body.current.scrollTop = fresh || onPage ? 0 : listScroll.current
   }, [open, section.id, onPage])
 
-  // A model's page opens with Back focused; Get more models focuses its search box itself.
+  // A model's page and a saved prompt's open with Back focused; Get more models and a new prompt focus their
+  // first field themselves.
+  const backFocused = onModel || (onPrompt && promptsPage.page === 'edit')
   useLayoutEffect(() => {
-    if (open && onModel) backButton.current?.focus({ preventScroll: true })
-  }, [open, onModel])
+    if (open && backFocused) backButton.current?.focus({ preventScroll: true })
+  }, [open, backFocused])
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && dispatch(settingsClosed())}>
       <DialogContent
         showCloseButton={false}
+        // Opened right on a new prompt, the dialog must not take the focus from its Name.
+        initialFocus={!(onPrompt && promptsPage.page === 'new')}
         className="flex h-[640px] max-h-[calc(100%-48px)] w-[900px] gap-0 overflow-hidden rounded-[14px] bg-popover p-0 text-popover-foreground shadow-2xl ring-border sm:max-w-[calc(100%-48px)]"
       >
         <div className="flex w-[196px] shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar px-2.5 py-4">
