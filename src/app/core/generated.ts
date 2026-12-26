@@ -1299,6 +1299,55 @@ export type ChatArchivedEvent = {
   type: 'chat.archived'
   v: number
 }
+export type ChatProject = {
+  projectId: string
+}
+export type ChatProjectEvent = {
+  data: ChatProject
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'chat.project'
+  v: number
+}
+export type ProjectCreated = {
+  name: string
+}
+export type ProjectCreatedEvent = {
+  data: ProjectCreated
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'project.created'
+  v: number
+}
+export type ProjectUpdated = {
+  instructions: string
+  name: string
+}
+export type ProjectUpdatedEvent = {
+  data: ProjectUpdated
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'project.updated'
+  v: number
+}
+export type ProjectDeleted = {
+  projectId: string
+}
+export type ProjectDeletedEvent = {
+  data: ProjectDeleted
+  /** durable events only */
+  seq?: number
+  stream: string
+  time: number
+  type: 'project.deleted'
+  v: number
+}
 export type ChatContextBody = {
   chatId: string
   parts: ContextParts
@@ -1668,6 +1717,10 @@ export type Event =
   | ChatDeletedEvent
   | ChatPinnedEvent
   | ChatArchivedEvent
+  | ChatProjectEvent
+  | ProjectCreatedEvent
+  | ProjectUpdatedEvent
+  | ProjectDeletedEvent
   | ChatContextEvent
   | RunQueuedEvent
   | InputReceivedEvent

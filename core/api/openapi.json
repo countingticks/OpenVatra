@@ -871,6 +871,51 @@
         ],
         "type": "object"
       },
+      "ChatProject": {
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "ChatProjectEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatProject"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.project"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatSampling": {
         "properties": {
           "maxTokens": {
@@ -1624,6 +1669,18 @@
           },
           {
             "$ref": "#/components/schemas/ChatArchivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatProjectEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectDeletedEvent"
           },
           {
             "$ref": "#/components/schemas/ChatContextEvent"
@@ -2796,6 +2853,145 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "ProjectCreated": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ProjectCreatedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectCreated"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.created"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectDeleted": {
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "ProjectDeletedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectDeleted"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.deleted"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectUpdated": {
+        "properties": {
+          "instructions": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "type": "object"
+      },
+      "ProjectUpdatedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectUpdated"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.updated"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
         ],
         "type": "object"
       },
