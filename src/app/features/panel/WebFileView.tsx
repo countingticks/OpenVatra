@@ -85,8 +85,9 @@ export function WebFileView({
       zoom={tab.zoom}
       text={null}
       place={null}
-      // After a link in the tab it is another file, and the page asked for isn't one of its.
-      page={fileOf(page.opened) === fileOf(page.url) ? pageInUrl(page.opened) : undefined}
+      // The address asked for is ahead of main's while a second page of the file is opened. After a redirect or a link
+      // in the tab only main's is this file's; a redirect keeps the fragment.
+      page={pageInUrl(fileOf(page.opened) === fileOf(page.url) ? page.opened : page.url)}
       asked={tab.asked}
       tabId={tab.id}
       scrolls={scrolls}

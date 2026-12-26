@@ -133,6 +133,16 @@ describe('a PDF from the web at a page', () => {
     await vi.waitFor(() => expect(scrolled()).toBe(tops[2]))
   })
 
+  it('opens at the page after a redirect, which keeps the fragment', async () => {
+    pdf.current.next(pages)
+    const shown = show('a.pdf', '%PDF-1.7', '#page=3')
+    pdf.current.next(pages)
+    say(shown, 'moved.pdf#page=3')
+    await drawn()
+
+    await vi.waitFor(() => expect(scrolled()).toBe(tops[2]))
+  })
+
   it('opens at the start when the tab is at another address', async () => {
     pdf.current.next(pages)
     const shown = show('a.pdf', '%PDF-1.7', '#page=3')
