@@ -139,6 +139,35 @@ type ChatArchived struct {
 
 func (ChatArchived) EventType() Type { return Type{Name: "chat.archived", V: 1, Class: Durable} }
 
+// ChatProject moves a chat into a project; "" takes it out.
+type ChatProject struct {
+	ProjectID string `json:"projectId"`
+}
+
+func (ChatProject) EventType() Type { return Type{Name: "chat.project", V: 1, Class: Durable} }
+
+// ProjectCreated starts a project on project:<id>.
+type ProjectCreated struct {
+	Name string `json:"name"`
+}
+
+func (ProjectCreated) EventType() Type { return Type{Name: "project.created", V: 1, Class: Durable} }
+
+// ProjectUpdated is the project after a change, always both fields.
+type ProjectUpdated struct {
+	Name         string `json:"name"`
+	Instructions string `json:"instructions"`
+}
+
+func (ProjectUpdated) EventType() Type { return Type{Name: "project.updated", V: 1, Class: Durable} }
+
+// ProjectDeleted goes on system after the project's own events are deleted.
+type ProjectDeleted struct {
+	ProjectID string `json:"projectId"`
+}
+
+func (ProjectDeleted) EventType() Type { return Type{Name: "project.deleted", V: 1, Class: Durable} }
+
 // RunQueued opens a run on run:<id>. RequestID is the client's retry key for the send that made it.
 type RunQueued struct {
 	ChatID    string `json:"chatId"`
@@ -533,7 +562,8 @@ func (AttachmentIndexing) EventType() Type {
 var Types = []Payload{
 	ConfigChanged{}, ModelState{}, DownloadProgress{},
 	ChatCreated{}, ChatTitled{}, ChatModel{}, ChatOptions{}, ChatBranched{}, TurnRetracted{}, ChatDeleted{},
-	ChatPinned{}, ChatArchived{}, ChatContext{},
+	ChatPinned{}, ChatArchived{}, ChatProject{}, ChatContext{},
+	ProjectCreated{}, ProjectUpdated{}, ProjectDeleted{},
 	RunQueued{}, InputReceived{}, RunStarted{}, RunPaused{}, RunResumed{}, RunFinished{},
 	MessageDelta{}, ReasoningDelta{}, PromptProgress{}, MessagePartial{}, MessageCompleted{}, CompactionCompleted{},
 	CompactionStarted{}, CompactRequested{}, CompactionFailed{}, CompactionSkipped{},

@@ -871,6 +871,51 @@
         ],
         "type": "object"
       },
+      "ChatProject": {
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "ChatProjectEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChatProject"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "chat.project"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChatSampling": {
         "properties": {
           "maxTokens": {
@@ -1426,6 +1471,18 @@
         ],
         "type": "object"
       },
+      "CreateProject": {
+        "properties": {
+          "name": {
+            "description": "1 to 80 characters on one line; no two projects share a name, whatever its case",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "DownloadItem": {
         "properties": {
           "bytes": {
@@ -1624,6 +1681,18 @@
           },
           {
             "$ref": "#/components/schemas/ChatArchivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatProjectEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectDeletedEvent"
           },
           {
             "$ref": "#/components/schemas/ChatContextEvent"
@@ -2796,6 +2865,202 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "ProjectBody": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectItem"
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "project"
+        ],
+        "type": "object"
+      },
+      "ProjectCreated": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ProjectCreatedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectCreated"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.created"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectDeleted": {
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "ProjectDeletedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectDeleted"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.deleted"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectItem": {
+        "properties": {
+          "createdAt": {
+            "description": "Unix ms",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "instructions",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ProjectList": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectItem"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "ProjectUpdated": {
+        "properties": {
+          "instructions": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "type": "object"
+      },
+      "ProjectUpdatedEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProjectUpdated"
+          },
+          "seq": {
+            "description": "durable events only",
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "project.updated"
+            ],
+            "type": "string"
+          },
+          "v": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "stream",
+          "type",
+          "v",
+          "data"
         ],
         "type": "object"
       },
@@ -6937,6 +7202,218 @@
         "summary": "Core's OpenAPI document",
         "tags": [
           "openapi"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: chat_unavailable."
+          }
+        },
+        "summary": "List the projects, newest first",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      },
+      "post": {
+        "operationId": "createProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_request, project_exists, chat_unavailable."
+          }
+        },
+        "summary": "Make a project",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      }
+    },
+    "/api/projects/{id}": {
+      "delete": {
+        "operationId": "deleteProject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: project_not_found, chat_unavailable."
+          }
+        },
+        "summary": "Delete a project and all its chats, stopping their answers first",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      },
+      "get": {
+        "operationId": "getProject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: project_not_found, chat_unavailable."
+          }
+        },
+        "summary": "One project",
+        "tags": [
+          "projects"
+        ],
+        "x-scope": "ui"
+      },
+      "patch": {
+        "operationId": "updateProject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "instructions": {
+                    "description": "at most 4,000 characters",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error. Codes: invalid_request, bad_request, project_not_found, project_exists, chat_unavailable."
+          }
+        },
+        "summary": "Rename a project or change its instructions",
+        "tags": [
+          "projects"
         ],
         "x-scope": "ui"
       }

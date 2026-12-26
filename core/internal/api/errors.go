@@ -15,6 +15,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/hf"
 	"github.com/countingticks/openvatra/core/internal/ocr"
+	"github.com/countingticks/openvatra/core/internal/projects"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/removal"
 	"github.com/countingticks/openvatra/core/internal/run"
@@ -73,6 +74,9 @@ var errorTable = []mapped{
 	{provider.ErrUnknownModel, http.StatusNotFound, "model_not_found", "no model with that name in the models folder"},
 	{provider.ErrNoEmbeddingModel, http.StatusConflict, "no_embedding_model", "no embedding model has been chosen"},
 	{store.ErrNotFound, http.StatusNotFound, "chat_not_found", "no chat with that id"},
+	{projects.ErrNotFound, http.StatusNotFound, "project_not_found", "No project with that id."},
+	{store.ErrProjectExists, http.StatusConflict, "project_exists", "There is already a project with this name."},
+	{projects.ErrBadProject, http.StatusBadRequest, "bad_request", ""},
 	{attachments.ErrNotFound, http.StatusNotFound, "attachment_not_found", "No attachment with that id."},
 	{attachments.ErrInUse, http.StatusConflict, "attachment_in_use", "This file is part of a sent message."},
 	{attachments.ErrTooLarge, http.StatusRequestEntityTooLarge, "attachment_too_large",

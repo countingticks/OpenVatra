@@ -19,7 +19,8 @@ type ChatRow struct {
 	ActiveRun, ActiveState                 string
 	LastSeq                                int64
 	Options                                event.ChatOptions
-	PinnedAt, ArchivedAt                   int64 // Unix ms; 0 = not pinned, not archived; never both set
+	PinnedAt, ArchivedAt                   int64  // Unix ms; 0 = not pinned, not archived; never both set
+	ProjectID                              string // "" = none
 	// Every chat read fills these two.
 	BranchedFrom      string  // the source chat's id; "" = not a branch
 	BranchedFromTitle *string // the source's title; nil when it was deleted or this is not a branch
@@ -51,7 +52,7 @@ type RequestRef struct{ RunID, ChatID string }
 const chatColumns = `id, title, title_source, model, profile, created_at, updated_at, COALESCE(active_run, ''),
 	COALESCE(active_state, ''), last_seq, options, COALESCE(branched_from, ''),
 	(SELECT title FROM chats AS src WHERE src.id = chats.branched_from),
-	COALESCE(pinned_at, 0), COALESCE(archived_at, 0)`
+	COALESCE(pinned_at, 0), COALESCE(archived_at, 0), COALESCE(project_id, '')`
 
 const runColumns = `id, chat_id, profile, model, state, origin, action, first_seq, last_seq, created_at,
 	COALESCE(finished_at, 0), COALESCE(error_code, ''), COALESCE(error_message, '')`
@@ -64,7 +65,7 @@ func scanChat(r rowScanner) (ChatRow, error) {
 	var from sql.NullString
 	err := r.Scan(&c.ID, &c.Title, &c.TitleSource, &c.Model, &c.Profile, &c.CreatedAt, &c.UpdatedAt, &c.ActiveRun,
 		&c.ActiveState, &c.LastSeq, &options, &c.BranchedFrom, &from,
-		&c.PinnedAt, &c.ArchivedAt)
+		&c.PinnedAt, &c.ArchivedAt, &c.ProjectID)
 	if from.Valid {
 		c.BranchedFromTitle = &from.String
 	}
@@ -392,10 +393,10 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) error {
 	return nil
 }
 
-// chatViews keeps the chats, runs, messages and requests tables in step with the chat and run streams. It runs
-// inside the append's transaction, so a view is never ahead of or behind the log. An event for a chat or run that
-// has no row (deleted, or replayed out of order) changes nothing: deleting a chat must never make a later append of
-// that chat's run fail.
+// chatViews keeps the chats, runs, messages, requests and projects tables in step with the chat, run and project
+// streams. It runs inside the append's transaction, so a view is never ahead of or behind the log. An event for a
+// chat, run or project that has no row (deleted, or replayed out of order) changes nothing: deleting a chat must
+// never make a later append of that chat's run fail.
 type chatViews struct{}
 
 func (chatViews) Apply(tx *sql.Tx, e event.Event) error {
@@ -405,6 +406,8 @@ func (chatViews) Apply(tx *sql.Tx, e event.Event) error {
 		return applyChatEvent(tx, id, e)
 	case "run":
 		return applyRunEvent(tx, id, e)
+	case "project":
+		return applyProjectEvent(tx, id, e)
 	}
 	return nil
 }
@@ -471,6 +474,14 @@ func applyChatEvent(tx *sql.Tx, chatID string, e event.Event) error {
 		} else {
 			_, err = tx.Exec(`UPDATE chats SET archived_at = NULL WHERE id = ?`, chatID)
 		}
+	case "chat.project":
+		p, derr := decode[event.ChatProject](e)
+		if derr != nil {
+			return derr
+		}
+		// The subquery gives NULL for "" and for a project that is gone, so the foreign key never fails the append.
+		_, err = tx.Exec(`UPDATE chats SET project_id = (SELECT id FROM projects WHERE id = ?) WHERE id = ?`,
+			p.ProjectID, chatID)
 	case "chat.titled":
 		p, derr := decode[event.ChatTitled](e)
 		if derr != nil {

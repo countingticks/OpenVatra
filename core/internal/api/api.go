@@ -15,6 +15,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/fit"
 	"github.com/countingticks/openvatra/core/internal/models"
+	"github.com/countingticks/openvatra/core/internal/projects"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
@@ -49,6 +50,8 @@ type Deps struct {
 	// Chats and Runs are nil without a writable database: the run and chat routes then answer 503.
 	Chats *chats.Service
 	Runs  *run.Engine
+	// Projects is nil without a writable database: the project routes answer 503.
+	Projects *projects.Service
 	// Attachments is nil without a writable database: the attachment routes answer 503.
 	Attachments *attachments.Service
 	OCR         PageReader      // nil only in tests that do not call the route
@@ -107,6 +110,7 @@ func routes(d Deps, t *tokens) []Route {
 	routes = append(routes, engineRoutes(d.Engines)...)
 	routes = append(routes, configRoutes(d.Config)...)
 	routes = append(routes, runRoutes(d.Chats, d.Runs)...)
+	routes = append(routes, projectRoutes(d.Projects)...)
 	routes = append(routes, attachmentRoutes(d.Attachments)...)
 	routes = append(routes, ocrRoutes(d.OCR)...)
 	routes = append(routes, sourceRoutes(d.Attachments)...)

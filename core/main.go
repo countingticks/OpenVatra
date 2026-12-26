@@ -40,6 +40,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/models"
 	"github.com/countingticks/openvatra/core/internal/ocr"
 	"github.com/countingticks/openvatra/core/internal/profile"
+	"github.com/countingticks/openvatra/core/internal/projects"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/rag"
@@ -517,6 +518,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// Runs need a writable database; without one the run and chat routes answer 503 and /v1 takes no lease.
 	var engine *runengine.Engine
 	var chatService *chats.Service
+	var projectService *projects.Service
 	var scheduler sched.Scheduler // an untyped nil without a database, never a nil *sched.FIFO inside the interface
 	if chatStore != nil && chatStore.ReadOnly() == nil {
 		index := rag.NewIndex(rag.IndexConfig{Embed: lc, Model: emb.Get, Store: chatStore, Logger: logger,
@@ -535,6 +537,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})
+		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Logger: logger})
 		scheduler = fifo
 		// Before serving, so no client sees a run that is open but has no worker. Not fatal: those runs stay open
 		// and the next start tries again.
@@ -554,7 +557,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Attachments: files, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Attachments: files, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).

@@ -104,7 +104,7 @@ func row(t *testing.T, s *Store, query string, args ...any) string {
 	return got[0]
 }
 
-var viewTables = []string{"chats", "runs", "messages", "requests"}
+var viewTables = []string{"chats", "runs", "messages", "requests", "projects"}
 
 func TestChatWithRunAndAnswerHasOneRowPerTableAndTheCutTitle(t *testing.T) {
 	s, _ := newEventStore(t)
@@ -457,6 +457,13 @@ func TestViewsRebuiltByReplayEqualTheLiveOnes(t *testing.T) {
 	appendTo(t, s, "chat:"+another, event.ChatBranched{FromChatID: chatID, FromSeq: 3})
 	appendTo(t, s, "chat:"+chatID, event.ChatPinned{Pinned: true})
 	appendTo(t, s, "chat:"+another, event.ChatArchived{Archived: true})
+	project := NewID()
+	appendTo(t, s, "project:"+project, event.ProjectCreated{Name: "Trip"},
+		event.ProjectUpdated{Name: "Lisbon", Instructions: "Prices in euro."})
+	appendTo(t, s, "chat:"+chatID, event.ChatProject{ProjectID: project})
+	if got := row(t, s, "SELECT count(project_id) FROM chats"); got != "[1]" {
+		t.Fatalf("%s chats are in a project, want 1", got)
+	}
 
 	events, err := s.Log().Read(ctx, 0, event.Filter{}, 1000)
 	if err != nil {
@@ -716,7 +723,7 @@ func TestVersion6DatabaseWithChatsMigratesTo7AndFindsThemByTitleAndText(t *testi
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 22 {
+	if v, _ := s.Version(); v != 23 {
 		t.Fatalf("version = %d", v)
 	}
 	for q, want := range map[string]int{"cluj": 1, "eat": 1, "the bistro": 1, "zebras": 0, "walrus": 0, "penguin": 0} {
@@ -745,7 +752,7 @@ func TestVersion5DatabaseWithOldChatsMigratesAndHasNoChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 22 {
+	if v, _ := s.Version(); v != 23 {
 		t.Fatalf("version = %d", v)
 	}
 	for _, table := range viewTables {
@@ -1190,7 +1197,7 @@ func TestMigration0020LeavesEarlierAnswersUnmatched(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 22 {
+	if v, _ := s.Version(); v != 23 {
 		t.Fatalf("version = %d", v)
 	}
 	if got := linksOf(t, s, chatID); len(got) != 2 || got[0] != nil || got[1] != nil {
@@ -1285,7 +1292,7 @@ func TestMigration0022LeavesEarlierChatsNeitherPinnedNorArchived(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 22 {
+	if v, _ := s.Version(); v != 23 {
 		t.Fatalf("version = %d", v)
 	}
 	c, _, err := s.Chat(ctx, chatID)
@@ -1294,6 +1301,33 @@ func TestMigration0022LeavesEarlierChatsNeitherPinnedNorArchived(t *testing.T) {
 	}
 	if c.PinnedAt != 0 || c.ArchivedAt != 0 {
 		t.Errorf("PinnedAt %d, ArchivedAt %d, want 0, 0", c.PinnedAt, c.ArchivedAt)
+	}
+}
+
+func TestMigration0023LeavesEarlierChatsWithoutAProject(t *testing.T) {
+	dir := t.TempDir()
+	old, err := open(dir, event.NewBus(16), embeddedUpTo(t, 22), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The views write no column of 0023 for these events, so the older schema takes them.
+	chatID, _ := newChat(t, old, "one")
+	old.Close()
+
+	s := openPicksStore(t, dir)
+	defer s.Close()
+	if v, _ := s.Version(); v != 23 {
+		t.Fatalf("version = %d", v)
+	}
+	c, _, err := s.Chat(ctx, chatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ProjectID != "" {
+		t.Errorf("ProjectID = %q, want none", c.ProjectID)
+	}
+	if projects, _, err := s.Projects(ctx); err != nil || len(projects) != 0 {
+		t.Errorf("projects = %+v, %v, want none", projects, err)
 	}
 }
 
