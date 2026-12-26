@@ -1297,6 +1297,41 @@ func TestBranchIsAUserTitledCopyOfTheChatThatNamesItsSource(t *testing.T) {
 	}
 }
 
+func TestABranchIsNeitherPinnedNorArchived(t *testing.T) {
+	for name, mark := range map[string]event.Payload{
+		"pinned source":   event.ChatPinned{Pinned: true},
+		"archived source": event.ChatArchived{Archived: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, installed)
+			src := f.seedChat("Trip")
+			_, seqs := f.seedRun(src, "m1", runDone, seedInput(src, "one"), seedAnswer(src, "a1", false))
+			f.write("chat:"+src, mark)
+			before, _, err := f.svc.Get(bg, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			branch, _, err := f.svc.Get(bg, f.branch(src, seqs[1]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if branch.PinnedAt != 0 || branch.ArchivedAt != 0 {
+				t.Errorf("branch PinnedAt %d, ArchivedAt %d, want 0, 0", branch.PinnedAt, branch.ArchivedAt)
+			}
+			after, _, err := f.svc.Get(bg, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.PinnedAt != before.PinnedAt || after.ArchivedAt != before.ArchivedAt ||
+				before.PinnedAt+before.ArchivedAt == 0 {
+				t.Errorf("source PinnedAt %d, ArchivedAt %d, want %d, %d", after.PinnedAt, after.ArchivedAt,
+					before.PinnedAt, before.ArchivedAt)
+			}
+		})
+	}
+}
+
 func TestBranchOfALongTitleStaysWithin200Runes(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat(strings.Repeat("é", 200))

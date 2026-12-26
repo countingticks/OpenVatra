@@ -91,7 +91,8 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 	var err error
 	chatID, model := s.ChatID, s.Model
 	var sent []event.Attachment
-	// The chat's events appended before the run's: a new chat's first events, or an existing chat's model change.
+	// The chat's events appended before the run's: a new chat's first events, or an existing chat's way out of the
+	// archive and model change.
 	var head []event.Payload
 	if chatID == "" {
 		chatID = store.NewID()
@@ -111,6 +112,9 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 			return Ref{}, err
 		}
 		model, head = sendModel(chat, s)
+		if chat.ArchivedAt != 0 {
+			head = append([]event.Payload{event.ChatArchived{}}, head...)
+		}
 		if s.Replace {
 			return e.replaceLocked(ctx, chat, s, model, head)
 		}
@@ -233,8 +237,8 @@ func (e *Engine) Compact(ctx context.Context, chatID, focus string) (Ref, error)
 }
 
 // replaceLocked retracts the chat's last turn and starts a run on model with that turn's inputs, the last one replaced
-// by s.Text when set (regenerate, retry and edit). head (a model change) is appended before the retraction. The caller
-// holds mu.
+// by s.Text when set (regenerate, retry and edit). head (leaving the archive,
+// a model change) is appended before the retraction. The caller holds mu.
 func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, model string,
 	head []event.Payload) (Ref, error) {
 	sent, err := e.checkFiles(ctx, chat.ID, s.Attachments)
@@ -288,8 +292,8 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 	return Ref{RunID: runID, ChatID: chat.ID, Seq: events[len(events)-1].Seq}, nil
 }
 
-// replaceFromLocked retracts s.ReplaceFrom and every later run, then sends s.Text alone as a new run on model. head (a
-// model change) is appended before the retraction. The caller holds mu.
+// replaceFromLocked retracts s.ReplaceFrom and every later run, then sends s.Text alone as a new run on model. head
+// (leaving the archive, a model change) is appended before the retraction. The caller holds mu.
 func (e *Engine) replaceFromLocked(ctx context.Context, chat store.ChatRow, s Spec, model string,
 	head []event.Payload) (Ref, error) {
 	sent, err := e.checkFiles(ctx, chat.ID, s.Attachments)
@@ -529,8 +533,9 @@ func (e *Engine) claimFiles(ctx context.Context, runID, chatID string, ids []str
 	}
 }
 
-// sendLocked adds an input to the chat's active run; a cut-off run is resumed by it. head (a model change) is appended
-// on the chat's stream in the same transaction; the run keeps its own model. The caller holds mu.
+// sendLocked adds an input to the chat's active run; a cut-off run is resumed by it. head (leaving the archive,
+// a model change) is appended on the chat's stream in the same transaction; the run keeps its own model. The caller
+// holds mu.
 func (e *Engine) sendLocked(ctx context.Context, chat store.ChatRow, s Spec, sent []event.Attachment,
 	head []event.Payload) (Ref, error) {
 	payloads := []event.Payload{event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent,

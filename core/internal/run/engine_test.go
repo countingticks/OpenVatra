@@ -1708,6 +1708,33 @@ func TestRecoverAndResume(t *testing.T) {
 		if err := f.eng.Resume(bg, "missing"); !errors.Is(err, ErrRunNotFound) {
 			t.Fatalf("Resume of an unknown run: %v", err)
 		}
+		if a := f.storedOf("chat.archived"); len(a) != 0 {
+			t.Fatalf("a chat that wasn't archived got %d chat.archived", len(a))
+		}
+	})
+
+	t.Run("Recover leaves an archived chat archived and Resume unarchives it before run.resumed", func(t *testing.T) {
+		f := newFixture(t, providertest.Turn{Text: []string{"cut"}, Hang: true})
+		ref := f.send("hi", "req-1")
+		f.waitFor("message.delta", ref.RunID)
+		f.eng.Close()
+		f.archive(ref.ChatID)
+		f.newEngine(providertest.Turn{Text: []string{"again"}})
+		if err := f.eng.Recover(bg); err != nil {
+			t.Fatal(err)
+		}
+		if f.archivedAt(ref.ChatID) == 0 {
+			t.Fatal("Recover unarchived the chat")
+		}
+		before := len(f.stored())
+		if err := f.eng.Resume(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		f.wantUnarchive(before, "run.resumed")
+		f.finished(ref.RunID)
+		if f.archivedAt(ref.ChatID) != 0 {
+			t.Fatal("the chat is still archived")
+		}
 	})
 
 	t.Run("an answered run whose last compact request failed is failed with that error after Recover", func(t *testing.T) {
@@ -4719,6 +4746,174 @@ func TestRecall(t *testing.T) {
 		if after := decodeAs[event.CompactionCompleted](t, done[0]).TokensAfter; stats.RecallTokens == 0 ||
 			after != stats.PromptTokens-stats.RecallTokens {
 			t.Fatalf("tokensAfter %d, stats %+v", after, stats)
+		}
+	})
+}
+
+// archive puts the chat in the archive.
+func (f *fixture) archive(chatID string) {
+	f.t.Helper()
+	if _, err := f.store.Log().Append(bg, "chat:"+chatID, event.ChatArchived{Archived: true}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) archivedAt(chatID string) int64 {
+	f.t.Helper()
+	chat, _, err := f.store.Chat(bg, chatID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return chat.ArchivedAt
+}
+
+// wantUnarchive checks that the events stored after the first from of them begin with chat.archived {false} and then
+// next, in this order.
+func (f *fixture) wantUnarchive(from int, next ...string) []event.Event {
+	f.t.Helper()
+	added := f.stored()[from:]
+	want := append([]string{"chat.archived"}, next...)
+	var types []string
+	for _, e := range added {
+		types = append(types, e.Type)
+	}
+	if len(types) < len(want) || !slices.Equal(types[:len(want)], want) {
+		f.t.Fatalf("appended %v, want %v first", types, want)
+	}
+	if decodeAs[event.ChatArchived](f.t, added[0]).Archived {
+		f.t.Fatal("chat.archived {true}, want false")
+	}
+	return added
+}
+
+func TestASendTakesAChatOutOfTheArchive(t *testing.T) {
+	t.Run("with a new model, chat.archived goes before chat.model and the run", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		ref, _ := f.say("", "one")
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		next := f.start(Spec{ChatID: ref.ChatID, Model: "m2", Text: "two", RequestID: "next"})
+		added := f.wantUnarchive(before, "chat.model", "run.queued")
+		if chat := "chat:" + ref.ChatID; added[0].Stream != chat || added[1].Stream != chat {
+			t.Fatalf("streams %s, %s", added[0].Stream, added[1].Stream)
+		}
+		if at := f.archivedAt(ref.ChatID); at != 0 {
+			t.Fatalf("ArchivedAt %d", at)
+		}
+		f.finished(next.RunID)
+	})
+
+	t.Run("an input to the active run comes after chat.archived and Ref.Seq is the input's", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		release := f.model.holdCall(1)
+		ref := f.send("one", "req-1")
+		f.entered()
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		second := f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "req-2"})
+		added := f.wantUnarchive(before, "input.received")
+		if second.RunID != ref.RunID || second.Seq != added[1].Seq {
+			t.Fatalf("ref %+v, want run %s and seq %d", second, ref.RunID, added[1].Seq)
+		}
+		release()
+		f.finished(ref.RunID)
+	})
+
+	t.Run("Regenerate", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		ref, _ := f.say("", "one")
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		f.replace(ref.ChatID, "")
+		f.wantUnarchive(before, "turn.retracted", "run.queued")
+		if at := f.archivedAt(ref.ChatID); at != 0 {
+			t.Fatalf("ArchivedAt %d", at)
+		}
+	})
+
+	t.Run("an edit", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		ref, _ := f.say("", "one")
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		edit := f.start(Spec{ChatID: ref.ChatID, ReplaceFrom: ref.RunID, Text: "edited", RequestID: "edit"})
+		f.wantUnarchive(before, "turn.retracted", "run.queued")
+		if at := f.archivedAt(ref.ChatID); at != 0 {
+			t.Fatalf("ArchivedAt %d", at)
+		}
+		f.finished(edit.RunID)
+	})
+
+	t.Run("a send that fails leaves it archived", func(t *testing.T) {
+		f := newFixture(t, answer("a1"))
+		ref, _ := f.say("", "one")
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		f.failOn("run.queued")
+		if _, err := f.eng.Start(bg, Spec{ChatID: ref.ChatID, Text: "two", RequestID: "two"}); !errors.Is(err, errProjector) {
+			t.Fatalf("Start: %v", err)
+		}
+		if n := len(f.stored()) - before; n != 0 || f.archivedAt(ref.ChatID) == 0 {
+			t.Fatalf("%d events appended, ArchivedAt %d", n, f.archivedAt(ref.ChatID))
+		}
+	})
+
+	t.Run("the same request id again appends nothing and leaves it archived", func(t *testing.T) {
+		f := newFixture(t, answer("a1"))
+		spec := Spec{Model: "m1", Text: "one", RequestID: "req-1"}
+		ref := f.start(spec)
+		f.finished(ref.RunID)
+		f.archive(ref.ChatID)
+		before := len(f.stored())
+		spec.ChatID = ref.ChatID
+		f.start(spec)
+		if n := len(f.stored()) - before; n != 0 || f.archivedAt(ref.ChatID) == 0 {
+			t.Fatalf("%d events appended, ArchivedAt %d", n, f.archivedAt(ref.ChatID))
+		}
+	})
+}
+
+func TestRewindCompactAndAFinishedAnswerLeaveAChatArchived(t *testing.T) {
+	t.Run("Rewind", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		first, _ := f.say("", "one")
+		second, _ := f.say(first.ChatID, "two")
+		f.archive(first.ChatID)
+		if _, err := f.eng.Rewind(bg, first.ChatID, second.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if f.archivedAt(first.ChatID) == 0 {
+			t.Fatal("unarchived")
+		}
+	})
+
+	t.Run("Compact", func(t *testing.T) {
+		// Compact now needs two turns before the last two.
+		f := newFixture(t, answer("a1"), answer("a2"), answer("a3"), answer("a4"), answer("SUMMARY"))
+		first, _ := f.say("", "one")
+		f.say(first.ChatID, "two")
+		f.say(first.ChatID, "three")
+		f.say(first.ChatID, "four")
+		f.archive(first.ChatID)
+		ref, err := f.eng.Compact(bg, first.ChatID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.finished(ref.RunID)
+		if len(f.storedOf("compaction.completed")) != 1 || f.archivedAt(first.ChatID) == 0 {
+			t.Fatalf("%d compactions, ArchivedAt %d", len(f.storedOf("compaction.completed")), f.archivedAt(first.ChatID))
+		}
+	})
+
+	t.Run("an answer that ends after archiving", func(t *testing.T) {
+		f := newFixture(t, answer("a1"))
+		release := f.model.holdCall(1)
+		ref := f.send("one", "req-1")
+		f.entered()
+		f.archive(ref.ChatID)
+		release()
+		if fin := f.finished(ref.RunID); fin.State != "done" || f.archivedAt(ref.ChatID) == 0 {
+			t.Fatalf("finished %+v, ArchivedAt %d", fin, f.archivedAt(ref.ChatID))
 		}
 	})
 }
