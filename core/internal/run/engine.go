@@ -43,13 +43,15 @@ type Config struct {
 	Profiles     *profile.Registry
 	Counter      provider.Counter // nil = estimate the fixed part
 	Instructions func() string    // the user's global instructions; nil = none
-	Now          func() time.Time // nil = time.Now
-	Logger       *slog.Logger     // nil = discard
-	Files        Files            // nil = no attachments: a send with any is ErrBadInput
-	Search       Searcher         // nil = searching is off: a chat with the option answers as if it were off
-	Index        FileIndex        // nil = files are searched by keywords only
-	IndexWait    time.Duration    // the most an answer waits for the index; 0 = 30 s
-	Links        Linker           // nil = answers aren't matched with their files and web pages
+	// Persona is a persona's text; ok false = there is none. nil = no personas.
+	Persona   func(name string) (text string, ok bool)
+	Now       func() time.Time // nil = time.Now
+	Logger    *slog.Logger     // nil = discard
+	Files     Files            // nil = no attachments: a send with any is ErrBadInput
+	Search    Searcher         // nil = searching is off: a chat with the option answers as if it were off
+	Index     FileIndex        // nil = files are searched by keywords only
+	IndexWait time.Duration    // the most an answer waits for the index; 0 = 30 s
+	Links     Linker           // nil = answers aren't matched with their files and web pages
 	// DeltaTimer arms the delayed flush of a run's waiting answer text; tests pass a manual one.
 	// nil = time.AfterFunc(d, f).Stop.
 	DeltaTimer func(d time.Duration, f func()) (stop func() bool)
@@ -164,6 +166,7 @@ type worker struct {
 	optionsRead  bool
 	instructions string // the user's global instructions, read with the options
 	options      event.ChatOptions
+	persona      string           // the text of the options' persona, read with them; "" = none
 	project      store.ProjectRow // read with the options; zero = the chat is in none
 	projectFiles string           // projectNames of the project's files, read with the options
 }

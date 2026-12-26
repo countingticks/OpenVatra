@@ -819,7 +819,7 @@ func TestChatOptionsDefaultUntilSetAndLastOneWins(t *testing.T) {
 	if c.Options != event.DefaultChatOptions() {
 		t.Fatalf("options = %+v, want the defaults", c.Options)
 	}
-	want := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief."}
+	want := event.ChatOptions{Thinking: false, Effort: "high", Preset: "precise", Instructions: "Be brief.", Persona: "reviewer"}
 	seq := appendTo(t, s, "chat:"+chatID, want)[0].Seq
 	c, _, err = s.Chat(ctx, chatID)
 	if err != nil {

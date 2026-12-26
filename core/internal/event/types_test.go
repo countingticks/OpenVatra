@@ -167,6 +167,8 @@ func TestChatOptionsEqualFollowsTheSamplingPointers(t *testing.T) {
 		"one field differs":                 {mk(0.4), mk(0.5), false},
 		"only one has sampling":             {mk(0.4), ChatOptions{Effort: "low", Preset: "custom"}, false},
 		"neither has sampling":              {ChatOptions{Effort: "low"}, ChatOptions{Effort: "low"}, true},
+		"same persona":                      {ChatOptions{Persona: "a"}, ChatOptions{Persona: "a"}, true},
+		"another persona":                   {ChatOptions{Persona: "a"}, ChatOptions{Persona: "b"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := tc.a.Equal(tc.b); got != tc.want {
