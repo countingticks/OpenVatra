@@ -80,8 +80,8 @@ export function ChatList(): React.JSX.Element {
   const { data, isError } = q === '' ? all : hits
   const route = useAppSelector(selectRoute)
   const dispatch = useAppDispatch()
-  const openChat = route.tab === 'chat' ? route.chatId : undefined
-  const inProject = route.tab === 'chat' && !route.chatId ? route : undefined
+  const openChat = route.chatId
+  const inProject = !route.chatId ? route : undefined
   const projects = useListProjectsQuery()
   // The rows wait for both lists, so no chat is drawn in a date group first and then moves under its project. Without
   // the projects, every chat stands in its group.

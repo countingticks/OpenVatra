@@ -60,7 +60,7 @@ export function registerProjects(startListening: AppStartListening): void {
       // The page that is open, or a new chat in the project, has nothing left to show.
       if (event.type === 'project.deleted') {
         const route = selectRoute(api.getState())
-        if (route.tab === 'chat' && !route.chatId && route.projectId === id) {
+        if (!route.chatId && route.projectId === id) {
           api.dispatch(routeReplaced({ tab: 'chat' }))
         }
       }

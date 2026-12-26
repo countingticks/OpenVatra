@@ -20,13 +20,13 @@ afterEach(() => {
 
 describe('ErrorBoundary', () => {
   it('shows a short message instead of a blank window when a page fails', () => {
-    render(<ErrorBoundary>{<Page />}</ErrorBoundary>)
+    render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
 
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here')
   })
 
   it('logs what failed, so it ends up in main.log', () => {
-    render(<ErrorBoundary>{<Page />}</ErrorBoundary>)
+    render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
 
     expect(console.error).toHaveBeenCalledWith(
       'A page failed to render',
@@ -36,7 +36,7 @@ describe('ErrorBoundary', () => {
   })
 
   it('tries the page again on request', () => {
-    render(<ErrorBoundary>{<Page />}</ErrorBoundary>)
+    render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
 
     broken = false
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -47,8 +47,38 @@ describe('ErrorBoundary', () => {
 
   it('shows its content untouched when nothing fails', () => {
     broken = false
-    render(<ErrorBoundary>{<Page />}</ErrorBoundary>)
+    render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
 
     expect(screen.getByText('Page content')).toBeInTheDocument()
+  })
+
+  it('tries the page again once the window goes elsewhere', () => {
+    const { rerender } = render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
+
+    broken = false
+    rerender(<ErrorBoundary place="b">{<Page />}</ErrorBoundary>)
+
+    expect(screen.getByText('Page content')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the message while the window stays where it is', () => {
+    const { rerender } = render(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
+
+    broken = false
+    rerender(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here')
+  })
+
+  it('leaves a page that works as it was when the window goes elsewhere', () => {
+    broken = false
+    const page = <input aria-label="Draft" />
+    const { rerender } = render(<ErrorBoundary place="a">{page}</ErrorBoundary>)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Draft' }), { target: { value: 'kept' } })
+
+    rerender(<ErrorBoundary place="b">{page}</ErrorBoundary>)
+
+    expect(screen.getByRole('textbox', { name: 'Draft' })).toHaveValue('kept')
   })
 })

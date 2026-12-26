@@ -3,6 +3,8 @@ import { Button } from '@app/ui/button'
 
 interface ErrorBoundaryProps {
   children: ReactNode
+  /** Where the window is: once a page has failed, going elsewhere tries again. Left out, only the button does. */
+  place?: unknown
 }
 
 interface ErrorBoundaryState {
@@ -25,13 +27,21 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     console.error('A page failed to render', error, info.componentStack)
   }
 
+  componentDidUpdate(previous: ErrorBoundaryProps, previousState: ErrorBoundaryState): void {
+    // Not in the update that failed: going to a broken page would render it twice.
+    if (previousState.failed && this.state.failed && previous.place !== this.props.place) {
+      this.setState({ failed: false })
+    }
+  }
+
   render(): ReactNode {
     if (!this.state.failed) return this.props.children
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
         <h1 className="text-xl font-semibold tracking-tight">Something went wrong here</h1>
         <p className="max-w-sm text-muted-foreground">
-          This page couldn&apos;t be shown. The other tabs still work, and the details are in the log file.
+          This page couldn&apos;t be shown. The rest of the app still works, and the details are in the log
+          file.
         </p>
         <Button variant="outline" onClick={() => this.setState({ failed: false })}>
           Try again

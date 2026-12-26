@@ -6,7 +6,7 @@ import { navigated } from '@app/store/uiSlice'
 /** The project of what is open; none for a temporary chat, and none for a project that isn't in the list. */
 function openProject(state: RootState): string | undefined {
   const route = state.ui.route
-  if (route.tab !== 'chat' || route.temporary) return undefined
+  if (route.temporary) return undefined
   const { chatId } = route
   let { projectId } = route
   if (chatId) {

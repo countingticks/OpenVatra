@@ -4,7 +4,7 @@ import { useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen } from '@app/store/uiSlice'
 
 /**
- * The row at the top of the Chat tab, between the title bar's buttons: its sides ease with the sidebar and the side
+ * The row at the top of a chat or a project's page, between the title bar's buttons: its sides ease with the sidebar and the side
  * panel. A component of its own, so that a slide doesn't start with rendering the whole page again.
  */
 export function TitleRow({

@@ -17,7 +17,7 @@ export const SidebarColumn = memo(function SidebarColumn(): React.JSX.Element {
   // A yes or no, not the route: the column must not render at each move between two chats.
   const newChatOpen = useAppSelector((state) => {
     const route = selectRoute(state)
-    if (route.tab !== 'chat' || route.temporary || route.chatId) return false
+    if (route.temporary || route.chatId) return false
     return !route.projectId || !!route.newChat
   })
   const [naming, setNaming] = useState(false)

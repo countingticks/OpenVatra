@@ -59,7 +59,6 @@ const cases: Array<[string, string, string, boolean]> = [
   ['chat imports panel', 'src/app/features/chat/Fake.tsx', imp('@app/features/panel'), false],
   ['panel imports runs', 'src/app/features/panel/Fake.tsx', imp('@app/features/runs'), false],
   ['runs imports panel', 'src/app/features/runs/Fake.tsx', imp('@app/features/panel'), true],
-  ['code imports models', 'src/app/features/code/Fake.tsx', imp('@app/features/models'), true],
   [
     'shell imports a deep feature path',
     'src/app/shell/Fake.tsx',

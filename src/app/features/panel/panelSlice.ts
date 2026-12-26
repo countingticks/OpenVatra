@@ -343,9 +343,8 @@ export const selectChatPanels = (state: RootState): PanelState['chats'] => state
 
 export const selectPanelWidth = (state: RootState): number | null => state.panel?.width ?? null
 
-/** The chat or the project's page on screen, as the panel's key for it; null outside the Chat tab. */
-export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string | null => {
-  if (route.tab !== 'chat') return null
+/** The chat or the project's page on screen, as the panel's key for it. */
+export const selectShownChat = ({ ui: { route } }: { ui: UiState }): string => {
   if (route.chatId) return route.chatId
   // A new chat in a project shares its panel with any other new chat.
   return route.projectId && !route.newChat ? projectPanelKey(route.projectId) : newChatKey
@@ -361,7 +360,7 @@ const pageIds = (chats: PanelState['chats']): number[] => pageTabs(chats).map(({
 /** The web pages of the chat on screen: those that may be heard. */
 function shownPageIds(state: RootState): number[] {
   const chat = selectShownChat(state)
-  return chat === null ? [] : pageIds({ [chat]: selectChatPanel(state, chat) })
+  return pageIds({ [chat]: selectChatPanel(state, chat) })
 }
 
 export function registerPanel(startListening: AppStartListening): void {
@@ -372,8 +371,7 @@ export function registerPanel(startListening: AppStartListening): void {
     // Not async: the sidebar and the panel change in one frame.
     effect: (_action, api) => {
       if (!api.getOriginalState().ui.sidebarYields) return
-      const chat = selectShownChat(api.getState())
-      if (chat !== null) api.dispatch(panelClosed({ chat }))
+      api.dispatch(panelClosed({ chat: selectShownChat(api.getState()) }))
     }
   })
 

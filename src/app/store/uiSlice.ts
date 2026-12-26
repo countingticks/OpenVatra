@@ -3,7 +3,6 @@
 // A slice is one feature's state plus the reducers that change it; Redux Toolkit writes the action types and
 // action creators from the reducer names.
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { TabId } from '@shared/settings'
 import { sameRoute, type Route } from './route'
 
 /** The Settings dialog's sections, in nav order. */
@@ -24,7 +23,7 @@ export type SettingsTarget =
   | { section: 'prompts'; page: PromptsPage }
 
 export interface UiState {
-  /** Where the window is: a tab and what is open in it. */
+  /** Where the window is: what is open in it. */
   route: Route
   /** Whether the user wants the sidebar; saved. */
   sidebarOpen: boolean
@@ -35,8 +34,6 @@ export interface UiState {
   back: Route[]
   /** Where Forward goes after going back, most recent last; emptied by navigating somewhere new. */
   forward: Route[]
-  /** Each tab's last route, so choosing a tab returns to what was open in it. Session only. */
-  tabRoutes: Record<TabId, Route>
   /** The Settings dialog is open. Not saved: the app never reopens with a dialog in the way. */
   settingsOpen: boolean
   /** Which section the dialog shows. */
@@ -58,7 +55,6 @@ export const initialUiState: UiState = {
   sidebarYields: false,
   back: [],
   forward: [],
-  tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
   settingsOpen: false,
   settingsSection: 'general',
   modelsPage: { page: 'list' },
@@ -66,7 +62,7 @@ export const initialUiState: UiState = {
   paletteOpen: false
 }
 
-/** Moves to a route: the old one goes on the Back stack, and the tab remembers where it was left. */
+/** Moves to a route: the old one goes on the Back stack. */
 function navigate(state: UiState, route: Route): void {
   if (sameRoute(route, state.route)) return
   state.back.push(state.route)
@@ -74,10 +70,9 @@ function navigate(state: UiState, route: Route): void {
   // A new move makes the old "forward" path meaningless, as in a browser.
   state.forward = []
   state.route = route
-  state.tabRoutes[route.tab] = route
 }
 
-const isChat = (route: Route, chatId: string): boolean => route.tab === 'chat' && route.chatId === chatId
+const isChat = (route: Route, chatId: string): boolean => route.chatId === chatId
 
 /** The routes without `chatId`'s and without one that would then stand beside its equal. */
 function withoutChat(routes: Route[], chatId: string): Route[] {
@@ -95,11 +90,10 @@ function withoutChat(routes: Route[], chatId: string): Route[] {
   return kept
 }
 
-/** Puts `next` in the place of every route that matches, without a move: the tab shown stays the same. */
+/** Puts `next` in the place of every route that matches, without a move. */
 function replaceRoutes(state: UiState, matches: (route: Route) => boolean, next: Route): void {
   const replace = (route: Route): Route => (matches(route) ? next : route)
   state.route = replace(state.route)
-  state.tabRoutes.chat = replace(state.tabRoutes.chat)
   state.back = state.back.map(replace)
   state.forward = state.forward.map(replace)
 }
@@ -116,29 +110,22 @@ export const uiSlice = createSlice({
     routeReplaced(state, action: PayloadAction<Route>) {
       if (sameRoute(action.payload, state.route)) return
       state.route = action.payload
-      state.tabRoutes[action.payload.tab] = action.payload
-    },
-    tabSelected(state, action: PayloadAction<TabId>) {
-      navigate(state, state.tabRoutes[action.payload])
     },
     wentBack(state) {
       const previous = state.back.pop()
       if (previous === undefined) return
       state.forward.push(state.route)
       state.route = previous
-      state.tabRoutes[previous.tab] = previous
     },
     wentForward(state) {
       const next = state.forward.pop()
       if (next === undefined) return
       state.back.push(state.route)
       state.route = next
-      state.tabRoutes[next.tab] = next
     },
     /** Takes a deleted chat out of the history: Back and Forward never lead to it. */
     chatForgotten(state, action: PayloadAction<string>) {
       const chatId = action.payload
-      if (isChat(state.tabRoutes.chat, chatId)) state.tabRoutes.chat = { tab: 'chat' }
       for (const stack of ['back', 'forward'] as const) {
         const next = withoutChat(state[stack], chatId)
         if (next.length === state[stack].length) continue
@@ -202,7 +189,6 @@ export const uiSlice = createSlice({
   },
   selectors: {
     selectRoute: (state) => state.route,
-    selectActiveTab: (state) => state.route.tab,
     /** Whether it is shown. */
     selectSidebarOpen: (state) => state.sidebarOpen && !state.sidebarYields,
     selectCanGoBack: (state) => state.back.length > 0,
@@ -218,7 +204,6 @@ export const uiSlice = createSlice({
 export const {
   navigated,
   routeReplaced,
-  tabSelected,
   wentBack,
   wentForward,
   chatForgotten,
@@ -237,7 +222,6 @@ export const {
 } = uiSlice.actions
 export const {
   selectRoute,
-  selectActiveTab,
   selectSidebarOpen,
   selectCanGoBack,
   selectCanGoForward,

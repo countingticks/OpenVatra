@@ -4,8 +4,8 @@ Guidance for AI coding agents and human contributors working in this repository.
 
 ## Project
 
-OpenVatra is an open-source Windows desktop app that brings local AI tools into one window: Chat, Code and
-Automations tabs. It runs everything on the user's own PC. Nothing is hosted.
+OpenVatra is an open-source Windows desktop app that brings local AI tools into one window. It runs
+everything on the user's own PC. Nothing is hosted.
 
 It is built from these parts; only core and llama-server listen, both on `127.0.0.1` only:
 
@@ -18,7 +18,7 @@ It is built from these parts; only core and llama-server listen, both on `127.0.
 | Hugging Face             | Model search and downloads over HTTPS                                                                                                                                     |
 | Search providers         | Web search in chats: DuckDuckGo by default; Brave, Serper (Google) and Tavily with a key; a SearXNG the user runs                                                         |
 
-**Status:** early development; the shell, Chat and model management work (see README), Code and Automations are
+**Status:** early development; the shell, Chat and model management work (see README); Code and Automations are
 placeholders.
 Core keeps running when the window closes or the shell restarts; Quit stops it.
 Settings: `%APPDATA%\OpenVatra\settings.json` (validated, typed IPC); log: `%APPDATA%\OpenVatra\logs\main.log`.
@@ -87,9 +87,9 @@ src/app/         the UI, host-independent; imported as @app/* (and @shared/* for
   platform/      the Platform type (what the UI needs from its host) and its provider
   core/          generated core client (RTK Query), base query and the event stream
   store/         the Redux store and its slices
-  features/<name>/  one folder per feature (models, settings, chat, runs, panel, code, automations), flat, imported only
+  features/<name>/  one folder per feature (models, settings, chat, runs, panel), flat, imported only
                  through its index.ts
-  shell/         title bar, sidebar, tab routing, dialog host and shortcuts
+  shell/         title bar, sidebar, routing, dialog host and shortcuts
 core/api/        openapi.json, the committed contract of core's HTTP API
 core/            Go module (`core.exe`): listens on 127.0.0.1 only, every request needs a per-run token and a
                  matching Host header; bundled into the app as an extra resource, built by `npm run build:core`;

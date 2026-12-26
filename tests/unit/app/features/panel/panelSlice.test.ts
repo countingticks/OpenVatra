@@ -414,15 +414,14 @@ describe('in the app', () => {
     expect(selectChatPanel(store.getState(), 'c2').tabs).toHaveLength(1)
   })
 
-  it.each<[string, Route, string | null]>([
+  it.each<[string, Route, string]>([
     ['a chat', { tab: 'chat', chatId: 'c1' }, 'c1'],
     ['a new chat', { tab: 'chat' }, newChatKey],
     ["a project's page", { tab: 'chat', projectId: 'p1' }, 'project:p1'],
-    ['a new chat in a project', { tab: 'chat', projectId: 'p1', newChat: true }, newChatKey],
-    ['another tab', { tab: 'code' }, null]
+    ['a new chat in a project', { tab: 'chat', projectId: 'p1', newChat: true }, newChatKey]
   ])('knows the panel of %s', (_name, route, key) => {
     const { store } = app()
-    store.dispatch(navigated({ tab: 'automations' }))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'c0' }))
 
     store.dispatch(navigated(route))
 

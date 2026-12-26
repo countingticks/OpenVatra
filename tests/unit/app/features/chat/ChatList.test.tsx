@@ -200,7 +200,9 @@ describe('ChatList', () => {
     const { store } = show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
+    )
 
     expect(routePath(selectRoute(store.getState()))).toBe('chat')
     expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
@@ -210,7 +212,9 @@ describe('ChatList', () => {
     show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
     const search = screen.getByRole('button', { name: 'Search chats' })
-    const create = screen.getByRole('button', { name: 'New chat' })
+    const create = within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', {
+      name: 'New chat'
+    })
 
     expect(search).not.toHaveAttribute('title')
     expect(create).not.toHaveAttribute('title')

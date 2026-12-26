@@ -5,7 +5,7 @@ import { coreEvent } from '@app/core/events'
 import type { Event, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
-import { navigated, tabSelected } from '@app/store/uiSlice'
+import { navigated } from '@app/store/uiSlice'
 import type { Settings } from '@shared/settings'
 import type { OptionalMember } from '../../fakePlatform'
 import { renderWithStore } from '../../renderWithStore'
@@ -371,19 +371,6 @@ describe('side panel', () => {
     expect(edgeValues()[0]).toBe('560')
     for (let i = 0; i < 20; i++) press('ArrowRight', {}, edge())
     expect(edgeValues()[0]).toBe('360')
-  })
-
-  it('hides with its buttons in another tab, and is open again back in Chat', async () => {
-    const { store } = await show()
-    fireEvent.click(toggle())
-
-    act(() => void store.dispatch(tabSelected('code')))
-    expect(panel()).toBeNull()
-    expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull()
-
-    act(() => void store.dispatch(tabSelected('chat')))
-    expect(panel()).toBeInTheDocument()
-    expect(button('Expand side panel')).toBeInTheDocument()
   })
 
   it('opens an empty web page from its start page, with the focus in the address', async () => {

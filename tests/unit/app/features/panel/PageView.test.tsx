@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelInfo } from '@app/core/types'
 import { pageOpened, pageSized, panelToggled, selectChatPanel } from '@app/features/panel/panelSlice'
 import { Shell } from '@app/shell/Shell'
-import { navigated, settingsOpened, tabSelected } from '@app/store/uiSlice'
+import { navigated, settingsOpened } from '@app/store/uiSlice'
 import { setOverPanel } from '@app/ui/overPanel'
 import type { PageState } from '@shared/browser'
 import type { Settings } from '@shared/settings'
@@ -216,7 +216,6 @@ describe('when a web page is hidden', () => {
   it.each<[string, (shown: Shown) => void]>([
     ['another tab is shown', () => fireEvent.click(button('New tab'))],
     ['the panel closes', () => fireEvent.click(button('Side panel'))],
-    ['the Code tab is shown', ({ store }) => act(() => void store.dispatch(tabSelected('code')))],
     [
       'another chat is shown',
       ({ store }) => act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))

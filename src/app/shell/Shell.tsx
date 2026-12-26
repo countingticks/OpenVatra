@@ -13,7 +13,7 @@ import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
 import { selectChatPanel, SidePanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
-import { selectActiveTab, selectSidebarOpen } from '@app/store/uiSlice'
+import { selectRoute, selectSidebarOpen } from '@app/store/uiSlice'
 import { sidebarId } from './shortcuts'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
@@ -24,7 +24,7 @@ export function Shell(): React.JSX.Element {
   useAppShortcuts()
   useApplyMotion()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
-  const activeTab = useAppSelector(selectActiveTab)
+  const route = useAppSelector(selectRoute)
   const sidebarToggle = useRef<HTMLButtonElement>(null)
   const sidebar = useFloatingSidebar(sidebarToggle)
   const panelChat = usePanelChat()
@@ -57,7 +57,7 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        {/* Clipped, not hidden: a tab scrolled into view while its panel slides in must not scroll the whole app. */}
+        {/* Clipped, not hidden: an element scrolled into view while its panel slides in must not scroll the whole app. */}
         <div className="relative flex h-full overflow-clip">
           <TitleBar
             toggleRef={sidebarToggle}
@@ -69,8 +69,8 @@ export function Shell(): React.JSX.Element {
           {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
           <div ref={row} className="relative flex min-w-0 flex-1">
             <main inert={expanded} className="relative min-w-0 flex-1">
-              {/* Keyed by tab: switching tabs starts a fresh boundary, so a broken page doesn't follow you around. */}
-              <ErrorBoundary key={activeTab}>
+              {/* A page that failed is tried again once the window goes elsewhere, so it doesn't follow you around. */}
+              <ErrorBoundary place={route}>
                 <Routes />
               </ErrorBoundary>
             </main>

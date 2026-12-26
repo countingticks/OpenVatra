@@ -22,7 +22,7 @@ const quiet =
   'h-7 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground'
 
 /**
- * Shown in the Chat tab while there are no chat models: the new chat page, with a choice of models where the message
+ * Shown while there are no chat models: the new chat page, with a choice of models where the message
  * box will be. While one downloads, the box shows it.
  */
 export function WelcomePage({

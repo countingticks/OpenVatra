@@ -4,11 +4,9 @@ import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
 import {
   navigated,
   routeReplaced,
-  selectActiveTab,
   selectRoute,
   selectSidebarOpen,
   sidebarToggled,
-  tabSelected,
   wentBack
 } from '@app/store/uiSlice'
 import { selectConnection } from '@app/core/connectionSlice'
@@ -23,14 +21,22 @@ afterEach(() => {
 })
 
 describe('app store', () => {
-  it('opens on the tab saved in settings', () => {
-    const { store } = createAppStore({
-      platform: fakePlatform().platform,
-      initialSettings: { ...defaultSettings, lastRoute: 'code' }
-    })
+  it.each(['code', 'automations/t'])(
+    'opens on Chat, as saved otherwise, when %s was saved',
+    async (lastRoute) => {
+      const fake = fakePlatform()
+      const { store } = createAppStore({
+        platform: fake.platform,
+        initialSettings: { ...defaultSettings, lastRoute, theme: 'dark', sidebarOpen: false }
+      })
+      await settle()
 
-    expect(selectActiveTab(store.getState())).toBe('code')
-  })
+      expect(selectRoute(store.getState())).toEqual({ tab: 'chat' })
+      expect(selectSettings(store.getState()).theme).toBe('dark')
+      expect(selectSidebarOpen(store.getState())).toBe(false)
+      expect(fake.prefs.update).not.toHaveBeenCalled()
+    }
+  )
 
   it('opens on the chat that was saved', () => {
     const { store } = createAppStore({
@@ -57,7 +63,6 @@ describe('app store', () => {
     })
 
     expect(selectRoute(store.getState())).toEqual({ tab: 'chat' })
-    expect(store.getState().ui.tabRoutes.chat).toEqual({ tab: 'chat' })
   })
 
   it('saves a temporary chat as chat, before and after its first message', async () => {
@@ -97,41 +102,45 @@ describe('app store', () => {
   it('opens on Chat when nothing was saved', () => {
     const store = createAppStore({ platform: fakePlatform().platform }).store
 
-    expect(selectActiveTab(store.getState())).toBe('chat')
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat' })
   })
 
-  it('saves the new tab as lastRoute when the tab changes', async () => {
+  it('saves the new route as lastRoute on each move between chats', async () => {
     const fake = fakePlatform()
     const store = createAppStore({ platform: fake.platform }).store
 
-    store.dispatch(tabSelected('automations'))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'a' }))
+    await settle()
+    store.dispatch(navigated({ tab: 'chat', chatId: 'b' }))
     await settle()
 
-    expect(fake.prefs.update).toHaveBeenCalledOnce()
-    expect(fake.prefs.update).toHaveBeenCalledWith({ lastRoute: 'automations' })
+    expect(fake.prefs.update.mock.calls).toEqual([[{ lastRoute: 'chat/a' }], [{ lastRoute: 'chat/b' }]])
   })
 
-  it('does not save when the open tab is selected again', async () => {
+  it('does not save when the open chat is opened again', async () => {
     const fake = fakePlatform()
-    const store = createAppStore({ platform: fake.platform }).store
+    const store = createAppStore({
+      platform: fake.platform,
+      initialSettings: { ...defaultSettings, lastRoute: 'chat/a' }
+    }).store
 
-    store.dispatch(tabSelected('chat'))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'a' }))
     await settle()
 
     expect(fake.prefs.update).not.toHaveBeenCalled()
   })
 
-  it('still switches the tab when saving fails', async () => {
+  it('still makes the move when saving fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const fake = fakePlatform()
     fake.prefs.update.mockRejectedValue(new Error('disk full'))
     const store = createAppStore({ platform: fake.platform }).store
 
-    store.dispatch(tabSelected('automations'))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'a' }))
     await settle()
 
-    expect(selectActiveTab(store.getState())).toBe('automations')
-    expect(error).toHaveBeenCalledWith('Could not save the last open tab', expect.any(Error))
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'a' })
+    expect(error).toHaveBeenCalledWith('Could not save the last route', expect.any(Error))
   })
 })
 
@@ -208,30 +217,30 @@ describe('settings pushed by main', () => {
     expect(selectSettings(store.getState())).toEqual(pushed)
   })
 
-  it('a push leaves the open tab and the sidebar as they are', () => {
+  it('a push leaves what is open and the sidebar as they are', () => {
     const fake = fakePlatform()
     const store = createAppStore({ platform: fake.platform }).store
-    store.dispatch(tabSelected('code'))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'a' }))
     store.dispatch(sidebarToggled())
 
-    fake.prefs.emit({ ...defaultSettings, lastRoute: 'automations', sidebarOpen: true })
+    fake.prefs.emit({ ...defaultSettings, lastRoute: 'chat/b', sidebarOpen: true })
 
-    expect(selectActiveTab(store.getState())).toBe('code')
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'a' })
     expect(selectSidebarOpen(store.getState())).toBe(false)
   })
 })
 
 describe('back and forward', () => {
-  it('remembers the tab Back lands on as the last tab, so the app reopens there', async () => {
+  it('remembers where Back lands as the last route, so the app reopens there', async () => {
     const fake = fakePlatform()
     const store = createAppStore({ platform: fake.platform }).store
-    store.dispatch(tabSelected('code'))
+    store.dispatch(navigated({ tab: 'chat', chatId: 'a' }))
     await settle()
 
     store.dispatch(wentBack())
     await settle()
 
-    expect(fake.prefs.update.mock.calls).toEqual([[{ lastRoute: 'code' }], [{ lastRoute: 'chat' }]])
+    expect(fake.prefs.update.mock.calls).toEqual([[{ lastRoute: 'chat/a' }], [{ lastRoute: 'chat' }]])
   })
 
   it('saves nothing when there is nowhere to go back to', async () => {
@@ -247,10 +256,10 @@ describe('back and forward', () => {
   it('starts each launch with an empty history', () => {
     const { store } = createAppStore({
       platform: fakePlatform().platform,
-      initialSettings: { ...defaultSettings, lastRoute: 'code' }
+      initialSettings: { ...defaultSettings, lastRoute: 'chat/a' }
     })
 
-    expect(store.getState().ui).toMatchObject({ route: { tab: 'code' }, back: [], forward: [] })
+    expect(store.getState().ui).toMatchObject({ route: { tab: 'chat', chatId: 'a' }, back: [], forward: [] })
   })
 })
 

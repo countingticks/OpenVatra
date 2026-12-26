@@ -549,17 +549,6 @@ describe('CommandPalette chat rows', () => {
 
     expect(await screen.findByRole('button', { name: /^Model: big, / })).toBeInTheDocument()
   })
-
-  it('has no chat rows on the Code tab', async () => {
-    showChat({ lastRoute: 'code' })
-    await screen.findByRole('button', { name: 'Search' })
-    press('k')
-    await screen.findByRole('dialog', { name: 'Command palette' })
-
-    expect(within(palette()).queryByRole('option', { name: /^Find in chat/ })).not.toBeInTheDocument()
-    expect(within(palette()).queryByRole('option', { name: /^Compact now/ })).not.toBeInTheDocument()
-    expect(within(palette()).queryByRole('group', { name: 'Models' })).not.toBeInTheDocument()
-  })
 })
 
 describe('CommandPalette and projects', () => {

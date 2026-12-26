@@ -18,7 +18,7 @@ import {
 } from '@app/features/panel/panelSlice'
 import { Shell } from '@app/shell/Shell'
 import type { AppStore } from '@app/store/store'
-import { navigated, routeReplaced, selectPaletteOpen, tabSelected } from '@app/store/uiSlice'
+import { navigated, routeReplaced, selectPaletteOpen } from '@app/store/uiSlice'
 import { fakePlatform, type FakePlatform, type OptionalMember } from '../../../fakePlatform'
 import { renderWithStore } from '../../../renderWithStore'
 
@@ -120,10 +120,6 @@ describe('the pages in main follow the tabs', () => {
     }
     await heard()
     store.dispatch(navigated({ tab: 'chat', chatId: 'c2' }))
-    expect(await heard()).toEqual([[2]])
-    store.dispatch(tabSelected('code'))
-    expect(await heard()).toEqual([[]])
-    store.dispatch(tabSelected('chat'))
     expect(await heard()).toEqual([[2]])
 
     // The same pages: another address, and what main says about them.

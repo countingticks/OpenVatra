@@ -4,10 +4,6 @@
 import { z } from 'zod'
 import { cookieKeeping } from './browser'
 
-// Settings is a dialog, not a tab (since schema version 2).
-export const tabIds = ['chat', 'code', 'automations'] as const
-export type TabId = (typeof tabIds)[number]
-
 /**
  * Bump when the file's shape changes in a way old files can't satisfy, and add a migration for it
  * (src/main/settings.ts). 2: `lastTab` can no longer be 'settings'. 3: added `models`.
@@ -33,6 +29,7 @@ export const motions = ['system', 'on', 'off'] as const
 const theme = z.enum(themes)
 const startWithWindows = z.boolean()
 /** A route path (src/app/store/route.ts); the app falls back to Chat when it names nothing. */
+// `code` and `automations` name no route any more (the app opens on Chat), but files saved on them stay valid.
 const lastRoute = z
   .string()
   .max(512)
