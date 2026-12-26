@@ -162,6 +162,7 @@ type worker struct {
 	optionsRead  bool
 	instructions string // the user's global instructions, read with the options
 	options      event.ChatOptions
+	project      store.ProjectRow // read with the options; zero = the chat is in none
 }
 
 // New returns an engine; call Recover once before serving.
