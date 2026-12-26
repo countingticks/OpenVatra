@@ -646,6 +646,10 @@
             "description": "Unix ms; absent = not pinned",
             "type": "integer"
           },
+          "projectId": {
+            "description": "the project it is in; absent = none",
+            "type": "string"
+          },
           "snippet": {
             "description": "search only: the best matching message",
             "items": {
@@ -4275,6 +4279,10 @@
               }
             ]
           },
+          "projectId": {
+            "description": "a new chat's project; not with chatId",
+            "type": "string"
+          },
           "quotes": {
             "description": "what the user quoted, each with an optional reply; text may be blank when a quote has a reply",
             "items": {
@@ -5363,6 +5371,13 @@
                       "null"
                     ]
                   },
+                  "projectId": {
+                    "description": "empty = out of its project",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "title": {
                     "type": [
                       "string",
@@ -5395,10 +5410,10 @@
                 }
               }
             },
-            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, chat_unavailable."
+            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, model_not_found, project_not_found, chat_unavailable."
           }
         },
-        "summary": "Rename a chat, change its model or options, pin or archive it",
+        "summary": "Rename a chat, change its model or options, pin or archive it, move it to a project",
         "tags": [
           "chats"
         ],
@@ -7450,7 +7465,7 @@
                 }
               }
             },
-            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, run_not_found, model_not_found, no_chat_model, chat_busy, attachment_not_found, model_no_vision, chat_unavailable."
+            "description": "Error. Codes: invalid_request, bad_request, chat_not_found, run_not_found, model_not_found, no_chat_model, chat_busy, attachment_not_found, model_no_vision, project_not_found, chat_unavailable."
           }
         },
         "summary": "Send a message: to a new chat, or to a chat by id",

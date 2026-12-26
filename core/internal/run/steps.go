@@ -15,6 +15,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/sched"
+	"github.com/countingticks/openvatra/core/internal/store"
 )
 
 // stepOutcome is how an AskModel step ended when it ends the run.
@@ -72,12 +73,19 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		if err != nil {
 			return fail(err)
 		}
+		if chat.ProjectID != "" {
+			project, _, err := e.c.Views.Project(w.ctx, chat.ProjectID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return fail(err)
+			}
+			w.project = project
+		}
 		w.options, w.optionsRead = chat.Options, true
 		if e.c.Instructions != nil {
 			w.instructions = e.c.Instructions()
 		}
 	}
-	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.options.Instructions)
+	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.options.Instructions)
 	if e.countFixed(w, lease, st, system) {
 		// Counting loaded the model, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
@@ -364,11 +372,11 @@ func continueAfterLoop(req provider.Request, kind, text string) provider.Request
 	return req
 }
 
-// fixedPrompt is the profile's system prompt followed, when there are any, by the user's global and this chat's
-// instructions (global first).
-func fixedPrompt(system, global, chat string) string {
+// fixedPrompt is the profile's system prompt followed by the user's instructions: global, then the project's, then
+// this chat's.
+func fixedPrompt(system, global, project, chat string) string {
 	var given []string
-	for _, s := range []string{global, chat} {
+	for _, s := range []string{global, project, chat} {
 		if s = strings.TrimSpace(s); s != "" {
 			given = append(given, s)
 		}

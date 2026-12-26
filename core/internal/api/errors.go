@@ -108,6 +108,7 @@ var errorTable = []mapped{
 	{chats.ErrBadOptions, http.StatusBadRequest, "bad_request",
 		""},
 	{chats.ErrBadBranch, http.StatusBadRequest, "bad_request", "seq must be a finished answer of this chat"},
+	{chats.ErrNoProject, http.StatusNotFound, "project_not_found", "No project with that id."},
 	{chats.ErrNoChatModel, http.StatusConflict, "no_chat_model", "no chat model is installed"},
 	{store.ErrReadOnly, http.StatusServiceUnavailable, "chat_unavailable", "chat storage is not available"},
 	{event.ErrUnavailable, http.StatusServiceUnavailable, "chat_unavailable", "chat storage is not available"},

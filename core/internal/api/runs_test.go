@@ -519,6 +519,68 @@ func TestPatchArchivesAndUnarchivesAndTheListKeepsTheChat(t *testing.T) {
 	noKeys("/api/chats")
 }
 
+func TestPatchMovesAChatToAProjectAndTheChatCarriesProjectID(t *testing.T) {
+	f := newRunsFixture(t, chatModels, hiTurn)
+	ref := f.start(`{"requestId":"r1","text":"hello"}`)
+	f.waitFor("run.finished", ref.RunID)
+	chat := "/api/chats/" + ref.ChatID
+	project := store.NewID()
+	if _, err := f.store.Log().Append(context.Background(), "project:"+project, event.ProjectCreated{Name: "Trip"}); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"/api/chats", "/api/chats?q=hello", chat}
+	carries := func(want bool) {
+		t.Helper()
+		field := `"projectId":"` + project + `"`
+		for _, path := range paths {
+			rec := f.call(http.MethodGet, path, "")
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, ref.ChatID) ||
+				strings.Contains(body, field) != want || (!want && strings.Contains(body, `"projectId"`)) {
+				t.Errorf("GET %s = %d %s, want projectId present: %v", path, rec.Code, body, want)
+			}
+		}
+	}
+	carries(false)
+
+	rec := f.call(http.MethodPatch, chat, `{"projectId":"`+project+`"}`)
+	var body ChatBody
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Chat.ProjectID != project {
+		t.Fatalf("PATCH projectId = %d %s, want the chat in the project", rec.Code, rec.Body)
+	}
+	carries(true)
+
+	wantErrorCode(t, f.call(http.MethodPatch, chat, `{"projectId":"nope"}`), 404, "project_not_found")
+	carries(true)
+
+	rec = f.call(http.MethodPatch, chat, `{"projectId":""}`)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"projectId"`) {
+		t.Errorf("PATCH projectId \"\" = %d %s, want no projectId", rec.Code, rec.Body)
+	}
+	carries(false)
+}
+
+func TestPostRunsStartsAChatInAProject(t *testing.T) {
+	f := newRunsFixture(t, chatModels, hiTurn)
+	project := store.NewID()
+	if _, err := f.store.Log().Append(context.Background(), "project:"+project, event.ProjectCreated{Name: "Trip"}); err != nil {
+		t.Fatal(err)
+	}
+	wantErrorCode(t, f.call(http.MethodPost, "/api/runs", `{"requestId":"r0","text":"hello","projectId":"nope"}`),
+		404, "project_not_found")
+
+	ref := f.start(`{"requestId":"r1","text":"hello","projectId":"` + project + `"}`)
+	f.waitFor("run.finished", ref.RunID)
+
+	var body ChatBody
+	f.get("/api/chats/"+ref.ChatID, &body)
+	if body.Chat.ProjectID != project {
+		t.Errorf("chat = %+v, want it in the project", body.Chat)
+	}
+	wantErrorCode(t, f.call(http.MethodPost, "/api/runs",
+		`{"requestId":"r2","chatId":"`+ref.ChatID+`","text":"more","projectId":"`+project+`"}`), 400, "bad_request")
+}
+
 func TestRunAndChatRoutesWithoutADatabaseAre503(t *testing.T) {
 	h := testHandler(t, Deps{})
 	for _, c := range []struct{ method, path, body string }{

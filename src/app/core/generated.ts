@@ -451,6 +451,8 @@ export type UpdateChatApiArg = {
     /** the full set; the same set again writes nothing */
     options?: ChatOptions | null
     pinned?: boolean | null
+    /** empty = out of its project */
+    projectId?: string | null
     title?: string | null
   }
 }
@@ -829,6 +831,8 @@ export type ChatItem = {
   options?: ChatOptions | null
   /** Unix ms; absent = not pinned */
   pinnedAt?: number
+  /** the project it is in; absent = none */
+  projectId?: string
   /** search only: the best matching message */
   snippet?: SnippetPart[]
   title: string
@@ -1878,6 +1882,8 @@ export type StartRun = {
   model?: string
   /** a new chat's answer options; ignored with chatId */
   options?: ChatOptions | null
+  /** a new chat's project; not with chatId */
+  projectId?: string
   /** what the user quoted, each with an optional reply; text may be blank when a quote has a reply */
   quotes?: Quote[]
   /** last: retract the chat's last turn and send it again (with text: edited) */

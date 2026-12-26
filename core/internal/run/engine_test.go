@@ -4127,6 +4127,47 @@ func TestOptionsChangedMidRunApplyFromTheNextRun(t *testing.T) {
 	}
 }
 
+// seedProject writes a project named Trip with instructions.
+func (f *fixture) seedProject(instructions string) string {
+	f.t.Helper()
+	id := store.NewID()
+	_, err := f.store.Log().Append(bg, "project:"+id, event.ProjectCreated{Name: "Trip"},
+		event.ProjectUpdated{Name: "Trip", Instructions: instructions})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func TestStartingAChatInAProject(t *testing.T) {
+	t.Run("the chat's first events", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		project := f.seedProject("")
+		options := event.DefaultChatOptions()
+		options.Instructions = "Be brief."
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &options, ProjectID: project})
+		f.finished(ref.RunID)
+		var got []string
+		for _, e := range f.stored() {
+			if e.Stream == "chat:"+ref.ChatID {
+				got = append(got, e.Type)
+			}
+		}
+		want := []string{"chat.created", "chat.model", "chat.options", "chat.project"}
+		if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+			t.Errorf("chat stream = %v, want it to start %v", got, want)
+		}
+	})
+
+	t.Run("a project with a chat id", func(t *testing.T) {
+		f := newFixture(t)
+		_, err := f.eng.Start(bg, Spec{ChatID: "c1", ProjectID: "p1", Text: "hi", RequestID: "r1"})
+		if !errors.Is(err, ErrBadInput) || len(f.stored()) != 0 {
+			t.Errorf("Start = %v with %d events, want ErrBadInput and none", err, len(f.stored()))
+		}
+	})
+}
+
 func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 	const heading = "\n\n# Instructions from the user\n"
 	system := func(f *fixture, i int) string { return f.model.Requests()[i].Messages[0].Parts[0].Text }
@@ -4188,6 +4229,84 @@ func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 			if got := system(f, i); !strings.HasSuffix(got, heading+want) {
 				t.Errorf("request %d system prompt ends %q, want %q", i, got[len(got)-12:], want)
 			}
+		}
+	})
+}
+
+func TestAProjectsInstructionsGoIntoItsChatsAnswers(t *testing.T) {
+	const heading = "\n\n# Instructions from the user\n"
+	system := func(f *fixture, i int) string { return f.model.Requests()[i].Messages[0].Parts[0].Text }
+	profilePrompt := func() string {
+		p, _ := profile.Builtin().Get("chat")
+		return p.SystemPrompt(clock)
+	}
+
+	t.Run("global, project and chat", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.instructions = "Use metric units."
+		options := event.DefaultChatOptions()
+		options.Instructions = "Be brief."
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &options,
+			ProjectID: f.seedProject("  We are planning a trip.  ")})
+		f.finished(ref.RunID)
+		want := profilePrompt() + heading + "Use metric units.\n\nWe are planning a trip.\n\nBe brief."
+		if got := system(f, 0); got != want {
+			t.Errorf("system prompt = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("the project's alone", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", ProjectID: f.seedProject("We are planning a trip.")})
+		f.finished(ref.RunID)
+		if got, want := system(f, 0), profilePrompt()+heading+"We are planning a trip."; got != want {
+			t.Errorf("system prompt = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a chat without a project", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.seedProject("We are planning a trip.")
+		f.say("", "hi")
+		if got := system(f, 0); got != profilePrompt() {
+			t.Errorf("system prompt = %q, want the profile's", got)
+		}
+	})
+
+	t.Run("instructions changed mid-run wait for the next run", func(t *testing.T) {
+		f := newFixture(t, answer("one"), answer("two"), answer("three"))
+		project := f.seedProject("Old.")
+		release := f.model.holdCall(1)
+		ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "r1", ProjectID: project})
+		f.entered()
+		if _, err := f.store.Log().Append(bg, "project:"+project,
+			event.ProjectUpdated{Name: "Trip", Instructions: "New."}); err != nil {
+			t.Fatal(err)
+		}
+		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "r2"})
+		release()
+		f.finished(ref.RunID)
+		f.say(ref.ChatID, "three")
+		for i, want := range []string{"Old.", "Old.", "New."} {
+			if got := system(f, i); !strings.HasSuffix(got, heading+want) {
+				t.Errorf("request %d system prompt = %q, want it to end %q", i, got, want)
+			}
+		}
+	})
+
+	t.Run("a project deleted before the run", func(t *testing.T) {
+		f := newFixture(t, answer("one"), answer("two"))
+		project := f.seedProject("We are planning a trip.")
+		ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "r1", ProjectID: project})
+		f.finished(ref.RunID)
+		if err := f.store.DeleteProject(bg, project); err != nil {
+			t.Fatal(err)
+		}
+		if _, fin := f.say(ref.ChatID, "two"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if got := system(f, 1); got != profilePrompt() {
+			t.Errorf("system prompt = %q, want the profile's", got)
 		}
 	})
 }
