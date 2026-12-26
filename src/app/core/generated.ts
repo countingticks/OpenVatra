@@ -12,6 +12,7 @@ export const addTagTypes = [
   'hardware',
   'hf',
   'models',
+  'projects',
   'runs',
   'search',
   'sources',
@@ -314,6 +315,33 @@ const injectedRtkApi = api
           method: 'POST'
         }),
         invalidatesTags: ['models']
+      }),
+      listProjects: build.query<ListProjectsApiResponse, ListProjectsApiArg>({
+        query: () => ({ url: `/api/projects` }),
+        providesTags: ['projects']
+      }),
+      createProject: build.mutation<CreateProjectApiResponse, CreateProjectApiArg>({
+        query: (queryArg) => ({ url: `/api/projects`, method: 'POST', body: queryArg.createProject }),
+        invalidatesTags: ['projects']
+      }),
+      deleteProject: build.mutation<DeleteProjectApiResponse, DeleteProjectApiArg>({
+        query: (queryArg) => ({
+          url: `/api/projects/${encodeURIComponent(String(queryArg.id))}`,
+          method: 'DELETE'
+        }),
+        invalidatesTags: ['projects']
+      }),
+      getProject: build.query<GetProjectApiResponse, GetProjectApiArg>({
+        query: (queryArg) => ({ url: `/api/projects/${encodeURIComponent(String(queryArg.id))}` }),
+        providesTags: ['projects']
+      }),
+      updateProject: build.mutation<UpdateProjectApiResponse, UpdateProjectApiArg>({
+        query: (queryArg) => ({
+          url: `/api/projects/${encodeURIComponent(String(queryArg.id))}`,
+          method: 'PATCH',
+          body: queryArg.body
+        }),
+        invalidatesTags: ['projects']
       }),
       startRun: build.mutation<StartRunApiResponse, StartRunApiArg>({
         query: (queryArg) => ({ url: `/api/runs`, method: 'POST', body: queryArg.startRun }),
@@ -625,6 +653,29 @@ export type RemoveModelApiArg = {
 export type UnloadModelApiResponse = /** status 202 Accepted */ StatusBody
 export type UnloadModelApiArg = {
   id: string
+}
+export type ListProjectsApiResponse = /** status 200 OK */ ProjectList
+export type ListProjectsApiArg = void
+export type CreateProjectApiResponse = /** status 201 Created */ ProjectBody
+export type CreateProjectApiArg = {
+  createProject: CreateProject
+}
+export type DeleteProjectApiResponse = unknown
+export type DeleteProjectApiArg = {
+  id: string
+}
+export type GetProjectApiResponse = /** status 200 OK */ ProjectBody
+export type GetProjectApiArg = {
+  id: string
+}
+export type UpdateProjectApiResponse = /** status 200 OK */ ProjectBody
+export type UpdateProjectApiArg = {
+  id: string
+  body: {
+    /** at most 4,000 characters */
+    instructions?: string | null
+    name?: string | null
+  }
 }
 export type StartRunApiResponse = /** status 202 Accepted */ RunRef
 export type StartRunApiArg = {
@@ -1799,6 +1850,25 @@ export type HfTokenBody = {
   /** a Hugging Face access token; 1 to 200 printable characters once trimmed */
   token: string
 }
+export type ProjectItem = {
+  /** Unix ms */
+  createdAt: number
+  id: string
+  instructions: string
+  name: string
+}
+export type ProjectList = {
+  projects: ProjectItem[]
+  seq: number
+}
+export type ProjectBody = {
+  project: ProjectItem
+  seq: number
+}
+export type CreateProject = {
+  /** 1 to 80 characters on one line; no two projects share a name, whatever its case */
+  name: string
+}
 export type StartRun = {
   /** attachment ids from POST /api/attachments, at most 10 */
   attachments?: string[]
@@ -1898,6 +1968,11 @@ export const {
   useLoadModelMutation,
   useRemoveModelMutation,
   useUnloadModelMutation,
+  useListProjectsQuery,
+  useCreateProjectMutation,
+  useDeleteProjectMutation,
+  useGetProjectQuery,
+  useUpdateProjectMutation,
   useStartRunMutation,
   useGetRunQuery,
   useResumeRunMutation,
