@@ -1,7 +1,7 @@
 import type { ChatItem } from '@app/core/generated'
 
-export type ChatGroupId = 'today' | 'week' | 'older'
-export const chatGroupIds: readonly ChatGroupId[] = ['today', 'week', 'older']
+export type ChatGroupId = 'pinned' | 'today' | 'week' | 'older' | 'archived'
+export const chatGroupIds: readonly ChatGroupId[] = ['pinned', 'today', 'week', 'older', 'archived']
 
 /** A chat and the chats branched directly from it, each with its own branches. */
 export interface ChatNode {
@@ -18,21 +18,30 @@ export interface ChatGroup {
   families: ChatNode[]
 }
 
-const labels: Record<ChatGroupId, string> = { today: 'Today', week: 'Previous 7 days', older: 'Older' }
+const labels: Record<ChatGroupId, string> = {
+  pinned: 'Pinned',
+  today: 'Today',
+  week: 'Previous 7 days',
+  older: 'Older',
+  archived: 'Archived'
+}
 
 /**
- * Builds the branch trees and splits them by updatedAt in local time (a tree's time is its newest member's); empty
- * groups left out; trees and siblings are newest subtree first, ties in the input order. Calendar days, not 24 h
- * blocks, so a DST change moves no chat.
+ * Builds the branch trees and splits them: archived roots, pinned roots (both latest filed first), the others by
+ * updatedAt in local time (a tree's time is its newest member's); empty groups left out; trees and siblings are newest
+ * subtree first, ties in the input order. Calendar days, not 24 h blocks, so a DST change moves no chat.
  */
 export function groupChats(chats: readonly ChatItem[], now: number): ChatGroup[] {
   const d = new Date(now)
   const startOfToday = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7).getTime()
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
+  // A pinned chat leaves its source's tree, and archived chats and the others never share one.
   const parentOf = (chat: ChatItem): ChatItem | undefined => {
     const source = chat.branchedFrom?.chatId
-    return source === undefined ? undefined : byId.get(source)
+    const parent = source === undefined ? undefined : byId.get(source)
+    if (parent === undefined || chat.pinnedAt !== undefined) return undefined
+    return (chat.archivedAt === undefined) === (parent.archivedAt === undefined) ? parent : undefined
   }
   // A chat that reaches itself through its parents is a root, so a loop cannot hang the walk or hide a chat.
   const inLoop = (chat: ChatItem): boolean => {
@@ -63,12 +72,29 @@ export function groupChats(chats: readonly ChatItem[], now: number): ChatGroup[]
   roots.forEach(settle)
   roots.sort((a, b) => b.newest - a.newest)
 
-  const buckets: Record<ChatGroupId, ChatNode[]> = { today: [], week: [], older: [] }
+  const buckets: Record<ChatGroupId, ChatNode[]> = {
+    pinned: [],
+    today: [],
+    week: [],
+    older: [],
+    archived: []
+  }
   for (const root of roots) {
     const id: ChatGroupId =
-      root.newest >= startOfToday ? 'today' : root.newest >= startOfWeek ? 'week' : 'older'
+      root.chat.archivedAt !== undefined
+        ? 'archived'
+        : root.chat.pinnedAt !== undefined
+          ? 'pinned'
+          : root.newest >= startOfToday
+            ? 'today'
+            : root.newest >= startOfWeek
+              ? 'week'
+              : 'older'
     buckets[id].push(root)
   }
+  // Stable, so ties keep the order above.
+  buckets.pinned.sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!)
+  buckets.archived.sort((a, b) => b.chat.archivedAt! - a.chat.archivedAt!)
   return chatGroupIds
     .filter((id) => buckets[id].length > 0)
     .map((id) => ({ id, label: labels[id], families: buckets[id] }))

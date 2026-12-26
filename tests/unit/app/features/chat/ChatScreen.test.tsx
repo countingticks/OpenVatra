@@ -2345,3 +2345,59 @@ describe('ChatScreen sending', () => {
     })
   })
 })
+
+describe('ChatScreen with an archived chat', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const unarchive = (): HTMLElement | null => screen.queryByRole('button', { name: 'Unarchive' })
+  const showArchived = (status = 200): ReturnType<typeof show> => {
+    const body = chatBody()
+    const rendered = show({ open: { chat: { ...body, chat: { ...body.chat, archivedAt: 5 } } } })
+    rendered.coreHttp.respond('PATCH', '/api/chats/c1', () =>
+      status === 200 ? { body } : { status, body: { error: 'internal', message: 'disk full' } }
+    )
+    return rendered
+  }
+  const title = (): Promise<HTMLElement> =>
+    screen.findByRole('heading', { level: 1, name: 'Quantization formats' })
+
+  it('says so beside the title and takes the chat out of the archive, the focus going to the box', async () => {
+    const { coreHttp, push } = showArchived()
+    await title()
+    const button = await screen.findByRole('button', { name: 'Unarchive' })
+    expect(screen.getByText('Archived')).toBeInTheDocument()
+    button.focus()
+
+    fireEvent.click(button)
+
+    await waitFor(() => expect(message()).toHaveFocus())
+    expect(coreWrites(coreHttp).filter((write) => write.method === 'PATCH')).toEqual([
+      { method: 'PATCH', path: '/api/chats/c1', body: { archived: false } }
+    ])
+
+    await push(event('chat.archived', 1, { archived: false }, 'chat:c1'))
+
+    await waitFor(() => expect(unarchive()).not.toBeInTheDocument())
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+  })
+
+  it('has neither for a chat that is not archived', async () => {
+    show({ open: {} })
+    await title()
+
+    expect(unarchive()).not.toBeInTheDocument()
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+  })
+
+  it('keeps the button when core refuses, which is logged', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    showArchived(500)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Unarchive' }))
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Could not unarchive the chat', expect.anything()))
+    expect(unarchive()).toBeInTheDocument()
+  })
+})

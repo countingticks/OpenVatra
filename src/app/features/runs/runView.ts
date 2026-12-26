@@ -2,6 +2,7 @@
 import type {
   AnswerLink,
   Attachment,
+  ChatItem,
   Event,
   MessagePart,
   MessageStats,
@@ -446,10 +447,27 @@ export function chatIdOf(event: Event): string | null {
     case 'chat.titled':
     case 'chat.model':
     case 'chat.options':
+    case 'chat.pinned':
+    case 'chat.archived':
     case 'turn.retracted':
       return event.stream.startsWith('chat:') ? event.stream.slice('chat:'.length) : null
     default:
       return null
+  }
+}
+
+/** Changes a chat's pin and archive times as core's view does: a chat is never both. */
+export function applyFiling(chat: Pick<ChatItem, 'pinnedAt' | 'archivedAt'>, event: Event): void {
+  if (event.type === 'chat.pinned') {
+    if (event.data.pinned) {
+      chat.pinnedAt = event.time
+      delete chat.archivedAt
+    } else delete chat.pinnedAt
+  } else if (event.type === 'chat.archived') {
+    if (event.data.archived) {
+      chat.archivedAt = event.time
+      delete chat.pinnedAt
+    } else delete chat.archivedAt
   }
 }
 

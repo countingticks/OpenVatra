@@ -51,7 +51,7 @@ _Vatra_ is Romanian for _hearth_, the fire at the centre of a home.
 - Per-chat answer options and global instructions
 - Attach PDF, Word, Excel, PowerPoint, EPUB, text and code files; scanned PDFs are read on this PC, in most languages
 - Files and web pages open in a panel beside the chat
-- Search across chats, find within a chat (Ctrl+F), rename and export
+- Search across chats, find within a chat (Ctrl+F), rename, pin, archive and export
 
 ### Models
 

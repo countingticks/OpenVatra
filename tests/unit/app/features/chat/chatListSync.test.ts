@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { coreApi } from '@app/core/coreApi'
 import type { ChatItem, ChatList as ChatListBody, Event, SchedState } from '@app/core/generated'
 import { ChatList } from '@app/features/chat'
 import { selectSched } from '@app/features/runs'
@@ -175,5 +176,55 @@ describe('registerChatList', () => {
     await push(event('chat.titled', 2, { title: 'Too old', source: 'auto' }, 'chat:c1'))
     await flush()
     expect(titles()).toEqual(['Cluj in autumn'])
+  })
+
+  const cached = (rendered: Shown['rendered']): ChatItem[] | undefined =>
+    coreApi.endpoints.listChats.select({})(rendered.store.getState()).data?.chats
+
+  it.each<[string, object, Partial<ChatItem>, Partial<ChatItem>]>([
+    ['chat.pinned', { pinned: true }, { archivedAt: 3 }, { pinnedAt: 20 }],
+    ['chat.pinned', { pinned: false }, { pinnedAt: 3 }, {}],
+    ['chat.archived', { archived: true }, { pinnedAt: 3 }, { archivedAt: 20 }],
+    ['chat.archived', { archived: false }, { archivedAt: 3 }, {}]
+  ])('applies %s %j in place, keeping the order and updatedAt', async (type, data, before, after) => {
+    const other = chat('c2', 'Rust lifetimes, again', { updatedAt: 9 })
+    const { rendered, push, flush } = show({
+      seq: 1,
+      chats: [other, chat('c1', 'Trip to Cluj', { updatedAt: 5, ...before })]
+    })
+    await screen.findByRole('list', { name: 'Chats' })
+
+    await push(event(type, 2, data, 'chat:c1', 20))
+    await flush()
+
+    expect(cached(rendered)).toStrictEqual([other, chat('c1', 'Trip to Cluj', { updatedAt: 5, ...after })])
+  })
+
+  it('applies a pin that arrived while the list loaded', async () => {
+    const { rendered, push, flush, release } = show(
+      { seq: 1, chats: [chat('c1', 'Trip to Cluj')] },
+      { gated: true }
+    )
+
+    await push(event('chat.pinned', 2, { pinned: true }, 'chat:c1', 20))
+    await flush()
+    expect(cached(rendered)).toBeUndefined()
+    release()
+
+    await waitFor(() => expect(cached(rendered)?.[0]?.pinnedAt).toBe(20))
+  })
+
+  it('asks for nothing when an archived chat is not in the list', async () => {
+    const { rendered, push, flush, listRequests } = show({ seq: 1, chats: [chat('c1', 'Trip to Cluj')] })
+    await screen.findByRole('list', { name: 'Chats' })
+
+    await push(event('chat.archived', 2, { archived: true }, 'chat:c9', 20))
+    await flush()
+
+    expect(coreApi.endpoints.listChats.select({})(rendered.store.getState()).data).toStrictEqual({
+      seq: 2,
+      chats: [chat('c1', 'Trip to Cluj')]
+    })
+    expect(listRequests()).toBe(1)
   })
 })

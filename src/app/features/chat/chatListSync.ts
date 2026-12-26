@@ -3,7 +3,7 @@
 import type { ChatList, Event } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
-import { chatIdOf, runIdOf } from '@app/features/runs'
+import { applyFiling, chatIdOf, runIdOf } from '@app/features/runs'
 import type { AppDispatch, AppStartListening } from '@app/store/store'
 import { routeReplaced, selectRoute } from '@app/store/uiSlice'
 
@@ -73,6 +73,12 @@ function applyListEvent(list: ChatList, event: Event): { list: ChatList; missing
       }
     case 'chat.model':
       return { list: replace({ ...chat, model: event.data.model }), missing: false }
+    case 'chat.pinned':
+    case 'chat.archived': {
+      const filed = { ...chat }
+      applyFiling(filed, event)
+      return { list: replace(filed), missing: false }
+    }
     case 'chat.deleted':
       return { list: { ...next, chats: list.chats.filter((_, i) => i !== index) }, missing: false }
     default:

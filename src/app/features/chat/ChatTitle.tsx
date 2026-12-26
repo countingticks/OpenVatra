@@ -2,6 +2,7 @@ import { cn } from '@app/lib/utils'
 import { selectChatPanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen } from '@app/store/uiSlice'
+import { Button } from '@app/ui/button'
 
 /**
  * The row at the top of the chat, between the title bar's buttons. Its sides ease with the sidebar and the side panel. A
@@ -9,12 +10,15 @@ import { selectSidebarOpen } from '@app/store/uiSlice'
  */
 export function ChatTitle({
   panel,
-  title
+  title,
+  onUnarchive
 }: {
   /** The chat's id or newChatKey: whose side panel is beside it. */
   panel: string
   /** Null on a new chat: the greeting is the page's h1, so the row stays empty. */
   title: string | null
+  /** Set while the chat is archived: takes it out of the archive. */
+  onUnarchive?(): void
 }): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const panelOpen = useAppSelector((state) => selectChatPanel(state, panel).open)
@@ -25,10 +29,24 @@ export function ChatTitle({
       className={cn(
         'flex h-10 shrink-0 items-center pl-5 transition-[padding] duration-200 ease-[var(--panel-ease)] data-[sidebar=closed]:pl-[150px]',
         // The title bar's buttons on the right are over the side panel while it is open.
-        panelOpen ? 'pr-5' : 'pr-40'
+        panelOpen ? 'pr-5' : 'pr-44'
       )}
     >
-      {title !== null && <h1 className="truncate text-sm font-medium">{title}</h1>}
+      {title !== null && <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>}
+      {onUnarchive && (
+        <>
+          <span className="ml-2 shrink-0 text-xs text-muted-foreground">Archived</span>
+          {/* The row is part of the title bar's drag region, where Windows would take the click. */}
+          <Button
+            variant="ghost"
+            size="xs"
+            className="ml-1 [-webkit-app-region:no-drag]"
+            onClick={onUnarchive}
+          >
+            Unarchive
+          </Button>
+        </>
+      )}
     </div>
   )
 }

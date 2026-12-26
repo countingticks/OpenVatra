@@ -10,6 +10,7 @@ import {
   useRewindChatMutation,
   useStartRunMutation,
   useStopRunMutation,
+  useUpdateChatMutation,
   type ContextUse,
   type Quote,
   type RunSnapshot
@@ -128,6 +129,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
   const [compactChat] = useCompactChatMutation()
   const [rewindChat] = useRewindChatMutation()
   const [branchChat] = useBranchChatMutation()
+  const [updateChat] = useUpdateChatMutation()
   const composer = useRef<ComposerHandle>(null)
   // The first new chat after the welcome page fades in once; opening a chat ends it, so later new chats don't.
   const [fading, setFading] = useState(afterWelcome)
@@ -368,6 +370,15 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
     }
   }
 
+  function unarchive(): void {
+    if (chatId === undefined) return
+    updateChat({ id: chatId, body: { archived: false } })
+      .unwrap()
+      // The button goes away, so the focus would be lost with it.
+      .then(() => composer.current?.focus())
+      .catch((error: unknown) => console.error('Could not unarchive the chat', error))
+  }
+
   function resume(runId: string): void {
     resumeRun({ id: runId })
       .unwrap()
@@ -429,6 +440,7 @@ function ChatView({ afterWelcome }: { afterWelcome: boolean }): React.JSX.Elemen
           key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}
           title={chatId === undefined ? null : (chat?.chat.title ?? '')}
+          onUnarchive={chat?.chat.archivedAt === undefined ? undefined : unarchive}
         />
         <OverlayScroll
           // A new chat: the conversation is empty, so its share sets where the message box starts (42%) and

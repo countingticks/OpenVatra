@@ -5,7 +5,7 @@ import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
 import { rootReducer, type AppStartListening } from '@app/store/store'
 import { liveSlice } from './liveSlice'
-import { applyRunEvent, chatIdOf, runIdOf } from './runView'
+import { applyFiling, applyRunEvent, chatIdOf, runIdOf } from './runView'
 
 export function registerRuns(startListening: AppStartListening): void {
   liveSlice.injectInto(rootReducer)
@@ -68,6 +68,10 @@ export function registerRuns(startListening: AppStartListening): void {
               return
             case 'chat.options':
               draft.chat.options = event.data
+              return
+            case 'chat.pinned':
+            case 'chat.archived':
+              applyFiling(draft.chat, event)
               return
             case 'chat.titled':
               // A model-made title never replaces one the user chose.

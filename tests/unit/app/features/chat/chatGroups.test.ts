@@ -5,14 +5,20 @@ import { groupChats, nextLocalMidnight, type ChatNode } from '@app/features/chat
 const at = (y: number, m: number, d: number, h = 0, min = 0, s = 0): number =>
   new Date(y, m, d, h, min, s).getTime()
 
-const chat = (id: string, updatedAt: number, branchedFrom?: string): ChatItem => ({
+const chat = (
+  id: string,
+  updatedAt: number,
+  branchedFrom?: string,
+  filed: Pick<ChatItem, 'pinnedAt' | 'archivedAt'> = {}
+): ChatItem => ({
   id,
   title: id,
   titleSource: 'auto',
   model: 'tiny',
   updatedAt,
   activeRun: null,
-  ...(branchedFrom === undefined ? {} : { branchedFrom: { chatId: branchedFrom, title: branchedFrom } })
+  ...(branchedFrom === undefined ? {} : { branchedFrom: { chatId: branchedFrom, title: branchedFrom } }),
+  ...filed
 })
 
 const now = at(2026, 10, 18, 15, 30)
@@ -101,6 +107,89 @@ describe('groupChats trees', () => {
     expect(trees([chat('a', today, 'b'), chat('b', today - 1, 'a')])).toEqual([
       ['today', ['a', []]],
       ['today', ['b', []]]
+    ])
+  })
+})
+
+describe('groupChats pinned and archived', () => {
+  const today = at(2026, 10, 18, 9)
+  type Shape = [string, Shape[]]
+  const shapeOf = (node: ChatNode): Shape => [node.chat.id, node.branches.map(shapeOf)]
+  const groups = (chats: ChatItem[]): [string, Shape[]][] =>
+    groupChats(chats, now).map((g) => [g.id, g.families.map(shapeOf)])
+
+  it('lists Pinned, the three date groups and Archived in that order', () => {
+    const chats = [
+      chat('gone', today, undefined, { archivedAt: 1 }),
+      chat('old', 0),
+      chat('week', at(2026, 10, 15)),
+      chat('now', today),
+      chat('kept', 0, undefined, { pinnedAt: 1 })
+    ]
+    expect(groupChats(chats, now).map((g) => [g.id, g.label])).toEqual([
+      ['pinned', 'Pinned'],
+      ['today', 'Today'],
+      ['week', 'Previous 7 days'],
+      ['older', 'Older'],
+      ['archived', 'Archived']
+    ])
+  })
+
+  it('sorts pinned chats by pinnedAt, whatever their updatedAt', () => {
+    const chats = [chat('a', today, undefined, { pinnedAt: 1 }), chat('b', 0, undefined, { pinnedAt: 2 })]
+    expect(groups(chats)).toEqual([
+      [
+        'pinned',
+        [
+          ['b', []],
+          ['a', []]
+        ]
+      ]
+    ])
+  })
+
+  it('takes an unpinned branch along with its pinned source', () => {
+    expect(groups([chat('b', today, 'a'), chat('a', 0, undefined, { pinnedAt: 1 })])).toEqual([
+      ['pinned', [['a', [['b', []]]]]]
+    ])
+  })
+
+  it("files a pinned branch outside its source's tree, the source in its date group", () => {
+    expect(groups([chat('b', 0, 'a', { pinnedAt: 1 }), chat('a', today)])).toEqual([
+      ['pinned', [['b', []]]],
+      ['today', [['a', []]]]
+    ])
+  })
+
+  it('puts a branch of an archived source at the top level by its own time', () => {
+    expect(groups([chat('a', today, undefined, { archivedAt: 1 }), chat('b', 0, 'a')])).toEqual([
+      ['older', [['b', []]]],
+      ['archived', [['a', []]]]
+    ])
+  })
+
+  it('puts an archived branch at the top level of Archived', () => {
+    expect(groups([chat('b', today, 'a', { archivedAt: 1 }), chat('a', today)])).toEqual([
+      ['today', [['a', []]]],
+      ['archived', [['b', []]]]
+    ])
+  })
+
+  it('nests an archived branch under its archived source', () => {
+    const chats = [chat('b', today, 'a', { archivedAt: 2 }), chat('a', 0, undefined, { archivedAt: 1 })]
+    expect(groups(chats)).toEqual([['archived', [['a', [['b', []]]]]]])
+  })
+
+  it('sorts archived chats by archivedAt', () => {
+    const chats = [chat('a', today, undefined, { archivedAt: 1 }), chat('b', 0, undefined, { archivedAt: 2 })]
+    expect(groups(chats)).toEqual([
+      [
+        'archived',
+        [
+          ['b', []],
+          ['a', []]
+        ]
+      ]
     ])
   })
 })

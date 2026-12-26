@@ -290,4 +290,30 @@ describe('registerRuns', () => {
     await flush()
     expect(chat()).toMatchObject({ chat: { title: 'Trip to Cluj', titleSource: 'user' } })
   })
+
+  it('patches a cached getChat with chat.archived and chat.pinned, never both', async () => {
+    const { store, http, push, flush } = await connect()
+    http.answer('/api/chats/c1', {
+      seq: 2,
+      chat: { id: 'c1', model: 'tiny', title: 'Hello', titleSource: 'auto', updatedAt: 0, activeRun: null }
+    } satisfies ChatBody)
+    await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
+    const chat = (): ChatBody['chat'] | undefined =>
+      coreApi.endpoints.getChat.select({ id: 'c1' })(store.getState()).data?.chat
+    const filed = (type: string, seq: number, data: object): Event =>
+      ({ type, stream: 'chat:c1', seq, v: 1, time: seq * 10, data }) as Event
+
+    push(filed('chat.archived', 3, { archived: true }))
+    await flush()
+    expect(chat()).toMatchObject({ archivedAt: 30, updatedAt: 0 })
+
+    push(filed('chat.archived', 4, { archived: false }))
+    await flush()
+    expect(chat()).not.toHaveProperty('archivedAt')
+
+    push(filed('chat.archived', 5, { archived: true }), filed('chat.pinned', 6, { pinned: true }))
+    await flush()
+    expect(chat()).toMatchObject({ pinnedAt: 60 })
+    expect(chat()).not.toHaveProperty('archivedAt')
+  })
 })

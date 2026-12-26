@@ -1,10 +1,14 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   ChevronRight,
   Download,
   GitBranch,
   MoreHorizontal,
   PenLine,
+  Pin,
+  PinOff,
   Trash2,
   type LucideIcon
 } from 'lucide-react'
@@ -50,6 +54,14 @@ interface ChatRowProps {
   /** Whether the branches are listed; undefined when this chat has none (no chevron). */
   expanded?: boolean
   onToggleBranches?(): void
+  /** The chat's id before a request that may move its row to another group; null when the request failed. */
+  onMove?(id: string | null): void
+}
+
+/** A change that moves the chat to another group, and what the log says when core refuses it. */
+interface Filing {
+  body: { pinned: boolean } | { archived: boolean }
+  failure: string
 }
 
 interface Action {
@@ -67,7 +79,8 @@ export function ChatRow({
   branches,
   depth,
   expanded,
-  onToggleBranches
+  onToggleBranches,
+  onMove
 }: ChatRowProps): React.JSX.Element {
   const dispatch = useAppDispatch()
   const platform = usePlatform()
@@ -78,7 +91,8 @@ export function ChatRow({
   // The title being saved, over the one it replaces: shown until the list has the new one, or put back on failure.
   const [saving, setSaving] = useState<{ title: string; over: string } | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [renameNext, setRenameNext] = useState(false)
+  // What the chosen menu item does once the menu has closed and given the focus back.
+  const [next, setNext] = useState<'rename' | Filing | null>(null)
   const branchesId = useId()
   const rowButton = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -123,8 +137,33 @@ export function ChatRow({
       })
   }
 
+  function file({ body, failure }: Filing): void {
+    onMove?.(chat.id)
+    updateChat({ id: chat.id, body })
+      .unwrap()
+      .catch((error: unknown) => {
+        onMove?.(null)
+        console.error(failure, error)
+      })
+  }
+
+  const pinned = chat.pinnedAt !== undefined
+  const archived = chat.archivedAt !== undefined
   const actions: Action[] = [
-    { label: 'Rename', icon: PenLine, run: () => setRenameNext(true) },
+    ...(archived
+      ? []
+      : [
+          {
+            label: pinned ? 'Unpin' : 'Pin',
+            icon: pinned ? PinOff : Pin,
+            run: () =>
+              setNext({
+                body: { pinned: !pinned },
+                failure: `Could not ${pinned ? 'unpin' : 'pin'} the chat`
+              })
+          }
+        ]),
+    { label: 'Rename', icon: PenLine, run: () => setNext('rename') },
     { label: 'Branch', icon: GitBranch, run: branch },
     ...(platform.files
       ? [
@@ -139,14 +178,24 @@ export function ChatRow({
           }
         ]
       : []),
+    {
+      label: archived ? 'Unarchive' : 'Archive',
+      icon: archived ? ArchiveRestore : Archive,
+      run: () =>
+        setNext({
+          body: { archived: !archived },
+          failure: `Could not ${archived ? 'unarchive' : 'archive'} the chat`
+        })
+    },
     { label: 'Delete', icon: Trash2, run: () => setConfirmingDelete(true), destructive: true }
   ]
   // Rename's field takes focus once the menu has closed, so the closing menu mustn't hand it back to its trigger.
-  const finalFocus = !renameNext
+  const finalFocus = next !== 'rename'
   const onMenuClosed = (open: boolean): void => {
-    if (open || !renameNext) return
-    setRenameNext(false)
-    setEditing(true)
+    if (open || next === null) return
+    setNext(null)
+    if (next === 'rename') setEditing(true)
+    else file(next)
   }
 
   return (
@@ -176,6 +225,7 @@ export function ChatRow({
             <button
               ref={rowButton}
               type="button"
+              data-chat-row={chat.id}
               title={title}
               style={gutter === undefined ? undefined : { paddingLeft: gutter }}
               aria-current={current ? 'page' : undefined}
@@ -189,7 +239,17 @@ export function ChatRow({
               )}
             >
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{title}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 truncate">{title}</span>
+                  {/* A search hit says it is from the archive; its group says so for the other rows. On the title's
+                      line, so the snippet keeps its width. */}
+                  {gutter === undefined && archived && (
+                    <>
+                      {' '}
+                      <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
+                    </>
+                  )}
+                </span>{' '}
                 {snippet && snippet.length > 0 && (
                   <span className="truncate text-xs text-muted-foreground">
                     <Snippet parts={snippet} />

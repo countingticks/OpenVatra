@@ -62,6 +62,8 @@ export interface ComposerHandle {
   quote(chatId: string | undefined, quote: Quote): void
   /** Attaches files to the shown chat. */
   attach(files: File[]): void
+  /** Puts the focus in the box, at the end of its text. */
+  focus(): void
 }
 
 interface ComposerProps {
@@ -201,7 +203,8 @@ export function Composer({
       }
       if (draftKey(forChatId) === shownNow.current) setFocusEnd((n) => n + 1)
     },
-    attach: attachFiles
+    attach: attachFiles,
+    focus: () => setFocusEnd((n) => n + 1)
   }))
 
   function attachFiles(added: File[]): void {
