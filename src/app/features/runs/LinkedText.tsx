@@ -82,10 +82,8 @@ function Piece({
   const windowLeft = useRef(false)
   if (pieces === null) return children
   const { link, name, site } = pieces.shown[index]
-  const from =
-    site === undefined
-      ? `${link.page === undefined ? '' : `page ${link.page} of `}${name}`
-      : [name, site].filter(Boolean).join(', ')
+  const at = link.page === undefined ? '' : `page ${link.page} of `
+  const from = at + (site === undefined ? name : [name, site].filter(Boolean).join(', '))
   const looks = {
     'data-linked': index,
     className: cn(
@@ -289,15 +287,14 @@ export function LinkedText({
             <span className="line-clamp-2 break-words">{current.link.text.replace(/\s+/g, ' ').trim()}</span>
             <span className="mt-0.5 flex text-muted-foreground">
               {current.name !== '' && <span className="truncate">{current.name}</span>}
-              {current.site !== undefined ? (
+              {current.site !== undefined && (
                 <>
                   {current.name !== '' && <span className="shrink-0 whitespace-pre"> · </span>}
                   <span className="max-w-[60%] shrink-0 truncate">{current.site}</span>
                 </>
-              ) : (
-                current.link.page !== undefined && (
-                  <span className="shrink-0 whitespace-pre">{` · p. ${current.link.page}`}</span>
-                )
+              )}
+              {current.link.page !== undefined && (
+                <span className="shrink-0 whitespace-pre">{` · p. ${current.link.page}`}</span>
               )}
             </span>
           </PreviewCardContent>

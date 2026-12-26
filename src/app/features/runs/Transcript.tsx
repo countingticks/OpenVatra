@@ -15,7 +15,7 @@ import { LiveEntry } from './LiveEntry'
 import { CopyButton } from '@app/ui/CopyButton'
 import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
-import { passageUrl } from './passageUrl'
+import { linkUrl } from './passageUrl'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
 import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
@@ -235,7 +235,7 @@ export function Transcript({
                 if (link.source !== undefined) {
                   const page = entry.search?.sources.find((source) => source.n === link.source)
                   if (!page) return
-                  const address = passageUrl(page.url, link.text)
+                  const address = linkUrl(page.url, link)
                   if (onOpenPage) onOpenPage(address, from)
                   // Main gives a new window's address to the default browser.
                   else window.open(address, '_blank', 'noreferrer')

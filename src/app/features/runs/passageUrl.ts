@@ -1,4 +1,6 @@
-// A link to a passage of a web page by a text fragment. A browser finds a term only inside one block and at whole
+import type { AnswerLink } from '@app/core/generated'
+
+// A link to a passage of a web page by a text fragment, or to a page of a PDF. A browser finds a term only inside one block and at whole
 // words, so the marks and line breaks that core's extractor writes (core/internal/web/extract.go) are cut away.
 
 /** Windows doesn't open much longer addresses. */
@@ -56,4 +58,11 @@ export function passageUrl(url: string, passage: string): string {
   const base = address + (address.includes('#') ? '' : '#') + ':~:'
   const fitting = fragments.find((fragment) => base.length + fragment.length <= maxLength)
   return fitting === undefined ? url : base + fitting
+}
+
+/** The address a link to a web page opens: at its page in a PDF, else at the passage. */
+export function linkUrl(url: string, link: Pick<AnswerLink, 'text' | 'page'>): string {
+  if (link.page === undefined) return passageUrl(url, link.text)
+  // A PDF viewer does nothing with a text fragment.
+  return `${url.split('#', 1)[0]}#page=${link.page}`
 }
