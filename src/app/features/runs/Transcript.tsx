@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
-import type { Attachment, Quote, SearchSource, UsedPrompt } from '@app/core/generated'
+import type { Attachment, PromptItem, Quote, SearchSource, UsedPrompt } from '@app/core/generated'
 import { findNames } from '@app/lib/promptNames'
 import { cn } from '@app/lib/utils'
 import { Button } from '@app/ui/button'
@@ -59,8 +59,10 @@ interface TranscriptProps {
   onOpenPage?(url: string, from: HTMLElement): void
   /** The files of the chat's project: links lead to them too. The same array until they change. */
   projectFiles?: readonly Attachment[]
-  /** The saved prompts whose names are marked while a message is edited; left out: none. */
-  promptNames?: readonly string[]
+  /** The saved prompts offered and marked while a message is edited; undefined while they aren't known. */
+  prompts?: readonly PromptItem[]
+  /** The caret has just come into a `/word` of the edited message. */
+  onSlash?(): void
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -117,7 +119,8 @@ export function Transcript({
   onOpenFile,
   onOpenPage,
   projectFiles = noFiles,
-  promptNames,
+  prompts,
+  onSlash,
   header,
   scroller,
   reveal,
@@ -158,7 +161,9 @@ export function Transcript({
               quotes={entry.quotes}
               attachments={entry.attachments}
               after={messagesAfter(view.entries, entry.key)}
-              promptNames={promptNames}
+              prompts={prompts}
+              onSlash={onSlash}
+              scroller={scroller}
               onSend={(text, quotes, attachments) =>
                 onEdit(entry.runId, text, quotes, attachments).then(() => setEditing(null))
               }

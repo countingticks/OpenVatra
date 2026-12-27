@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import type { Attachment, Quote } from '@app/core/generated'
+import type { Attachment, PromptItem, Quote } from '@app/core/generated'
 import { findNames } from '@app/lib/promptNames'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
 import { MarkedField } from '@app/ui/MarkedField'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
+import { SlashMenu } from './SlashMenu'
+import { useSlashMenu } from './useSlashMenu'
 
 /** A message edited in place: Enter sends, Shift+Enter breaks the line, Esc cancels. */
 export function InputEditor({
@@ -14,7 +16,9 @@ export function InputEditor({
   quotes,
   attachments,
   after,
-  promptNames = [],
+  prompts,
+  onSlash,
+  scroller,
   onSend,
   onCancel
 }: {
@@ -23,8 +27,12 @@ export function InputEditor({
   attachments: Attachment[]
   /** Messages that sending removes (messagesAfter); 0 shows no hint. */
   after: number
-  /** The saved prompts a name counts for now, whatever the message was sent with. */
-  promptNames?: readonly string[]
+  /** The saved prompts that count now, whatever the message was sent with; undefined while they aren't known. */
+  prompts?: readonly PromptItem[]
+  /** The caret has just come into a `/word`. */
+  onSlash?(): void
+  /** The element the transcript scrolls in. */
+  scroller?: React.RefObject<HTMLElement | null>
   /** Rejects with an `Error` whose message can be shown. */
   onSend(text: string, quotes: Quote[], attachments: string[]): Promise<void>
   onCancel(): void
@@ -36,6 +44,13 @@ export function InputEditor({
   /** Why it wasn't sent, until the text changes or it is sent again. */
   const [problem, setProblem] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+
+  const change = (next: string): void => {
+    setValue(next)
+    setProblem(null)
+  }
+  const slash = useSlashMenu({ text: value, field, prompts, onChange: change, onSlash })
+  const promptNames = prompts?.map((prompt) => prompt.name) ?? []
 
   useEffect(() => {
     const el = field.current
@@ -105,15 +120,22 @@ export function InputEditor({
         marks={findNames(value, promptNames)}
         disabled={pending}
         rows={Math.min(8, Math.max(2, value.split('\n').length))}
+        {...slash.fieldProps}
         onChange={(event) => {
-          setValue(event.target.value)
-          setProblem(null)
+          slash.typed(event.target)
+          change(event.target.value)
+        }}
+        // The menu lies over the chat, so it goes with the focus; a blur of the window alone leaves it on the field.
+        onBlur={() => {
+          if (document.activeElement !== field.current) slash.close()
         }}
         onKeyDown={(event) => {
+          // An input method's keys are its own; Esc there drops what is composed, not the edit.
+          if (event.nativeEvent.isComposing || slash.keyDown(event)) return
           if (event.key === 'Escape') {
             event.preventDefault()
             onCancel()
-          } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          } else if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()
             send()
           }
@@ -121,6 +143,7 @@ export function InputEditor({
         className="block w-full resize-none rounded-[inherit] border border-input bg-transparent px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
         frameClassName="w-full rounded-2xl bg-bubble"
       />
+      {slash.menu && <SlashMenu {...slash.menu} beside={{ field, scroller }} />}
       {problem !== null && (
         <p role="alert" className="text-xs text-destructive">
           {problem}
