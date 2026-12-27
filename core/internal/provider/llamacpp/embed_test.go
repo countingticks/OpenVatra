@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -49,25 +48,5 @@ func TestEmbed(t *testing.T) {
 				t.Fatalf("refused = %v, want %v (%v)", got, c.refused, err)
 			}
 		})
-	}
-}
-
-func TestCount(t *testing.T) {
-	p, servers, ev := newFleet(t, map[string]int{"qwen": 8192, "embed": 2048})
-	servers["qwen"].tokens = 5
-	servers["embed"].tokens = 3
-	if n, err := p.Count(context.Background(), "qwen", "hello there"); err != nil || n != 5 {
-		t.Fatalf("Count(qwen) = %d, %v", n, err)
-	}
-	if n, err := p.Count(context.Background(), "embed", "hello"); err != nil || n != 3 {
-		t.Fatalf("Count(embed) = %d, %v", n, err)
-	}
-	if got := ev.get(); !slices.Equal(got, []string{"start qwen", "start embed"}) {
-		t.Fatalf("events = %v, want each model in its own slot", got)
-	}
-
-	servers["qwen"].failCount.Store(true)
-	if _, err := p.Count(context.Background(), "qwen", "x"); err == nil || err.Error() != "tokenize answered 500" {
-		t.Fatalf("err = %v", err)
 	}
 }

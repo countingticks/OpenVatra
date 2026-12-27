@@ -11,10 +11,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
 
-var (
-	_ provider.Embedder = (*Provider)(nil)
-	_ provider.Counter  = (*Provider)(nil)
-)
+var _ provider.Embedder = (*Provider)(nil)
 
 // Embed embeds texts with the chosen embedding model; the model argument is ignored, like Acquire's for
 // provider.KindEmbedding.
@@ -63,32 +60,6 @@ func embedRefused(status int) bool {
 		return false
 	}
 	return status >= 400 && status <= 599
-}
-
-// Count returns how many tokens model's tokenizer makes of text. The embedding model counts in its own slot, any
-// other model in the chat slot (the Load rule).
-func (p *Provider) Count(ctx context.Context, model string, text string) (int, error) {
-	kind := provider.KindChat
-	if model == p.cfg.EmbeddingModel() {
-		kind = provider.KindEmbedding
-	}
-	l, release, err := p.acquire(ctx, kind, model)
-	if err != nil {
-		return 0, err
-	}
-	defer release()
-
-	var out struct {
-		Tokens []json.RawMessage `json:"tokens"` // ids, or objects when pieces are asked for
-	}
-	status, err := p.post(ctx, l.inst.BaseURL()+"/tokenize", map[string]any{"content": text}, &out)
-	if err != nil {
-		return 0, err
-	}
-	if status != http.StatusOK {
-		return 0, fmt.Errorf("tokenize answered %d", status)
-	}
-	return len(out.Tokens), nil
 }
 
 // post sends body as JSON and decodes a 200 answer into out. It returns the status for the caller's own wording.

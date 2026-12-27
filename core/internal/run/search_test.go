@@ -518,6 +518,25 @@ func TestSearchStep(t *testing.T) {
 		})
 	}
 
+	t.Run("a block that can't be counted keeps its estimate, without a warning", func(t *testing.T) {
+		f := newFixture(t)
+		var log lockedBuffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		f.counter.extra, f.counter.uncounted = 7, true
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}, answer(`["a"]`), answer("ok"))
+		if _, fin := f.searchSend("hello"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		block := strings.TrimPrefix(f.lastSent(1), "user:hello\n\n")
+		if stats, want := f.lastStats(), budget.EstimateTokens(block); stats.BlocksCounted || stats.SearchTokens != want || want == 0 {
+			t.Errorf("stats %+v, want %d search tokens, not counted", stats, want)
+		}
+		f.eng.Close() // the log is read once nothing writes to it
+		if logged := log.String(); strings.Contains(logged, "level=WARN") {
+			t.Errorf("log:\n%s", logged)
+		}
+	})
+
 	t.Run("a stop while the block is counted ends the run without a warning", func(t *testing.T) {
 		f := newFixture(t)
 		setBlocksTimeout(t, time.Minute)

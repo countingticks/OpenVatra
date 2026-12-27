@@ -33,15 +33,17 @@ type Writer interface {
 
 // Config is what an Engine needs.
 type Config struct {
-	Log          event.Log
-	Views        Views
-	Writer       Writer
-	Chat         provider.Chat
-	Model        func(ctx context.Context, id string) (provider.Model, error) // context size; ErrUnknownModel
-	Sched        sched.Scheduler
-	Profiles     *profile.Registry
-	Counter      provider.Counter // nil = estimate the fixed part
-	Instructions func() string    // the user's global instructions; nil = none
+	Log      event.Log
+	Views    Views
+	Writer   Writer
+	Chat     provider.Chat
+	Model    func(ctx context.Context, id string) (provider.Model, error) // context size; ErrUnknownModel
+	Sched    sched.Scheduler
+	Profiles *profile.Registry
+	Counter  provider.Counter // nil = estimate the fixed part
+	// Load loads model for the run that holds the lease, before anything of it is counted; nil = nothing is loaded ahead.
+	Load         func(ctx context.Context, model string) error
+	Instructions func() string // the user's global instructions; nil = none
 	// Persona is a persona's text; ok false = there is none. nil = no personas.
 	Persona func(name string) (text string, ok bool)
 	// Prompt is a saved prompt's text; ok false = there is none. nil = no prompts.

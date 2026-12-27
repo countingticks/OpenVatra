@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,12 +136,33 @@ func Run(t *testing.T, f Fixture) {
 	})
 
 	t.Run("count", func(t *testing.T) {
-		c, ok := f.New(t, Script{CountTokens: 4}).(provider.Counter)
+		p := f.New(t, Script{CountTokens: 4})
+		c, ok := p.(provider.Counter)
 		if !ok {
 			t.Skip("provider.Counter")
 		}
-		if n, err := c.Count(context.Background(), f.Loaded, "one two three four"); err != nil || n != 4 {
-			t.Fatalf("Count = %d, %v; want 4", n, err)
+		r, ok := p.(provider.Resident)
+		if !ok {
+			t.Skip("provider.Resident")
+		}
+		texts := []string{"one two three four", "", "five six seven eight"}
+		if n, err := c.CountTexts(context.Background(), f.Loaded, texts); !errors.Is(err, provider.ErrNotLoaded) {
+			t.Fatalf("CountTexts before the load = %v, %v; want provider.ErrNotLoaded", n, err)
+		}
+		if n, err := c.CountRequest(context.Background(), f.request(f.Loaded)); !errors.Is(err, provider.ErrNotLoaded) {
+			t.Fatalf("CountRequest before the load = %d, %v; want provider.ErrNotLoaded", n, err)
+		}
+		if c.Ready(f.Loaded) || len(r.States()) != 0 {
+			t.Fatalf("ready %v, states %+v before the load; want nothing loaded", c.Ready(f.Loaded), r.States())
+		}
+		if err := r.Load(context.Background(), f.Loaded); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := c.CountTexts(context.Background(), f.Loaded, texts); err != nil || !slices.Equal(n, []int{4, 0, 4}) {
+			t.Fatalf("CountTexts = %v, %v; want 4, 0, 4", n, err)
+		}
+		if !c.Ready(f.Loaded) {
+			t.Fatal("the loaded model is not ready")
 		}
 	})
 
