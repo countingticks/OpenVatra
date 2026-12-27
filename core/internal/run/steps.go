@@ -15,7 +15,6 @@ import (
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/sched"
-	"github.com/countingticks/openvatra/core/internal/store"
 )
 
 // stepOutcome is how an AskModel step ended when it ends the run.
@@ -73,34 +72,17 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		if err != nil {
 			return fail(err)
 		}
-		if chat.ProjectID != "" {
-			project, _, err := e.c.Views.Project(w.ctx, chat.ProjectID)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return fail(err)
-			}
-			w.project = project
-			if project.ID != "" && e.c.Files != nil {
-				files, err := e.c.Files.ProjectFiles(w.ctx, project.ID)
-				if err != nil {
-					return fail(err)
-				}
-				w.projectFiles = projectNames(files)
-			}
+		fixed, project, missing, err := e.fixedOf(w.ctx, chat, p)
+		if err != nil {
+			return fail(err)
 		}
-		w.options, w.optionsRead = chat.Options, true
-		if e.c.Instructions != nil {
-			w.instructions = e.c.Instructions()
+		if missing {
+			e.log.Warn("run's persona can't be used", "run", st.ID) // the name is the user's text
 		}
-		if name := w.options.Persona; name != "" && e.c.Persona != nil {
-			var ok bool
-			if w.persona, ok = e.c.Persona(name); !ok {
-				e.log.Warn("run's persona can't be used", "run", st.ID) // the name is the user's text
-			}
-		}
+		w.options, w.project, w.given, w.optionsRead = chat.Options, project, fixed.given, true
 	}
-	system := fixedPrompt(p.SystemPrompt(e.now()), w.instructions, w.project.Instructions, w.persona, w.options.Instructions,
-		w.projectFiles)
-	if e.countFixed(w, lease, st, system) {
+	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given}
+	if e.countFixed(w, lease, st, fixed.system) {
 		// Counting loaded the model, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
 		if model, err = e.c.Model(w.ctx, st.Model); err != nil {
@@ -113,12 +95,11 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 	if contextSize == 0 {
 		contextSize = defaultContextSize
 	}
-	in, err := e.input(w.ctx, st, system)
+	in, err := e.input(w.ctx, st, fixed, model.Vision)
 	if err != nil {
 		return fail(err)
 	}
 	in.FixedTokens = w.fixedTokens
-	in.Vision = model.Vision
 	return st, prepared{lease: lease, model: model, contextSize: contextSize, in: in, win: budget.NewWindow(contextSize)}, stepOutcome{}
 }
 
@@ -348,11 +329,11 @@ func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, last budge
 		e.log.Warn("run compaction after the answer failed", "run", st.ID, "chat", st.ChatID, "err", err)
 		return st, stepOutcome{}
 	}
-	in, err := e.input(w.ctx, st, last.Fixed)
+	in, err := e.input(w.ctx, st, fixedPart{system: last.Fixed, given: w.given}, last.Vision)
 	if err != nil {
 		return failed(err)
 	}
-	in.FixedTokens, in.Vision = last.FixedTokens, last.Vision
+	in.FixedTokens = last.FixedTokens
 	// An input sent since the read above is not in st: left in, it would move the cut.
 	for i, m := range in.Messages {
 		if m.Role == "user" && m.Seq > st.LastSeq {
@@ -390,22 +371,23 @@ func continueAfterLoop(req provider.Request, kind, text string) provider.Request
 	return req
 }
 
-// fixedPrompt is the profile's system prompt followed by the user's instructions: global, then the project's, then
+// fixedPrompt is the fixed part made of the profile's system prompt followed by the user's instructions: global, then the project's, then
 // the persona's, then this chat's. files, projectNames of the project's files, ends it.
-func fixedPrompt(system, global, project, persona, chat, files string) string {
-	var given []string
+func fixedPrompt(system, global, project, persona, chat, files string) fixedPart {
+	var instructions []string
 	for _, s := range []string{global, project, persona, chat} {
 		if s = strings.TrimSpace(s); s != "" {
-			given = append(given, s)
+			instructions = append(instructions, s)
 		}
 	}
-	if len(given) > 0 {
-		system += "\n\n# Instructions from the user\n" + strings.Join(given, "\n\n")
+	given := ""
+	if len(instructions) > 0 {
+		given = "\n\n# Instructions from the user\n" + strings.Join(instructions, "\n\n")
 	}
 	if files != "" {
-		system += "\n\n" + files
+		given += "\n\n" + files
 	}
-	return system
+	return fixedPart{system: system + given, given: given}
 }
 
 // presetSampling is the sampling a preset stands for over the model's base: the default (and any unknown value)

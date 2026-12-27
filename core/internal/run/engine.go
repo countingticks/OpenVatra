@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/profile"
 	"github.com/countingticks/openvatra/core/internal/provider"
@@ -174,12 +173,10 @@ type worker struct {
 
 	// The chat's answer options, read the first time the run asks the model and kept for the rest of it, so an
 	// option changed mid-run takes effect from the next run.
-	optionsRead  bool
-	instructions string // the user's global instructions, read with the options
-	options      event.ChatOptions
-	persona      string           // the text of the options' persona, read with them; "" = none
-	project      store.ProjectRow // read with the options; zero = the chat is in none
-	projectFiles string           // projectNames of the project's files, read with the options
+	optionsRead bool
+	options     event.ChatOptions
+	project     store.ProjectRow // read with the options; zero = the chat is in none
+	given       string           // fixedPart.given, read with the options
 }
 
 // New returns an engine; call Recover once before serving.
@@ -370,68 +367,6 @@ func (e *Engine) Partials(f event.Filter) []event.Event {
 		l.mu.Unlock()
 	}
 	return out
-}
-
-// ContextUse is the size of the chat's next prompt, where its tokens go, and its model's context size.
-type ContextUse struct {
-	Used, Size int
-	Parts      budget.Parts
-}
-
-// ContextUse is how many tokens the chat's next prompt is expected to take, and its model's context size.
-//
-// Every input is counted, queued ones included, and the fixed part is estimated: counting it would load the model.
-// A model no longer installed gives size 0.
-func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, error) {
-	var size int
-	chat, _, err := e.c.Views.Chat(ctx, chatID)
-	if err != nil {
-		return ContextUse{}, err
-	}
-	p, ok := e.c.Profiles.Get(chat.Profile)
-	if !ok {
-		p, _ = e.c.Profiles.Get(DefaultProfile)
-	}
-	window := defaultContextSize
-	vision := false // an unknown model sees nothing
-	model, err := e.c.Model(ctx, chat.Model)
-	var refused *provider.RefusedError
-	switch {
-	case errors.Is(err, provider.ErrUnknownModel), errors.As(err, &refused):
-	case err != nil:
-		return ContextUse{}, err
-	default:
-		if model.Context != 0 {
-			window = model.Context
-		}
-		size = window
-		vision = model.Vision
-	}
-	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, p.SystemPrompt(e.now()))
-	if err != nil {
-		return ContextUse{}, err
-	}
-	in.Vision = vision
-	plan := budget.Assemble(in, budget.NewWindow(window))
-	return ContextUse{Used: plan.Tokens, Size: size, Parts: plan.Parts}, nil
-}
-
-// PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
-// that changes what the chat's next prompt holds, or after a load, which can change the size, with no engine lock held.
-// A chat deleted meanwhile publishes nothing.
-func (e *Engine) PublishContext(ctx context.Context, chatID string) {
-	e.ctxMu.Lock()
-	defer e.ctxMu.Unlock()
-	use, err := e.ContextUse(context.WithoutCancel(ctx), chatID)
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			e.log.Warn("chat context", "chat", chatID, "err", err)
-		}
-		return
-	}
-	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size,
-		Parts: event.ChatContextParts{System: use.Parts.System, Messages: use.Parts.Messages,
-			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files}})
 }
 
 // Close cancels every worker's step without writing events and waits for the workers to exit; their runs stay

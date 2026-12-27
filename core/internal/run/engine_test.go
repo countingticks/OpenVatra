@@ -1452,6 +1452,83 @@ func TestContextUse(t *testing.T) {
 		})
 	}
 
+	const projectText = "We are planning a trip."
+	kinds := []string{"global", "project", "file", "persona", "chat"}
+	cases := map[string][]string{"every kind": kinds, "none": nil}
+	for i, kind := range kinds {
+		cases["all but "+kind] = slices.Delete(slices.Clone(kinds), i, i+1)
+	}
+	for name, set := range cases {
+		t.Run("the system message a send gets is the one ContextUse counts: "+name, func(t *testing.T) {
+			f := newFixture(t)
+			has := func(kind string) bool { return slices.Contains(set, kind) }
+			options := event.DefaultChatOptions()
+			instructions, want := "", []string{}
+			f.personas = map[string]string{"guide": "You are a travel guide."}
+			if has("global") {
+				f.instructions = "Use metric units."
+				want = append(want, f.instructions)
+			}
+			if has("project") {
+				instructions = projectText
+				want = append(want, projectText)
+			}
+			if has("persona") {
+				options.Persona = "guide"
+				want = append(want, f.personas["guide"])
+			}
+			if has("chat") {
+				options.Instructions = "Be brief."
+				want = append(want, options.Instructions)
+			}
+			ff := f.useFiles(map[string]string{"f1": "alpha"}, answer("ok"))
+			project := f.seedProject(instructions)
+			if has("file") {
+				ff.projects = map[string][]string{project: {"f1"}}
+				want = append(want, "f1.txt")
+			}
+			ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &options, ProjectID: project})
+			f.finished(ref.RunID)
+			system := f.model.Requests()[0].Messages[0].Parts[0].Text
+			for _, text := range want {
+				if !strings.Contains(system, text) {
+					t.Fatalf("system prompt %q, want %q in it", system, text)
+				}
+			}
+			use, err := f.eng.ContextUse(bg, ref.ChatID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := budget.EstimateTokens(system) + perMessageTokens; use.Parts.System != want {
+				t.Fatalf("system %d, want %d", use.Parts.System, want)
+			}
+		})
+	}
+
+	t.Run("a persona that is gone is logged once, by the run", func(t *testing.T) {
+		f := newFixture(t)
+		var log lockedBuffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		f.newEngine(answer("a"))
+		options := event.DefaultChatOptions()
+		options.Persona = "gone-persona"
+		ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: &options})
+		f.finished(ref.RunID)
+		f.eng.Close() // nothing else writes to the log from here on
+		before := log.String()
+		if strings.Count(before, "persona can't be used") != 1 {
+			t.Fatalf("log:\n%s", before)
+		}
+		for range 2 {
+			if _, err := f.eng.ContextUse(bg, ref.ChatID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if after := log.String(); after != before {
+			t.Fatalf("ContextUse logged:\n%s", strings.TrimPrefix(after, before))
+		}
+	})
+
 	t.Run("a model no longer installed gives size 0", func(t *testing.T) {
 		f := newFixture(t, answer("a"))
 		ref, _ := f.say("", "hi")
@@ -4436,7 +4513,7 @@ func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 		release := f.model.holdCall(1)
 		ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "r1"})
 		f.entered()
-		f.instructions = "New." // read by the engine from another goroutine only at a run's first answer
+		f.instructions = "New." // no engine goroutine reads it while the call is held
 		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "r2"})
 		release()
 		f.finished(ref.RunID)
@@ -4509,7 +4586,7 @@ func TestAPersonasTextGoesIntoItsChatsAnswers(t *testing.T) {
 		release := f.model.holdCall(1)
 		ref := f.start(Spec{Model: "m1", Text: "one", RequestID: "r1", Options: as("guide", "")})
 		f.entered()
-		f.personas["guide"] = "New." // read by the engine from another goroutine only at a run's first answer
+		f.personas["guide"] = "New." // no engine goroutine reads it while the call is held
 		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "r2"})
 		release()
 		f.finished(ref.RunID)

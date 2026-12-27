@@ -36,8 +36,8 @@ func (e *Engine) catchUp(ctx context.Context, st State, runID string) (State, er
 // input is what the budget plans the chat's next prompt from: the latest summary and the conversation from its
 // first kept message on (the messages before it are Earlier), up to and including the oldest input of st still
 // unanswered (every input when st.ID is ""). FixedTokens is left 0 for the caller.
-func (e *Engine) input(ctx context.Context, st State, system string) (budget.Input, error) {
-	in := budget.Input{Model: st.Model, CacheKey: st.ChatID, Fixed: system}
+func (e *Engine) input(ctx context.Context, st State, fixed fixedPart, vision bool) (budget.Input, error) {
+	in := budget.Input{Model: st.Model, CacheKey: st.ChatID, Fixed: fixed.system, Vision: vision}
 	chat, _, err := e.c.Views.Chat(ctx, st.ChatID)
 	if err != nil {
 		return in, err
