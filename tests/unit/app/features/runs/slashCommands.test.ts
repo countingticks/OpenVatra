@@ -7,7 +7,7 @@ import {
   slashQuery,
   type CommandName,
   type SlashCommand
-} from '@app/features/chat/slashCommands'
+} from '@app/features/runs/slashCommands'
 
 const command = (name: CommandName): SlashCommand => ({
   name,

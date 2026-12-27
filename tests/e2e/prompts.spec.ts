@@ -170,7 +170,6 @@ test.describe('in the message box', () => {
   /** The title row's height, which the menu stays under. */
   const titleRow = 40
   const sixty = Array.from({ length: 60 }, (_, i) => (i === 29 ? 'here {{text}} now' : `line ${i + 1}`))
-  const filledSixty = sixty.join('\n').replace('{{text}}', '')
   let workDir: string
 
   const box = (): Locator => page.getByRole('textbox', { name: 'Message' })
@@ -192,6 +191,7 @@ test.describe('in the message box', () => {
       writeFile(join(folder(), `${name}.md`), `---\ndescription: ${description}\n---\n${text}\n`)
     await prompt('summary', 'Summarise these notes:\n{{text}}\nThank you.')
     await prompt('sixty', sixty.join('\n'))
+    await prompt('rezumă', 'Text')
     await prompt(
       'a-prompt-with-the-longest-name-of-all-12',
       'Text',
@@ -231,48 +231,114 @@ test.describe('in the message box', () => {
     await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
-  test('picking a prompt puts its text in the box, and Ctrl+Z gives the draft back', async () => {
+  /** The layer that draws a text box's text while a name in it is marked. */
+  const layerOf = (field: Locator): Locator => field.locator('..').locator('> [aria-hidden="true"]')
+  const color = (locator: Locator): Promise<string> => locator.evaluate((e) => getComputedStyle(e).color)
+  const seeThrough = 'rgba(0, 0, 0, 0)'
+  /** What must be the same of a text box and its layer for their lines to be in one place. */
+  const placing = (locator: Locator): Promise<Record<string, number>> =>
+    locator.evaluate((e) => ({
+      width: e.clientWidth,
+      height: e.clientHeight,
+      scrollHeight: e.scrollHeight,
+      scrollTop: e.scrollTop
+    }))
+
+  test('a name in the box is drawn in place, also while an input method composes', async () => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const layer = layerOf(box())
+    const names = layer.locator('span')
+    const compose = (text: string): Promise<unknown> =>
+      cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    const commit = (text: string): Promise<unknown> => cdp.send('Input.insertText', { text })
+
+    // The layer draws the text, the box its caret and a see-through selection.
+    await box().pressSequentially('/summary ')
+    await expect(names).toHaveText(['/summary'])
+    // Polled, here and below: with reduced motion a colour takes a frame to change.
+    await expect.poll(() => color(box())).toBe(seeThrough)
+    expect(await color(layer)).not.toBe(seeThrough)
+    expect(await color(names)).not.toBe(await color(layer))
+    const tint = await names.evaluate((e) => getComputedStyle(e).backgroundColor)
+    expect(tint).not.toBe(seeThrough)
+    const selection = await box().evaluate((e) => getComputedStyle(e, '::selection').backgroundColor)
+    expect(selection).toMatch(/0\.38\)$/)
+
+    // Composing: the box draws, the tint stays.
+    await compose('rezu')
+    await expect(box()).toHaveValue('/summary rezu')
+    await expect.poll(() => color(box())).not.toBe(seeThrough)
+    await expect.poll(() => color(layer)).toBe(seeThrough)
+    await expect.poll(() => color(names)).toBe(seeThrough)
+    expect(await names.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(tint)
+    await commit('rezumat')
+    await expect(box()).toHaveValue('/summary rezumat')
+    await expect.poll(() => color(box())).toBe(seeThrough)
+    expect(await color(layer)).not.toBe(seeThrough)
+    await expect(layer).toHaveText('/summary rezumat')
+
+    // A name that was composed counts as a typed one.
+    await box().pressSequentially(' /')
+    await compose('rezumă')
+    await commit('rezumă')
+    await expect(box()).toHaveValue('/summary rezumat /rezumă')
+    await expect(names).toHaveText(['/summary', '/rezumă'])
+
+    // Long lines, names that wrap and a scrollbar.
+    const long = `Read ${'/a-prompt-with-the-longest-name-of-all-12 '.repeat(8)}`
+    const lines = Array.from({ length: 20 }, (_, i) => (i === 3 || i === 12 ? long : `line ${i + 1}`))
+    await box().fill(lines.join('\n'))
+    await expect(names).toHaveCount(16)
+    for (const size of sizes) {
+      await resize(size)
+      const wrapped = await names.evaluateAll(
+        (all) => all.filter((name) => name.getClientRects().length > 1).length
+      )
+      expect(wrapped).toBeGreaterThan(0)
+      for (const share of [1, 0.5]) {
+        await box().evaluate((e, part) => (e.scrollTop = (e.scrollHeight - e.clientHeight) * part), share)
+        await expect.poll(() => placing(layer)).toEqual(await placing(box()))
+        const found = await placing(box())
+        console.log(
+          size.width,
+          size.height,
+          share,
+          JSON.stringify(found),
+          JSON.stringify(await placing(layer))
+        )
+        expect(found.scrollTop).toBeGreaterThan(0)
+      }
+    }
+    await resize(sizes[0])
+
+    await page.emulateMedia({ forcedColors: 'active' })
+    await expect(layer).toBeHidden()
+    expect(await color(box())).not.toBe(seeThrough)
+    await page.emulateMedia({ forcedColors: null })
+    await expect(layer).toBeVisible()
+
+    await box().fill('')
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+    await cdp.detach()
+  })
+
+  test('picking a prompt puts its name in place of the word, and Ctrl+Z gives the word back', async () => {
+    await box().pressSequentially('read  and stop')
+    for (let i = 0; i < ' and stop'.length; i++) await box().press('ArrowLeft')
     await box().pressSequentially('/sum')
     await expect(option('summary')).toBeVisible()
 
     await box().press('Enter')
 
-    await expect(box()).toHaveValue('Summarise these notes:\n\nThank you.')
+    await expect(box()).toHaveValue('read /summary and stop')
+    expect(await box().evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe('read /summary '.length)
     await expect(menu()).toHaveCount(0)
 
     await box().press('Control+z')
 
-    await expect(box()).toHaveValue('/sum')
+    await expect(box()).toHaveValue('read /sum and stop')
     await expect(option('summary')).toBeVisible()
-    await box().fill('')
-  })
-
-  test('text typed after the name, over two lines, goes where the prompt wants it', async () => {
-    await box().pressSequentially('/summary first line')
-    await box().press('Shift+Enter')
-    await box().pressSequentially('second line')
-    await expect(option('summary')).toBeVisible()
-
-    await box().press('Enter')
-
-    await expect(box()).toHaveValue('Summarise these notes:\nfirst line\nsecond line\nThank you.')
-    await box().fill('')
-  })
-
-  test('the line the caret lands on in a long prompt is in view', async () => {
-    await box().pressSequentially('/sixty')
-    await expect(option('sixty')).toBeVisible()
-
-    await box().press('Enter')
-
-    await expect(box()).toHaveValue(filledSixty)
-    const caret = await box().evaluate((e: HTMLTextAreaElement) => {
-      const line = e.value.slice(0, e.selectionStart).split('\n').length - 1
-      // Lines of 24 px under 5 px of padding.
-      const top = 5 + line * 24
-      return { line: line + 1, inView: top >= e.scrollTop && top + 24 <= e.scrollTop + e.clientHeight }
-    })
-    expect(caret).toEqual({ line: 30, inView: true })
     await box().fill('')
   })
 
@@ -309,22 +375,36 @@ test.describe('in the message box', () => {
     await resize(sizes[0])
   }
 
-  test('the menu fits a new chat and a saved one, and the picked text reaches the model', async () => {
+  test('the menu fits a new chat and a saved one, and the text of a picked prompt reaches the model', async () => {
     await measure()
 
     await box().pressSequentially('/sixty')
     await expect(option('sixty')).toBeVisible()
     await box().press('Enter')
-    await expect(box()).toHaveValue(filledSixty)
+    await expect(box()).toHaveValue('/sixty ')
+    await box().pressSequentially('now')
     await box().press('Enter')
 
     await expect(box()).toHaveAttribute('placeholder', 'Reply…')
+    // The message as typed, under the prompt's text as its file has it.
+    const block = `<prompt name="/sixty">\n${sixty.join('\n')}\n</prompt>`
     await expect
-      .poll(() => readFile(join(workDir, 'requests.jsonl'), 'utf8').catch(() => ''), { timeout: 20_000 })
-      .toContain(JSON.stringify(filledSixty).slice(1, -1))
+      .poll(async () => (await requests()).at(-1)?.messages.at(-1)?.content, { timeout: 20_000 })
+      .toBe(
+        `The message below names saved prompts with a slash. Follow each one where it is named:\n\n${block}\n\n/sixty now`
+      )
     await expect(page.getByRole('button', { name: 'Copy answer' })).toHaveCount(1, { timeout: 20_000 })
 
     await measure()
+
+    // The editor of the sent message marks the name, its layer in place too.
+    await page.getByRole('button', { name: 'Edit message' }).click()
+    const editor = page.getByRole('textbox', { name: 'Edit message' })
+    await expect(editor).toHaveValue('/sixty now')
+    await expect(layerOf(editor).locator('span')).toHaveText(['/sixty'])
+    expect(await placing(layerOf(editor))).toEqual(await placing(editor))
+    await editor.press('Escape')
+    await expect(editor).toHaveCount(0)
   })
 
   const row = (): Locator => page.getByRole('button', { name: /^Persona: / })

@@ -39,8 +39,8 @@ interface TranscriptProps {
   /** Answers the last turn again with a web search; left out when none can run. */
   onSearchWeb?(): void
   /**
-   * Sends this run's first message again with this text, removing that run and every later one; rejects when
-   * it could not be sent.
+   * Sends this run's first message again with this text, removing that run and every later one; rejects with an
+   * `Error` whose message can be shown when it could not be sent.
    */
   onEdit(runId: string, text: string, quotes: Quote[], attachments: string[]): Promise<void>
   /** Removes this run and every later one and puts its first message in the box; resolves when that is done or failed. */
@@ -57,6 +57,8 @@ interface TranscriptProps {
   onOpenPage?(url: string, from: HTMLElement): void
   /** The files of the chat's project: links lead to them too. The same array until they change. */
   projectFiles?: readonly Attachment[]
+  /** The saved prompts whose names are marked while a message is edited; left out: none. */
+  promptNames?: readonly string[]
   /** The transcript's first row, shown once the window reaches the first entry. */
   header?: React.ReactNode
   /** The element the transcript scrolls in: earlier entries mount as it nears the top, keeping the reader's place. */
@@ -96,6 +98,7 @@ export function Transcript({
   onOpenFile,
   onOpenPage,
   projectFiles = noFiles,
+  promptNames,
   header,
   scroller,
   reveal,
@@ -136,6 +139,7 @@ export function Transcript({
               quotes={entry.quotes}
               attachments={entry.attachments}
               after={messagesAfter(view.entries, entry.key)}
+              promptNames={promptNames}
               onSend={(text, quotes, attachments) =>
                 onEdit(entry.runId, text, quotes, attachments).then(() => setEditing(null))
               }

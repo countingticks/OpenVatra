@@ -255,7 +255,7 @@ export function PromptEditor({
           value={values.body}
           readOnly={saving}
           aria-invalid={tooLong}
-          aria-describedby={bodyNoteId}
+          aria-describedby={tooLong || values.persona ? bodyNoteId : undefined}
           onChange={(event) => change({ body: event.target.value })}
         />
         {tooLong ? (
@@ -263,11 +263,11 @@ export function PromptEditor({
             {length.toLocaleString('en-US')} of {limit.toLocaleString('en-US')} characters
           </p>
         ) : (
-          <p id={bodyNoteId} className={hint}>
-            {values.persona
-              ? 'Added after the instructions of Settings and of the project'
-              : 'Put {{text}} where the cursor, or what you type after the name, goes'}
-          </p>
+          values.persona && (
+            <p id={bodyNoteId} className={hint}>
+              Added after the instructions of Settings and of the project
+            </p>
+          )
         )}
       </div>
 
