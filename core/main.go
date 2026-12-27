@@ -425,7 +425,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 				return nil, err
 			}
 			emb.Update(c, found)
-			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec), nil
+			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec, pinned), nil
 		},
 		CacheDir: *cacheDir,
 		CacheLimit: func() int64 {

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/chats"
 	"github.com/countingticks/openvatra/core/internal/config"
@@ -209,8 +211,9 @@ func toProviderSampling(m models.ModelSampling) provider.ModelSampling {
 
 // toProviderModels is the models folder as the provider seam shows it: readable chat and embedding models, in order.
 // A chat model's Context is currentChoice's: what it runs with while it is loaded, else the size it loads with under r.
+// release is the pinned llama.cpp tag.
 func toProviderModels(c llamacpp.Resolved, found []models.Model, r hw.Report, needs needsFor, mixed bool,
-	loaded func(id string) (engine.Spec, bool),
+	loaded func(id string) (engine.Spec, bool), release string,
 ) []provider.Model {
 	out := make([]provider.Model, 0, len(found))
 	for _, m := range found {
@@ -221,12 +224,33 @@ func toProviderModels(c llamacpp.Resolved, found []models.Model, r hw.Report, ne
 				Context:  currentChoice(c, m, r, needs, mixed, loaded).Context,
 				Thinking: provider.Thinking{Mode: m.Thinking.Mode, Efforts: m.Thinking.Efforts},
 				Sampling: toProviderSampling(samplingFor(c, m)),
+
+				FileBytes: m.SizeBytes, FileModTime: unixNano(m.ModTime), Variant: variantOf(c, m, release),
 			})
 		case models.KindEmbedding:
 			out = append(out, provider.Model{ID: m.ID, Kind: provider.ModelEmbedding})
 		}
 	}
 	return out
+}
+
+// unixNano is t in Unix nanoseconds, 0 for the zero time.
+func unixNano(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// variantOf is what shapes chat model m's prompts beside its own file. A release may bring another template engine or
+// image size, an argument another template, and a projector switched off or replaced changes what an image is sent as.
+func variantOf(c llamacpp.Resolved, m models.Model, release string) string {
+	fields := append([]string{release}, c.Args(m.ID)...)
+	if visionOf(c, m) {
+		fields = append(fields, "", m.MMProj, strconv.FormatInt(m.Shape.ProjectorBytes, 10),
+			strconv.FormatInt(unixNano(m.MMProjModTime), 10))
+	}
+	return strings.Join(fields, "\x00")
 }
 
 // planFunc builds the provider's planner: look the model up on disk and say what to start for it, at the size and

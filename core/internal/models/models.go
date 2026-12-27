@@ -35,6 +35,9 @@ type Model struct {
 	Vision bool
 	// SizeBytes is the size on disk; for split models, all parts together.
 	SizeBytes int64
+	// ModTime is the newest of the model's files (Parts); it and SizeBytes tell one file from another under the same
+	// name. MMProjModTime is MMProj's. Zero = unknown.
+	ModTime, MMProjModTime time.Time
 	// Kind comes from the GGUF header (chat, embedding or unreadable); Error says why when it is unreadable.
 	Kind  Kind
 	Error string
@@ -213,7 +216,11 @@ func Discover(root string) ([]Model, error) {
 		}
 	}
 
-	list := build(found, projectors, sizes, partCount, parts)
+	times := make(map[string]time.Time, len(stamp))
+	for _, s := range stamp {
+		times[s.path] = s.mtime
+	}
+	list := build(found, projectors, sizes, times, partCount, parts)
 	discoverBuilds.Add(1)
 	if cacheable {
 		discoverMu.Lock()
@@ -224,14 +231,20 @@ func Discover(root string) ([]Model, error) {
 	return cloneModels(list), nil
 }
 
-// build turns what the walk found into the listed models: sizes, parts, projectors and each header's facts.
-func build(found []Model, projectors map[string][]string, sizes map[string]int64, partCount map[string]int,
-	parts map[string]map[int]string) []Model {
+// build turns what the walk found into the listed models: sizes, times (by path), parts, projectors and each header's
+// facts.
+func build(found []Model, projectors map[string][]string, sizes map[string]int64, times map[string]time.Time,
+	partCount map[string]int, parts map[string]map[int]string) []Model {
 	byDir := map[string][]int{} // folder -> indexes into found
 	for i := range found {
 		dir := filepath.Dir(found[i].Path)
 		found[i].SizeBytes = sizes[filepath.Join(dir, found[i].ID)]
 		found[i].Parts = partsOf(found[i].Path, parts[filepath.Join(dir, found[i].ID)])
+		for _, p := range found[i].Parts {
+			if t := times[p]; t.After(found[i].ModTime) {
+				found[i].ModTime = t
+			}
+		}
 		byDir[dir] = append(byDir[dir], i)
 	}
 	for dir, idx := range byDir {
@@ -240,7 +253,7 @@ func build(found []Model, projectors map[string][]string, sizes map[string]int64
 			ids[j] = found[i].ID
 		}
 		for j, p := range pairProjectors(ids, projectors[dir]) {
-			found[idx[j]].MMProj = p
+			found[idx[j]].MMProj, found[idx[j]].MMProjModTime = p, times[p]
 		}
 	}
 

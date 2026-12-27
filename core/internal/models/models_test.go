@@ -112,9 +112,10 @@ func TestDiscover(t *testing.T) {
 			}
 
 			// The files are empty, so every kind is "unreadable"; kinds have their own tests (gguf_test.go), and so
-			// do parts (TestDiscoverParts).
+			// do parts (TestDiscoverParts) and times (TestDiscoverModTimes).
 			for i := range got {
 				got[i].Kind, got[i].Error, got[i].Parts = "", "", nil
+				got[i].ModTime, got[i].MMProjModTime = time.Time{}, time.Time{}
 			}
 			var want []Model
 			for _, m := range tt.want {
@@ -217,6 +218,28 @@ func TestDiscoverSizes(t *testing.T) {
 	}
 	if want := map[string]int64{"big": 12, "small": 3}; !reflect.DeepEqual(sizes, want) {
 		t.Fatalf("sizes = %v, want %v (a split model counts all its parts)", sizes, want)
+	}
+}
+
+func TestDiscoverModTimes(t *testing.T) {
+	root := t.TempDir()
+	t0 := time.Now().Add(-time.Hour).Truncate(time.Second)
+	at := func(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Minute) }
+	writeModel(t, root, "small.gguf", chatHeader, at(1))
+	writeModel(t, root, "big-00001-of-00003.gguf", chatHeader, at(2))
+	writeModel(t, root, "big-00002-of-00003.gguf", chatHeader, at(4))
+	writeModel(t, root, "big-00003-of-00003.gguf", chatHeader, at(3))
+	writeModel(t, root, "small-mmproj.gguf", chatHeader, at(5))
+
+	got, err := Discover(root)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if big, small := got[0], got[1]; !big.ModTime.Equal(at(4)) || !small.ModTime.Equal(at(1)) {
+		t.Fatalf("times: big %v, small %v; want the newest part's %v and %v", big.ModTime, small.ModTime, at(4), at(1))
+	}
+	if !got[0].MMProjModTime.IsZero() || !got[1].MMProjModTime.Equal(at(5)) {
+		t.Fatalf("projector times: big %v, small %v; want none and %v", got[0].MMProjModTime, got[1].MMProjModTime, at(5))
 	}
 }
 
