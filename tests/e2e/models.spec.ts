@@ -183,6 +183,7 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
 test('a new context size reaches the open chat without a message', async () => {
   const meter = mainWindow.getByRole('button', { name: /^Context: / })
   await expect(meter).toHaveAccessibleName(/ of 4,096 tokens used/)
+  await expect(meter).toHaveAccessibleName(/^Context: about /)
 
   await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })

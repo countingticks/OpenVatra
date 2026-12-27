@@ -67,6 +67,41 @@ describe('ContextPopover', () => {
   })
 
   it.each([
+    ['exact', [], '', '', '8%'],
+    ['estimated', ['used', 'messages'], '≈about ', 'about ', 'about 8%'],
+    ['estimated and nearly full', ['used', 'messages'], '≈about ', 'about ', 'about 91%, nearly full']
+  ])(
+    'writes the header, the rows, the label and the hint for %s',
+    async (_case, estimated, sign, about, share) => {
+      const used = share.endsWith('nearly full') ? 30000 : 2900
+      const free = (32768 - used).toLocaleString('en-US')
+      const shown = used.toLocaleString('en-US')
+      renderWithStore(<ContextPopover context={{ ...context, used, estimated }} />)
+      const button = screen.getByRole('button', {
+        name: `Context: ${about}${shown} of 32,768 tokens used. Show details`
+      })
+      expect((await showHint(button)).textContent).toBe(`Context usage: ${share}`)
+
+      fireEvent.click(button)
+      const dialog = await screen.findByRole('dialog', { name: 'Context usage' })
+
+      const heading = within(dialog).getByRole('heading', { level: 2, name: 'Context' })
+      expect(heading.nextElementSibling?.textContent).toBe(`${sign}${shown} of 32,768 tokens`)
+      const rows = within(dialog)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent)
+      expect(rows).toEqual([
+        'System prompt900',
+        `Messages (6)${sign}${(used - 900).toLocaleString('en-US')}`,
+        `Free${sign}${free}`
+      ])
+      // Only the word is read: the sign is hidden from a screen reader.
+      for (const mark of within(dialog).queryAllByText('≈'))
+        expect(mark).toHaveAttribute('aria-hidden', 'true')
+    }
+  )
+
+  it.each([
     ['the file context', context, 3],
     ['no messages yet', { ...context, used: 900 }, 2],
     ['a full context', { ...context, used: 32768 }, 2]

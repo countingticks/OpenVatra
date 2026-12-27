@@ -535,7 +535,7 @@ describe('ChatScreen', () => {
     await waitFor(() => {
       nextFrame()
       expect(
-        screen.getByRole('button', { name: 'Context: 3,184 of 32,768 tokens used. Show details' })
+        screen.getByRole('button', { name: 'Context: about 3,184 of 32,768 tokens used. Show details' })
       ).toBeInTheDocument()
     })
 

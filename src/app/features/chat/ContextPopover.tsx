@@ -53,19 +53,36 @@ function percentUsed(used: number, size: number): number {
   return Math.min(100, Math.max(1, Math.floor((used / size) * 100)))
 }
 
+/** A number of tokens, with "≈" before an estimate; a screen reader reads "about" for the sign. */
+function Tokens({ n, estimated }: { n: number; estimated: boolean }): React.JSX.Element {
+  return (
+    <>
+      {estimated && (
+        <>
+          <span aria-hidden>≈</span>
+          <span className="sr-only">about </span>
+        </>
+      )}
+      {n.toLocaleString('en-US')}
+    </>
+  )
+}
+
 /** The context button, a ring that fills, and its popover; nothing while the size is 0 (a new chat, a removed model). */
 export function ContextPopover({ context }: { context: ContextUse | null }): React.JSX.Element | null {
   if (context === null || context.size === 0) return null
   const { used, size } = context
   const rows = contextRows(context)
+  const estimated = context.estimated.includes('used')
+  const about = estimated ? 'about ' : ''
 
   return (
     <Popover>
       <Hint
-        label={`Context usage: ${percentUsed(used, size)}%${used / size >= tightShare ? ', nearly full' : ''}`}
+        label={`Context usage: ${about}${percentUsed(used, size)}%${used / size >= tightShare ? ', nearly full' : ''}`}
       >
         <PopoverTrigger
-          aria-label={`Context: ${used.toLocaleString('en-US')} of ${size.toLocaleString('en-US')} tokens used. Show details`}
+          aria-label={`Context: ${about}${used.toLocaleString('en-US')} of ${size.toLocaleString('en-US')} tokens used. Show details`}
           aria-haspopup="dialog"
           className="grid size-7 place-items-center rounded-sm hover:bg-accent focus-visible:bg-focus-fill focus-visible:outline-hidden data-popup-open:bg-accent focus-visible:data-popup-open:bg-focus-fill"
         >
@@ -76,7 +93,7 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-[13px] font-medium">Context</h2>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {used.toLocaleString('en-US')} of {size.toLocaleString('en-US')} tokens
+            <Tokens n={used} estimated={estimated} /> of {size.toLocaleString('en-US')} tokens
           </span>
         </div>
         <div aria-hidden className="flex h-1 gap-0.5">
@@ -99,7 +116,9 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
             <li key={row.key} className="flex items-center gap-2">
               <Swatch row={row} className="size-[9px] shrink-0 rounded-[3px]" />
               <span className="flex-1">{row.label}</span>
-              <span className="text-muted-foreground tabular-nums">{row.tokens.toLocaleString('en-US')}</span>
+              <span className="text-muted-foreground tabular-nums">
+                <Tokens n={row.tokens} estimated={row.estimated} />
+              </span>
             </li>
           ))}
         </ul>
