@@ -1701,7 +1701,8 @@ func TestToProviderModels(t *testing.T) {
 	resolve := func(m llamacpp.LlamaCppSettings) llamacpp.Resolved { return m.Resolve("") }
 
 	t.Run("a chat model with a projector has Vision", func(t *testing.T) {
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, nil)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
+		got[0].Variant = "" // opaque; it has its own test below
 		// Nothing is known about the hardware, so the chat model loads at fit's default.
 		if len(got) != 2 || !reflect.DeepEqual(got[0], provider.Model{ID: "qwen", Kind: provider.ModelChat, Vision: true, Context: fit.DefaultContext}) {
 			t.Fatalf("models = %+v", got)
@@ -1709,7 +1710,7 @@ func TestToProviderModels(t *testing.T) {
 	})
 	t.Run("a chat model carries its thinking caps", func(t *testing.T) {
 		withThinking := []models.Model{{ID: "gpt", Kind: models.KindChat, Thinking: models.Thinking{Mode: models.ThinkingAlways, Efforts: []string{"low", "medium", "xhigh"}}}}
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), withThinking, hw.Report{}, plain(unknownNeeds), false, nil)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), withThinking, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
 		if len(got) != 1 || !reflect.DeepEqual(got[0].Thinking, provider.Thinking{Mode: provider.ThinkingAlways, Efforts: []string{"low", "medium", "xhigh"}}) {
 			t.Fatalf("models = %+v", got)
 		}
@@ -1724,7 +1725,7 @@ func TestToProviderModels(t *testing.T) {
 		run := func(args string) provider.ModelSampling {
 			t.Helper()
 			m := []models.Model{{ID: "q", Kind: models.KindChat, Sampling: qwen3}}
-			got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"q": {Args: args}}}), m, hw.Report{}, plain(unknownNeeds), false, nil)
+			got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"q": {Args: args}}}), m, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
 			if len(got) != 1 {
 				t.Fatalf("models = %+v", got)
 			}
@@ -1748,28 +1749,74 @@ func TestToProviderModels(t *testing.T) {
 	})
 	t.Run("an embedding model has no sampling", func(t *testing.T) {
 		m := []models.Model{{ID: "e", Kind: models.KindEmbedding, Sampling: models.ModelSampling{Thinking: models.Sampling{Temperature: new(float64)}}}}
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), m, hw.Report{}, plain(unknownNeeds), false, nil)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), m, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
 		if len(got) != 1 || !reflect.DeepEqual(got[0].Sampling, provider.ModelSampling{}) {
 			t.Fatalf("models = %+v", got)
 		}
 	})
 	t.Run("--no-mmproj takes Vision away", func(t *testing.T) {
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"qwen": {Args: "--no-mmproj"}}}), found, hw.Report{}, plain(unknownNeeds), false, nil)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"qwen": {Args: "--no-mmproj"}}}), found, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
 		if got[0].Vision {
 			t.Fatalf("models = %+v", got)
 		}
 	})
 	t.Run("unreadable models are left out and embedding models have no Vision", func(t *testing.T) {
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, nil)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
 		if len(got) != 2 || !reflect.DeepEqual(got[1], provider.Model{ID: "embed", Kind: provider.ModelEmbedding}) {
 			t.Fatalf("models = %+v", got)
 		}
 	})
 	t.Run("a loaded model has the context it was started with", func(t *testing.T) {
 		loaded := func(id string) (engine.Spec, bool) { return engine.Spec{Model: id, Context: 12288}, id == "qwen" }
-		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, loaded)
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), found, hw.Report{}, plain(unknownNeeds), false, loaded, "b1")
 		if got[0].Context != 12288 {
 			t.Fatalf("models = %+v, want a context of 12288", got)
+		}
+	})
+	t.Run("a chat model says which file it is, an embedding model doesn't", func(t *testing.T) {
+		at := time.Unix(1_700_000_000, 5)
+		m := []models.Model{
+			{ID: "q", Kind: models.KindChat, SizeBytes: 42, ModTime: at},
+			{ID: "timeless", Kind: models.KindChat, SizeBytes: 42},
+			{ID: "e", Kind: models.KindEmbedding, SizeBytes: 42, ModTime: at},
+		}
+		got := toProviderModels(resolve(llamacpp.LlamaCppSettings{}), m, hw.Report{}, plain(unknownNeeds), false, nil, "b1")
+		if got[0].FileBytes != 42 || got[0].FileModTime != at.UnixNano() || got[1].FileModTime != 0 {
+			t.Fatalf("models = %+v", got)
+		}
+		if e := got[2]; e.FileBytes != 0 || e.FileModTime != 0 || e.Variant != "" {
+			t.Fatalf("embedding model = %+v", e)
+		}
+	})
+	t.Run("the variant is another one for whatever shapes a prompt", func(t *testing.T) {
+		at := time.Unix(1_700_000_000, 0)
+		base := models.Model{ID: "q", Kind: models.KindChat, MMProj: "a.gguf", MMProjModTime: at}
+		base.Shape.ProjectorBytes = 7
+		variant := func(args, release string, change func(m *models.Model)) string {
+			m := base
+			if change != nil {
+				change(&m)
+			}
+			c := resolve(llamacpp.LlamaCppSettings{Options: map[string]llamacpp.ModelOptions{"q": {Args: args}}})
+			return toProviderModels(c, []models.Model{m}, hw.Report{}, plain(unknownNeeds), false, nil, release)[0].Variant
+		}
+		seen := map[string]string{}
+		for name, v := range map[string]string{
+			"the base":              variant("", "b1", nil),
+			"other arguments":       variant("--jinja", "b1", nil),
+			"--no-mmproj":           variant("--no-mmproj", "b1", nil),
+			"another projector":     variant("", "b1", func(m *models.Model) { m.MMProj = "b.gguf" }),
+			"a projector's size":    variant("", "b1", func(m *models.Model) { m.Shape.ProjectorBytes = 8 }),
+			"a projector's time":    variant("", "b1", func(m *models.Model) { m.MMProjModTime = at.Add(time.Second) }),
+			"another llama.cpp tag": variant("", "b2", nil),
+		} {
+			if other, ok := seen[v]; ok {
+				t.Errorf("%s and %s have the same variant %q", name, other, v)
+			}
+			seen[v] = name
+		}
+		if a, b := variant("--jinja", "b1", nil), variant("--jinja", "b1", nil); a != b {
+			t.Errorf("the same model has the variants %q and %q", a, b)
 		}
 	})
 }

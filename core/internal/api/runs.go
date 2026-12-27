@@ -195,7 +195,7 @@ type ContextUse struct {
 	Rev   int64        `json:"rev" doc:"grows with every reading of a chat's numbers: of two, the higher is the newer"`
 	Used  int          `json:"used"`
 	Size  int          `json:"size" doc:"0 when the chat's model is not installed"`
-	Parts ContextParts `json:"parts" doc:"may sum to a little more or less than used: used is the estimate"`
+	Parts ContextParts `json:"parts" doc:"system, messages, search and files add up to used"`
 
 	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
 }

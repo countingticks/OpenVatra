@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,9 +85,26 @@ type counter struct {
 	onBlock func(ctx context.Context) error
 	// uncounted: no text can be counted, as provider.Uncounted says.
 	uncounted bool
+
+	requests []provider.Request // each request CountRequest was asked for
+	unready  bool               // what Ready denies; set with setReady
+	asked    int                // how often Ready was asked
+	// onRequest runs in every CountRequest after it is recorded; its error is the count's. nil = nothing.
+	onRequest func(ctx context.Context) error
 }
 
-func (c *counter) Ready(string) bool { return true }
+func (c *counter) Ready(string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked++
+	return !c.unready
+}
+
+func (c *counter) setReady(ready bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unready = !ready
+}
 
 func (c *counter) CountTexts(ctx context.Context, _ string, texts []string) ([]int, error) {
 	counts := make([]int, len(texts))
@@ -103,9 +121,58 @@ func (c *counter) CountTexts(ctx context.Context, _ string, texts []string) ([]i
 	return counts, nil
 }
 
-// CountRequest is not asked by the engine.
-func (c *counter) CountRequest(context.Context, provider.Request) (int, error) {
-	return 0, provider.ErrNotLoaded
+// CountRequest answers with requestTokens.
+func (c *counter) CountRequest(ctx context.Context, req provider.Request) (int, error) {
+	c.mu.Lock()
+	c.requests = append(c.requests, req)
+	hook := c.onRequest
+	c.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx); err != nil {
+			return 0, err
+		}
+	}
+	return c.requestTokens(req), nil
+}
+
+// imageCount is what an image adds to a prompt by requestTokens.
+const imageCount = 333
+
+// requestTokens is the fake's rule for a whole prompt: each text as count has it, 11 for a message's markers, and more
+// for a prompt that opens an answer, for thinking switched off and for an effort.
+func (c *counter) requestTokens(req provider.Request) int {
+	n := len(req.Effort)
+	if req.NoThinking {
+		n += 5
+	}
+	for _, m := range req.Messages {
+		n += 11
+		for _, p := range m.Parts {
+			if p.Kind == provider.PartImage {
+				n += imageCount
+			} else {
+				n += budget.EstimateTokens(p.Text) + c.extra
+			}
+		}
+	}
+	if req.Messages[len(req.Messages)-1].Role != "assistant" {
+		n += 3
+	}
+	return n
+}
+
+// asks is a copy of what was asked for: the texts and the requests.
+func (c *counter) asks() ([]string, []provider.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.texts), slices.Clone(c.requests)
+}
+
+// forget empties what asks returns.
+func (c *counter) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.texts, c.requests = nil, nil
 }
 
 func (c *counter) count(ctx context.Context, text string) (int, error) {
@@ -177,6 +244,9 @@ type fixture struct {
 	size         int            // the context size the model reports, read at each call
 	sizes        map[string]int // the models that report another size than size
 	counter      *counter
+	counts       bool         // the store is the engine's Counts, and the model says which file it is
+	fileTime     atomic.Int64 // added to that file's time
+	variant      atomic.Value // that model's Variant, a string
 	onLoad       func() error // what Config.Load does; nil = nothing
 	reqN         int          // request ids say has used
 	eng          *Engine
@@ -477,7 +547,12 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 	if f.views != nil {
 		views = f.views
 	}
+	var counts CountStore
+	if f.counts {
+		counts = f.store
+	}
 	f.eng = New(Config{
+		Counts: counts,
 		Log:    log,
 		Views:  views,
 		Writer: f.writer,
@@ -493,8 +568,13 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 			if own, ok := f.sizes[id]; ok {
 				size = own
 			}
-			return provider.Model{ID: id, Kind: provider.ModelChat, Context: size, Thinking: f.thinking, Sampling: f.sampling,
-				Vision: f.vision && !f.blind[id]}, nil
+			model := provider.Model{ID: id, Kind: provider.ModelChat, Context: size, Thinking: f.thinking, Sampling: f.sampling,
+				Vision: f.vision && !f.blind[id]}
+			if f.counts {
+				model.FileBytes, model.FileModTime = 1000, 1+f.fileTime.Load()
+				model.Variant, _ = f.variant.Load().(string)
+			}
+			return model, nil
 		},
 		Sched:    f.sched,
 		Profiles: f.profiles,

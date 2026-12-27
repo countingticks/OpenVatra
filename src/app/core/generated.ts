@@ -1019,7 +1019,7 @@ export type ContextParts = {
 export type ContextUse = {
   /** the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact */
   estimated: string[]
-  /** may sum to a little more or less than used: used is the estimate */
+  /** system, messages, search and files add up to used */
   parts: ContextParts
   /** grows with every reading of a chat's numbers: of two, the higher is the newer */
   rev: number

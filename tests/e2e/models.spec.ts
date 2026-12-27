@@ -183,7 +183,7 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
 test('a new context size reaches the open chat without a message', async () => {
   const meter = mainWindow.getByRole('button', { name: /^Context: / })
   await expect(meter).toHaveAccessibleName(/ of 4,096 tokens used/)
-  await expect(meter).toHaveAccessibleName(/^Context: about /)
+  await expect(meter).toHaveAccessibleName(/^Context: [\d,]+ of /) // counted by the loaded model
 
   await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
@@ -203,7 +203,15 @@ test('a new context size reaches the open chat without a message', async () => {
   await mainWindow.getByRole('textbox', { name: 'Message' }).fill('hi once more')
   await mainWindow.keyboard.press('Enter')
   await expect(mainWindow.getByRole('button', { name: 'Model: tiny, loaded. Change model' })).toBeVisible()
-  await expect(meter).toHaveAccessibleName(/ of 8,192 tokens used/)
+
+  await meter.click()
+  const popover = mainWindow.getByRole('dialog', { name: 'Context usage' })
+  await expect(popover.getByText('Messages (6)')).toBeVisible() // the third message is answered
+  await expect(meter).toHaveAccessibleName(/^Context: [\d,]+ of 8,192 tokens used/)
+  await expect(popover.getByRole('listitem').first()).toBeVisible()
+  await expect(popover).not.toContainText('≈')
+  await mainWindow.keyboard.press('Escape')
+  await expect(popover).toBeHidden()
 })
 
 test('Manage models… opens Settings on the Models list, not on a model', async () => {

@@ -82,7 +82,7 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		w.options, w.project, w.given, w.optionsRead = chat.Options, project, fixed.given, true
 	}
 	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given}
-	if e.countFixed(w, lease, st, fixed.system) {
+	if e.countFixed(w, lease, st, model, fixed.system) {
 		// The model was just loaded, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
 		if model, err = e.c.Model(w.ctx, st.Model); err != nil {
@@ -234,16 +234,20 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			return st, stepOutcome{end: true, err: errContextExceeded}
 		}
 
-		var blocks budget.BlockTokens
-		if blocks, counted = e.countBlocks(w, lease, st, plan.Blocks); counted {
-			plan = plan.WithCounts(blocks)
+		var blocks map[string]int
+		if blocks, counted = e.countBlocks(w, lease, st, model, plan.Blocks); counted {
+			b := plan.Blocks
+			plan = plan.WithCounts(budget.BlockTokens{Search: blocks[b.Search], Files: blocks[b.Files],
+				Project: blocks[b.Project], Recall: blocks[b.Recall]})
 		}
 		if w.ctx.Err() != nil { // stopped or closed while counting
 			return st, stepOutcome{end: true}
 		}
-		e.setPlan(st.ChatID, plan, counted)
-		e.PublishContext(w.ctx, st.ChatID)
 		applyOptions(&plan.Request, w.options, model.Thinking, model.Sampling)
+		sent := plannedWith(plan, plan.Request, model)
+		sent.blocks = blocks
+		e.setPlan(st.ChatID, sent)
+		e.PublishContext(w.ctx, st.ChatID)
 		started = time.Now()
 		res, err = e.complete(w, lease.Context(), plan.Request, st.ChatID)
 		if !errors.Is(err, provider.ErrContextExceeded) || w.live.hasText() || w.ctx.Err() != nil {
@@ -689,9 +693,9 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	return out, nil
 }
 
-// countFixed loads the model and counts the fixed part, once per run. Without a counter, or when either fails, the part
-// stays 0 and the budget estimates it. True means this call loaded the model, counted or not.
-func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, system string) bool {
+// countFixed loads the model and counts the fixed part, once per run, unless its count is kept. Without a counter, or
+// when either fails, the part stays 0 and the budget estimates it. True means this call loaded the model, counted or not.
+func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, model provider.Model, system string) bool {
 	if w.counted {
 		return false
 	}
@@ -708,12 +712,11 @@ func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, system strin
 		}
 	}
 	if e.c.Counter != nil {
-		counts, err := e.c.Counter.CountTexts(lease.Context(), st.Model, []string{system})
+		counts, err := e.countTexts(lease.Context(), w, st, tokenFile(st.Model, model), []string{system})
 		if err != nil {
 			warn(err)
-		} else if counts[0] != provider.Uncounted {
-			w.fixedTokens = counts[0]
 		}
+		w.fixedTokens = counts[system]
 	}
 	return e.c.Load != nil
 }
@@ -721,29 +724,30 @@ func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, system strin
 // blocksTimeout bounds counting all of a prompt's blocks; a var so tests can shorten it.
 var blocksTimeout = 300 * time.Millisecond
 
-// countBlocks counts the texts that leave the prompt with the answer. False means they keep their estimates, all of
-// them: there is no counter, or it failed, was too slow or can't count one. A prompt without blocks holds no estimate
-// of one: true.
-func (e *Engine) countBlocks(w *worker, lease sched.Lease, st State, b budget.Blocks) (budget.BlockTokens, bool) {
-	if b == (budget.Blocks{}) {
-		return budget.BlockTokens{}, true
+// countBlocks is the counts, by their text, of the texts that leave the prompt with the answer. False means they keep
+// their estimates, all of them: there is no counter, or it failed, was too slow or can't count one. A prompt without
+// blocks holds no estimate of one: true.
+func (e *Engine) countBlocks(w *worker, lease sched.Lease, st State, model provider.Model, b budget.Blocks) (map[string]int, bool) {
+	texts := slices.DeleteFunc([]string{b.Search, b.Files, b.Project, b.Recall}, func(t string) bool { return t == "" })
+	if len(texts) == 0 {
+		return nil, true
 	}
 	if e.c.Counter == nil {
-		return budget.BlockTokens{}, false
+		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(lease.Context(), blocksTimeout)
 	defer cancel()
-	counts, err := e.c.Counter.CountTexts(ctx, st.Model, []string{b.Search, b.Files, b.Project, b.Recall})
+	counts, err := e.countTexts(ctx, w, st, tokenFile(st.Model, model), texts)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			e.log.Warn("blocks not counted", "run", st.ID, "chat", st.ChatID, "err", err)
 		}
-		return budget.BlockTokens{}, false
+		return nil, false
 	}
-	if slices.Contains(counts, provider.Uncounted) {
-		return budget.BlockTokens{}, false
+	if len(counts) < len(texts) {
+		return nil, false
 	}
-	return budget.BlockTokens{Search: counts[0], Files: counts[1], Project: counts[2], Recall: counts[3]}, true
+	return counts, true
 }
 
 // appendCompleted stores the answer and empties the live buffer in one step under the live lock, so Partials never

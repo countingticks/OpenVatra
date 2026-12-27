@@ -425,7 +425,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 				return nil, err
 			}
 			emb.Update(c, found)
-			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec), nil
+			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec, pinned), nil
 		},
 		CacheDir: *cacheDir,
 		CacheLimit: func() int64 {
@@ -592,7 +592,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		fifo := sched.NewFIFO(func(st sched.State) { eventLog.Publish("system", schedState(st)) })
 		runEngine = runengine.New(runengine.Config{Log: eventLog, Views: chatStore, Writer: chatStore, Chat: lc, Sched: fifo,
 			Model:    runModelFunc(lc.Model, func() ([]models.Model, error) { return models.Discover(resolve().ModelsDir) }),
-			Profiles: profile.Builtin(), Counter: lc, Load: lc.Load, Logger: logger, Files: files, Search: searcher,
+			Profiles: profile.Builtin(), Counter: lc, Counts: chatStore, Load: lc.Load, Logger: logger, Files: files, Search: searcher,
 			Index:        index,
 			Links:        index,
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions },

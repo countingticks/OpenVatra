@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"sync"
 
@@ -50,18 +51,29 @@ func (e *Engine) fixedOf(ctx context.Context, chat store.ChatRow, p profile.Prof
 	return part, project, missing, nil
 }
 
-// sentPlan is the size of a prompt that is being answered. It ends with the answer, before the chat's context is
-// published again.
-type sentPlan struct {
-	tokens  int
-	parts   budget.Parts
-	counted bool // its blocks hold the model's own counts
+// planned is a prompt with what its counts are kept under.
+type planned struct {
+	plan    budget.Plan
+	request provider.Request // of its Prompt, with the chat's options applied: the template counts them too
+	file    store.TokenFile  // ModTime 0 = the model is unknown, so nothing is counted
+	variant string           // provider.Model.Variant
+	blocks  map[string]int   // the counts of its blocks by their text, for a prompt that is sent; nil = none
 }
 
-func (e *Engine) setPlan(chatID string, p budget.Plan, counted bool) {
+func plannedWith(plan budget.Plan, req provider.Request, model provider.Model) planned {
+	return planned{plan: plan, request: req, variant: model.Variant, file: tokenFile(req.Model, model)}
+}
+
+func tokenFile(id string, model provider.Model) store.TokenFile {
+	return store.TokenFile{Model: id, Bytes: model.FileBytes, ModTime: model.FileModTime}
+}
+
+// setPlan keeps the prompt that is being answered. It ends with the answer, before the chat's context is published
+// again.
+func (e *Engine) setPlan(chatID string, p planned) {
 	e.plansMu.Lock()
 	defer e.plansMu.Unlock()
-	e.plans[chatID] = sentPlan{tokens: p.Tokens, parts: p.Parts, counted: counted}
+	e.plans[chatID] = p
 }
 
 func (e *Engine) dropPlan(chatID string) {
@@ -70,7 +82,7 @@ func (e *Engine) dropPlan(chatID string) {
 	delete(e.plans, chatID)
 }
 
-func (e *Engine) planOf(chatID string) (sentPlan, bool) {
+func (e *Engine) planOf(chatID string) (planned, bool) {
 	e.plansMu.Lock()
 	defer e.plansMu.Unlock()
 	p, ok := e.plans[chatID]
@@ -82,26 +94,7 @@ type ContextUse struct {
 	Rev        int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
 	Used, Size int
 	Parts      budget.Parts
-	Estimated  []string // the numbers that are estimates or hold one (see estimatesOf); never nil
-}
-
-// estimatesOf names, in the contract's order, the numbers above 0 that are estimates or hold one. searchCounted: the
-// web results hold the model's own count. messages is what is left of used, so it is never exact while another is not.
-func estimatesOf(used int, parts budget.Parts, searchCounted bool) []string {
-	search := parts.Search
-	if searchCounted {
-		search = 0
-	}
-	names := []string{}
-	for _, n := range []struct {
-		name   string
-		tokens int
-	}{{"used", used}, {"system", parts.System}, {"messages", parts.Messages}, {"search", search}, {"files", parts.Files}} {
-		if n.tokens > 0 {
-			names = append(names, n.name)
-		}
-	}
-	return names
+	Estimated  []string // the numbers that are estimates or hold one (see budget.Measured); never nil
 }
 
 // contextLock is the lock held while the chat's numbers are read and published. Two chats may share one.
@@ -122,8 +115,9 @@ func (e *Engine) nextRev() int64 {
 
 // ContextUse is how many tokens the chat's next prompt is expected to take, and its model's context size.
 //
-// While a prompt is answered it is that prompt, as it was planned. Otherwise every input is counted, queued ones
-// included, and the fixed part is estimated: counting it would load the model. A model no longer installed gives size 0.
+// While a prompt is answered it is that prompt, as it was planned. Otherwise it holds every input, queued ones
+// included. The numbers are the kept counts, with estimates for what isn't counted yet; that is then counted in the
+// background, and published. A model no longer installed gives size 0.
 func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, error) {
 	lock := e.contextLock(chatID)
 	lock.Lock()
@@ -135,62 +129,88 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 type modelSize struct {
 	context int // 0 = the model is unknown or refused
 	vision  bool
+	file    string // which file it is and its variant: the counts of another one don't hold; "" = unknown
 }
 
-func (e *Engine) modelSize(ctx context.Context, id string) (modelSize, error) {
+// readModel is the model id and its size; an unknown or refused one is the zero Model.
+func (e *Engine) readModel(ctx context.Context, id string) (provider.Model, modelSize, error) {
 	model, err := e.c.Model(ctx, id)
 	var refused *provider.RefusedError
 	switch {
 	case errors.Is(err, provider.ErrUnknownModel), errors.As(err, &refused):
-		return modelSize{}, nil // an unknown model sees nothing
+		return provider.Model{}, modelSize{}, nil // an unknown model sees nothing
 	case err != nil:
-		return modelSize{}, err
-	case model.Context == 0:
-		return modelSize{context: defaultContextSize, vision: model.Vision}, nil
+		return provider.Model{}, modelSize{}, err
 	}
-	return modelSize{context: model.Context, vision: model.Vision}, nil
+	size := modelSize{context: model.Context, vision: model.Vision}
+	if size.context == 0 {
+		size.context = defaultContextSize
+	}
+	if model.FileModTime != 0 {
+		size.file = fmt.Sprintf("%d %d %s", model.FileBytes, model.FileModTime, model.Variant)
+	}
+	return model, size, nil
 }
 
-// readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev. recent:
-// the chat becomes the most recent of those a change publishes again (see refresher.note).
-func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (use ContextUse, err error) {
-	rev := e.nextRev()
-	chat, _, err := e.c.Views.Chat(ctx, chatID)
+// promptOf is the prompt the chat's numbers stand for: the one being answered, else the next one.
+func (e *Engine) promptOf(ctx context.Context, chat store.ChatRow) (planned, modelSize, error) {
+	model, size, err := e.readModel(ctx, chat.Model)
 	if err != nil {
-		return ContextUse{}, err
+		return planned{}, modelSize{}, err
+	}
+	if sent, ok := e.planOf(chat.ID); ok {
+		return sent, size, nil
 	}
 	p, ok := e.c.Profiles.Get(chat.Profile)
 	if !ok {
 		p, _ = e.c.Profiles.Get(DefaultProfile)
 	}
-	size, err := e.modelSize(ctx, chat.Model)
-	if err != nil {
-		return ContextUse{}, err
-	}
-	defer func() {
-		if err == nil {
-			e.refresher.note(shownChat{id: chatID, model: chat.Model, size: size}, recent)
-		}
-	}()
-	if sent, ok := e.planOf(chatID); ok {
-		return ContextUse{Rev: rev, Used: sent.tokens, Size: size.context, Parts: sent.parts,
-			Estimated: estimatesOf(sent.tokens, sent.parts, sent.counted)}, nil
-	}
 	fixed, _, _, err := e.fixedOf(ctx, chat, p)
 	if err != nil {
-		return ContextUse{}, err
+		return planned{}, modelSize{}, err
 	}
-	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, fixed, size.vision)
+	in, err := e.input(ctx, State{ChatID: chat.ID, Model: chat.Model}, fixed, size.vision)
 	if err != nil {
-		return ContextUse{}, err
+		return planned{}, modelSize{}, err
 	}
 	window := size.context
 	if window == 0 {
 		window = defaultContextSize
 	}
 	plan := budget.Assemble(in, budget.NewWindow(window))
-	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size.context, Parts: plan.Parts,
-		Estimated: estimatesOf(plan.Tokens, plan.Parts, false)}, nil
+	req := provider.Request{Model: chat.Model, Messages: plan.Prompt}
+	applyOptions(&req, chat.Options, model.Thinking, model.Sampling)
+	return plannedWith(plan, req, model), size, nil
+}
+
+// readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev. recent:
+// the chat becomes the most recent of those a change publishes again (see refresher.note), and what isn't counted of
+// its prompt is queued. Only a reading the user or the chat caused is recent, never one that a count or a change made:
+// a count must not start the next one.
+func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (ContextUse, error) {
+	rev := e.nextRev()
+	chat, _, err := e.c.Views.Chat(ctx, chatID)
+	if err != nil {
+		return ContextUse{}, err
+	}
+	if !chat.Temporary {
+		e.memory.drop(chatID) // of a chat that was temporary until now
+	}
+	p, size, err := e.promptOf(ctx, chat)
+	if err != nil {
+		return ContextUse{}, err
+	}
+	counts, err := e.kept(ctx, chatID, p)
+	if err != nil && ctx.Err() == nil {
+		e.log.Warn("token counts not read", "chat", chatID, "model", p.file.Model, "err", err)
+	}
+	m := p.plan.Measure(counts.Counts)
+	e.refresher.note(shownChat{id: chatID, model: chat.Model, size: size, estimated: len(m.Estimated) > 0,
+		ready: recent && e.counting() && e.c.Counter.Ready(chat.Model)}, recent)
+	if recent && counts.missing {
+		e.queueCount(chatID)
+	}
+	return ContextUse{Rev: rev, Used: m.Tokens, Size: size.context, Parts: m.Parts, Estimated: m.Estimated}, nil
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append

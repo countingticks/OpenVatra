@@ -34,6 +34,10 @@ type Model struct {
 	Thinking Thinking
 	// Sampling is the model's default sampling; the zero value means none known.
 	Sampling ModelSampling
+	// FileBytes and FileModTime are the model's file on disk, ModTime in Unix nanoseconds; 0 = unknown.
+	FileBytes, FileModTime int64
+	// Variant is opaque: a prompt counted under another one may count differently. Texts don't depend on it.
+	Variant string
 }
 
 // ModelSampling is what a chat model answers with by default: Thinking while it thinks, NoThinking when it has no
