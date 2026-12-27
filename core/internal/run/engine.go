@@ -156,6 +156,10 @@ type Engine struct {
 	// append; taken with no other engine lock held.
 	ctxMu sync.Mutex
 
+	// plansMu is taken last and never held over a call.
+	plansMu sync.Mutex
+	plans   map[string]sentPlan // the prompt being answered, by chat id: a chat has at most one active run
+
 	links linkQueue
 }
 
@@ -182,7 +186,7 @@ type worker struct {
 // New returns an engine; call Recover once before serving.
 func New(c Config) *Engine {
 	e := &Engine{c: c, log: c.Logger, now: c.Now, workers: map[string]*worker{}, deleting: map[string]bool{},
-		lives: map[string]*live{}}
+		lives: map[string]*live{}, plans: map[string]sentPlan{}}
 	e.links.ctx, e.links.cancel = context.WithCancel(context.Background())
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)

@@ -241,6 +241,8 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		if w.ctx.Err() != nil { // stopped or closed while counting
 			return st, stepOutcome{end: true}
 		}
+		e.setPlan(st.ChatID, plan)
+		e.PublishContext(w.ctx, st.ChatID)
 		applyOptions(&plan.Request, w.options, model.Thinking, model.Sampling)
 		started = time.Now()
 		res, err = e.complete(w, lease.Context(), plan.Request, st.ChatID)
@@ -252,6 +254,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			break
 		}
 		overflowed, compacted, in.Force = true, false, true
+		e.dropPlan(st.ChatID) // nothing answers the refused prompt
 	}
 	// A loop is cut and asked for once more (see continueAfterLoop); a second loop ends the answer where it is cut.
 	looped, cutShort := false, false
@@ -304,6 +307,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	if err != nil {
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
 	}
+	e.dropPlan(st.ChatID)
 	e.queueLinks(st, stored[0].Seq, textOf(parts), plan.Files, found.pages)
 	e.PublishContext(w.ctx, st.ChatID)
 	e.log.Info("run answered", "run", st.ID, "chat", st.ChatID, "promptTokens", stats.PromptTokens,
@@ -381,8 +385,8 @@ func continueAfterLoop(req provider.Request, kind, text string) provider.Request
 	return req
 }
 
-// fixedPrompt is the fixed part made of the profile's system prompt followed by the user's instructions: global, then the project's, then
-// the persona's, then this chat's. files, projectNames of the project's files, ends it.
+// fixedPrompt is the fixed part made of the profile's system prompt followed by the user's instructions: global, then
+// the project's, then the persona's, then this chat's. files, projectNames of the project's files, ends it.
 func fixedPrompt(system, global, project, persona, chat, files string) fixedPart {
 	var instructions []string
 	for _, s := range []string{global, project, persona, chat} {

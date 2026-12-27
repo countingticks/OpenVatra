@@ -48,6 +48,32 @@ func (e *Engine) fixedOf(ctx context.Context, chat store.ChatRow, p profile.Prof
 	return part, project, missing, nil
 }
 
+// sentPlan is the size of a prompt that is being answered. It ends with the answer, before the chat's context is
+// published again.
+type sentPlan struct {
+	tokens int
+	parts  budget.Parts
+}
+
+func (e *Engine) setPlan(chatID string, p budget.Plan) {
+	e.plansMu.Lock()
+	defer e.plansMu.Unlock()
+	e.plans[chatID] = sentPlan{tokens: p.Tokens, parts: p.Parts}
+}
+
+func (e *Engine) dropPlan(chatID string) {
+	e.plansMu.Lock()
+	defer e.plansMu.Unlock()
+	delete(e.plans, chatID)
+}
+
+func (e *Engine) planOf(chatID string) (sentPlan, bool) {
+	e.plansMu.Lock()
+	defer e.plansMu.Unlock()
+	p, ok := e.plans[chatID]
+	return p, ok
+}
+
 // ContextUse is the size of the chat's next prompt, where its tokens go, and its model's context size.
 type ContextUse struct {
 	Used, Size int
@@ -56,8 +82,8 @@ type ContextUse struct {
 
 // ContextUse is how many tokens the chat's next prompt is expected to take, and its model's context size.
 //
-// Every input is counted, queued ones included, and the fixed part is estimated: counting it would load the model.
-// A model no longer installed gives size 0.
+// While a prompt is answered it is that prompt, as it was planned. Otherwise every input is counted, queued ones
+// included, and the fixed part is estimated: counting it would load the model. A model no longer installed gives size 0.
 func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, error) {
 	var size int
 	chat, _, err := e.c.Views.Chat(ctx, chatID)
@@ -83,6 +109,9 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 		size = window
 		vision = model.Vision
 	}
+	if sent, ok := e.planOf(chatID); ok {
+		return ContextUse{Used: sent.tokens, Size: size, Parts: sent.parts}, nil
+	}
 	fixed, _, _, err := e.fixedOf(ctx, chat, p)
 	if err != nil {
 		return ContextUse{}, err
@@ -96,7 +125,8 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
-// that changes what the chat's next prompt holds, or after a load, which can change the size, with no engine lock held.
+// that changes what the chat's next prompt holds, when a prompt is sent, or after a load, which can change the size,
+// with no engine lock held.
 // A chat deleted meanwhile publishes nothing.
 func (e *Engine) PublishContext(ctx context.Context, chatID string) {
 	e.ctxMu.Lock()
