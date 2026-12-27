@@ -115,13 +115,14 @@ export interface SidebarGroup {
 export function sidebarGroups(
   chats: readonly ChatItem[],
   projects: readonly ProjectItem[],
-  sorts: StoredSorts
+  sorts: StoredSorts,
+  order: readonly string[] = []
 ): { pinned: SidebarGroup; projects: SidebarGroup[]; chats: SidebarGroup; archived: SidebarGroup } {
   const pinned: SidebarGroup = { id: 'pinned', label: 'Pinned', families: [] }
   const loose: SidebarGroup = { id: 'chats', label: 'Chats', families: [] }
   const archived: SidebarGroup = { id: 'archived', label: 'Archived', families: [] }
   const byProject = new Map<string, SidebarGroup>(
-    orderProjects(chats, projects).map((project) => [
+    orderProjects(chats, projects, order).map((project) => [
       project.id,
       { id: project.id, label: project.name, project, families: [] }
     ])
@@ -162,17 +163,27 @@ export function hidesAnswer(group: SidebarGroup, openChat: string | undefined): 
 
 /**
  * The projects, the one with the newest chat first. Every chat of a project counts, the pinned and archived ones too;
- * one without chats stands by when it was made. Ties keep the list's order.
+ * one without chats stands by when it was made. Ties keep the list's order. `order`: the ids in the user's own order,
+ * once they moved one; a project made since stands above those.
  */
-export function orderProjects(chats: readonly ChatItem[], projects: readonly ProjectItem[]): ProjectItem[] {
+export function orderProjects(
+  chats: readonly ChatItem[],
+  projects: readonly ProjectItem[],
+  order: readonly string[] = []
+): ProjectItem[] {
   const newest = new Map<string, number>()
   for (const { projectId, updatedAt } of chats) {
     if (projectId !== undefined)
       newest.set(projectId, Math.max(newest.get(projectId) ?? updatedAt, updatedAt))
   }
   const placeOf = (project: ProjectItem): number => newest.get(project.id) ?? project.createdAt
-  return [...projects].sort((a, b) => placeOf(b) - placeOf(a))
+  const own = new Map(order.map((id, i) => [id, i]))
+  const ownPlace = (project: ProjectItem): number => own.get(project.id) ?? -1
+  return [...projects].sort((a, b) => ownPlace(a) - ownPlace(b) || placeOf(b) - placeOf(a))
 }
+
+/** Where the window keeps the user's own order of the projects, as a list of ids. */
+export const projectOrderKey = 'chat.projects.order'
 
 /** Whether the tree has this chat. */
 export const holdsChat = (node: ChatNode, id: string | undefined): boolean =>

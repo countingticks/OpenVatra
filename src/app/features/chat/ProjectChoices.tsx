@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useListChatsQuery, useListProjectsQuery } from '@app/core/generated'
-import { orderProjects } from './chatGroups'
+import { usePlatform } from '@app/platform/usePlatform'
+import { orderProjects, parseIds, projectOrderKey } from './chatGroups'
 import { menuParts, type MenuFamily } from './menuFamilies'
 
 // jsdom has no scrollIntoView.
@@ -21,7 +22,8 @@ export function ProjectChoices({
 }): React.JSX.Element {
   const chats = useListChatsQuery({}).data?.chats ?? []
   const projects = useListProjectsQuery().data?.projects ?? []
-  const ordered = orderProjects(chats, projects)
+  const { storage } = usePlatform()
+  const ordered = orderProjects(chats, projects, parseIds(storage.get(projectOrderKey)))
   const checked = ordered.find((project) => project.id === current)?.id ?? ''
   const { RadioGroup, RadioItem, Separator, Item } = menuParts(menu)
   return (

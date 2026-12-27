@@ -14,6 +14,7 @@ import {
   holdsChat,
   parseIds,
   parseSorts,
+  projectOrderKey,
   sidebarGroups,
   sortKeysOf,
   sortOf,
@@ -25,6 +26,7 @@ import { ChatGroup, type GroupActions } from './ChatGroup'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
 import { NewProjectDialog } from './NewProjectDialog'
 import { useFoldSlide } from './useFoldSlide'
+import { useProjectDrag } from './useProjectDrag'
 
 // How many trees a group draws at first, and how many more per "Show more". Without projects every chat that isn't
 // filed stands in Chats, which then starts with more.
@@ -55,6 +57,8 @@ export function ChatList(): React.JSX.Element {
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => parseIds(storage.get(collapsedKey)))
   const [sorts, setSorts] = useState(() => parseSorts(storage.get(sortsKey)))
+  // The user's own order of the projects; empty while they stand by their newest chat.
+  const [order, setOrder] = useState(() => parseIds(storage.get(projectOrderKey)))
   // How many trees the groups that drew more than the first ones show. Not stored.
   const [limits, setLimits] = useState<Partial<Record<string, number>>>({})
   // The chat New project… was chosen for; kept while the dialog closes.
@@ -81,7 +85,7 @@ export function ChatList(): React.JSX.Element {
   )
   const chats = all.data?.chats ?? noChats
   const listed = projects.data?.projects ?? noProjects
-  const groups = useMemo(() => sidebarGroups(chats, listed, sorts), [chats, listed, sorts])
+  const groups = useMemo(() => sidebarGroups(chats, listed, sorts, order), [chats, listed, sorts, order])
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
   const inOrder = [groups.pinned, ...groups.projects, groups.chats, groups.archived].filter((group) => {
     if (group.project || group.families.length > 0) return true
@@ -118,13 +122,18 @@ export function ChatList(): React.JSX.Element {
     const row = openRow === null ? null : list?.querySelector(openRow)
     if (openRow !== null && !row) return
     inSight.current = { row: openRow, newest: openIsNewest }
-    if (!list || !row) return
-    // Not scrollIntoView: it would also scroll the closed sidebar's panel sideways.
+    if (row) reveal(row)
+  })
+
+  // Not scrollIntoView: it would also scroll the closed sidebar's panel sideways.
+  function reveal(element: Element): void {
+    const list = nav.current
+    if (!list) return
     const seen = list.getBoundingClientRect()
-    const { top, bottom } = row.getBoundingClientRect()
+    const { top, bottom } = element.getBoundingClientRect()
     if (top < seen.top) list.scrollTop -= seen.top - top
     else if (bottom > seen.bottom) list.scrollTop += bottom - seen.bottom
-  })
+  }
 
   function foldedNow(group: SidebarGroup): boolean {
     return group === groups.archived ? !archivedOpen : folded.includes(group.id)
@@ -228,6 +237,41 @@ export function ChatList(): React.JSX.Element {
     ;(heir ?? nav.current?.querySelector('button'))?.focus({ preventScroll: true })
   })
 
+  function storeOrder(ids: string[]): void {
+    setOrder(ids)
+    storage.set(projectOrderKey, ids.length === 0 ? null : JSON.stringify(ids))
+  }
+
+  /** Puts a project before another one, or last. From then on all of them keep their places. */
+  function moveProject(id: string, before: string | null): void {
+    const ids = groups.projects.map((group) => group.id).filter((other) => other !== id)
+    const at = before === null ? -1 : ids.indexOf(before)
+    ids.splice(at === -1 ? ids.length : at, 0, id)
+    reorder(ids, id)
+  }
+
+  function stepProject(id: string, by: -1 | 1): void {
+    const ids = groups.projects.map((group) => group.id)
+    const from = ids.indexOf(id)
+    const other = ids[from + by]
+    if (from === -1 || other === undefined) return
+    ids[from] = other
+    ids[from + by] = id
+    reorder(ids, id)
+  }
+
+  // The project the user acted on stays in sight, and what had the focus keeps it: a row that is put elsewhere in the
+  // page loses it.
+  function reorder(ids: string[], id: string): void {
+    const focused = document.activeElement
+    slide(() => storeOrder(ids))
+    if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
+    const heading = nav.current?.querySelector(`[data-heading="${id}"]`)
+    if (heading) reveal(heading)
+  }
+
+  const drag = useProjectDrag(nav, (id) => groups.projects.some((group) => group.id === id), moveProject)
+
   function askDelete(project: ProjectItem): void {
     const ids = groups.projects.map((group) => group.id)
     const index = ids.indexOf(project.id)
@@ -290,6 +334,8 @@ export function ChatList(): React.JSX.Element {
       sort: sortGroup,
       showMore,
       showFewer,
+      stepProject,
+      orderByActivity: (id) => reorder([], id),
       askDelete,
       move,
       unfold,
@@ -303,6 +349,8 @@ export function ChatList(): React.JSX.Element {
     sort: (...args) => latest.current?.sort(...args),
     showMore: (...args) => latest.current?.showMore(...args),
     showFewer: (...args) => latest.current?.showFewer(...args),
+    stepProject: (...args) => latest.current?.stepProject(...args),
+    orderByActivity: (...args) => latest.current?.orderByActivity(...args),
     askDelete: (...args) => latest.current?.askDelete(...args),
     move: (...args) => latest.current?.move(...args),
     unfold: (...args) => latest.current?.unfold(...args),
@@ -312,7 +360,12 @@ export function ChatList(): React.JSX.Element {
 
   return (
     <>
-      <nav ref={nav} aria-label="Chats" className="relative min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav
+        ref={nav}
+        aria-label="Chats"
+        onPointerDown={drag}
+        className="relative min-h-0 flex-1 overflow-y-auto pb-2"
+      >
         {settled && (
           <ul className="flex flex-col gap-2">
             {shownGroups.map((group) => (
@@ -329,10 +382,13 @@ export function ChatList(): React.JSX.Element {
                   folded={foldedNow(group)}
                   collapsed={group.families.some(({ branches }) => branches.length > 0) ? collapsed : noIds}
                   sort={sortOf(group.id, sorts)}
-                  first={firstOf(group)}
+                  limitAtFirst={firstOf(group)}
                   limit={limitOf(group)}
                   openChat={group.families.some((node) => holdsChat(node, openChat)) ? openChat : undefined}
                   inUse={group.families.some(({ chat }) => chat.id === inUse) ? inUse : null}
+                  first={group === groups.projects[0]}
+                  last={group === groups.projects.at(-1)}
+                  ordered={order.length > 0}
                   page={group.project !== undefined && group.id === page}
                   message={
                     group !== groups.chats || group.families.length > 0

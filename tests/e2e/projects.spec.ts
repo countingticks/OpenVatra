@@ -899,3 +899,67 @@ test('with many projects the list scrolls, and what is opened or answered in is 
   await expect(projects().getByTitle('Deep chat, renamed')).toHaveCount(1)
   await expect(projectRow('Newest')).not.toBeInViewport()
 })
+
+test('a project is dragged up or down among the projects, and keeps its place', async () => {
+  test.slow()
+  await resize({ width: 1200, height: 800 })
+  await projects().evaluate((list) => list.scrollTo(0, 0))
+  const names = (): Promise<string[]> =>
+    projects()
+      .locator('[data-heading] [title]')
+      .evaluateAll((all) => all.map((name) => name.getAttribute('title')!))
+  // The first is Pinned while a chat is pinned; none is here.
+  const [first, second, third, ...rest] = await names()
+  const hold = async (name: string): Promise<void> => {
+    const { x, y, width, height } = await box(projectRow(name))
+    await mainWindow.mouse.move(x + Math.min(width, 60) / 2, y + height / 2)
+    await mainWindow.mouse.down()
+  }
+  const to = async (y: number): Promise<void> => {
+    await mainWindow.mouse.move(60, y, { steps: 8 })
+  }
+  const under = async (name: string): Promise<number> => {
+    const { y, height } = await box(
+      projects()
+        .locator('[data-group]')
+        .filter({ has: mainWindow.locator('[data-heading]').getByTitle(name, { exact: true }) })
+    )
+    return y + height + 2
+  }
+
+  await hold(first)
+  await to(await under(second))
+  await expect(projects().locator('[aria-hidden="true"].bg-primary')).toBeVisible()
+  expect(await names()).toEqual([first, second, third, ...rest])
+  await mainWindow.mouse.up()
+  const moved = [second, first, third, ...rest]
+  await expect.poll(names).toEqual(moved)
+  await expect(projects().locator('[aria-hidden="true"].bg-primary')).toHaveCount(0)
+
+  // Esc leaves it where it was, and letting go then is no click.
+  await hold(third)
+  await to((await box(projectRow(second))).y - 4)
+  await mainWindow.keyboard.press('Escape')
+  await mainWindow.mouse.up()
+  expect(await names()).toEqual(moved)
+
+  // Held at the list's end it scrolls there, and the last place is above Chats.
+  const view = await box(projects())
+  await hold(second)
+  await to(view.y + view.height - 2)
+  await expect
+    .poll(() => projects().evaluate((list) => list.scrollHeight - list.clientHeight - list.scrollTop), {
+      timeout: 15_000
+    })
+    .toBeLessThanOrEqual(1)
+  await mainWindow.mouse.up()
+  const last = (await names()).filter((name) => !['Pinned', 'Chats', 'Archived'].includes(name)).at(-1)
+  expect(last).toBe(second)
+  expect((await names()).indexOf('Chats')).toBeGreaterThan((await names()).indexOf(second))
+
+  const order = await names()
+  await app.close()
+  await launch()
+  await coreReady()
+  await expect.poll(names).toEqual(order)
+})

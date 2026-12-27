@@ -21,6 +21,9 @@ export interface GroupActions {
   sort(id: string, key: SortKey): void
   showMore(group: SidebarGroup, limit: number, button: HTMLElement): void
   showFewer(id: string, button: HTMLElement): void
+  stepProject(id: string, by: -1 | 1): void
+  /** Drops the user's own order; the project they asked it from stays in sight. */
+  orderByActivity(id: string): void
   askDelete(project: ProjectItem): void
   move(id: string | null, alone?: boolean): void
   unfold(projectId: string): void
@@ -35,10 +38,13 @@ export const ChatGroup = memo(function ChatGroup({
   folded,
   collapsed,
   sort,
-  first,
+  limitAtFirst,
   limit,
   openChat,
   inUse,
+  first,
+  last,
+  ordered,
   page,
   message,
   on
@@ -49,13 +55,18 @@ export const ChatGroup = memo(function ChatGroup({
   collapsed: readonly string[]
   sort: SortKey
   /** How many trees it shows before any Show more. */
-  first: number
+  limitAtFirst: number
   /** How many trees it shows now. */
   limit: number
   /** The open chat, when it is in this group. */
   openChat: string | undefined
   /** The tree in use, when it is in this group: it stays drawn beyond the limit. */
   inUse: string | null
+  /** The first and the last of the projects. */
+  first: boolean
+  last: boolean
+  /** The projects stand in the user's own order. */
+  ordered: boolean
   /** The page of its project is open. */
   page: boolean
   /** Said in place of its chats. */
@@ -71,7 +82,7 @@ export const ChatGroup = memo(function ChatGroup({
     (node, i) => (!folded && i < limit) || holdsChat(node, openChat) || (!folded && node.chat.id === inUse)
   )
   const hasMore = !folded && rows.length < group.families.length
-  const hasFewer = !folded && !hasMore && limit > first && group.families.length > first
+  const hasFewer = !folded && !hasMore && limit > limitAtFirst && group.families.length > limitAtFirst
   const filed = id === 'pinned' || id === 'archived'
 
   // pathOnly: show only the branches that lead to the open chat (a folded group, or under a collapsed chat).
@@ -123,6 +134,13 @@ export const ChatGroup = memo(function ChatGroup({
                 dispatch(
                   navigated(project ? { tab: 'chat', projectId: project.id, newChat: true } : { tab: 'chat' })
                 )
+        }
+        moves={
+          project && {
+            up: first ? undefined : () => on.stepProject(id, -1),
+            down: last ? undefined : () => on.stepProject(id, 1),
+            byActivity: ordered ? () => on.orderByActivity(id) : undefined
+          }
         }
         onDelete={project ? () => on.askDelete(project) : undefined}
       />

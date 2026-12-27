@@ -316,6 +316,20 @@ describe('orderProjects', () => {
   })
 })
 
+describe("orderProjects in the user's own order", () => {
+  const project = (id: string, createdAt = 0): ProjectItem => ({ id, name: id, instructions: '', createdAt })
+
+  it('keeps it whatever the chats do, with new projects above and deleted ones left out', () => {
+    const chats = [chat('a', 900, undefined, { projectId: 'q' })]
+    const projects = [project('p'), project('q'), project('new', 5), project('newer', 9)]
+
+    expect(orderProjects(chats, projects, ['p', 'gone', 'q']).map(({ id }) => id)).toEqual([
+      ...['newer', 'new'],
+      ...['p', 'q']
+    ])
+  })
+})
+
 describe('sidebarGroups', () => {
   it('puts old and new chats in one group, newest first', () => {
     const chats = [chat('old', 1), chat('new', now), chat('week', now - 4 * 24 * 3_600_000)]

@@ -352,6 +352,34 @@ describe('project actions', () => {
     expect(items(await screen.findByRole('menu'))).toEqual(expected)
   })
 
+  it('moves a project from its menu, keeps that order, and gives it up again', async () => {
+    const newest = chat('c3', 'In the third', { projectId: 'p3', updatedAt: 1 })
+    const { storage } = show(projectsOf(3), [newest]).platform
+    const names = (): string[] => headings().filter((name) => name !== 'Chats')
+    const pick = async (project: string, item: string): Promise<void> => {
+      fireEvent.click(within(await openRowMenu(project)).getByRole('menuitem', { name: item }))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    }
+    const menu = await openRowMenu('Project 1')
+    const start = names()
+    expect(items(menu)).toEqual(['Move up', 'Move down', 'Project settings', 'Rename', 'Delete'])
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+    await pick(start[2], 'Move up')
+
+    await waitFor(() => expect(names()).toEqual([start[0], start[2], start[1]]))
+    expect(button(`Actions for ${start[2]}`)).toHaveFocus()
+    expect(JSON.parse(storage.get('chat.projects.order')!)).toHaveLength(3)
+
+    const last = await openRowMenu(start[1])
+    expect(within(last).getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(within(last).getByRole('menuitem', { name: 'Projects by last activity' }))
+
+    await waitFor(() => expect(names()).toEqual(start))
+    expect(storage.get('chat.projects.order')).toBeNull()
+  })
+
   it('opens the page of a project from Project settings, and marks its heading', async () => {
     const rendered = show([project('p1', 'Taxes'), project('p2', 'Kitchen')])
 
