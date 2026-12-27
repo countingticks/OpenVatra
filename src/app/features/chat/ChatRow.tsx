@@ -291,12 +291,13 @@ export function ChatRow({
               )}
             </div>
           )}
-          {!editing && (
+          {/* Only the open chat's; every chat has the same menu on a right click. */}
+          {current && !editing && (
             <DropdownMenu onOpenChangeComplete={onMenuClosed}>
               <Hint label="Actions">
                 <DropdownMenuTrigger
                   aria-label={`Actions for ${title}`}
-                  className="absolute top-1/2 right-1 z-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:opacity-100"
+                  className="absolute top-1/2 right-1 z-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
                 >
                   <MoreHorizontal aria-hidden className="size-4" />
                 </DropdownMenuTrigger>

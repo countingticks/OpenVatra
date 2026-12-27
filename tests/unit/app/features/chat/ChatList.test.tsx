@@ -75,6 +75,12 @@ const rowNames = (): string[] =>
 const row = (title: string): HTMLElement =>
   within(chatList()).getByRole('button', { name: new RegExp(`^${title}`) })
 
+/** Opens the chat, which shows its … button. */
+const opened = async (title: string): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByTitle(title))
+  return screen.findByRole('button', { name: `Actions for ${title}` })
+}
+
 async function push(rendered: ReturnType<typeof renderWithStore>, ...events: Event[]): Promise<void> {
   await waitFor(() => expect(rendered.coreHttp.openStreams()).toBeGreaterThan(0))
   act(() => events.forEach((data) => rendered.coreHttp.push({ data })))
@@ -383,9 +389,9 @@ describe('long groups', () => {
     const rendered = show(many(20))
     rendered.coreHttp.respond('DELETE', `/api/chats/c${number}`, () => ({ status: 204 }))
     await screen.findByRole('list', { name: 'Chats' })
-    const trigger = within(chatList()).getByLabelText(`Actions for Chat ${number}`)
-    trigger.focus()
-    fireEvent.click(trigger)
+    const deleted = within(chatList()).getByTitle(`Chat ${number}`)
+    deleted.focus()
+    fireEvent.contextMenu(deleted)
     fireEvent.click(within(await screen.findByRole('menu')).getByText('Delete'))
     const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
     fireEvent.click(within(dialog).getByText('Delete', { selector: 'button' }))
@@ -733,11 +739,11 @@ describe('a row in use', () => {
   async function onTheFifth(): Promise<ReturnType<typeof renderWithStore>> {
     const rendered = showWith(six, [projectOf('p1', 'Taxes')])
     await screen.findByRole('list', { name: 'Taxes' })
-    screen.getByRole('button', { name: 'Actions for Chat 5' }).focus()
+    screen.getByRole('button', { name: 'Chat 5' }).focus()
     return rendered
   }
   const open = async (item?: string): Promise<void> => {
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Chat 5' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Chat 5' }))
     const menu = await screen.findByRole('menu')
     if (item) fireEvent.click(within(menu).getByRole('menuitem', { name: item }))
   }
@@ -788,7 +794,7 @@ describe('a row in use', () => {
     expect(titles()).not.toContain('Renamed')
   })
 
-  it('keeps the row of an open … menu', async () => {
+  it('keeps the row of an open menu', async () => {
     const rendered = await onTheFifth()
     await open()
 
@@ -798,7 +804,7 @@ describe('a row in use', () => {
     expect(titles()).toContain('Chat 5')
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Chat 5' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chat 5' })).toHaveFocus())
     act(() => within(list()).getByRole('button', { name: 'Chat 1' }).focus())
     expect(titles()).toHaveLength(5)
   })
@@ -833,13 +839,33 @@ describe('a row in use', () => {
   })
 })
 
+describe('the … button of a chat', () => {
+  it('is only on the open chat; a right click opens the menu of any', async () => {
+    show([chat('c1', 'First'), chat('c2', 'Second')], { lastRoute: 'chat/c1' })
+    const names = (): (string | null)[] =>
+      within(chatList())
+        .getAllByRole('button', { name: /^Actions for/ })
+        .map((button) => button.getAttribute('aria-label'))
+    await screen.findByTitle('Second')
+    expect(names()).toEqual(['Actions for First'])
+
+    fireEvent.contextMenu(row('Second'))
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+    fireEvent.click(row('Second'))
+    await waitFor(() => expect(names()).toEqual(['Actions for Second']))
+  })
+})
+
 describe('chat actions', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   async function openActions(title: string): Promise<HTMLElement> {
-    fireEvent.click(await screen.findByRole('button', { name: `Actions for ${title}` }))
+    fireEvent.click(await opened(title))
     return screen.findByRole('menu')
   }
 
@@ -1026,7 +1052,7 @@ describe('chat actions', () => {
       chat('c3', 'Third', { updatedAt: now })
     ]
     const menuByClick = async (title: string, item: string): Promise<void> => {
-      screen.getByRole('button', { name: `Actions for ${title}` }).focus()
+      ;(await opened(title)).focus()
       await choose(title, item)
     }
     const menuByRightClick = async (title: string, item: string): Promise<void> => {
@@ -1140,7 +1166,6 @@ describe('chat actions', () => {
   it('a refused Branch is logged and leaves the route', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const rendered = show([chat('c1', 'Trip to Cluj')])
-    const before = routePath(selectRoute(rendered.store.getState()))
     rendered.coreHttp.respond('POST', '/api/chats/c1/branch', () => ({
       status: 400,
       body: { error: 'bad_request', message: 'seq must be a finished answer of this chat' }
@@ -1149,7 +1174,7 @@ describe('chat actions', () => {
     fireEvent.click(within(await openActions('Trip to Cluj')).getByRole('menuitem', { name: 'Branch' }))
 
     await waitFor(() => expect(error).toHaveBeenCalledWith('Could not branch the chat', expect.anything()))
-    expect(routePath(selectRoute(rendered.store.getState()))).toBe(before)
+    expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat/c1')
   })
 
   it('asks before deleting, and deletes only on Delete', async () => {
@@ -1244,10 +1269,10 @@ describe('Move to project', () => {
 
   /** Opens the submenu of a chat's … menu (or its right-click menu). */
   async function openMove(title: string, by: '…' | 'right-click' = '…'): Promise<void> {
-    await screen.findByRole('button', { name: `Actions for ${title}` })
+    await screen.findByTitle(title)
     // The projects are read with the chats; the rows wait for both.
     if (by === '…') {
-      const actions = screen.getByRole('button', { name: `Actions for ${title}` })
+      const actions = await opened(title)
       actions.focus()
       fireEvent.click(actions)
     } else {
@@ -1319,8 +1344,7 @@ describe('Move to project', () => {
 
   it('works by the keyboard: Right opens the submenu, Left closes it', async () => {
     const rendered = showProjects()
-    await screen.findByRole('button', { name: 'Actions for First' })
-    const actions = screen.getByRole('button', { name: 'Actions for First' })
+    const actions = await opened('First')
     actions.focus()
     fireEvent.click(actions)
     const trigger = await screen.findByRole('menuitem', { name: 'Move to project' })
@@ -1416,7 +1440,7 @@ describe('Move to project', () => {
 
     await waitFor(() => expect(writes(rendered)).toContainEqual(patch('c4', 'p9')))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat')
+    expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat/c4')
     await push(rendered, moved(2, 'c4', 'p9'))
     await waitFor(() => expect(within(projectChats('Garden')).getByTitle('Second')).toBeInTheDocument())
     await waitFor(() => expect(anyRow('Third')).toHaveFocus())
