@@ -2,6 +2,7 @@ package event
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -206,6 +207,14 @@ type InputReceived struct {
 	// Attachments are the files sent with it, in order; nil = none.
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Search      string       `json:"search,omitempty" enum:"always" doc:"always: search the web for it; absent = as the chat's options say"`
+	// Prompts are the saved prompts the text names, in the order of their first use; nil = none.
+	Prompts []UsedPrompt `json:"prompts,omitempty"`
+}
+
+// UsedPrompt is a saved prompt as it was when the message was sent.
+type UsedPrompt struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
 func (InputReceived) EventType() Type { return Type{Name: "input.received", V: 1, Class: Durable} }
@@ -315,8 +324,9 @@ func (q *Quote) UnmarshalJSON(b []byte) error {
 
 // MessagePart is one part of a stored message.
 type MessagePart struct {
-	Kind       string      `json:"kind" enum:"text,reasoning,quote,attachment,search"`
+	Kind       string      `json:"kind" enum:"text,reasoning,quote,attachment,search,prompt"`
 	Text       string      `json:"text"`
+	Name       string      `json:"name,omitempty" doc:"a prompt part's name"`
 	Reply      string      `json:"reply,omitempty" doc:"a quote part's reply"`
 	Attachment *Attachment `json:"attachment,omitempty" doc:"an attachment part's file"`
 	Search     *WebSearch  `json:"search,omitempty" doc:"a search part's outcome"`
@@ -340,14 +350,17 @@ type WebSearch struct {
 }
 
 // InputParts is a user message's parts: one attachment part per attachment, then one quote part per quote, in
-// order, then the text unless it is blank.
-func InputParts(text string, quotes []Quote, attachments []Attachment) []MessagePart {
-	parts := make([]MessagePart, 0, len(attachments)+len(quotes)+1)
+// order, then one prompt part per prompt, then the text unless it is blank.
+func InputParts(text string, quotes []Quote, prompts []UsedPrompt, attachments []Attachment) []MessagePart {
+	parts := make([]MessagePart, 0, len(attachments)+len(quotes)+len(prompts)+1)
 	for i := range attachments {
 		parts = append(parts, MessagePart{Kind: "attachment", Attachment: &attachments[i]})
 	}
 	for _, q := range quotes {
 		parts = append(parts, MessagePart{Kind: "quote", Text: q.Text, Reply: q.Reply})
+	}
+	for _, p := range prompts {
+		parts = append(parts, MessagePart{Kind: "prompt", Name: p.Name, Text: p.Text})
 	}
 	if strings.TrimSpace(text) != "" {
 		parts = append(parts, MessagePart{Kind: "text", Text: text})
@@ -364,6 +377,52 @@ func QuotesOf(parts []MessagePart) []Quote {
 		}
 	}
 	return quotes
+}
+
+// PromptsOf is parts' prompt parts as prompts, in order; nil when there are none.
+func PromptsOf(parts []MessagePart) []UsedPrompt {
+	var prompts []UsedPrompt
+	for _, p := range parts {
+		if p.Kind == "prompt" {
+			prompts = append(prompts, UsedPrompt{Name: p.Name, Text: p.Text})
+		}
+	}
+	return prompts
+}
+
+// InputWords is what the user said with a message, for everything that isn't the model's own reading of it: the
+// typed text, or the prompts' texts when the typed text is nothing but their names.
+func InputWords(parts []MessagePart) string {
+	var typed strings.Builder
+	for _, p := range parts {
+		if p.Kind == "text" {
+			typed.WriteString(p.Text)
+		}
+	}
+	prompts := PromptsOf(parts)
+	fields := strings.Fields(typed.String())
+	if len(prompts) == 0 || len(fields) == 0 {
+		return typed.String()
+	}
+	named := make([]bool, len(prompts))
+	for _, f := range fields {
+		f = strings.TrimRight(f, ".,;:!?)")
+		if f == "" {
+			continue
+		}
+		i := slices.IndexFunc(prompts, func(p UsedPrompt) bool { return strings.EqualFold(f, "/"+p.Name) })
+		if i < 0 {
+			return typed.String()
+		}
+		named[i] = true
+	}
+	var texts []string
+	for i, p := range prompts {
+		if named[i] {
+			texts = append(texts, p.Text)
+		}
+	}
+	return strings.Join(texts, "\n\n")
 }
 
 // AttachmentsOf is parts' attachments, in order; nil when there are none.

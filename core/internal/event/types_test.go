@@ -24,13 +24,13 @@ func TestInputParts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := InputParts(tt.text, tt.quotes, tt.files); !slices.Equal(got, tt.want) {
+			if got := InputParts(tt.text, tt.quotes, nil, tt.files); !slices.Equal(got, tt.want) {
 				t.Errorf("InputParts = %v, want %v", got, tt.want)
 			}
 		})
 	}
 	t.Run("InputParts puts attachments first, then quotes, then the text", func(t *testing.T) {
-		got := InputParts("t", []Quote{{Text: "q"}}, []Attachment{file, {ID: "a2", Name: "b.md"}})
+		got := InputParts("t", []Quote{{Text: "q"}}, nil, []Attachment{file, {ID: "a2", Name: "b.md"}})
 		kinds := []string{}
 		for _, p := range got {
 			kinds = append(kinds, p.Kind)
@@ -44,15 +44,68 @@ func TestInputParts(t *testing.T) {
 	})
 }
 
+func TestInputPartsWithPrompts(t *testing.T) {
+	got := InputParts("t", []Quote{{Text: "q"}}, []UsedPrompt{{Name: "a", Text: "A."}, {Name: "b", Text: "B."}},
+		[]Attachment{{ID: "a1", Name: "a.txt"}})
+	kinds := []string{}
+	for _, p := range got {
+		kinds = append(kinds, p.Kind)
+	}
+	if !slices.Equal(kinds, []string{"attachment", "quote", "prompt", "prompt", "text"}) {
+		t.Fatalf("kinds = %v", kinds)
+	}
+	if got[2].Name != "a" || got[2].Text != "A." || got[3].Name != "b" || got[3].Text != "B." {
+		t.Errorf("prompt parts = %+v, %+v", got[2], got[3])
+	}
+}
+
+func TestPromptsOf(t *testing.T) {
+	t.Run("PromptsOf gives back what InputParts stored, in order", func(t *testing.T) {
+		want := []UsedPrompt{{Name: "b", Text: "B."}, {Name: "a", Text: "A."}}
+		if got := PromptsOf(InputParts("t", []Quote{{Text: "q"}}, want, nil)); !slices.Equal(got, want) {
+			t.Errorf("PromptsOf = %v, want %v", got, want)
+		}
+	})
+	t.Run("nil without prompts", func(t *testing.T) {
+		if got := PromptsOf(InputParts("t", nil, nil, nil)); got != nil {
+			t.Errorf("PromptsOf without prompts = %v", got)
+		}
+	})
+}
+
+func TestInputWords(t *testing.T) {
+	prompts := []UsedPrompt{{Name: "summary", Text: "Sum up."}, {Name: "rezumă", Text: "Rezumă."}}
+	for _, tt := range []struct {
+		name    string
+		text    string
+		prompts []UsedPrompt
+		want    string
+	}{
+		{"one name", "/summary", prompts, "Sum up."},
+		{"two names", "/summary /rezumă", prompts, "Sum up.\n\nRezumă."},
+		{"capitals and punctuation", "/Summary, /REZUMĂ!", prompts, "Sum up.\n\nRezumă."},
+		{"a word after the name", "/summary the notes", prompts, "/summary the notes"},
+		{"a name of no prompt", "/summary /other", prompts, "/summary /other"},
+		{"blank", "", prompts, ""},
+		{"without prompt parts", "/summary", nil, "/summary"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := InputWords(InputParts(tt.text, nil, tt.prompts, nil)); got != tt.want {
+				t.Errorf("InputWords = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAttachmentsOf(t *testing.T) {
 	t.Run("AttachmentsOf round-trips what InputParts stored, in order", func(t *testing.T) {
 		want := []Attachment{{ID: "a1", Kind: "text", Name: "a.txt", Size: 3, Mime: "text/plain", Tokens: 2}, {ID: "a2", Name: "b.md"}}
-		if got := AttachmentsOf(InputParts("t", []Quote{{Text: "q"}}, want)); !slices.Equal(got, want) {
+		if got := AttachmentsOf(InputParts("t", []Quote{{Text: "q"}}, nil, want)); !slices.Equal(got, want) {
 			t.Errorf("AttachmentsOf = %v, want %v", got, want)
 		}
 	})
 	t.Run("nil without attachments", func(t *testing.T) {
-		if got := AttachmentsOf(InputParts("t", nil, nil)); got != nil {
+		if got := AttachmentsOf(InputParts("t", nil, nil, nil)); got != nil {
 			t.Errorf("AttachmentsOf without attachments = %v", got)
 		}
 	})
@@ -61,12 +114,12 @@ func TestAttachmentsOf(t *testing.T) {
 func TestQuotesOf(t *testing.T) {
 	t.Run("QuotesOf lists the quote parts in order, with their replies", func(t *testing.T) {
 		want := []Quote{{Text: "q1", Reply: "r1"}, {Text: "q2"}}
-		if got := QuotesOf(InputParts("t", want, nil)); !slices.Equal(got, want) {
+		if got := QuotesOf(InputParts("t", want, nil, nil)); !slices.Equal(got, want) {
 			t.Errorf("QuotesOf = %v, want %v", got, want)
 		}
 	})
 	t.Run("nil without a quote", func(t *testing.T) {
-		if got := QuotesOf(InputParts("t", nil, nil)); got != nil {
+		if got := QuotesOf(InputParts("t", nil, nil, nil)); got != nil {
 			t.Errorf("QuotesOf without a quote = %q", got)
 		}
 	})

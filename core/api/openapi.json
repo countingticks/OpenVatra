@@ -2222,6 +2222,12 @@
           "chatId": {
             "type": "string"
           },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/UsedPrompt"
+            },
+            "type": "array"
+          },
           "quotes": {
             "items": {
               "$ref": "#/components/schemas/Quote"
@@ -2797,8 +2803,13 @@
               "reasoning",
               "quote",
               "attachment",
-              "search"
+              "search",
+              "prompt"
             ],
+            "type": "string"
+          },
+          "name": {
+            "description": "a prompt part's name",
             "type": "string"
           },
           "reply": {
@@ -5190,6 +5201,21 @@
         },
         "required": [
           "file"
+        ],
+        "type": "object"
+      },
+      "UsedPrompt": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
         ],
         "type": "object"
       },

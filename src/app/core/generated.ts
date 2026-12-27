@@ -1057,7 +1057,9 @@ export type WebSearch = {
 export type MessagePart = {
   /** an attachment part's file */
   attachment?: Attachment | null
-  kind: 'text' | 'reasoning' | 'quote' | 'attachment' | 'search'
+  kind: 'text' | 'reasoning' | 'quote' | 'attachment' | 'search' | 'prompt'
+  /** a prompt part's name */
+  name?: string
   /** a quote part's reply */
   reply?: string
   /** a search part's outcome */
@@ -1647,9 +1649,14 @@ export type RunQueuedEvent = {
   type: 'run.queued'
   v: number
 }
+export type UsedPrompt = {
+  name: string
+  text: string
+}
 export type InputReceived = {
   attachments?: Attachment[]
   chatId: string
+  prompts?: UsedPrompt[]
   quotes?: Quote[]
   requestId: string
   /** always: search the web for it; absent = as the chat's options say */

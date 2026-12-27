@@ -700,7 +700,7 @@ func applyInput(tx *sql.Tx, runID string, e event.Event) error {
 	if err != nil {
 		return err
 	}
-	parts := event.InputParts(p.Text, p.Quotes, p.Attachments)
+	parts := event.InputParts(p.Text, p.Quotes, p.Prompts, p.Attachments)
 	stored, _ := json.Marshal(parts)
 	if _, err := tx.Exec(`INSERT INTO messages (seq, chat_id, run_id, role, parts, created_at)
 		VALUES (?, ?, ?, 'user', ?, ?)`, e.Seq, p.ChatID, runID, string(stored), e.Time); err != nil {
@@ -714,7 +714,7 @@ func applyInput(tx *sql.Tx, runID string, e event.Event) error {
 		p.RequestID, runID, p.ChatID); err != nil {
 		return err
 	}
-	title := p.Text
+	title := event.InputWords(parts)
 	for _, q := range p.Quotes {
 		if strings.TrimSpace(title) == "" {
 			title = q.Reply // the first non-empty reply, when the text is blank

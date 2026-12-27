@@ -30,7 +30,7 @@ func quoted(seq int64, text string, quotes ...string) Message {
 }
 
 func quotedWith(seq int64, text string, quotes ...event.Quote) Message {
-	return Message{Seq: seq, Role: "user", Parts: event.InputParts(text, quotes, nil)}
+	return Message{Seq: seq, Role: "user", Parts: event.InputParts(text, quotes, nil, nil)}
 }
 
 // words is a text of n tokens by the estimate.
@@ -354,7 +354,7 @@ func TestAssembleSendsTextAttachmentsBeforeTheText(t *testing.T) {
 		}
 	})
 	t.Run("only files: just the blocks", func(t *testing.T) {
-		m := withFiles(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil)}, a, b)
+		m := withFiles(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil, nil)}, a, b)
 		if got := sentUser(m); got != blocks {
 			t.Errorf("sent = %q, want %q", got, blocks)
 		}
@@ -476,7 +476,7 @@ func TestAssembleImages(t *testing.T) {
 		}
 	})
 	t.Run("a message of only an image has no text part", func(t *testing.T) {
-		m := withImages(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil)}, "a.png")
+		m := withImages(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil, nil)}, "a.png")
 		p := plan(true, m)
 		if parts := p.Request.Messages[1].Parts; len(parts) != 1 || parts[0].Kind != provider.PartImage {
 			t.Fatalf("parts = %q", partsOf(p.Request.Messages[1]))
