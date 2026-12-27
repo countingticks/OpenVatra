@@ -150,6 +150,7 @@ type fixture struct {
 	clockMu      sync.Mutex
 	ticks        time.Duration
 	personas     map[string]string      // the personas' texts by name; read at each run's first answer
+	prompts      map[string]string      // the saved prompts' texts by name; read at each send that names one
 	profiles     *profile.Registry      // the engine's profiles: noTitles unless a test wants titles
 	thinking     provider.Thinking      // what the model reports about thinking; the zero value is none
 	sampling     provider.ModelSampling // the model's default sampling; the zero value is none
@@ -433,6 +434,10 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 		Instructions: func() string { return f.instructions },
 		Persona: func(name string) (string, bool) {
 			text, ok := f.personas[name]
+			return text, ok
+		},
+		Prompt: func(name string) (string, bool) {
+			text, ok := f.prompts[name]
 			return text, ok
 		},
 		Files:      f.filesOrNil(),
@@ -875,6 +880,11 @@ func TestStart(t *testing.T) {
 			{"unknown profile", Spec{Model: "m1", Text: "hi", RequestID: "r", Profile: "nope"}, ErrBadInput},
 			{"unknown chat", Spec{ChatID: "missing", Text: "hi", RequestID: "r"}, store.ErrNotFound},
 			{"a search that is not always", Spec{Model: "m1", Text: "hi", RequestID: "r", Search: "never"}, ErrBadInput},
+			{"an empty prompt name", Spec{Model: "m1", Text: "hi", RequestID: "r", Prompts: []string{""}}, ErrBadInput},
+			{"a prompt named twice", Spec{Model: "m1", Text: "/a", RequestID: "r", Prompts: []string{"a", "a"}}, ErrBadInput},
+			{"prompts with a blank text", Spec{Model: "m1", Text: " ", RequestID: "r", Prompts: []string{"a"}}, ErrBadInput},
+			{"prompts with a replace that has no text",
+				Spec{ChatID: "c", RequestID: "r", Replace: true, Prompts: []string{"a"}}, ErrBadInput},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -2970,6 +2980,158 @@ func (f *fixture) chatTitle(chatID string) (title, source string) {
 		f.t.Fatal(err)
 	}
 	return chat.Title, chat.TitleSource
+}
+
+func TestPrompts(t *testing.T) {
+	// usedBy is the prompts stored on the log's i-th input.
+	usedBy := func(f *fixture, i int) []event.UsedPrompt {
+		return decodeAs[event.InputReceived](f.t, f.storedOf("input.received")[i]).Prompts
+	}
+	sum := func(text string) []event.UsedPrompt { return []event.UsedPrompt{{Name: "summary", Text: text}} }
+	// sent is a message with the summary prompt as the model reads it.
+	sent := func(text, typed string) string { return "user:" + budget.PromptBlock(sum(text)) + "\n\n" + typed }
+	named := func(chatID, text, req string) Spec {
+		return Spec{ChatID: chatID, Model: "m1", Text: text, RequestID: req, Prompts: []string{"summary"}}
+	}
+
+	t.Run("a send with two prompts stores both and sends them above the text", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.prompts = map[string]string{"summary": "Sum up in five points.", "romanian": "Answer in Romanian."}
+		ref := f.start(Spec{Model: "m1", Text: "/summary in /romanian", RequestID: "r1", Prompts: []string{"summary", "romanian"}})
+		f.finished(ref.RunID)
+		want := []event.UsedPrompt{{Name: "summary", Text: "Sum up in five points."}, {Name: "romanian", Text: "Answer in Romanian."}}
+		if got := usedBy(f, 0); !slices.Equal(got, want) {
+			t.Fatalf("stored %v", got)
+		}
+		block := "The message below names saved prompts with a slash. Follow each one where it is named:\n\n" +
+			"<prompt name=\"/summary\">\nSum up in five points.\n</prompt>\n\n<prompt name=\"/romanian\">\nAnswer in Romanian.\n</prompt>"
+		if got := f.prompt(0); !slices.Equal(got, []string{"user:" + block + "\n\n/summary in /romanian"}) {
+			t.Fatalf("prompt %q", got)
+		}
+	})
+
+	t.Run("an unknown name appends nothing", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		first, _ := f.say("", "q1")
+		for _, tc := range []struct {
+			name string
+			spec Spec
+		}{
+			{"a new chat", named("", "/summary", "r-new")},
+			{"a chat with an answer", named(first.ChatID, "/summary", "r-next")},
+			{"replace from a run", Spec{ChatID: first.ChatID, Text: "/summary", RequestID: "r-from",
+				ReplaceFrom: first.RunID, Prompts: []string{"summary"}}},
+		} {
+			before := len(f.stored())
+			if _, err := f.eng.Start(bg, tc.spec); !errors.Is(err, ErrPromptNotFound) {
+				t.Errorf("%s: err = %v, want ErrPromptNotFound", tc.name, err)
+			}
+			if after := len(f.stored()); after != before {
+				t.Errorf("%s: %d events appended", tc.name, after-before)
+			}
+		}
+	})
+
+	t.Run("the same request id answers its run after the prompt is deleted", func(t *testing.T) {
+		f := newFixture(t, answer("a"))
+		f.prompts = map[string]string{"summary": "Sum up."}
+		first := f.start(named("", "/summary", "r1"))
+		f.finished(first.RunID)
+		delete(f.prompts, "summary")
+		before := len(f.stored())
+		again := f.start(named("", "/summary", "r1"))
+		if again.RunID != first.RunID || again.ChatID != first.ChatID || len(f.stored()) != before {
+			t.Fatalf("again = %+v, first = %+v, %d events before, %d after", again, first, before, len(f.stored()))
+		}
+	})
+
+	t.Run("a queued message keeps the text of the moment it was sent", func(t *testing.T) {
+		f := newFixture(t, answer("one!"), answer("two!"))
+		f.prompts = map[string]string{"summary": "Old."}
+		release := f.model.holdCall(1)
+		ref := f.send("one", "r1")
+		f.entered()
+		f.start(named(ref.ChatID, "/summary", "r2"))
+		f.prompts["summary"] = "New."
+		release()
+		f.finished(ref.RunID)
+		if got := f.prompt(1); got[len(got)-1] != sent("Old.", "/summary") {
+			t.Fatalf("prompt %q", got)
+		}
+	})
+
+	t.Run("regenerate keeps the old text, changed or deleted", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"), answer("a3"))
+		f.prompts = map[string]string{"summary": "Old."}
+		ref := f.start(named("", "/summary", "r1"))
+		f.finished(ref.RunID)
+		f.prompts["summary"] = "New."
+		changed := f.start(Spec{ChatID: ref.ChatID, RequestID: "r2", Replace: true})
+		f.finished(changed.RunID)
+		delete(f.prompts, "summary")
+		deleted := f.start(Spec{ChatID: ref.ChatID, RequestID: "r3", Replace: true})
+		f.finished(deleted.RunID)
+		for i := 1; i <= 2; i++ {
+			if got := f.prompt(i); !slices.Equal(got, []string{sent("Old.", "/summary")}) {
+				t.Errorf("regenerate %d: prompt %q", i, got)
+			}
+			if got := usedBy(f, i); !slices.Equal(got, sum("Old.")) {
+				t.Errorf("regenerate %d: stored %v", i, got)
+			}
+		}
+	})
+
+	t.Run("replace from a run takes the new text", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), answer("a2"))
+		f.prompts = map[string]string{"summary": "Old."}
+		ref := f.start(named("", "/summary", "r1"))
+		f.finished(ref.RunID)
+		f.prompts["summary"] = "New."
+		edit := f.start(Spec{ChatID: ref.ChatID, Text: "/summary", RequestID: "r2", ReplaceFrom: ref.RunID,
+			Prompts: []string{"summary"}})
+		f.finished(edit.RunID)
+		if got := f.prompt(1); !slices.Equal(got, []string{sent("New.", "/summary")}) {
+			t.Fatalf("prompt %q", got)
+		}
+		if got := usedBy(f, 1); !slices.Equal(got, sum("New.")) {
+			t.Fatalf("stored %v", got)
+		}
+	})
+
+	t.Run("a refused send logs neither names nor texts", func(t *testing.T) {
+		f := newFixture(t)
+		var log bytes.Buffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		f.newEngine()
+		f.prompts = map[string]string{"summary": "Secret words."}
+		_, err := f.eng.Start(bg, Spec{Model: "m1", Text: "/summary /gone-prompt", RequestID: "r1",
+			Prompts: []string{"summary", "gone-prompt"}})
+		if !errors.Is(err, ErrPromptNotFound) || strings.Contains(err.Error(), "gone-prompt") {
+			t.Fatalf("err = %v", err)
+		}
+		f.eng.Close() // the log is read once nothing writes to it
+		for _, private := range []string{"gone-prompt", "summary", "Secret words."} {
+			if strings.Contains(log.String(), private) {
+				t.Errorf("log holds %q: %q", private, log.String())
+			}
+		}
+	})
+
+	for _, tc := range []struct{ name, text, want string }{
+		{"a name alone is titled from the prompt's text", "/summary", "Sum up."},
+		{"a name among words is titled from the text as typed", "/summary the notes", "/summary the notes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTitleFixture(t, answer("a"), answer("Title"))
+			f.prompts = map[string]string{"summary": "Sum up."}
+			ref := f.start(named("", tc.text, "r1"))
+			f.finished(ref.RunID)
+			reqs := f.model.Requests()
+			if len(reqs) != 2 || reqs[1].Messages[1].Parts[0].Text != tc.want {
+				t.Fatalf("requests %+v", reqs)
+			}
+		})
+	}
 }
 
 func TestTitle(t *testing.T) {

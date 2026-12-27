@@ -30,7 +30,7 @@ func quoted(seq int64, text string, quotes ...string) Message {
 }
 
 func quotedWith(seq int64, text string, quotes ...event.Quote) Message {
-	return Message{Seq: seq, Role: "user", Parts: event.InputParts(text, quotes, nil)}
+	return Message{Seq: seq, Role: "user", Parts: event.InputParts(text, quotes, nil, nil)}
 }
 
 // words is a text of n tokens by the estimate.
@@ -330,6 +330,57 @@ func withFiles(m Message, files ...File) Message {
 	return m
 }
 
+func prompted(seq int64, text string, prompts ...event.UsedPrompt) Message {
+	return Message{Seq: seq, Role: "user", Parts: event.InputParts(text, nil, prompts, nil)}
+}
+
+func TestAssembleSendsPromptsAboveTheText(t *testing.T) {
+	w := NewWindow(8192)
+	five := event.UsedPrompt{Name: "summary", Text: "Sum up in five points."}
+	ro := event.UsedPrompt{Name: "romanian", Text: "Answer in Romanian."}
+	const head = "The message below names saved prompts with a slash. Follow each one where it is named:\n\n"
+	const oneBlock = head + "<prompt name=\"/summary\">\nSum up in five points.\n</prompt>"
+
+	t.Run("one prompt", func(t *testing.T) {
+		p := Assemble(Input{Fixed: "S", Messages: []Message{prompted(1, "/summary the notes", five)}}, w)
+		if got, want := sentTexts(p)[1], "user:"+oneBlock+"\n\n/summary the notes"; got != want {
+			t.Errorf("sent = %q, want %q", got, want)
+		}
+	})
+	t.Run("two prompts", func(t *testing.T) {
+		p := Assemble(Input{Fixed: "S", Messages: []Message{prompted(1, "/summary in /romanian", five, ro)}}, w)
+		want := "user:" + head + "<prompt name=\"/summary\">\nSum up in five points.\n</prompt>\n\n" +
+			"<prompt name=\"/romanian\">\nAnswer in Romanian.\n</prompt>\n\n/summary in /romanian"
+		if got := sentTexts(p)[1]; got != want {
+			t.Errorf("sent = %q, want %q", got, want)
+		}
+	})
+	t.Run("file, quote, block, typed text", func(t *testing.T) {
+		m := withFiles(Message{Seq: 1, Role: "user", Parts: event.InputParts("/summary the notes",
+			[]event.Quote{{Text: "a quote"}}, []event.UsedPrompt{five}, nil)}, File{Name: "a.txt", Text: "alpha"})
+		p := Assemble(Input{Fixed: "S", Messages: []Message{m}}, w)
+		want := "user:" + FileBlock("a.txt", "alpha") + "\n\n> a quote\n\n" + oneBlock + "\n\n/summary the notes"
+		if got := sentTexts(p)[1]; got != want {
+			t.Errorf("sent = %q, want %q", got, want)
+		}
+	})
+	t.Run("Parts.Messages grows by the block's tokens", func(t *testing.T) {
+		plain := Assemble(Input{Fixed: "S", Messages: []Message{msg(1, "user", "/summary the notes")}}, w)
+		with := Assemble(Input{Fixed: "S", Messages: []Message{prompted(1, "/summary the notes", five)}}, w)
+		want := EstimateTokens(oneBlock+"\n\n/summary the notes") - EstimateTokens("/summary the notes")
+		if got := with.Parts.Messages - plain.Parts.Messages; got != want {
+			t.Errorf("Messages grew by %d, want %d", got, want)
+		}
+	})
+	t.Run("a prompt larger than the room is ErrMessageTooLong", func(t *testing.T) {
+		m := prompted(1, "/big", event.UsedPrompt{Name: "big", Text: words(w.Room)})
+		p := Assemble(Input{Fixed: "S", Messages: []Message{m}}, w)
+		if p.Verdict != Refuse || !errors.Is(p.Err, ErrMessageTooLong) {
+			t.Errorf("plan = %+v", p)
+		}
+	})
+}
+
 func TestAssembleSendsTextAttachmentsBeforeTheText(t *testing.T) {
 	w := NewWindow(8192)
 	a, b := File{Name: "a.txt", Text: "alpha"}, File{Name: "b.md", Text: "beta"}
@@ -354,7 +405,7 @@ func TestAssembleSendsTextAttachmentsBeforeTheText(t *testing.T) {
 		}
 	})
 	t.Run("only files: just the blocks", func(t *testing.T) {
-		m := withFiles(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil)}, a, b)
+		m := withFiles(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil, nil)}, a, b)
 		if got := sentUser(m); got != blocks {
 			t.Errorf("sent = %q, want %q", got, blocks)
 		}
@@ -476,7 +527,7 @@ func TestAssembleImages(t *testing.T) {
 		}
 	})
 	t.Run("a message of only an image has no text part", func(t *testing.T) {
-		m := withImages(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil)}, "a.png")
+		m := withImages(Message{Seq: 1, Role: "user", Parts: event.InputParts("", nil, nil, nil)}, "a.png")
 		p := plan(true, m)
 		if parts := p.Request.Messages[1].Parts; len(parts) != 1 || parts[0].Kind != provider.PartImage {
 			t.Fatalf("parts = %q", partsOf(p.Request.Messages[1]))

@@ -589,7 +589,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Index:        index,
 			Links:        index,
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions },
-			Persona:      savedPrompts.PersonaText})
+			Persona:      savedPrompts.PersonaText,
+			Prompt:       savedPrompts.PromptText})
 		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})
 		backups = backup.New(backup.Config{DataDir: *dataDir, Version: version, Store: chatStore, DiskFree: hw.DiskFree,

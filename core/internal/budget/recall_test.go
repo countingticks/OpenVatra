@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/countingticks/openvatra/core/internal/event"
 )
 
 const serial = "The boiler serial number is KX4471."
@@ -89,6 +91,19 @@ func TestRecall(t *testing.T) {
 		got := Recall(query, []Message{msg(1, "user", text)}, 1500)
 		if len(got) != 1 || utf8.RuneCountInString(got[0]) >= 2000 || !strings.Contains(got[0], serial) {
 			t.Fatalf("got %d passages: %q", len(got), got)
+		}
+	})
+
+	t.Run("a message's prompt is not part of its passage", func(t *testing.T) {
+		m := prompted(1, serial, event.UsedPrompt{Name: "summary", Text: "Mention the quokka."})
+		if got := Recall(query, []Message{m}, 1000); !slices.Equal(got, []string{"User: " + serial}) {
+			t.Fatalf("got %q", got)
+		}
+		if got := Recall("quokka", []Message{m}, 1000); got != nil {
+			t.Fatalf("found by the prompt's text: %q", got)
+		}
+		if got := event.PromptsOf(m.Parts); len(got) != 1 || got[0].Name != "summary" {
+			t.Fatalf("parts = %+v", m.Parts)
 		}
 	})
 

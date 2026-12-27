@@ -204,6 +204,7 @@ type SendInput struct {
 	ReplaceFrom                    string             // a run id: retract it and every later run, then send Text (required) as a new run
 	Quotes                         []event.Quote      // what the user quoted, sent above Text; nil = none
 	Attachments                    []string           // attachment ids, at most 10, each once; Text may be blank with any
+	Prompts                        []string           // the saved prompts Text names, in the order of their first use
 	Options                        *event.ChatOptions // a new chat's options; ignored with ChatID; nil = from lastOptions
 	Search                         string             // "always" = search the web for this message; "" = as the options say
 	ProjectID                      string             // a new chat's project; "" = none; with ChatID it is run.ErrBadInput
@@ -253,7 +254,7 @@ func (s *Service) lockTemporary(ctx context.Context) (unlock func(), err error) 
 func (s *Service) Send(ctx context.Context, in SendInput) (run.Ref, error) {
 	spec := run.Spec{ChatID: in.ChatID, Text: in.Text, Quotes: in.Quotes, Attachments: in.Attachments,
 		RequestID: in.RequestID, Replace: in.Replace, ReplaceFrom: in.ReplaceFrom,
-		Search: in.Search, ProjectID: in.ProjectID, Temporary: in.Temporary}
+		Search: in.Search, ProjectID: in.ProjectID, Temporary: in.Temporary, Prompts: in.Prompts}
 	// A new chat's model is picked below; a placeholder lets the engine check the rest of the send first.
 	check := spec
 	if check.ChatID == "" {
@@ -1015,7 +1016,7 @@ func branchRunPayloads(newChatID string, r branchRun, seq int64, copies map[stri
 				}
 			}
 			ps = append(ps, event.InputReceived{ChatID: newChatID, Text: textOf(m.parts), Quotes: event.QuotesOf(m.parts),
-				Attachments: files, RequestID: fmt.Sprintf("branch:%s:%d", newChatID, m.row.Seq)})
+				Attachments: files, RequestID: fmt.Sprintf("branch:%s:%d", newChatID, m.row.Seq), Prompts: event.PromptsOf(m.parts)})
 		case "assistant":
 			var stats event.MessageStats
 			if len(m.row.Stats) > 0 {

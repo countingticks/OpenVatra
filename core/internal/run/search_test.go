@@ -146,6 +146,22 @@ func TestSearchStep(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct{ name, text, want string }{
+		{"a name alone asks for queries with the prompt's text", "/summary", "Sum up."},
+		{"a name among words asks with the text as typed", "/summary Dacia 2026", "/summary Dacia 2026"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.useSearch(&fakeSearch{results: map[string][]web.Result{"q1": hits("q", 1)}}, answer(`["q1"]`), answer("ok"))
+			f.prompts = map[string]string{"summary": "Sum up."}
+			ref := f.start(Spec{Model: "m1", Text: tc.text, RequestID: "r1", Search: "always", Prompts: []string{"summary"}})
+			f.finished(ref.RunID)
+			if got := f.model.Requests()[0].Messages[1].Parts[0].Text; got != "Last message:"+nl+tc.want {
+				t.Errorf("queries request = %q", got)
+			}
+		})
+	}
+
 	t.Run("the queries request has no thinking, its own prompt, and publishes no deltas", func(t *testing.T) {
 		f := newFixture(t)
 		f.useSearch(&fakeSearch{results: map[string][]web.Result{"q1": hits("q", 1)}}, answer(`["q1"]`), answer("ok"))
@@ -697,10 +713,11 @@ func TestHistoryOf(t *testing.T) {
 			{Seq: 5, Role: "tool", Parts: []event.MessagePart{text("tool out")}},
 			{Seq: 6, Role: "user", Parts: []event.MessagePart{{Kind: "attachment", Attachment: &event.Attachment{}}}},
 			{Seq: 7, Role: "user", Parts: []event.MessagePart{{Kind: "quote", Text: "quoted", Reply: "why"}, text("body")}},
-			{Seq: 8, Role: "user", Parts: []event.MessagePart{text("the input")}},
+			{Seq: 8, Role: "user", Parts: []event.MessagePart{{Kind: "prompt", Name: "summary", Text: "Sum up."}, text("/summary")}},
+			{Seq: 9, Role: "user", Parts: []event.MessagePart{text("the input")}},
 		},
 	}
-	want := []QueryTurn{{"summary", "earlier"}, {"user", "u1"}, {"assistant", "a1"}, {"user", "quoted why body"}}
+	want := []QueryTurn{{"summary", "earlier"}, {"user", "u1"}, {"assistant", "a1"}, {"user", "quoted why body"}, {"user", "Sum up."}}
 	if got := historyOf(in); !slices.Equal(got, want) {
 		t.Errorf("history = %+v, want %+v", got, want)
 	}

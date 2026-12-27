@@ -186,7 +186,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	var found searched
 	if input, ok := answering(st, in); ok && e.c.Search != nil && (w.options.Search || st.Inbox[0].Search) {
 		var held sched.Lease
-		if found, held, err = e.webSearch(w, lease, st, in, input.Seq, textOf(input.Parts), win); err != nil {
+		if found, held, err = e.webSearch(w, lease, st, in, input.Seq, event.InputWords(input.Parts), win); err != nil {
 			return st, stepOutcome{end: true, err: w.ctxErr(err)}
 		}
 		lease = held
@@ -560,7 +560,7 @@ func (e *Engine) askTitle(w *worker, lease sched.Lease, st State) (string, error
 			if err := json.Unmarshal(m.Parts, &parts); err != nil {
 				return "", fmt.Errorf("message %d: %w", m.Seq, err)
 			}
-			first = textOf(parts)
+			first = event.InputWords(parts)
 			for _, q := range event.QuotesOf(parts) {
 				if first == "" {
 					first = q.Reply // a message of only replied quotes is titled from its first reply

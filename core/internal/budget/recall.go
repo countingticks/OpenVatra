@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/passages"
 )
 
@@ -90,8 +91,10 @@ func recallBlock(passages []string) string {
 	return recallHeading + "\n\n" + strings.Join(passages, "\n\n")
 }
 
-// ownText is m's quotes and typed text, or an answer's text: sentText without its files and images.
+// ownText is m's quotes and typed text, or an answer's text: sentText without its files, images and prompts, which
+// are the same words in every message that names them.
 func ownText(m Message) (string, bool) {
 	m.Files, m.Images = nil, nil
+	m.Parts = slices.DeleteFunc(slices.Clone(m.Parts), func(p event.MessagePart) bool { return p.Kind == "prompt" })
 	return sentText(m, true)
 }

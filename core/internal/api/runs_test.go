@@ -73,6 +73,10 @@ func newRunsFixtureWith(t *testing.T, list []provider.Model, model provider.Chat
 		Model: func(_ context.Context, id string) (provider.Model, error) {
 			return provider.Model{ID: id, Kind: provider.ModelChat, Context: 8192}, nil
 		},
+		Prompt: func(name string) (string, bool) {
+			text, ok := map[string]string{"summary": "Sum up."}[name]
+			return text, ok
+		},
 	})
 	t.Cleanup(func() {
 		eng.Close()
@@ -1061,6 +1065,63 @@ func TestChatItemsCarryTheirTitleSource(t *testing.T) {
 	}
 }
 
+func TestARunsPromptsAreOnItsInput(t *testing.T) {
+	f := newRunsFixture(t, chatModels, providertest.Turn{Text: []string{"a1"}}, providertest.Turn{Text: []string{"a2"}})
+	ref := f.start(`{"requestId":"r1","text":"/summary","prompts":["summary"]}`)
+	f.waitFor("run.finished", ref.RunID)
+	second := f.start(`{"requestId":"r2","chatId":"` + ref.ChatID + `","text":"plain"}`)
+	f.waitFor("run.finished", second.RunID)
+
+	var body struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	f.get("/api/chats/"+ref.ChatID+"/messages", &body)
+	var inputs []map[string]json.RawMessage
+	for _, it := range body.Items {
+		if string(it["kind"]) == `"input"` {
+			inputs = append(inputs, it)
+		}
+	}
+	want := `[{"name":"summary","text":"Sum up."}]`
+	if len(inputs) != 2 || string(inputs[0]["prompts"]) != want {
+		t.Fatalf("inputs = %s", inputs)
+	}
+	if _, has := inputs[1]["prompts"]; has {
+		t.Errorf("an input without prompts has the key: %s", inputs[1]["prompts"])
+	}
+	events, err := f.store.Log().Read(context.Background(), 0, event.Filter{}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []string
+	for _, e := range events {
+		if e.Type == "input.received" {
+			stored = append(stored, string(e.Data))
+		}
+	}
+	if len(stored) != 2 || !strings.Contains(stored[0], `"prompts":`+want) || strings.Contains(stored[1], `"prompts"`) {
+		t.Errorf("input.received = %q", stored)
+	}
+}
+
+func TestAnUnknownPromptRefusesTheSend(t *testing.T) {
+	f := newRunsFixture(t, chatModels)
+	rec := f.call(http.MethodPost, "/api/runs", `{"requestId":"r1","text":"/gone","prompts":["gone"]}`)
+	wantErrorCode(t, rec, 404, "prompt_not_found")
+	if !strings.Contains(rec.Body.String(), "A prompt named in this message isn't there any more.") {
+		t.Errorf("body = %s", rec.Body)
+	}
+	var chatList struct {
+		Chats []json.RawMessage `json:"chats"`
+	}
+	f.get("/api/chats", &chatList)
+	if len(chatList.Chats) != 0 {
+		t.Errorf("chats = %s", chatList.Chats)
+	}
+	wantErrorCode(t, f.call(http.MethodPost, "/api/runs",
+		`{"requestId":"r2","text":"/summary","prompts":["summary","summary"]}`), 400, "bad_request")
+}
+
 func TestExportChatIsMarkdownInReadingOrder(t *testing.T) {
 	models := []provider.Model{{ID: "tiny", Kind: provider.ModelChat, Context: 8192}}
 	f := newRunsFixture(t, models,
@@ -1071,7 +1132,7 @@ func TestExportChatIsMarkdownInReadingOrder(t *testing.T) {
 	first := f.start(`{"requestId":"r1","text":"hello"}`)
 	f.waitFor("run.finished", first.RunID)
 	chat := first.ChatID
-	second := f.start(`{"requestId":"r2","chatId":"` + chat + `","text":"second","quotes":[{"text":"one","reply":"why?"},{"text":"two"}]}`)
+	second := f.start(`{"requestId":"r2","chatId":"` + chat + `","text":"second","quotes":[{"text":"one","reply":"why?"},{"text":"two"}],"prompts":["summary"]}`)
 	f.waitFor("run.finished", second.RunID)
 	regen := f.start(`{"requestId":"r3","chatId":"` + chat + `","replace":"last"}`)
 	f.waitFor("run.finished", regen.RunID)
@@ -1104,7 +1165,8 @@ func TestExportChatAsJSONDecodesIntoTheTranscript(t *testing.T) {
 	file := event.Attachment{ID: "a1", Kind: "text", Name: "notes.md", Size: 10, Mime: "text/markdown", Tokens: 4}
 	if _, err := f.store.Log().Append(context.Background(), "run:"+ref.RunID,
 		event.AnswerLinked{ChatID: ref.ChatID, Seq: answered.Seq, Links: []event.AnswerLink{{From: 0, To: 5, Source: 1, Text: "a passage"}}},
-		event.InputReceived{ChatID: ref.ChatID, Text: "search it", Attachments: []event.Attachment{file}, RequestID: "r2"},
+		event.InputReceived{ChatID: ref.ChatID, Text: "search it", Attachments: []event.Attachment{file}, RequestID: "r2",
+			Prompts: []event.UsedPrompt{{Name: "summary", Text: "the prompt's words"}}},
 		event.MessageCompleted{ChatID: ref.ChatID, Model: "m1", Parts: []event.MessagePart{
 			{Kind: "search", Search: &ws}, {Kind: "text", Text: "found [1]"}}},
 		event.CompactionCompleted{ChatID: ref.ChatID, Summary: "the summary", FirstKeptSeq: answered.Seq, TokensBefore: 90, TokensAfter: 10}); err != nil {
@@ -1132,7 +1194,7 @@ func TestExportChatAsJSONDecodesIntoTheTranscript(t *testing.T) {
 	if !reflect.DeepEqual(got.Items, want.Items) || !reflect.DeepEqual(got.Runs, want.Runs) {
 		t.Errorf("items %+v runs %+v\nwant %+v %+v", got.Items, got.Runs, want.Items, want.Runs)
 	}
-	for _, s := range []string{"deep thoughts", "https://t.example/", "a passage", "the summary", "notes.md", "is a<b && c>d"} {
+	for _, s := range []string{"deep thoughts", "https://t.example/", "a passage", "the summary", "notes.md", "is a<b && c>d", "the prompt's words"} {
 		if !strings.Contains(rec.Body.String(), s) {
 			t.Errorf("export lacks %q", s)
 		}

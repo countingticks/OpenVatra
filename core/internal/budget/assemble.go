@@ -148,6 +148,9 @@ func sentText(m Message, imageParts bool) (string, bool) {
 	if quotes := event.QuotesOf(m.Parts); len(quotes) > 0 {
 		pieces = append(pieces, Blockquotes(quotes))
 	}
+	if prompts := event.PromptsOf(m.Parts); len(prompts) > 0 {
+		pieces = append(pieces, PromptBlock(prompts))
+	}
 	if len(pieces) == 0 {
 		return b.String(), true
 	}
@@ -169,6 +172,19 @@ func fileBlocks(m Message) string {
 		}
 	}
 	return strings.Join(blocks, "\n\n")
+}
+
+// PromptBlock is the saved prompts a message names, as the model reads them above the typed text; "" for none.
+func PromptBlock(prompts []event.UsedPrompt) string {
+	if len(prompts) == 0 {
+		return ""
+	}
+	blocks := make([]string, len(prompts))
+	for i, p := range prompts {
+		blocks[i] = "<prompt name=\"/" + p.Name + "\">\n" + p.Text + "\n</prompt>"
+	}
+	return "The message below names saved prompts with a slash. Follow each one where it is named:\n\n" +
+		strings.Join(blocks, "\n\n")
 }
 
 // Blockquotes writes each quote with Blockquote, then a blank line and its reply when it has one; the quotes are

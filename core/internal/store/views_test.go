@@ -202,6 +202,56 @@ func queueFilesRun(t *testing.T, s *Store, chatID, text string, files ...event.A
 		event.InputReceived{ChatID: chatID, Text: text, Attachments: files, RequestID: req})
 }
 
+// queuePromptRun is queueRun with prompts on the input.
+func queuePromptRun(t *testing.T, s *Store, chatID, text string, prompts ...event.UsedPrompt) {
+	t.Helper()
+	req, runID := NewID(), NewID()
+	appendTo(t, s, "run:"+runID,
+		event.RunQueued{ChatID: chatID, Profile: "chat", Model: "m1", Origin: "user", RequestID: req},
+		event.InputReceived{ChatID: chatID, Text: text, Prompts: prompts, RequestID: req})
+}
+
+func TestAMessageOfOnlyAPromptsNameKeepsItAndIsTitledFromItsText(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID := NewID()
+	appendTo(t, s, "chat:"+chatID, event.ChatCreated{Model: "m1", Profile: "chat"})
+	queuePromptRun(t, s, chatID, "/summary", event.UsedPrompt{Name: "summary", Text: "Sum up."})
+
+	got := row(t, s, "SELECT parts FROM messages")
+	if want := `[[{"kind":"prompt","text":"Sum up.","name":"summary"},{"kind":"text","text":"/summary"}]]`; got != want {
+		t.Errorf("parts = %s, want %s", got, want)
+	}
+	if got := row(t, s, "SELECT title FROM chats"); got != "["+CutTitle("Sum up.")+"]" {
+		t.Errorf("title = %s", got)
+	}
+}
+
+func TestAMessageWithMoreThanNamesIsTitledAsTyped(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID := NewID()
+	appendTo(t, s, "chat:"+chatID, event.ChatCreated{Model: "m1", Profile: "chat"})
+	queuePromptRun(t, s, chatID, "/summary the notes", event.UsedPrompt{Name: "summary", Text: "Sum up."})
+
+	if got := row(t, s, "SELECT title FROM chats"); got != "["+CutTitle("/summary the notes")+"]" {
+		t.Errorf("title = %s", got)
+	}
+}
+
+func TestSearchFindsAPromptsNameAndNotItsText(t *testing.T) {
+	s, _ := newEventStore(t)
+	chatID := NewID()
+	appendTo(t, s, "chat:"+chatID, event.ChatCreated{Model: "m1", Profile: "chat"})
+	queuePromptRun(t, s, chatID, "/summary the notes", event.UsedPrompt{Name: "summary", Text: "Mention the quokka."})
+	newChat(t, s, "something else")
+
+	if got := hitIDs(search(t, s, "summary")); !slices.Equal(got, []string{chatID}) {
+		t.Errorf("hits = %v, want [%s]", got, chatID)
+	}
+	if got := hitIDs(search(t, s, "quokka")); len(got) != 0 {
+		t.Errorf("hits = %v, want none", got)
+	}
+}
+
 func TestInputWithAttachmentsStoresThemBeforeTheText(t *testing.T) {
 	s, _ := newEventStore(t)
 	chatID := NewID()

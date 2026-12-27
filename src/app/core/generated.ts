@@ -1057,11 +1057,17 @@ export type WebSearch = {
 export type MessagePart = {
   /** an attachment part's file */
   attachment?: Attachment | null
-  kind: 'text' | 'reasoning' | 'quote' | 'attachment' | 'search'
+  kind: 'text' | 'reasoning' | 'quote' | 'attachment' | 'search' | 'prompt'
+  /** a prompt part's name */
+  name?: string
   /** a quote part's reply */
   reply?: string
   /** a search part's outcome */
   search?: WebSearch | null
+  text: string
+}
+export type UsedPrompt = {
+  name: string
   text: string
 }
 export type Quote = {
@@ -1117,6 +1123,8 @@ export type TranscriptItem = {
   partial?: boolean
   /** answer */
   parts?: MessagePart[]
+  /** input: the prompts it named, as they were when it was sent */
+  prompts?: UsedPrompt[]
   /** input: its quotes, each with an optional reply */
   quotes?: Quote[]
   runId: string
@@ -1650,6 +1658,7 @@ export type RunQueuedEvent = {
 export type InputReceived = {
   attachments?: Attachment[]
   chatId: string
+  prompts?: UsedPrompt[]
   quotes?: Quote[]
   requestId: string
   /** always: search the web for it; absent = as the chat's options say */
@@ -2156,6 +2165,8 @@ export type StartRun = {
   options?: ChatOptions | null
   /** a new chat's project; not with chatId */
   projectId?: string
+  /** the saved prompts the text names, each once, in the order of their first use */
+  prompts?: string[]
   /** what the user quoted, each with an optional reply; text may be blank when a quote has a reply */
   quotes?: Quote[]
   /** last: retract the chat's last turn and send it again (with text: edited) */
