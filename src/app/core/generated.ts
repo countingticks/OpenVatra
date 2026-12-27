@@ -1090,6 +1090,8 @@ export type MessageStats = {
   /** tokens of the attached files' passages in this answer's prompt, see blocksCounted */
   fileTokens?: number
   firstTokenMs: number
+  /** an estimate, never a count: tokens of the instructions and project file names in this answer's prompt */
+  instructionTokens?: number
   /** the model repeated itself; the repeats were cut and it was asked once more to go on */
   looped?: boolean
   /** tokens of the project's files' passages in this answer's prompt, see blocksCounted */
@@ -1105,6 +1107,8 @@ export type MessageStats = {
   tokensPerSecond: number
   /** the answer reached the longest length the chat allows, thinking included */
   truncated?: boolean
+  /** the model took images as images */
+  vision?: boolean
 }
 export type TranscriptItem = {
   /** input: its files */

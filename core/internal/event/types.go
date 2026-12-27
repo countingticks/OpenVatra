@@ -452,11 +452,13 @@ type MessageStats struct {
 	SearchedFiles   []string `json:"searchedFiles,omitempty" doc:"ids of the attached files searched for this answer, not sent whole"`
 	ProjectTokens   int      `json:"projectTokens,omitempty" doc:"tokens of the project's files' passages in this answer's prompt, see blocksCounted"`
 	BlocksCounted   bool     `json:"blocksCounted,omitempty" doc:"searchTokens, recallTokens, fileTokens and projectTokens are the model's own counts; missing when they are estimates"`
+	Vision          bool     `json:"vision,omitempty" doc:"the model took images as images"`
 	Looped          bool     `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
 	Truncated       bool     `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
 	ContextFull     bool     `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`
 
 	CachedPromptTokens int `json:"cachedPromptTokens,omitempty" doc:"prompt tokens the model server reused instead of reading them again"`
+	InstructionTokens  int `json:"instructionTokens,omitempty" doc:"an estimate, never a count: tokens of the instructions and project file names in this answer's prompt"`
 }
 
 // MessageCompleted stores an answer. Partial means the text stopped early (stop, or failure mid-answer).

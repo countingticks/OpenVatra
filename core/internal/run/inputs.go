@@ -43,9 +43,13 @@ func (e *Engine) input(ctx context.Context, st State, fixed fixedPart, vision bo
 		return in, err
 	}
 	in.Private = chat.Temporary
-	msgs, _, _, err := e.c.Views.Transcript(ctx, st.ChatID)
+	msgs, runs, _, err := e.c.Views.Transcript(ctx, st.ChatID)
 	if err != nil {
 		return in, err
+	}
+	models := make(map[string]string, len(runs)) // of each run, by its id
+	for _, r := range runs {
+		models[r.ID] = r.Model
 	}
 	var latest *store.MessageRow
 	for i, m := range msgs {
@@ -86,6 +90,8 @@ func (e *Engine) input(ctx context.Context, st State, fixed fixedPart, vision bo
 			}
 		}
 	}
+	given := budget.EstimateTokens(fixed.given)
+	images := false // a message sent so far has some
 	for _, m := range rows {
 		msg, err := message(m)
 		if err != nil {
@@ -95,10 +101,11 @@ func (e *Engine) input(ctx context.Context, st State, fixed fixedPart, vision bo
 			if msg.Files, msg.Images, err = e.files(ctx, msg.Parts); err != nil {
 				return in, err
 			}
+			images = images || !m.Failed && len(msg.Images) > 0
 		}
 		in.Messages = append(in.Messages, msg)
-		if m.Role == "assistant" && !m.Failed && !m.Retracted {
-			if k, ok := known(m); ok {
+		if m.Role == "assistant" && !m.Failed && !m.Retracted && models[m.RunID] == st.Model {
+			if k, ok := known(m, given, images, vision); ok {
 				in.Known = k
 			}
 		}
@@ -161,7 +168,12 @@ func (e *Engine) summary(row store.MessageRow) (budget.Summary, error) {
 // known is the exact prompt size an answer reports, if it does, less its web results, recalled, file passages and
 // project's passages blocks, which the next prompt doesn't send. An answer whose blocks were only estimated has none:
 // an estimate taken from an exact count leaves neither.
-func known(m store.MessageRow) (budget.Known, bool) {
+//
+// The size is that of the next prompt's start: given is the estimate of the present fixedPart.given, and the size
+// changes by its difference to the answer's, so by exactly 0 when nothing changed. images: a message before the answer
+// has some; then a model that takes them otherwise than the answer's did (vision) makes the count useless. An answer
+// without BlocksCounted may be older than both fields, so neither is compared.
+func known(m store.MessageRow, given int, images, vision bool) (budget.Known, bool) {
 	var s event.MessageStats
 	if len(m.Stats) == 0 || json.Unmarshal(m.Stats, &s) != nil || !s.Exact {
 		return budget.Known{}, false
@@ -170,7 +182,14 @@ func known(m store.MessageRow) (budget.Known, bool) {
 	if sent != 0 && !s.BlocksCounted {
 		return budget.Known{}, false
 	}
-	return budget.Known{PromptTokens: max(s.PromptTokens-sent, 0), Seq: m.Seq, Searched: s.SearchedFiles}, true
+	tokens := s.PromptTokens - sent
+	if s.BlocksCounted {
+		if images && s.Vision != vision {
+			return budget.Known{}, false
+		}
+		tokens += given - s.InstructionTokens
+	}
+	return budget.Known{PromptTokens: max(tokens, 0), Seq: m.Seq, Searched: s.SearchedFiles}, true
 }
 
 // Conversation puts msgs (by seq) in the order the model reads them, ending with the input runID answers now (every

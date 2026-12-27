@@ -2923,6 +2923,10 @@
           "firstTokenMs": {
             "type": "integer"
           },
+          "instructionTokens": {
+            "description": "an estimate, never a count: tokens of the instructions and project file names in this answer's prompt",
+            "type": "integer"
+          },
           "looped": {
             "description": "the model repeated itself; the repeats were cut and it was asked once more to go on",
             "type": "boolean"
@@ -2957,6 +2961,10 @@
           },
           "truncated": {
             "description": "the answer reached the longest length the chat allows, thinking included",
+            "type": "boolean"
+          },
+          "vision": {
+            "description": "the model took images as images",
             "type": "boolean"
           }
         },

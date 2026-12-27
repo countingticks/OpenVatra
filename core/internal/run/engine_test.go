@@ -1512,6 +1512,111 @@ func TestContextUse(t *testing.T) {
 		}
 	})
 
+	const heading = "\n\n# Instructions from the user\n"
+	t.Run("changed instructions change a count by the difference of their estimates", func(t *testing.T) {
+		const first, longer, shorter = "Use metric units.", "Use metric units and answer in Romanian, please.", "Be brief."
+		f := newFixture(t, exactly("ok", 3000), answer("a2"))
+		f.instructions = first
+		ref, _ := f.say("", "hi")
+		used := func() int { return f.contextOf(ref.ChatID).Used }
+		same := 3000 + estimateOf("ok")
+		by := func(text string) int {
+			return budget.EstimateTokens(heading+text) - budget.EstimateTokens(heading+first)
+		}
+		if got := used(); got != same {
+			t.Fatalf("used %d with the same instructions, want %d", got, same)
+		}
+		f.instructions = shorter
+		if got, want := used(), same+by(shorter); got != want || by(shorter) >= 0 {
+			t.Fatalf("used %d with shorter instructions, want %d", got, want)
+		}
+		f.instructions = longer
+		if got, want := used(), same+by(longer); got != want || by(longer) <= 0 {
+			t.Fatalf("used %d with longer instructions, want %d", got, want)
+		}
+		f.say(ref.ChatID, "q2")
+		if got, want := f.lastStats().PromptTokens, same+by(longer)+estimateOf("q2"); got != want {
+			t.Fatalf("the next prompt is %d, want %d", got, want)
+		}
+	})
+
+	t.Run("a project file added raises a count", func(t *testing.T) {
+		f := newFixture(t)
+		ff, project := f.useProject(map[string]string{"law": "Law."}, nil, exactly("ok", 3000))
+		ref, _ := f.sayInProject(project, "hi")
+		before := f.contextOf(ref.ChatID).Used
+		ff.change(func() { ff.projects[project] = []string{"law"} })
+		if got, want := f.contextOf(ref.ChatID).Used, before+budget.EstimateTokens("\n\n"+projectFilesText+"law.txt"); got != want {
+			t.Fatalf("used %d, want %d", got, want)
+		}
+	})
+
+	t.Run("another day changes no count", func(t *testing.T) {
+		f := newFixture(t, exactly("ok", 3000))
+		f.instructions = "Be brief."
+		ref, _ := f.say("", "hi")
+		before := f.contextOf(ref.ChatID).Used
+		f.clockMu.Lock()
+		f.ticks += 3 * 24 * time.Hour
+		f.clockMu.Unlock()
+		if got := f.contextOf(ref.ChatID).Used; got != before {
+			t.Fatalf("used %d three days later, want %d", got, before)
+		}
+	})
+
+	t.Run("a count holds for the model that made it", func(t *testing.T) {
+		f := newFixture(t, exactly("ok", 3000))
+		ref, _ := f.say("", "hi")
+		for _, step := range []struct {
+			model string
+			want  int
+		}{{"m1", 3000 + estimateOf("ok")}, {"m2", estimateOf(systemPrompt(), "hi", "ok")}, {"m1", 3000 + estimateOf("ok")}} {
+			if _, err := f.store.Log().Append(bg, "chat:"+ref.ChatID, event.ChatModel{Model: step.model}); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.contextOf(ref.ChatID).Used; got != step.want {
+				t.Fatalf("used %d on %s, want %d", got, step.model, step.want)
+			}
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  int
+	}{
+		{"with an image a count holds for its vision setting", []string{"img"},
+			estimateOf(systemPrompt(), "[image: shot.png]\n\nlook", "ok")},
+		{"without an image vision changes no count", nil, 3000 + estimateOf("ok")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.vision = true
+			f.files = &fakeFiles{images: map[string]string{"img": "shot.png"}}
+			f.newEngine(exactly("ok", 3000))
+			ref := f.start(Spec{Model: "m1", Text: "look", Attachments: tc.files, RequestID: "r1"})
+			f.finished(ref.RunID)
+			if got, want := f.contextOf(ref.ChatID).Used, 3000+estimateOf("ok"); got != want {
+				t.Fatalf("used %d with vision, want %d", got, want)
+			}
+			f.vision = false
+			if got := f.contextOf(ref.ChatID).Used; got != tc.want {
+				t.Fatalf("used %d without vision, want %d", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("an answer without counted blocks is not compared for instructions or vision", func(t *testing.T) {
+		f := newFixture(t)
+		f.instructions, f.vision = "Use metric units.", true
+		chatID := f.newChat()
+		f.appendAnswer(chatID, "look", "ok", event.MessageStats{PromptTokens: 3000, Exact: true},
+			[]event.Attachment{{ID: "img", Kind: "image", Name: "shot.png"}})
+		if got, want := f.contextOf(chatID).Used, 3000+estimateOf("ok"); got != want {
+			t.Fatalf("used %d, want %d", got, want)
+		}
+	})
+
 	const projectText = "We are planning a trip."
 	kinds := []string{"global", "project", "file", "persona", "chat"}
 	cases := map[string][]string{"every kind": kinds, "none": nil}

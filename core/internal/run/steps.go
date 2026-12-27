@@ -269,7 +269,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		s := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
 		s.SearchTokens, s.RecallTokens, s.Looped = plan.Parts.Search, plan.Parts.Recall, looped
 		s.FileTokens, s.SearchedFiles, s.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
-		s.BlocksCounted = counted
+		s.BlocksCounted, s.InstructionTokens, s.Vision = counted, budget.EstimateTokens(w.given), in.Vision
 		return s
 	}
 
