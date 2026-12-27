@@ -13,6 +13,7 @@ import type {
   SearchProgress,
   Transcript,
   TranscriptItem,
+  UsedPrompt,
   WebSearch
 } from '@app/core/generated'
 
@@ -25,6 +26,7 @@ export type TranscriptEntry =
       time: number
       text: string
       quotes: Quote[]
+      prompts: UsedPrompt[]
       attachments: Attachment[]
       queued: boolean
     }
@@ -103,6 +105,7 @@ const inputEntry = (item: TranscriptItem, queued: boolean): TranscriptEntry => (
   time: item.time,
   text: item.text ?? '',
   quotes: item.quotes ?? [],
+  prompts: item.prompts ?? [],
   attachments: item.attachments ?? [],
   queued
 })
@@ -320,6 +323,7 @@ export function applyRunEvent(transcript: Transcript, event: Event): Transcript 
             time: event.time,
             text: event.data.text,
             ...(event.data.quotes?.length ? { quotes: event.data.quotes } : {}),
+            ...(event.data.prompts?.length ? { prompts: event.data.prompts } : {}),
             ...(files.length ? { attachments: files } : {})
           }
         ]
