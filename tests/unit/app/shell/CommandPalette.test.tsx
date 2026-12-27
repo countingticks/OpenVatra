@@ -433,7 +433,8 @@ describe('CommandPalette chat rows', () => {
     rev: 0,
     used: 0,
     size: 0,
-    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+    estimated: []
   }
   const stats = {
     promptTokens: 10,

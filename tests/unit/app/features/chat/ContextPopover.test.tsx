@@ -9,7 +9,8 @@ const context: ContextUse = {
   rev: 0,
   used: 3140,
   size: 32768,
-  parts: { system: 900, messages: 2240, messageCount: 6, search: 0, files: 0 }
+  parts: { system: 900, messages: 2240, messageCount: 6, search: 0, files: 0 },
+  estimated: []
 }
 
 describe('ContextPopover', () => {

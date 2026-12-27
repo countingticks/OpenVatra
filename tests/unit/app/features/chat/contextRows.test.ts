@@ -6,7 +6,8 @@ const use = (used: number, size: number, parts: Partial<ContextUse['parts']> = {
   rev: 0,
   used,
   size,
-  parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0, ...parts }
+  parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0, ...parts },
+  estimated: []
 })
 
 const tokens = (context: ContextUse): Record<string, number> =>

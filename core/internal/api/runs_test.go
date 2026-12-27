@@ -445,6 +445,13 @@ func TestTranscriptIsInputThenAnswerWithStatsAndTheRun(t *testing.T) {
 	if tr.Context.Size != 8192 || tr.Context.Used <= 0 {
 		t.Errorf("context = %+v, want size 8192 and some used", tr.Context)
 	}
+	var raw struct {
+		Context struct{ Estimated json.RawMessage }
+	}
+	f.get("/api/chats/"+ref.ChatID+"/messages", &raw)
+	if got := string(raw.Context.Estimated); !strings.HasPrefix(got, "[") {
+		t.Errorf("context.estimated = %s, want an array", got)
+	}
 	if tr.Context.Rev <= 0 {
 		t.Errorf("context.rev = %d, want over 0", tr.Context.Rev)
 	}

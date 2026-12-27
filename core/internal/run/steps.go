@@ -241,7 +241,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		if w.ctx.Err() != nil { // stopped or closed while counting
 			return st, stepOutcome{end: true}
 		}
-		e.setPlan(st.ChatID, plan)
+		e.setPlan(st.ChatID, plan, counted)
 		e.PublishContext(w.ctx, st.ChatID)
 		applyOptions(&plan.Request, w.options, model.Thinking, model.Sampling)
 		started = time.Now()

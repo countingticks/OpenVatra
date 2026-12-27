@@ -451,6 +451,13 @@
           "chatId": {
             "type": "string"
           },
+          "estimated": {
+            "description": "the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "parts": {
             "$ref": "#/components/schemas/ContextParts"
           },
@@ -471,7 +478,8 @@
           "rev",
           "used",
           "size",
-          "parts"
+          "parts",
+          "estimated"
         ],
         "type": "object"
       },
@@ -1568,6 +1576,13 @@
       },
       "ContextUse": {
         "properties": {
+          "estimated": {
+            "description": "the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "parts": {
             "$ref": "#/components/schemas/ContextParts",
             "description": "may sum to a little more or less than used: used is the estimate"
@@ -1588,7 +1603,8 @@
           "rev",
           "used",
           "size",
-          "parts"
+          "parts",
+          "estimated"
         ],
         "type": "object"
       },
