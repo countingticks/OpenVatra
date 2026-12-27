@@ -495,7 +495,7 @@ func TestSearchStep(t *testing.T) {
 	} {
 		t.Run(name+": the answer goes on with the block's estimate", func(t *testing.T) {
 			f := newFixture(t)
-			setBlocksTimeout(t, tc.timeout)
+			setCountsTimeout(t, tc.timeout)
 			var log lockedBuffer
 			f.logger = slog.New(slog.NewTextHandler(&log, nil))
 			f.counter.extra, f.counter.onBlock = 7, tc.onBlock
@@ -511,7 +511,7 @@ func TestSearchStep(t *testing.T) {
 			}
 			f.eng.Close() // the log is read once nothing writes to it
 			logged := log.String()
-			if strings.Count(logged, "level=WARN") != 1 || strings.Count(logged, "blocks not counted") != 1 ||
+			if strings.Count(logged, "level=WARN") != 1 || strings.Count(logged, "prompt not counted") != 1 ||
 				strings.Contains(logged, "private") || strings.Contains(logged, "snippet") {
 				t.Errorf("log:\n%s", logged)
 			}
@@ -539,11 +539,14 @@ func TestSearchStep(t *testing.T) {
 
 	t.Run("a stop while the block is counted ends the run without a warning", func(t *testing.T) {
 		f := newFixture(t)
-		setBlocksTimeout(t, time.Minute)
+		setCountsTimeout(t, time.Minute)
 		var log lockedBuffer
 		f.logger = slog.New(slog.NewTextHandler(&log, nil))
 		counting := make(chan struct{}, 1)
 		f.counter.onBlock = func(ctx context.Context) error {
+			if len(f.model.Requests()) == 0 { // the message, counted before the search
+				return nil
+			}
 			counting <- struct{}{}
 			<-ctx.Done()
 			return ctx.Err()
@@ -728,12 +731,12 @@ func TestSearchStep(t *testing.T) {
 	})
 }
 
-// setBlocksTimeout sets blocksTimeout for the test. Call it after newFixture, so it is restored once the engine closed.
-func setBlocksTimeout(t *testing.T, d time.Duration) {
+// setCountsTimeout sets countsTimeout for the test. Call it after newFixture, so it is restored once the engine closed.
+func setCountsTimeout(t *testing.T, d time.Duration) {
 	t.Helper()
-	before := blocksTimeout
-	blocksTimeout = d
-	t.Cleanup(func() { blocksTimeout = before })
+	before := countsTimeout
+	countsTimeout = d
+	t.Cleanup(func() { countsTimeout = before })
 }
 
 // untilReading waits for runID's search to reach the "reading" stage.

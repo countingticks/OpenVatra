@@ -85,7 +85,7 @@ func (f *fixture) written(text string, files ...event.Attachment) string {
 }
 
 // tokens is what the fake counts of a text.
-func (f *fixture) tokens(text string) int { return budget.EstimateTokens(text) + f.counter.extra }
+func (f *fixture) tokens(text string) int { return f.counter.tokens(text) }
 
 func TestAnAnsweredChatIsCountedOnce(t *testing.T) {
 	f, m, _ := newCountsFixture(t, answer("Hello there"))
@@ -711,7 +711,7 @@ func TestATemporaryChatsCountsStayInMemory(t *testing.T) {
 	})
 }
 
-func TestASendWithEverythingKeptCountsNothing(t *testing.T) {
+func TestAnAnswerCountsOnlyWhatIsNew(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		options *event.ChatOptions
@@ -725,19 +725,22 @@ func TestASendWithEverythingKeptCountsNothing(t *testing.T) {
 			f, _, _ := newCountsFixture(t)
 			f.search = &fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}
 			f.useManualTimers(tc.turns...)
-			ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: tc.options})
-			f.finished(ref.RunID)
-			f.settled(ref.ChatID, 2)
-			f.idle()
-			f.counter.forget()
 			f.eng.counts.close() // so the background asks for nothing, and whatever is asked is the run's
+			answered := f.model.holdCall(tc.call / 2)
+			ref := f.start(Spec{Model: "m1", Text: "hi", RequestID: "r1", Options: tc.options})
+			for f.entered() < tc.call/2 {
+			}
+			f.counter.forget()
+			answered()
+			f.finished(ref.RunID)
 
 			release := f.model.holdCall(tc.call)
 			second := f.start(Spec{ChatID: ref.ChatID, Text: "again", RequestID: "r2"})
 			for f.entered() < tc.call {
 			}
-			if texts, requests := f.counter.asks(); len(texts)+len(requests) != 0 {
-				t.Fatalf("counted %q and %d requests before the send, want nothing", texts, len(requests))
+			// The first run counts its answer once it is stored, to see whether the chat has to be summarised.
+			if texts, requests := f.counter.asks(); !slices.Equal(texts, []string{"a1", "again"}) || len(requests) != 0 {
+				t.Fatalf("counted %q and %d requests, want the first answer and the new message", texts, len(requests))
 			}
 			release()
 			f.finished(second.RunID)
@@ -746,4 +749,282 @@ func TestASendWithEverythingKeptCountsNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// newRunCountsFixture is newCountsFixture for what a run asks the counter for: nothing is counted in the background.
+func newRunCountsFixture(t *testing.T, setup func(f *fixture), turns ...providertest.Turn) (*fixture, *lockedBuffer) {
+	t.Helper()
+	f, _, log := newCountsFixture(t)
+	if setup != nil {
+		setup(f)
+	}
+	f.useManualTimers(turns...)
+	f.eng.counts.close()
+	return f, log
+}
+
+// turnsOf writes n answered turns of two messages of size tokens by the estimate, and returns their texts.
+func (f *fixture) turnsOf(chatID string, n, size int) []string {
+	f.t.Helper()
+	var texts []string
+	for i := range n {
+		q, a := long(fmt.Sprintf("q%d", i), size*7/2), long(fmt.Sprintf("a%d", i), size*7/2)
+		f.appendAnswer(chatID, q, a, event.MessageStats{}, nil)
+		texts = append(texts, q, a)
+	}
+	return texts
+}
+
+func TestCountsDecideTheMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		estimate, count int
+		code            string // "" = answered
+	}{
+		{"refused by its estimate, it counts less", 7000, 5000, ""},
+		{"it fits by its estimate and counts too much", 5000, 6500, "message_too_long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := long("m", tc.estimate*7/2)
+			f, _ := newRunCountsFixture(t, func(f *fixture) {
+				f.counter.rule = func(s string) int {
+					if s == text {
+						return tc.count
+					}
+					return 0
+				}
+			}, answer("ok"))
+			_, fin := f.say("", text)
+			if tc.code == "" {
+				if fin.State != "done" || len(f.model.Requests()) != 1 {
+					t.Fatalf("finished %+v after %d requests, want an answer", fin, len(f.model.Requests()))
+				}
+				return
+			}
+			if fin.Error == nil || fin.Error.Code != tc.code || len(f.model.Requests()) != 0 {
+				t.Fatalf("finished %+v after %d requests, want %s and none", fin, len(f.model.Requests()), tc.code)
+			}
+		})
+	}
+}
+
+func TestAFileThatCountsUnderHalfOfRoomIsWhole(t *testing.T) {
+	text := long("notes", 14_000) // 4,000 by the estimate; half of Room is 3,072
+	f, _ := newRunCountsFixture(t, func(f *fixture) {
+		f.files = &fakeFiles{texts: map[string]string{"f1": text}}
+		f.counter.rule = func(s string) int {
+			if s == budget.FileBlock("f1.txt", text) {
+				return 2500
+			}
+			return 0
+		}
+	}, answer("ok"))
+	f.finished(f.start(Spec{Model: "m1", Text: "what is in it?", Attachments: []string{"f1"}, RequestID: "r1"}).RunID)
+	if !strings.Contains(f.lastSent(0), text) || len(f.lastStats().SearchedFiles) != 0 {
+		t.Fatalf("searched %q, sent %.80q; want the file whole", f.lastStats().SearchedFiles, f.lastSent(0))
+	}
+}
+
+func TestCountsDecideTheSummary(t *testing.T) {
+	// messages gives each message of a turn, "q0 www" or "a0 www", that count.
+	messages := func(count int) func(string) int {
+		return func(s string) int {
+			if strings.HasSuffix(s, "ww") && !strings.Contains(s, "\n") {
+				return count
+			}
+			return 0
+		}
+	}
+
+	t.Run("over the trigger by the estimate and under it by the counts", func(t *testing.T) {
+		f, _ := newRunCountsFixture(t, func(f *fixture) { f.counter.rule = messages(250) }, answer("ok"))
+		chatID := f.newChat()
+		f.turnsOf(chatID, 8, 400)
+		if _, fin := f.say(chatID, "next"); fin.State != "done" || len(f.compactions()) != 0 {
+			t.Fatalf("finished %+v with %d summaries, want none", fin, len(f.compactions()))
+		}
+	})
+
+	t.Run("under it by the estimate and over it by the counts: the summary line has counts", func(t *testing.T) {
+		f, _ := newRunCountsFixture(t, func(f *fixture) { f.counter.rule = messages(500) }, answer("PIECE"), answer("SUMMARY"), answer("ok"))
+		chatID := f.newChat()
+		texts := f.turnsOf(chatID, 5, 400)
+		if _, fin := f.say(chatID, "next"); fin.State != "done" || len(f.storedOf("compaction.completed")) != 1 {
+			t.Fatalf("finished %+v with %d summaries, want one", fin, len(f.storedOf("compaction.completed")))
+		}
+		before, after := 0, 0
+		for _, text := range append(texts, systemPrompt(), "next") {
+			before += f.tokens(text) + perMessageTokens
+		}
+		for _, m := range f.model.Requests()[2].Messages {
+			after += f.tokens(m.Parts[0].Text) + perMessageTokens
+		}
+		c := decodeAs[event.CompactionCompleted](t, f.storedOf("compaction.completed")[0])
+		if c.TokensBefore != before || c.TokensAfter != after {
+			t.Fatalf("%d to %d tokens, want the counts %d to %d", c.TokensBefore, c.TokensAfter, before, after)
+		}
+	})
+
+	t.Run("Compact now cuts its pieces by the counts", func(t *testing.T) {
+		f, _ := newRunCountsFixture(t, func(f *fixture) { f.counter.rule = messages(800) }, answer("S1"), answer("S2"), answer("S3"))
+		chatID := f.newChat()
+		f.turnsOf(chatID, 6, 200) // the first eight messages are one piece by the estimate
+		ref, err := f.eng.Compact(bg, chatID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fin := f.finished(ref.RunID); fin.State != "done" || len(f.compactions()) != 3 {
+			t.Fatalf("finished %+v with %d pieces, want 3", fin, len(f.compactions()))
+		}
+	})
+
+	t.Run("the summary after an answer cuts its pieces by the counts", func(t *testing.T) {
+		f, _ := newRunCountsFixture(t, func(f *fixture) {
+			f.counter.rule = func(s string) int {
+				switch {
+				case strings.HasPrefix(s, "q0 "), strings.HasPrefix(s, "a0 "):
+					return 1600
+				case s == "the answer":
+					return 300
+				}
+				return messages(370)(s)
+			}
+		}, answer("the answer"), answer("S1"), answer("S2"))
+		chatID := f.newChat()
+		f.turnsOf(chatID, 3, 100)
+		if _, fin := f.say(chatID, "next"); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if reqs := f.model.Requests(); len(reqs) != 3 || reqs[0].NoThinking || len(f.compactions()) != 2 {
+			t.Fatalf("%d requests with %d pieces, want the answer and then 2", len(reqs), len(f.compactions()))
+		}
+	})
+}
+
+func TestImagesAreCountedBeforeAnAnswerOnlyWhenTheyCanDecide(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		size   int
+		images int
+	}{{"a large context", 65_536, 0}, {"a small one", contextSize, 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := newRunCountsFixture(t, func(f *fixture) {
+				f.size, f.vision = tc.size, true
+				f.files = &fakeFiles{images: map[string]string{"i1": "a.png", "i2": "b.png"}}
+			}, answer("ok"))
+			release := f.model.holdCall(1)
+			ref := f.start(Spec{Model: "m1", Text: "look", Attachments: []string{"i1", "i2"}, RequestID: "r1"})
+			f.entered()
+			_, requests := f.counter.asks()
+			asked := 0
+			for _, r := range requests {
+				for _, p := range r.Messages[0].Parts {
+					if p.Kind == provider.PartImage {
+						asked++
+					}
+				}
+			}
+			release()
+			f.finished(ref.RunID)
+			if asked != tc.images {
+				t.Fatalf("%d images counted before the answer, want %d", asked, tc.images)
+			}
+		})
+	}
+}
+
+func TestAModelThatWentDuringTheSearchIsLoadedAgain(t *testing.T) {
+	loads, gate := 0, make(chan struct{})
+	res := hits("q", 2)
+	f, log := newRunCountsFixture(t, func(f *fixture) {
+		f.search = &fakeSearch{results: map[string][]web.Result{"a": res}, pages: pagesFor(res[0].URL), gate: gate}
+		f.onLoad = func() error {
+			if loads++; loads == 2 {
+				f.size = 4096
+				f.counter.setReady(true)
+			}
+			return nil
+		}
+	}, answer(`["a"]`), answer("ok"))
+	ref := f.start(Spec{Model: "m1", Text: "hello", RequestID: "r1", Options: searchOn()})
+	f.untilReading(ref.RunID)
+	f.counter.setReady(false) // another chat's model took its place
+	close(gate)
+	if fin := f.finished(ref.RunID); fin.State != "done" || loads != 2 {
+		t.Fatalf("finished %+v after %d loads, want 2", fin, loads)
+	}
+	block := strings.TrimPrefix(f.lastSent(1), "user:hello\n\n")
+	if s := f.lastStats(); s.ContextSize != 4096 || !s.BlocksCounted || s.SearchTokens != f.tokens(block) {
+		t.Fatalf("stats %+v, want a size of 4096 and %d counted search tokens", s, f.tokens(block))
+	}
+	if s := log.String(); strings.Contains(s, "level=WARN") {
+		t.Fatalf("logged %q, want no warning", s)
+	}
+}
+
+func TestACountThatFailsBeforeAnAnswer(t *testing.T) {
+	hang := func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	// asking is a run that searches the web, so it has more than one round to count.
+	asking := func(t *testing.T, timeout time.Duration, onTexts func(context.Context) error) (*fixture, Ref, *lockedBuffer) {
+		t.Helper()
+		f, log := newRunCountsFixture(t, func(f *fixture) {
+			f.search = &fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}
+			f.counter.onTexts = onTexts
+		}, answer(`["a"]`), answer("ok"))
+		setCountsTimeout(t, timeout)
+		return f, f.start(Spec{Model: "m1", Text: "private words", RequestID: "r1", Options: searchOn()}), log
+	}
+
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		onTexts func(context.Context) error
+	}{
+		{"it fails", time.Minute, func(context.Context) error { return errors.New("tokenize answered 500") }},
+		{"it hangs", 20 * time.Millisecond, hang},
+	} {
+		t.Run(tc.name+": the plan of the estimates, one warning, asked once", func(t *testing.T) {
+			f, ref, log := asking(t, tc.timeout, tc.onTexts)
+			if fin := f.finished(ref.RunID); fin.State != "done" {
+				t.Fatalf("finished %+v", fin)
+			}
+			block := strings.TrimPrefix(f.lastSent(1), "user:private words\n\n")
+			want := estimateOf(systemPrompt()) + estimateOf("private words\n\n"+block)
+			if s := f.lastStats(); s.BlocksCounted || s.SearchTokens != budget.EstimateTokens(block) || s.PromptTokens != want {
+				t.Errorf("stats %+v, want the estimates, %d in all", s, want)
+			}
+			if n := f.counter.batchesAsked(); n != 1 {
+				t.Errorf("asked %d times, want once", n)
+			}
+			if s := log.String(); strings.Count(s, "level=WARN") != 1 || !strings.Contains(s, "prompt not counted") ||
+				!strings.Contains(s, "run="+ref.RunID) || !strings.Contains(s, "chat="+ref.ChatID) || strings.Contains(s, "private") {
+				t.Errorf("logged %q, want one warning with the run and the chat and no text", s)
+			}
+		})
+	}
+
+	t.Run("a stop while it counts gives no warning", func(t *testing.T) {
+		counting := make(chan struct{}, 1)
+		f, ref, log := asking(t, time.Minute, func(ctx context.Context) error {
+			counting <- struct{}{}
+			return hang(ctx)
+		})
+		select {
+		case <-counting:
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was counted")
+		}
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "stopped" || len(f.model.Requests()) != 0 || f.counter.batchesAsked() != 1 {
+			t.Errorf("state %s, %d requests, asked %d times", s, len(f.model.Requests()), f.counter.batchesAsked())
+		}
+		if s := log.String(); strings.Contains(s, "level=WARN") {
+			t.Errorf("logged %q, want no warning", s)
+		}
+	})
 }

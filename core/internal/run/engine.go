@@ -185,9 +185,9 @@ type worker struct {
 	done    chan struct{}
 	live    *live
 
-	// The fixed part's exact size, counted the first time the run asks the model and kept for the rest of it.
-	fixedTokens int
-	counted     bool
+	loaded bool // the run has asked for its model to be loaded
+	// noCounts: a load or a count of this step failed or took too long, so it asks the counter for nothing more.
+	noCounts bool
 
 	// The chat's answer options, read the first time the run asks the model and kept for the rest of it, so an
 	// option changed mid-run takes effect from the next run.

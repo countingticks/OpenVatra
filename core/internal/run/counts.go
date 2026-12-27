@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/provider"
+	"github.com/countingticks/openvatra/core/internal/sched"
 	"github.com/countingticks/openvatra/core/internal/store"
 )
 
@@ -207,8 +209,99 @@ func (e *Engine) keepCounts(ctx context.Context, chatID string, f store.TokenFil
 	return e.c.Counts.PutTokenCounts(ctx, chatID, f, counts)
 }
 
+// countsTimeout bounds each round of counting before an answer; a var so tests can shorten it.
+var countsTimeout = time.Second
+
+// notCounted ends the counting of the step with one warning, or none when the run is being stopped.
+func (e *Engine) notCounted(w *worker, st State, err error) {
+	w.noCounts = true
+	if w.ctx.Err() == nil {
+		e.log.Warn("prompt not counted", "run", st.ID, "chat", st.ChatID, "err", err)
+	}
+}
+
+// countInput puts into in.Counts what isn't there yet of in.Texts, and of its images when they can decide. What can't be
+// counted in time stays an estimate; it never ends a run.
+func (e *Engine) countInput(w *worker, lease sched.Lease, st State, model provider.Model, in *budget.Input, win budget.Window) {
+	if e.c.Counter == nil {
+		return
+	}
+	if in.Counts.Texts == nil {
+		in.Counts.Texts, in.Counts.Images = map[string]int{}, map[string]int{}
+	}
+	ctx, cancel := context.WithTimeout(lease.Context(), countsTimeout)
+	defer cancel()
+	texts := slices.DeleteFunc(in.Texts(win), func(t string) bool { _, ok := in.Counts.Texts[t]; return ok })
+	counts, err := e.countTexts(ctx, w, st, tokenFile(st.Model, model), texts)
+	maps.Copy(in.Counts.Texts, counts)
+	if err == nil {
+		err = e.countInputImages(ctx, w, st, model, in, win)
+	}
+	if err != nil {
+		e.notCounted(w, st, err)
+	}
+}
+
+// countInputImages is countInput for the images. The kept counts are always used, but new ones take so long that they are
+// asked for only when the plan could be another one with them.
+func (e *Engine) countInputImages(ctx context.Context, w *worker, st State, model provider.Model, in *budget.Input, win budget.Window) error {
+	if !in.Vision || !slices.ContainsFunc(in.Messages, func(m budget.Message) bool { return len(m.Images) > 0 }) {
+		return nil
+	}
+	plan := budget.Assemble(*in, win)
+	req := provider.Request{Model: st.Model, Messages: plan.Prompt}
+	applyOptions(&req, w.options, model.Thinking, model.Sampling)
+	p := plannedWith(plan, req, model)
+	uncounted := func() []budget.Image {
+		return slices.DeleteFunc(plan.Images(), func(img budget.Image) bool { _, ok := in.Counts.Images[img.ID]; return ok })
+	}
+	images := uncounted()
+	if len(images) == 0 {
+		return nil
+	}
+	keep := e.counting() && p.file.ModTime != 0
+	warn := func(err error) {
+		if w.ctx.Err() == nil {
+			e.log.Warn("token counts", "chat", st.ChatID, "model", st.Model, "err", err)
+		}
+	}
+	if keep {
+		keys := make([]store.CountKey, len(images))
+		for i, img := range images {
+			keys[i] = imageKey(p.variant, img.ID)
+		}
+		kept, err := e.loadCounts(w.ctx, st.ChatID, p.file, keys)
+		if err != nil {
+			warn(err)
+		}
+		for i, img := range images {
+			if n, ok := kept[keys[i]]; ok {
+				in.Counts.Images[img.ID] = n
+			}
+		}
+		if len(kept) > 0 {
+			images, plan = uncounted(), budget.Assemble(*in, win)
+		}
+	}
+	if w.noCounts || plan.Verdict == budget.Send && plan.Tokens+len(images)*(largeImage-budget.ImageTokens) <= win.Trigger {
+		return nil
+	}
+	return e.countImages(ctx, p, images, func(img budget.Image, tokens int) {
+		in.Counts.Images[img.ID] = tokens
+		if keep {
+			if err := e.keepCounts(w.ctx, st.ChatID, p.file, map[store.CountKey]int{imageKey(p.variant, img.ID): tokens}); err != nil {
+				warn(err)
+			}
+		}
+	})
+}
+
+// largeImage is the most an uncounted image is expected to take: Qwen counts 2,916 for one of 2000×1500.
+const largeImage = 4096
+
 // countTexts is what the run's loaded model counts of texts, those that aren't kept yet; they are kept then. A text that
-// can't be counted is missing. The time ctx has is for the counter alone.
+// can't be counted is missing, and with an error or worker.noCounts all that weren't kept are. The time ctx has is for the
+// counter alone.
 func (e *Engine) countTexts(ctx context.Context, w *worker, st State, f store.TokenFile, texts []string) (map[string]int, error) {
 	counts := map[string]int{}
 	keep := e.counting() && f.ModTime != 0
@@ -233,16 +326,16 @@ func (e *Engine) countTexts(ctx context.Context, w *worker, st State, f store.To
 		}
 	}
 	missing := slices.DeleteFunc(slices.Clone(texts), func(t string) bool { _, ok := counts[t]; return ok })
-	if len(missing) == 0 {
+	if len(missing) == 0 || w.noCounts {
 		return counts, nil
 	}
 	// It was loaded for the run. If it went since, the run doesn't wait for a count without it.
 	if !e.c.Counter.Ready(st.Model) {
-		return nil, provider.ErrNotLoaded
+		return counts, provider.ErrNotLoaded
 	}
 	found, err := e.c.Counter.CountTexts(ctx, st.Model, missing)
 	if err != nil {
-		return nil, err
+		return counts, err
 	}
 	fresh := map[store.CountKey]int{}
 	for i, t := range missing {
@@ -509,7 +602,9 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		return
 	}
 	images := slices.DeleteFunc(p.plan.Images(), func(img budget.Image) bool { _, ok := c.Images[img.ID]; return ok })
-	if err := e.countImages(ctx, p, images, keep); err != nil {
+	if err := e.countImages(ctx, p, images, func(img budget.Image, tokens int) {
+		keep(map[store.CountKey]int{imageKey(p.variant, img.ID): tokens})
+	}); err != nil {
 		failed(err)
 	}
 	if fresh && !over() {
@@ -521,7 +616,7 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 
 // countImages counts each image as what it adds to a prompt of one word, and gives each count to keep at once. An image
 // that can't be counted doesn't stop the others.
-func (e *Engine) countImages(ctx context.Context, p planned, images []budget.Image, keep func(map[store.CountKey]int)) error {
+func (e *Engine) countImages(ctx context.Context, p planned, images []budget.Image, keep func(img budget.Image, tokens int)) error {
 	if len(images) == 0 {
 		return nil
 	}
@@ -545,7 +640,7 @@ func (e *Engine) countImages(ctx context.Context, p planned, images []budget.Ima
 			errs = append(errs, err)
 			continue
 		}
-		keep(map[store.CountKey]int{imageKey(p.variant, img.ID): with - without})
+		keep(img, with-without)
 	}
 	return errors.Join(errs...)
 }

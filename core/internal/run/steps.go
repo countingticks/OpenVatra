@@ -32,7 +32,7 @@ type partialAnswer struct {
 }
 
 // prepared is what a model step starts from: its lease (held until the step releases it), the model and the planned
-// input with the fixed part counted.
+// input, not counted yet.
 type prepared struct {
 	lease       sched.Lease
 	model       provider.Model
@@ -44,6 +44,7 @@ type prepared struct {
 // prepare takes the lease, starts a queued run, and reads the model, the chat's options and the conversation. When
 // it ends the run, the lease is already released; otherwise the caller releases it.
 func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepared, stepOutcome) {
+	w.noCounts = false
 	lease, err := e.c.Sched.Acquire(w.ctx, sched.Request{RunID: st.ID, Model: st.Model, Class: sched.Interactive, Why: waitWhy})
 	if err != nil {
 		return st, prepared{}, stepOutcome{end: true} // only a cancelled ctx ends Acquire
@@ -82,25 +83,13 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		w.options, w.project, w.given, w.optionsRead = chat.Options, project, fixed.given, true
 	}
 	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given}
-	if e.countFixed(w, lease, st, model, fixed.system) {
-		// The model was just loaded, and a load plans for the memory free at that moment: read the size again, so the
-		// window is the one the server runs with.
-		if model, err = e.c.Model(w.ctx, st.Model); err != nil {
-			return fail(err)
-		}
-		// The chat's counter still shows the size from before the load.
-		e.PublishContext(w.ctx, st.ChatID)
+	if model, err = e.loaded(w, lease, st, model); err != nil {
+		return fail(err)
 	}
-	contextSize := model.Context
-	if contextSize == 0 {
-		contextSize = defaultContextSize
-	}
+	contextSize := sizeOf(model)
 	in, err := e.input(w.ctx, st, fixed, model.Vision)
 	if err != nil {
 		return fail(err)
-	}
-	if w.fixedTokens > 0 {
-		in.Counts.Texts = map[string]int{in.Fixed: w.fixedTokens}
 	}
 	return st, prepared{lease: lease, model: model, contextSize: contextSize, in: in, win: budget.NewWindow(contextSize)}, stepOutcome{}
 }
@@ -128,8 +117,9 @@ func (e *Engine) summarise(w *worker, st State, p profile.Profile) (State, stepO
 	var ending event.Payload
 	cut, ok := budget.NowCut(in.Messages)
 	if ok {
+		e.countInput(w, prep.lease, st, prep.model, &in, prep.win)
 		before := budget.Assemble(in, prep.win)
-		_, err := e.compact(w, prep.lease, st, in, budget.Plan{CutAt: cut, Tokens: before.Tokens - before.Parts.Recall}, prep.win, &h)
+		_, err := e.compact(w, prep.lease, st, prep.model, in, budget.Plan{CutAt: cut, Tokens: before.Tokens - before.Parts.Recall}, prep.win, &h)
 		if err != nil {
 			if w.ctx.Err() != nil {
 				return st, stepOutcome{end: true}
@@ -164,6 +154,25 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 	// The web search and the wait for the file index swap the lease for a new one: release whichever the run holds at return.
 	defer func() { lease.Release() }()
 	var err error
+	// swapped takes the lease the run holds from now on. Under a new one another chat may have loaded another model since,
+	// so this run's is loaded again, maybe with another context size: then it reports true.
+	swapped := func(held sched.Lease) (resized bool, err error) {
+		if held == lease {
+			return false, nil
+		}
+		lease = held
+		if model, err = e.loaded(w, lease, st, model); err != nil {
+			return false, err
+		}
+		before := contextSize
+		contextSize = sizeOf(model)
+		win = budget.NewWindow(contextSize)
+		return contextSize != before, nil
+	}
+	e.countInput(w, lease, st, model, &in, win)
+	if w.ctx.Err() != nil { // stopped or closed while counting
+		return st, stepOutcome{end: true}
+	}
 
 	// The search runs once per input answered, before the plan; its block stays on in through a compaction.
 	var found searched
@@ -172,8 +181,14 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		if found, held, err = e.webSearch(w, lease, st, in, input.Seq, event.InputWords(input.Parts), win); err != nil {
 			return st, stepOutcome{end: true, err: w.ctxErr(err)}
 		}
-		lease = held
+		if _, err = swapped(held); err != nil {
+			return st, stepOutcome{end: true, err: w.ctxErr(err)}
+		}
 		in.Search = found.block
+		e.countInput(w, lease, st, model, &in, win)
+		if w.ctx.Err() != nil {
+			return st, stepOutcome{end: true}
+		}
 	}
 	withSearch := func(parts []event.MessagePart) []event.MessagePart {
 		if found.part == nil {
@@ -188,7 +203,20 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		indexWait = defaultIndexWait
 	}
 	var searchedFiles []string
-	if searchedFiles, lease, err = e.searchFiles(w, lease, st, &in, win, &indexWait); err != nil {
+	rankFiles := func() error {
+		for {
+			ids, held, err := e.searchFiles(w, lease, st, &in, win, &indexWait)
+			if err != nil {
+				return err
+			}
+			searchedFiles = ids
+			// With another size other files are whole. Only a wait swaps the lease, and those share indexWait.
+			if resized, err := swapped(held); err != nil || !resized {
+				return err
+			}
+		}
+	}
+	if err = rankFiles(); err != nil {
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
 	}
 
@@ -218,7 +246,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			if compacted { // Assemble keeps the compacted part whole, so this is a bug, not a long chat
 				return st, stepOutcome{end: true, err: errContextExceeded}
 			}
-			if in, err = e.compact(w, lease, st, in, plan, win, nil); err != nil {
+			if in, err = e.compact(w, lease, st, model, in, plan, win, nil); err != nil {
 				if w.ctx.Err() != nil {
 					return st, stepOutcome{end: true}
 				}
@@ -226,7 +254,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 				return st, stepOutcome{end: true, err: errContextExceeded}
 			}
 			// A file may have left the prompt with the messages summarised.
-			if searchedFiles, lease, err = e.searchFiles(w, lease, st, &in, win, &indexWait); err != nil {
+			if err = rankFiles(); err != nil {
 				return st, stepOutcome{end: true, err: w.ctxErr(err)}
 			}
 			compacted = true
@@ -328,12 +356,12 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		e.title(w, lease, next)
 		next.WantTitle = false
 	}
-	return e.compactAfter(w, lease, next, in, win)
+	return e.compactAfter(w, lease, next, model, in, win)
 }
 
 // compactAfter summarises the chat's earlier messages when the answer just stored leaves the next prompt over
 // Trigger and no input waits. It runs under the answer's lease. last is the input the answer was planned from.
-func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, last budget.Input, win budget.Window) (State, stepOutcome) {
+func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, model provider.Model, last budget.Input, win budget.Window) (State, stepOutcome) {
 	st, err := e.catchUp(w.ctx, st, st.ID) // something may have come during the title
 	if err != nil {
 		return st, stepOutcome{end: true, err: w.ctxErr(err)}
@@ -361,12 +389,13 @@ func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, last budge
 			break
 		}
 	}
+	e.countInput(w, lease, st, model, &in, win)
 	plan := budget.Assemble(in, win)
 	if plan.Verdict != budget.Compact {
 		return st, stepOutcome{}
 	}
 	e.c.Log.Publish("run:"+st.ID, event.CompactionStarted{ChatID: st.ChatID})
-	if _, err := e.compact(w, lease, st, in, plan, win, nil); err != nil {
+	if _, err := e.compact(w, lease, st, model, in, plan, win, nil); err != nil {
 		return failed(err)
 	}
 	return st, stepOutcome{}
@@ -622,7 +651,7 @@ const perMessageTokens = 8
 // and records the result as compaction.completed. It streams nothing: the summary is not an answer. It returns the
 // input with the new summary and only the kept messages; on any error nothing is written. req is the compact
 // request it serves, nil for an automatic compaction.
-func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input, plan budget.Plan,
+func (e *Engine) compact(w *worker, lease sched.Lease, st State, model provider.Model, in budget.Input, plan budget.Plan,
 	win budget.Window, req *InboxItem) (budget.Input, error) {
 	var requestSeq int64
 	focus := ""
@@ -679,6 +708,7 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	}
 	// Until the event is appended its seq is unknown; any seq after the messages' plans the same.
 	out.Summary = &budget.Summary{Text: summary, FirstKeptSeq: plan.CutAt, Seq: math.MaxInt64}
+	e.countInput(w, lease, st, model, &out, win)
 	next := budget.Assemble(out, win)
 	after := next.Tokens - next.Parts.Recall - next.Parts.Project // like TokensBefore: the summary line shows what summarising saved
 	events, err := e.c.Log.Append(w.ctx, "run:"+st.ID, event.CompactionCompleted{
@@ -695,36 +725,33 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	return out, nil
 }
 
-// countFixed loads the model and counts the fixed part, once per run, unless its count is kept. Without a counter, or
-// when either fails, the part stays 0 and the budget estimates it. True means this call loaded the model, counted or not.
-func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, model provider.Model, system string) bool {
-	if w.counted {
-		return false
+// loaded loads the run's model, once per run unless it isn't there any more when the counter is asked, and returns the model
+// as it is then: a load plans for the memory free at that moment, so the size is the one the server runs with.
+func (e *Engine) loaded(w *worker, lease sched.Lease, st State, model provider.Model) (provider.Model, error) {
+	if e.c.Load == nil || w.loaded && (e.c.Counter == nil || e.c.Counter.Ready(st.Model)) {
+		return model, nil
 	}
-	w.counted = true
-	warn := func(err error) {
-		if w.ctx.Err() == nil {
-			e.log.Warn("fixed part not counted", "run", st.ID, "chat", st.ChatID, "err", err)
-		}
+	w.loaded = true
+	if err := e.c.Load(lease.Context(), st.Model); err != nil {
+		e.notCounted(w, st, err) // the answer loads it again and fails on the same error
+		return model, nil
 	}
-	if e.c.Load != nil {
-		if err := e.c.Load(lease.Context(), st.Model); err != nil {
-			warn(err) // the answer loads it again and fails on the same error
-			return false
-		}
+	model, err := e.c.Model(w.ctx, st.Model)
+	if err != nil {
+		return model, err
 	}
-	if e.c.Counter != nil {
-		counts, err := e.countTexts(lease.Context(), w, st, tokenFile(st.Model, model), []string{system})
-		if err != nil {
-			warn(err)
-		}
-		w.fixedTokens = counts[system]
-	}
-	return e.c.Load != nil
+	// The chat's counter still shows the size from before the load.
+	e.PublishContext(w.ctx, st.ChatID)
+	return model, nil
 }
 
-// blocksTimeout bounds counting all of a prompt's blocks; a var so tests can shorten it.
-var blocksTimeout = 300 * time.Millisecond
+// sizeOf is the context size a prompt for the model is planned with.
+func sizeOf(model provider.Model) int {
+	if model.Context == 0 {
+		return defaultContextSize
+	}
+	return model.Context
+}
 
 // countBlocks is the counts, by their text, of the texts that leave the prompt with the answer. False means they keep
 // their estimates, all of them: there is no counter, or it failed, was too slow or can't count one. A prompt without
@@ -737,13 +764,11 @@ func (e *Engine) countBlocks(w *worker, lease sched.Lease, st State, model provi
 	if e.c.Counter == nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(lease.Context(), blocksTimeout)
+	ctx, cancel := context.WithTimeout(lease.Context(), countsTimeout)
 	defer cancel()
 	counts, err := e.countTexts(ctx, w, st, tokenFile(st.Model, model), texts)
 	if err != nil {
-		if w.ctx.Err() == nil {
-			e.log.Warn("blocks not counted", "run", st.ID, "chat", st.ChatID, "err", err)
-		}
+		e.notCounted(w, st, err)
 		return nil, false
 	}
 	if len(counts) < len(texts) {

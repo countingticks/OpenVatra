@@ -142,10 +142,7 @@ func (e *Engine) readModel(ctx context.Context, id string) (provider.Model, mode
 	case err != nil:
 		return provider.Model{}, modelSize{}, err
 	}
-	size := modelSize{context: model.Context, vision: model.Vision}
-	if size.context == 0 {
-		size.context = defaultContextSize
-	}
+	size := modelSize{context: sizeOf(model), vision: model.Vision}
 	if model.FileModTime != 0 {
 		size.file = fmt.Sprintf("%d %d %s", model.FileBytes, model.FileModTime, model.Variant)
 	}
