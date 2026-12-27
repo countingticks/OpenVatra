@@ -721,7 +721,7 @@ test('a pinned chat stays pinned after a restart, and leaves the archive from it
   expect(edge).toBeLessThanOrEqual(next)
   await unarchive.click()
   await expect(unarchive).toHaveCount(0)
-  await expect(current('Today')).toHaveCount(1)
+  await expect(current('Chats')).toHaveCount(1)
 })
 
 // Last in the file: it leaves web search on in lastOptions, which would make later new chats search.

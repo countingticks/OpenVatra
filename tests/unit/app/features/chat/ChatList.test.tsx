@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { coreApi } from '@app/core/coreApi'
 import type { ChatItem, Event, ProjectItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { routePath } from '@app/store/route'
@@ -63,7 +64,9 @@ function show(
   return rendered
 }
 
+const sidebarNav = (): HTMLElement => screen.getByRole('navigation', { name: 'Chats' })
 const chatList = (): HTMLElement => screen.getByRole('list', { name: 'Chats' })
+const newChatInChats = (): HTMLElement => within(sidebarNav()).getByRole('button', { name: 'New chat' })
 const rowNames = (): string[] =>
   within(chatList())
     .getAllByRole('button', { name: (_, element) => element.hasAttribute('title') })
@@ -154,11 +157,28 @@ describe('ChatList', () => {
       expect(rowNames()).toEqual(['Level 1', 'Level 2'])
     })
 
+    it('stands the chevron behind the title, and only the title opens the chat', async () => {
+      const rendered = show(chain(2), { lastRoute: 'chat/c2' })
+      await screen.findByRole('list', { name: 'Chats' })
+      const route = (): string => routePath(selectRoute(rendered.store.getState()))
+      const title = row('Level 1')
+      const chevron = toggle('Level 1')
+
+      expect(title.compareDocumentPosition(chevron)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(chevron.parentElement!.closest('button')).toBeNull()
+
+      fireEvent.click(chevron)
+      expect(route()).toBe('chat/c2')
+      fireEvent.click(title)
+      expect(route()).toBe('chat/c1')
+    })
+
     it('stops indenting after the third level', async () => {
       show(chain(5))
       await screen.findByRole('list', { name: 'Chats' })
 
-      const padding = (title: string): string => row(title).style.paddingLeft
+      // The row is the box around the title's button.
+      const padding = (title: string): string => row(title).parentElement!.style.paddingLeft
       expect(padding('Level 3')).not.toBe(padding('Level 2'))
       expect(padding('Level 4')).not.toBe(padding('Level 3'))
       expect(padding('Level 5')).toBe(padding('Level 4'))
@@ -168,8 +188,8 @@ describe('ChatList', () => {
   it('lists the chats newest first under Chats', async () => {
     show([chat('c2', 'Rust lifetimes, again'), chat('c1', 'Trip to Cluj')])
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Chats' })).toBeInTheDocument()
     await screen.findByRole('list', { name: 'Chats' })
+    expect(screen.getByRole('heading', { level: 2, name: 'Chats' })).toBeInTheDocument()
     expect(rowNames()).toEqual(['Rust lifetimes, again', 'Trip to Cluj'])
   })
 
@@ -188,9 +208,10 @@ describe('ChatList', () => {
     expect(routePath(selectRoute(store.getState()))).toBe('chat/c2')
     expect(row('Rust lifetimes, again')).toHaveAttribute('aria-current', 'page')
     expect(row('Trip to Cluj')).not.toHaveAttribute('aria-current')
-    sidebarCurrent.split(' ').forEach((name) => expect(row('Rust lifetimes, again')).toHaveClass(name))
-    expect(row('Trip to Cluj')).not.toHaveClass('bg-sidebar-accent')
-    expect(row('Trip to Cluj')).not.toHaveClass('font-medium')
+    const box = (title: string): HTMLElement => row(title).parentElement!
+    sidebarCurrent.split(' ').forEach((name) => expect(box('Rust lifetimes, again')).toHaveClass(name))
+    expect(box('Trip to Cluj')).not.toHaveClass('bg-sidebar-accent')
+    expect(box('Trip to Cluj')).not.toHaveClass('font-medium')
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Rust lifetimes, again' })
     ).toBeInTheDocument()
@@ -200,9 +221,7 @@ describe('ChatList', () => {
     const { store } = show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(
-      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
-    )
+    fireEvent.click(newChatInChats())
 
     expect(routePath(selectRoute(store.getState()))).toBe('chat')
     expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
@@ -211,9 +230,7 @@ describe('ChatList', () => {
   it('hints New chat without a native title', async () => {
     show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
-    const create = within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', {
-      name: 'New chat'
-    })
+    const create = newChatInChats()
 
     expect(create).not.toHaveAttribute('title')
     expect(await showHint(create)).toHaveTextContent('New chat')
@@ -251,247 +268,409 @@ describe('ChatList', () => {
   })
 })
 
+const projectOf = (id: string, name: string): ProjectItem => ({ id, name, instructions: '', createdAt: 1 })
+
+/** The app with these projects beside the chats. */
+function showWith(
+  chats: ChatItem[],
+  projects: ProjectItem[],
+  saved: { lastRoute?: string } = {},
+  storage: Record<string, string> = {}
+): ReturnType<typeof renderWithStore> {
+  const rendered = show(chats, saved, [], storage)
+  rendered.coreHttp.answer('/api/projects', { seq: 1, projects })
+  return rendered
+}
+
 describe('long groups', () => {
-  // All from 1970, so all stand under Older on any day.
-  const many = (count: number): ChatItem[] =>
-    Array.from({ length: count }, (_, i) => chat(`c${i + 1}`, `Chat ${i + 1}`))
-  const titles = (): string[] =>
-    within(chatList())
+  const many = (count: number, projectId?: string): ChatItem[] =>
+    Array.from({ length: count }, (_, i) =>
+      chat(`c${i + 1}`, `Chat ${i + 1}`, projectId === undefined ? {} : { projectId })
+    )
+  const list = (name: string): HTMLElement => screen.getByRole('list', { name })
+  const titles = (name: string): string[] =>
+    within(list(name))
       .getAllByTitle(/^Chat \d+$/)
       .map((element) => element.title)
   const numbered = (from: number, to: number): string[] =>
     Array.from({ length: to - from + 1 }, (_, i) => `Chat ${from + i}`)
-  // By text: a role query over hundreds of rows takes seconds.
-  const showMore = (): HTMLElement | null => within(chatList()).queryByText('Show more')
-  const press = (): void => {
-    showMore()!.focus()
-    fireEvent.click(showMore()!)
+  const more = (name = 'Taxes'): HTMLElement | null =>
+    within(list(name)).queryByRole('button', { name: `Show more chats of ${name}` })
+  const fewer = (): HTMLElement | null => within(list('Taxes')).queryByRole('button', { name: 'Show fewer' })
+  const press = (button: HTMLElement): void => {
+    button.focus()
+    fireEvent.click(button)
   }
   const focused = (): string | null => document.activeElement!.getAttribute('title')
-  // Hundreds of rows with a menu each take longer than a test's usual 5 s on a busy PC.
-  const slow = 60_000
+
+  async function inProject(count: number, lastRoute?: string): Promise<void> {
+    showWith(many(count, 'p1'), [projectOf('p1', 'Taxes')], lastRoute ? { lastRoute } : {})
+    await screen.findByRole('list', { name: 'Taxes' })
+  }
+
+  it('shows 5 of 7 chats, all after Show more, and 5 again after Show fewer', async () => {
+    await inProject(7)
+    expect(titles('Taxes')).toEqual(numbered(1, 5))
+    expect(more()).toHaveTextContent(/^Show more$/)
+
+    press(more()!)
+
+    expect(titles('Taxes')).toEqual(numbered(1, 7))
+    expect(focused()).toBe('Chat 6')
+    expect(more()).toBeNull()
+
+    press(fewer()!)
+
+    expect(titles('Taxes')).toEqual(numbered(1, 5))
+    expect(more()).toHaveFocus()
+    expect(fewer()).toBeNull()
+  })
+
+  it('shows 15 chats at first without projects', async () => {
+    show(many(16))
+    await screen.findByRole('list', { name: 'Chats' })
+
+    expect(titles('Chats')).toEqual(numbered(1, 15))
+    expect(more('Chats')).not.toBeNull()
+  })
+
+  it('draws 10 more at each press', async () => {
+    await inProject(26)
+    expect(titles('Taxes')).toEqual(numbered(1, 5))
+
+    press(more()!)
+    expect(titles('Taxes')).toEqual(numbered(1, 15))
+    expect(focused()).toBe('Chat 6')
+
+    press(more()!)
+    expect(titles('Taxes')).toEqual(numbered(1, 25))
+    expect(focused()).toBe('Chat 16')
+
+    press(more()!)
+    expect(titles('Taxes')).toEqual(numbered(1, 26))
+    expect(focused()).toBe('Chat 26')
+    expect(more()).toBeNull()
+  })
+
+  it('starts at the first number again after a fold', async () => {
+    await inProject(26)
+    press(more()!)
+
+    // A click gives a button the focus, which jsdom's click leaves out.
+    const name = within(sidebarNav()).getByRole('button', { name: 'Taxes' })
+    name.focus()
+    fireEvent.click(name)
+    fireEvent.click(name)
+
+    expect(titles('Taxes')).toEqual(numbered(1, 5))
+  })
+
+  it('draws the open chat beyond the limit, and Show more focuses a row that is new', async () => {
+    await inProject(9, 'chat/c9')
+    expect(titles('Taxes')).toEqual([...numbered(1, 5), 'Chat 9'])
+
+    press(more()!)
+
+    expect(titles('Taxes')).toEqual(numbered(1, 9))
+    expect(focused()).toBe('Chat 6')
+  })
 
   it.each([
-    [99, 99, false],
-    [100, 100, false],
-    [101, 100, true],
-    [350, 100, true]
-  ])(
-    'draws %i trees as %i rows at first',
-    async (count, rows, more) => {
-      show(many(count))
-      await screen.findByRole('list', { name: 'Chats' })
+    [5, 'Chat 6'],
+    [15, 'Chat 14']
+  ])('gives the focus of deleted chat number %i to %s', async (number, heir) => {
+    const rendered = show(many(20))
+    rendered.coreHttp.respond('DELETE', `/api/chats/c${number}`, () => ({ status: 204 }))
+    await screen.findByRole('list', { name: 'Chats' })
+    const trigger = within(chatList()).getByLabelText(`Actions for Chat ${number}`)
+    trigger.focus()
+    fireEvent.click(trigger)
+    fireEvent.click(within(await screen.findByRole('menu')).getByText('Delete'))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
+    fireEvent.click(within(dialog).getByText('Delete', { selector: 'button' }))
+    await waitFor(() => expect(screen.queryByText('Delete chat')).toBeNull())
 
-      expect(titles()).toEqual(numbered(1, rows))
-      expect(showMore() !== null).toBe(more)
-    },
-    slow
-  )
+    await push(rendered, event('chat.deleted', 2, { chatId: `c${number}` }, `chat:c${number}`))
 
-  it(
-    'draws 200 more at each press, with the focus on the first of them, and 100 again after a fold',
-    async () => {
-      show(many(350))
-      await screen.findByRole('list', { name: 'Chats' })
-
-      press()
-      expect(titles()).toEqual(numbered(1, 300))
-      expect(focused()).toBe('Chat 101')
-
-      press()
-      expect(titles()).toEqual(numbered(1, 350))
-      expect(focused()).toBe('Chat 301')
-      expect(showMore()).toBeNull()
-
-      const older = within(chatList()).getByText('Older')
-      fireEvent.click(older)
-      fireEvent.click(older)
-      expect(titles()).toEqual(numbered(1, 100))
-      expect(showMore()).not.toBeNull()
-    },
-    slow
-  )
-
-  it.each([
-    [300, 'Chat 101'],
-    [101, 'Chat 102']
-  ])(
-    'draws the open chat when it is number %i, and Show more focuses a row that is new',
-    async (open, first) => {
-      show(many(350), { lastRoute: `chat/c${open}` })
-      await screen.findByRole('list', { name: 'Chats' })
-
-      expect(titles()).toEqual([...numbered(1, 100), `Chat ${open}`])
-      press()
-
-      expect(titles()).toEqual(numbered(1, 300))
-      expect(focused()).toBe(first)
-    },
-    slow
-  )
-
-  it.each([
-    [50, 'Chat 51'],
-    [100, 'Chat 99']
-  ])(
-    'gives the focus of deleted chat number %i to %s',
-    async (number, heir) => {
-      const rendered = show(many(150))
-      rendered.coreHttp.respond('DELETE', `/api/chats/c${number}`, () => ({ status: 204 }))
-      await screen.findByRole('list', { name: 'Chats' })
-      const trigger = within(chatList()).getByLabelText(`Actions for Chat ${number}`)
-      trigger.focus()
-      fireEvent.click(trigger)
-      fireEvent.click(within(await screen.findByRole('menu')).getByText('Delete'))
-      const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
-      fireEvent.click(within(dialog).getByText('Delete', { selector: 'button' }))
-      await waitFor(() => expect(screen.queryByText('Delete chat')).toBeNull())
-
-      await push(rendered, event('chat.deleted', 2, { chatId: `c${number}` }, `chat:c${number}`))
-
-      await waitFor(() => expect(focused()).toBe(heir))
-    },
-    slow
-  )
+    await waitFor(() => expect(focused()).toBe(heir))
+  })
 })
 
-describe('date groups', () => {
+describe('groups', () => {
   const day = 24 * 3_600_000
-  const now = new Date(2026, 10, 18, 15, 30).getTime()
-  const dated = [
-    chat('c3', 'Fresh chat', { updatedAt: now - 3_600_000 }),
+  const now = Date.now()
+  const taxes = projectOf('p1', 'Taxes')
+  const aged = [
+    chat('c3', 'Fresh chat', { updatedAt: now }),
     chat('c2', 'Mid week', { updatedAt: now - 3 * day }),
     chat('c1', 'Ancient', { updatedAt: now - 30 * day })
   ]
-  const headers = (): string[] =>
-    within(chatList())
-      .getAllByRole('button', { expanded: true })
-      .concat(within(chatList()).queryAllByRole('button', { expanded: false }))
-      .filter((button) => !button.getAttribute('aria-label')?.startsWith('Actions for'))
-      .map((button) => button.textContent ?? '')
-  const header = (label: string): HTMLElement => within(chatList()).getByRole('button', { name: label })
+  const headings = (): string[] =>
+    within(sidebarNav())
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent)
+  const header = (name: string): HTMLElement => within(sidebarNav()).getByRole('button', { name })
+  const lastFolds = (rendered: ReturnType<typeof renderWithStore>): unknown =>
+    rendered.platform.storage.set.mock.calls.findLast(([key]) => key === 'chat.groups.folded')?.[1]
+  const settledNav = (): Promise<unknown> =>
+    waitFor(() => expect(within(sidebarNav()).queryAllByRole('heading')).not.toHaveLength(0))
 
-  afterEach(() => {
-    vi.useRealTimers()
+  it('lists Pinned, the projects, Chats and Archived in that order', async () => {
+    showWith(
+      [
+        chat('c1', 'Put away', { archivedAt: 1 }),
+        chat('c2', 'Loose'),
+        chat('c3', 'Taxed', { projectId: 'p1' }),
+        chat('c4', 'Kept', { pinnedAt: 1 })
+      ],
+      [taxes]
+    )
+    await screen.findByRole('list', { name: 'Pinned' })
+
+    expect(headings()).toEqual(['Pinned', 'Taxes', 'Chats', 'Archived'])
   })
 
-  function showDated(
-    chats: ChatItem[] = dated,
-    saved: { lastRoute?: string } = {},
-    storage: Record<string, string> = {}
-  ): ReturnType<typeof renderWithStore> {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(now)
-    return show(chats, saved, [], storage)
-  }
+  it('leaves Chats out when every chat has a project', async () => {
+    showWith([chat('c1', 'Taxed', { projectId: 'p1' })], [taxes])
+    await screen.findByRole('list', { name: 'Taxes' })
 
-  it('lists Today, Previous 7 days and Older in that order, each expanded', async () => {
-    showDated()
-    await screen.findByRole('list', { name: 'Chats' })
-
-    expect(headers()).toEqual(['Today', 'Previous 7 days', 'Older'])
-    for (const label of ['Today', 'Previous 7 days', 'Older']) {
-      expect(header(label)).toHaveAttribute('aria-expanded', 'true')
-    }
-    expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Fresh chat')).toBeInTheDocument()
+    expect(headings()).toEqual(['Taxes'])
+    expect(screen.queryByText('No chats yet')).not.toBeInTheDocument()
   })
 
-  it('has no header for a group without chats', async () => {
-    showDated([dated[0]])
-    await screen.findByRole('list', { name: 'Chats' })
+  it.each<[string, ChatItem[]]>([
+    ['nothing', []],
+    ['only a pinned chat', [chat('c1', 'Kept', { pinnedAt: 1 })]]
+  ])('says No chats yet under Chats with %s', async (_, chats) => {
+    show(chats)
 
-    expect(headers()).toEqual(['Today'])
-  })
-
-  it('keeps every row under the Chats list for chats of any age', async () => {
-    showDated([chat('c1', 'Trip to Cluj')])
-    await screen.findByRole('list', { name: 'Chats' })
-
-    expect(within(screen.getByRole('list', { name: 'Older' })).getAllByRole('button')).not.toHaveLength(0)
-    expect(rowNames()).toEqual(['Trip to Cluj'])
+    expect(await screen.findByText('No chats yet')).toBeInTheDocument()
+    expect(headings()).toContain('Chats')
+    expect(screen.queryByRole('list', { name: 'Chats' })).not.toBeInTheDocument()
   })
 
   it('folds a group, hiding its rows, and remembers it', async () => {
-    const rendered = showDated()
+    const rendered = show(aged)
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(header('Previous 7 days'))
-    expect(header('Previous 7 days')).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('list', { name: 'Previous 7 days' })).not.toBeInTheDocument()
-    expect(rowNames()).toEqual(['Fresh chat', 'Ancient'])
-    expect(rendered.platform.storage.set).toHaveBeenLastCalledWith('chat.groups.folded', '["week"]')
+    fireEvent.click(header('Chats'))
+    expect(header('Chats')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'Chats' })).not.toBeInTheDocument()
+    expect(lastFolds(rendered)).toBe('["chats"]')
 
-    fireEvent.click(header('Previous 7 days'))
-    expect(header('Previous 7 days')).toHaveAttribute('aria-expanded', 'true')
-    expect(rendered.platform.storage.set).toHaveBeenLastCalledWith('chat.groups.folded', null)
+    fireEvent.click(header('Chats'))
+    expect(header('Chats')).toHaveAttribute('aria-expanded', 'true')
+    expect(lastFolds(rendered)).toBeNull()
   })
 
-  it('still shows the open chat of a folded group, and only that one', async () => {
-    const chats = [...dated, chat('c4', 'Also this week', { updatedAt: now - 2 * day })]
-    showDated(chats, { lastRoute: 'chat/c2' })
+  it('keeps only the open chat of a folded group', async () => {
+    show(aged, { lastRoute: 'chat/c2' })
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(header('Previous 7 days'))
+    fireEvent.click(header('Chats'))
 
-    expect(rowNames()).toEqual(['Fresh chat', 'Mid week', 'Ancient'])
+    expect(rowNames()).toEqual(['Mid week'])
   })
 
   it('shows a folded group only the source and the open branch', async () => {
-    const week = (id: string, title: string, days: number, from?: string): ChatItem =>
-      chat(id, title, {
-        updatedAt: now - days * day,
-        ...(from === undefined ? {} : { branchedFrom: { chatId: from, title: 'Plan' } })
-      })
-    const chats = [
-      chat('c0', 'Fresh chat', { updatedAt: now - 3_600_000 }),
-      week('c4', 'Plan (branch 2)', 2, 'c1'),
-      week('c3', 'Plan (branch)', 3, 'c1'),
-      week('c2', 'Other', 4),
-      week('c1', 'Plan', 5)
-    ]
-    showDated(chats, { lastRoute: 'chat/c3' })
+    const branch = (id: string, title: string, days: number): ChatItem =>
+      chat(id, title, { updatedAt: now - days * day, branchedFrom: { chatId: 'c1', title: 'Plan' } })
+    show(
+      [
+        branch('c4', 'Plan (branch 2)', 2),
+        branch('c3', 'Plan (branch)', 3),
+        chat('c2', 'Other', { updatedAt: now - 4 * day }),
+        chat('c1', 'Plan', { updatedAt: now - 5 * day })
+      ],
+      { lastRoute: 'chat/c3' }
+    )
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(header('Previous 7 days'))
+    fireEvent.click(header('Chats'))
 
-    expect(rowNames()).toEqual(['Fresh chat', 'Plan', 'Plan (branch)'])
+    expect(rowNames()).toEqual(['Plan', 'Plan (branch)'])
+  })
+
+  it('says on a folded heading that a hidden chat is answering, until it is unfolded or done', async () => {
+    const rendered = show([chat('c1', 'Busy', { activeRun: { id: 'r1', state: 'running' } })])
+    await screen.findByRole('list', { name: 'Chats' })
+
+    fireEvent.click(header('Chats'))
+    expect(header('Chats answering')).toBeInTheDocument()
+
+    fireEvent.click(header('Chats answering'))
+    expect(header('Chats')).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(header('Chats'))
+    await push(rendered, event('run.finished', 2, { chatId: 'c1', state: 'done' }))
+
+    await waitFor(() => expect(header('Chats')).toBeInTheDocument())
   })
 
   it.each([
-    ['["older"]', ['Fresh chat', 'Mid week'], 'false'],
+    ['["chats"]', [], 'false'],
     ['not json', ['Fresh chat', 'Mid week', 'Ancient'], 'true']
   ])('starts from the stored folds %s', async (stored, names, expanded) => {
-    showDated(dated, {}, { 'chat.groups.folded': stored })
+    show(aged, {}, [], { 'chat.groups.folded': stored })
+    await settledNav()
+
+    expect(header('Chats')).toHaveAttribute('aria-expanded', expanded)
+    expect(
+      within(sidebarNav())
+        .queryAllByTitle(/chat|week|Ancient/)
+        .map((row) => row.title)
+    ).toEqual(names)
+  })
+
+  const stored = {
+    'chat.groups.folded': '["today","pinned","gone"]',
+    'chat.projects.open': '["p1"]'
+  }
+  const kept = [chat('c1', 'Kept', { pinnedAt: 1 }), chat('c2', 'Loose')]
+
+  it('drops the folds of date groups and of projects that are gone at the next write', async () => {
+    const rendered = showWith(kept, [taxes], {}, stored)
+    await screen.findByRole('list', { name: 'Chats' })
+    expect(header('Pinned')).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(header('Chats'))
+
+    expect(lastFolds(rendered)).toBe('["pinned","chats"]')
+    expect(rendered.platform.storage.set).toHaveBeenCalledWith('chat.projects.open', null)
+  })
+
+  it('keeps the folds it does not know while the projects could not be loaded', async () => {
+    const rendered = show(kept, {}, [], stored)
+    rendered.coreHttp.answer('/api/projects', { error: 'internal', message: 'disk full' }, { status: 500 })
     await screen.findByRole('list', { name: 'Chats' })
 
-    expect(header('Older')).toHaveAttribute('aria-expanded', expanded)
-    expect(rowNames()).toEqual(names)
+    fireEvent.click(header('Chats'))
+
+    expect(lastFolds(rendered)).toBe('["pinned","gone","chats"]')
+  })
+
+  it.each(['/api/chats', '/api/projects'])('draws nothing while %s loads', async (held) => {
+    const rendered = showWith([chat('c1', 'Loose')], [taxes])
+    let release = (): void => {}
+    const opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const original = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (new URL(url).pathname === held) await opened
+      return original(input, init)
+    }
+    const other =
+      held === '/api/chats' ? coreApi.endpoints.listProjects.select() : coreApi.endpoints.listChats.select({})
+    await waitFor(() => expect(other(rendered.store.getState()).status).toBe('fulfilled'))
+
+    expect(sidebarNav()).toHaveTextContent('')
+    expect(within(sidebarNav()).queryByRole('button')).not.toBeInTheDocument()
+
+    act(() => release())
+    await settledNav()
+  })
+
+  it.each([
+    ['the chats', true, false],
+    ['the projects', false, true],
+    ['both lists', true, true]
+  ])('says so when %s could not be loaded', async (_, noChats, noProjects) => {
+    const rendered = showWith([chat('c1', 'Taxed', { projectId: 'p1' })], [taxes])
+    const failure = { error: 'internal', message: 'disk full' }
+    if (noChats) rendered.coreHttp.answer('/api/chats', failure, { status: 500 })
+    if (noProjects) rendered.coreHttp.answer('/api/projects', failure, { status: 500 })
+    await settledNav()
+
+    expect(screen.queryByText("Chats couldn't be loaded") !== null).toBe(noChats)
+    expect(screen.queryByText("Projects couldn't be loaded") !== null).toBe(noProjects)
+    expect(headings()).toEqual(noProjects ? ['Chats'] : noChats ? ['Taxes', 'Chats'] : ['Taxes'])
+    if (noChats) {
+      expect(newChatInChats()).toBeInTheDocument()
+      expect(within(sidebarNav()).queryByRole('button', { expanded: true })).not.toBeInTheDocument()
+    }
+    if (noProjects && !noChats) {
+      expect(within(chatList()).getByTitle('Taxed')).toBeInTheDocument()
+    }
+  })
+
+  it('keeps what is drawn when a later load fails', async () => {
+    const rendered = show([chat('c1', 'Loose')])
+    await screen.findByRole('list', { name: 'Chats' })
+    rendered.coreHttp.answer('/api/chats', { error: 'internal', message: 'disk full' }, { status: 500 })
+    const requests = (): number =>
+      rendered.coreHttp.requests.filter(({ url }) => new URL(url).pathname === '/api/chats').length
+    const before = requests()
+
+    await push(
+      rendered,
+      event('run.queued', 2, { chatId: 'c9', model: 'tiny', origin: 'user', profile: 'chat', requestId: 'q' })
+    )
+    await waitFor(() => expect(requests()).toBeGreaterThan(before))
+    await waitFor(() =>
+      expect(coreApi.endpoints.listChats.select({})(rendered.store.getState()).isError).toBe(true)
+    )
+
+    expect(rowNames()).toEqual(['Loose'])
+    expect(screen.queryByText("Chats couldn't be loaded")).not.toBeInTheDocument()
+  })
+
+  it('has the same items behind … and on a right click of the heading', async () => {
+    showWith([], [taxes])
+    const items = async (): Promise<(string | null)[]> =>
+      within(await screen.findByRole('menu'))
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    const expected = ['Project settings', 'Rename', 'Delete']
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Taxes' }))
+    expect(await items()).toEqual(expected)
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+    fireEvent.contextMenu(within(sidebarNav()).getByText('Taxes'))
+    expect(await items()).toEqual(expected)
+  })
+
+  it('has the name, + and … of a heading in the tab order', async () => {
+    showWith([chat('c1', 'Taxed', { projectId: 'p1' })], [taxes])
+    await screen.findByRole('list', { name: 'Taxes' })
+    const [name, add, actions] = ['Taxes', 'New chat in Taxes', 'Actions for Taxes'].map(header)
+
+    expect(name.compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(add.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    for (const button of [name, add, actions]) expect(button).not.toHaveAttribute('tabindex', '-1')
   })
 
   describe('Archived', () => {
-    const kept = chat('c9', 'Put away', { updatedAt: now - 3_600_000, archivedAt: now })
+    const away = chat('c9', 'Put away', { updatedAt: now, archivedAt: now })
     const foldKeys = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
       rendered.platform.storage.set.mock.calls.filter(([key]) => String(key).startsWith('chat.groups.'))
+    const names = (): string[] =>
+      within(sidebarNav())
+        .queryAllByTitle(/Put away|Also away/)
+        .map((row) => row.title)
 
     it.each<[string, Record<string, string>]>([
-      ['"older" folded stored', { 'chat.groups.folded': '["older"]' }],
+      ['"chats" folded stored', { 'chat.groups.folded': '["chats"]' }],
       ['nothing stored', {}],
       ['an "archived" among the folds', { 'chat.groups.folded': '["archived"]' }]
     ])('starts folded with %s', async (_, storage) => {
-      showDated([...dated, kept], {}, storage)
-      await screen.findByRole('list', { name: 'Chats' })
+      show([...aged, away], {}, [], storage)
+      await settledNav()
 
       expect(header('Archived')).toHaveAttribute('aria-expanded', 'false')
-      expect(rowNames()).not.toContain('Put away')
+      expect(names()).toEqual([])
     })
 
     it('remembers being opened and folded in its own key', async () => {
-      const rendered = showDated([...dated, kept])
-      await screen.findByRole('list', { name: 'Chats' })
+      const rendered = show([...aged, away])
+      await settledNav()
 
       fireEvent.click(header('Archived'))
       expect(header('Archived')).toHaveAttribute('aria-expanded', 'true')
-      expect(rowNames()).toContain('Put away')
+      expect(names()).toEqual(['Put away'])
       expect(foldKeys(rendered)).toEqual([['chat.groups.archivedOpen', 'true']])
 
       fireEvent.click(header('Archived'))
@@ -503,34 +682,143 @@ describe('date groups', () => {
     })
 
     it('starts open when stored so', async () => {
-      showDated([...dated, kept], {}, { 'chat.groups.archivedOpen': 'true' })
-      await screen.findByRole('list', { name: 'Chats' })
+      show([...aged, away], {}, [], { 'chat.groups.archivedOpen': 'true' })
+      await settledNav()
 
       expect(header('Archived')).toHaveAttribute('aria-expanded', 'true')
-      expect(rowNames()).toContain('Put away')
+      expect(names()).toEqual(['Put away'])
     })
 
     it('shows the open chat under the folded header', async () => {
       const other = chat('c8', 'Also away', { archivedAt: now })
-      showDated([...dated, kept, other], { lastRoute: 'chat/c9' })
-      await screen.findByRole('list', { name: 'Chats' })
+      show([...aged, away, other], { lastRoute: 'chat/c9' })
+      await settledNav()
 
       expect(header('Archived')).toHaveAttribute('aria-expanded', 'false')
-      expect(rowNames()).toContain('Put away')
-      expect(rowNames()).not.toContain('Also away')
+      expect(names()).toEqual(['Put away'])
     })
 
-    it('is the whole list when every chat is archived', async () => {
-      showDated([kept])
-      await screen.findByRole('list', { name: 'Chats' })
+    it('stands under an empty Chats when every chat is archived', async () => {
+      show([away])
+      await settledNav()
 
-      expect(
-        within(chatList())
-          .getAllByRole('button')
-          .map((button) => button.textContent)
-      ).toEqual(['Archived'])
-      expect(screen.queryByText('No chats yet')).not.toBeInTheDocument()
+      expect(headings()).toEqual(['Chats', 'Archived'])
+      expect(screen.getByText('No chats yet')).toBeInTheDocument()
     })
+  })
+})
+
+describe('a row in use', () => {
+  const six = Array.from({ length: 6 }, (_, i) =>
+    chat(`c${i + 1}`, `Chat ${i + 1}`, { projectId: 'p1', updatedAt: 100 - i })
+  )
+  // Hidden too: a modal dialog takes the page out of the accessibility tree.
+  const list = (): HTMLElement => screen.getByRole('list', { name: 'Taxes', hidden: true })
+  const titles = (): string[] =>
+    within(list())
+      .getAllByTitle(/^(Chat \d|Renamed)$/)
+      .map((element) => element.title)
+
+  async function onTheFifth(): Promise<ReturnType<typeof renderWithStore>> {
+    const rendered = showWith(six, [projectOf('p1', 'Taxes')])
+    await screen.findByRole('list', { name: 'Taxes' })
+    screen.getByRole('button', { name: 'Actions for Chat 5' }).focus()
+    return rendered
+  }
+  const open = async (item?: string): Promise<void> => {
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Chat 5' }))
+    const menu = await screen.findByRole('menu')
+    if (item) fireEvent.click(within(menu).getByRole('menuitem', { name: item }))
+  }
+  /** The sixth becomes the newest, which puts the fifth beyond the limit. */
+  async function sixthFirst(rendered: ReturnType<typeof renderWithStore>): Promise<void> {
+    await push(rendered, {
+      ...event('input.received', 2, { chatId: 'c6', requestId: 'q', text: 'Hi' }),
+      time: 200
+    } as Event)
+    await waitFor(() => expect(titles()[0]).toBe('Chat 6'))
+  }
+
+  it('keeps the field of a chat being renamed, and lets the row go once another has the focus', async () => {
+    const rendered = await onTheFifth()
+    const renamed = { ...six[4]!, title: 'Renamed' }
+    rendered.coreHttp.respond('PATCH', '/api/chats/c5', () => {
+      // The list core gives from now on: the sixth first, the fifth with its new title.
+      const newest = { ...six[5]!, updatedAt: 200 }
+      rendered.coreHttp.answer('/api/chats', {
+        seq: 3,
+        chats: [newest, ...six.slice(0, 4), renamed]
+      })
+      return { body: { seq: 3, chat: renamed } }
+    })
+    await open('Rename')
+    const field = await screen.findByRole('textbox', { name: 'Chat title' })
+    await waitFor(() => expect(field).toHaveFocus())
+    fireEvent.change(field, { target: { value: 'Renamed' } })
+
+    await sixthFirst(rendered)
+
+    expect(field).toBeInTheDocument()
+    expect(field).toHaveValue('Renamed')
+    expect(field).toHaveFocus()
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() =>
+      expect(coreWrites(rendered.coreHttp)).toEqual([
+        { method: 'PATCH', path: '/api/chats/c5', body: { title: 'Renamed' } }
+      ])
+    )
+    await waitFor(() => expect(within(list()).getByRole('button', { name: 'Renamed' })).toHaveFocus())
+    expect(titles()).toHaveLength(6)
+
+    within(list()).getByRole('button', { name: 'Chat 1' }).focus()
+
+    await waitFor(() => expect(titles()).toHaveLength(5))
+    expect(titles()).not.toContain('Renamed')
+  })
+
+  it('keeps the row of an open … menu', async () => {
+    const rendered = await onTheFifth()
+    await open()
+
+    await sixthFirst(rendered)
+
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(titles()).toContain('Chat 5')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Chat 5' })).toHaveFocus())
+    act(() => within(list()).getByRole('button', { name: 'Chat 1' }).focus())
+    expect(titles()).toHaveLength(5)
+  })
+
+  it('keeps the row of an open delete dialog', async () => {
+    const rendered = await onTheFifth()
+    await open('Delete')
+    const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+
+    await sixthFirst(rendered)
+
+    expect(screen.getByRole('dialog', { name: 'Delete chat' })).toBeInTheDocument()
+    expect(titles()).toContain('Chat 5')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    act(() => within(list()).getByRole('button', { name: 'Chat 1' }).focus())
+    expect(titles()).toHaveLength(5)
+  })
+
+  it('lets the row go when the focus goes outside, not when it only leaves', async () => {
+    const rendered = await onTheFifth()
+    await sixthFirst(rendered)
+    expect(titles()).toContain('Chat 5')
+
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(titles()).toContain('Chat 5')
+
+    act(() => screen.getByRole('button', { name: 'Settings' }).focus())
+    expect(titles()).toHaveLength(5)
+    expect(titles()).not.toContain('Chat 5')
   })
 })
 
@@ -699,9 +987,9 @@ describe('chat actions', () => {
 
   it.each<[string, Partial<ChatItem>, object, string, string]>([
     ['Pin', {}, { pinned: true }, 'chat.pinned', 'Pinned'],
-    ['Unpin', { pinnedAt: 1 }, { pinned: false }, 'chat.pinned', 'Older'],
+    ['Unpin', { pinnedAt: 1 }, { pinned: false }, 'chat.pinned', 'Chats'],
     ['Archive', {}, { archived: true }, 'chat.archived', 'Archived'],
-    ['Unarchive', { archivedAt: 1 }, { archived: false }, 'chat.archived', 'Older']
+    ['Unarchive', { archivedAt: 1 }, { archived: false }, 'chat.archived', 'Chats']
   ])('%s writes one PATCH, and the row moves on the event', async (item, filed, body, type, group) => {
     const rendered = show([chat('c1', 'Trip to Cluj', filed)], {}, [], {
       'chat.groups.archivedOpen': 'true'
@@ -735,9 +1023,6 @@ describe('chat actions', () => {
       fireEvent.contextMenu(row(title))
       fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: item }))
     }
-    const besideChats = (): HTMLElement =>
-      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
-
     async function moveRow(
       chats: ChatItem[],
       title: string,
@@ -785,10 +1070,10 @@ describe('chat actions', () => {
       await waitFor(() => expect(row('Second')).toHaveFocus())
     })
 
-    it('goes to the + beside Chats when no other row is drawn', async () => {
+    it('goes to the first button of the list when the only row of all is moved', async () => {
       await moveRow([three[0]!], 'First', 'Archive')
 
-      await waitFor(() => expect(besideChats()).toHaveFocus())
+      await waitFor(() => expect(newChatInChats()).toHaveFocus())
     })
 
     it('stays in the message box', async () => {
@@ -902,7 +1187,6 @@ describe('Move to project', () => {
   })
 
   const now = Date.now()
-  const projectOf = (id: string, name: string): ProjectItem => ({ id, name, instructions: '', createdAt: 1 })
   const taxes = projectOf('p1', 'Taxes')
   const kitchen = projectOf('p2', 'Kitchen')
   // Kitchen holds the newer chat, so it is first in the sidebar.
@@ -913,11 +1197,10 @@ describe('Move to project', () => {
     chat('c4', 'Second', { updatedAt: now - 3 }),
     chat('c5', 'Third', { updatedAt: now - 4 })
   ]
-  const unfolded = { 'chat.projects.open': '["p1","p2"]' }
 
   function showProjects(
     list: ChatItem[] = chats,
-    storage: Record<string, string> = unfolded,
+    storage: Record<string, string> = {},
     projects: ProjectItem[] = [taxes, kitchen]
   ): ReturnType<typeof renderWithStore> {
     const rendered = show(list, {}, [], storage)
@@ -930,7 +1213,7 @@ describe('Move to project', () => {
     return rendered
   }
 
-  const projectsRegion = (): HTMLElement => screen.getByRole('region', { name: 'Projects' })
+  const projectChats = (name: string): HTMLElement => screen.getByRole('list', { name })
   const anyRow = (title: string): HTMLElement => screen.getByRole('button', { name: new RegExp(`^${title}`) })
   const moved = (seq: number, id: string, projectId: string): Event =>
     ({ type: 'chat.project', stream: `chat:${id}`, seq, v: 1, time: 10, data: { projectId } }) as Event
@@ -1048,20 +1331,20 @@ describe('Move to project', () => {
     await waitFor(() => expect(writes(rendered)).toEqual([patch('c3', 'p2')]))
   })
 
-  it('gives the focus of a chat moved out of Today to the nearest row, and unfolds its project', async () => {
-    const rendered = showProjects(chats, {})
+  it('gives the focus of a chat moved out of Chats to the nearest row, and unfolds its project', async () => {
+    const rendered = showProjects(chats, { 'chat.groups.folded': '["p1"]' })
     await openMove('Second')
 
     choose('Taxes')
     await closed()
     await waitFor(() => expect(writes(rendered)).toEqual([patch('c4', 'p1')]))
-    expect(within(projectsRegion()).getByRole('button', { name: 'Chats of Taxes' })).toHaveAttribute(
+    expect(within(sidebarNav()).getByRole('button', { name: 'Taxes' })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
     await push(rendered, moved(2, 'c4', 'p1'))
 
-    await waitFor(() => expect(within(projectsRegion()).getByTitle('Second')).toBeInTheDocument())
+    await waitFor(() => expect(within(projectChats('Taxes')).getByTitle('Second')).toBeInTheDocument())
     await waitFor(() => expect(anyRow('Third')).toHaveFocus())
   })
 
@@ -1074,9 +1357,7 @@ describe('Move to project', () => {
     await waitFor(() => expect(writes(rendered)).toEqual([patch('c1', '')]))
     await push(rendered, moved(2, 'c1', ''))
 
-    await waitFor(() =>
-      expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Stove')).toBeInTheDocument()
-    )
+    await waitFor(() => expect(within(chatList()).getByTitle('Stove')).toBeInTheDocument())
     await waitFor(() => expect(anyRow('Records')).toHaveFocus())
   })
 
@@ -1094,7 +1375,7 @@ describe('Move to project', () => {
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith('Could not move the chat to the project', expect.anything())
     )
-    expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Second')).toBeInTheDocument()
+    expect(within(chatList()).getByTitle('Second')).toBeInTheDocument()
   })
 
   it('makes a new project for the chat, after a name in use, and leaves the page alone', async () => {
@@ -1126,7 +1407,7 @@ describe('Move to project', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat')
     await push(rendered, moved(2, 'c4', 'p9'))
-    await waitFor(() => expect(within(projectsRegion()).getByTitle('Second')).toBeInTheDocument())
+    await waitFor(() => expect(within(projectChats('Garden')).getByTitle('Second')).toBeInTheDocument())
     await waitFor(() => expect(anyRow('Third')).toHaveFocus())
   })
 
@@ -1155,10 +1436,9 @@ describe('Move to project', () => {
     await waitFor(() => expect(writes(rendered)).toEqual([patch('c3', 'p1')]))
     await push(rendered, moved(2, 'c3', 'p1'))
 
-    await waitFor(() => expect(within(projectsRegion()).getByTitle('First')).toBeInTheDocument())
-    const today = screen.getByRole('list', { name: 'Today' })
-    expect(within(today).getByTitle('Branch one')).toBeInTheDocument()
-    expect(within(today).getByTitle('Branch two')).toBeInTheDocument()
+    await waitFor(() => expect(within(projectChats('Taxes')).getByTitle('First')).toBeInTheDocument())
+    expect(within(chatList()).getByTitle('Branch one')).toBeInTheDocument()
+    expect(within(chatList()).getByTitle('Branch two')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Branches of First' })).not.toBeInTheDocument()
     await waitFor(() => expect(anyRow('Branch one')).toHaveFocus())
   })

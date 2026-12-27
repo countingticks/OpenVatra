@@ -70,7 +70,7 @@ export const SidebarColumn = memo(function SidebarColumn(): React.JSX.Element {
       />
 
       {/* The chats scroll under the rows above; the gear below stays at the bottom. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <ChatList />
       </div>
 

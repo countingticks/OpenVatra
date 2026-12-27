@@ -36,7 +36,6 @@ type Box = { x: number; y: number; width: number; height: number }
 const longName = 'Regulatory compliance review for the new cooperative housing development, step 2'
 const sidebarWidth = 224
 /** What a row keeps free at its end for its … button. */
-const actionsWidth = 32
 
 const copied =
   'The lighthouse keeper recorded every passing vessel in a leather notebook, and the harbour master read the notebook aloud each winter evening.'
@@ -88,10 +87,13 @@ async function core<T>(method: string, path: string, body?: object): Promise<T> 
   return answer as T
 }
 
-const projects = (): Locator => mainWindow.getByRole('region', { name: 'Projects' })
-const chats = (): Locator => mainWindow.locator('#sidebar').getByRole('list', { name: 'Chats' })
-const projectRow = (name: string): Locator => projects().getByRole('button', { name, exact: true })
-const chevron = (name: string): Locator => projects().getByRole('button', { name: `Chats of ${name}` })
+const projects = (): Locator => mainWindow.locator('#sidebar').getByRole('navigation', { name: 'Chats' })
+const chats = (): Locator => mainWindow.locator('#sidebar').getByRole('list', { name: 'Chats', exact: true })
+/** A project's name in its heading: the fold button, or the text of one without chats. */
+const projectRow = (name: string): Locator =>
+  projects().locator('[data-heading]').getByTitle(name, { exact: true })
+const chatsOf = (name: string): Locator => projects().getByRole('list', { name, exact: true })
+const mainNav = (): Locator => mainWindow.getByRole('navigation', { name: 'Main' })
 const box = (target: Locator): Promise<Box> => target.boundingBox() as Promise<Box>
 /** The box of a row's name: the innermost element with the text. */
 const nameBox = (row: Locator, name: string): Promise<Box> => box(row.getByText(name, { exact: true }))
@@ -108,7 +110,7 @@ async function settled(): Promise<void> {
 }
 
 async function newProject(name: string): Promise<void> {
-  await projects().getByRole('button', { name: 'New project' }).click()
+  await mainNav().getByRole('button', { name: 'New project' }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
   await dialog.getByRole('button', { name: 'Create' }).click()
@@ -122,12 +124,15 @@ async function newChat(title: string): Promise<string> {
   const before = new Set(
     (await core<{ chats: { id: string }[] }>('GET', '/api/chats')).chats.map(({ id }) => id)
   )
-  // The + beside Chats: a chat in no project, whatever is open.
-  await mainWindow
-    .locator('#sidebar')
-    .getByRole('region', { name: 'Chats' })
-    .getByRole('button', { name: 'New chat' })
-    .click()
+  // A chat in no project, whatever is open.
+  await mainNav().getByRole('button', { name: 'New chat' }).click()
+  const picker = mainWindow.getByRole('button', { name: /^Project: / })
+  await expect(picker).toBeVisible()
+  if ((await picker.getAttribute('aria-label')) !== 'Project: No project') {
+    await picker.click()
+    await mainWindow.getByRole('menuitemradio', { name: 'No project', exact: true }).click()
+    await expect(picker).toHaveAccessibleName('Project: No project')
+  }
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await message.fill(title)
   await message.press('Enter')
@@ -145,6 +150,15 @@ async function newChat(title: string): Promise<string> {
     .toBe(true)
   await core('PATCH', `/api/chats/${made!.id}`, { title })
   return made!.id
+}
+
+/** Opens a project's page from the menu of its heading. */
+async function openPage(name: string): Promise<void> {
+  await rowActions(name).click()
+  await mainWindow.getByRole('menuitem', { name: 'Project settings' }).click()
+  // The closed menu has given the focus back by the time the page is there; another menu can be opened then.
+  await expect(mainWindow.getByRole('menu')).toHaveCount(0)
+  await expect(mainWindow.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
 }
 
 async function resize(size: { width: number; height: number }): Promise<void> {
@@ -190,47 +204,56 @@ test('a chat in a project is under it after a restart, and the fold is kept', as
     projectId: made.find(({ name }) => name === 'Taxes 2026')!.id
   })
 
-  // The window hears of it from core; the project starts folded.
-  await expect(chevron('Taxes 2026')).toHaveAttribute('aria-expanded', 'false')
-  await expect(projects().getByTitle('Standard deduction')).toHaveCount(0)
+  // The window hears of it from core; the project starts unfolded.
+  await expect(projectRow('Taxes 2026')).toHaveAttribute('aria-expanded', 'true')
+  await expect(chatsOf('Taxes 2026').getByTitle('Standard deduction')).toBeVisible()
   await expect(chats().getByTitle('Standard deduction')).toHaveCount(0)
   await expect(chats().getByTitle('Trip to Lisbon')).toBeVisible()
-  await chevron('Taxes 2026').click()
-  await expect(projects().getByTitle('Standard deduction')).toBeVisible()
+  await projectRow('Taxes 2026').click()
+  await expect(projects().getByTitle('Standard deduction')).toHaveCount(0)
 
   await app.close()
   await launch()
   await coreReady()
 
-  await expect(chevron('Taxes 2026')).toHaveAttribute('aria-expanded', 'true')
-  await expect(projects().getByTitle('Standard deduction')).toBeVisible()
-  await expect(projects().getByRole('button', { name: /^Chats of Regulatory/ })).toHaveCount(0)
-
+  await expect(projectRow('Taxes 2026')).toHaveAttribute('aria-expanded', 'false')
+  await expect(projects().getByTitle('Standard deduction')).toHaveCount(0)
+  await expect(projectRow(longName)).not.toHaveAttribute('aria-expanded')
   await projectRow('Taxes 2026').click()
-  const page = mainWindow.getByRole('main').getByRole('region', { name: 'Chats' })
-  await expect(page.getByTitle('Standard deduction')).toBeVisible()
+  await expect(chatsOf('Taxes 2026').getByTitle('Standard deduction')).toBeVisible()
 })
 
 for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
   test(`the sidebar and the page fit a window of ${size.width} × ${size.height}`, async () => {
     await resize(size)
-    await projectRow(longName).click()
+    await openPage(longName)
     const heading = mainWindow.getByRole('heading', { level: 1, name: longName })
     await expect(heading).toBeVisible()
 
+    const headingOf = (name: string): Locator =>
+      projects()
+        .locator('[data-heading]')
+        .filter({ has: mainWindow.getByTitle(name, { exact: true }) })
+    const left = (await box(headingOf('Taxes 2026'))).x
     const project = await nameBox(projectRow('Taxes 2026'), 'Taxes 2026')
     const nested = await nameBox(projects().getByTitle('Standard deduction'), 'Standard deduction')
     const other = await nameBox(chats().getByTitle('Trip to Lisbon'), 'Trip to Lisbon')
-    expect(project.x).toBe(other.x)
-    expect(nested.x).toBe(project.x + 12)
-    const [mark, row] = [await box(chevron('Taxes 2026')), await box(projectRow('Taxes 2026'))]
-    expect(Math.abs(middle(mark) - middle(row))).toBeLessThanOrEqual(1)
+    // Headings start 10px in, rows 24px.
+    expect(project.x).toBe(left + 10)
+    expect(nested.x).toBe(left + 24)
+    expect(other.x).toBe(left + 24)
 
-    for (const target of [projectRow('Taxes 2026'), projectRow(longName)]) {
-      expect(right(await box(target))).toBeLessThanOrEqual(sidebarWidth)
+    for (const name of ['Taxes 2026', longName]) {
+      expect(right(await box(headingOf(name)))).toBeLessThanOrEqual(sidebarWidth)
+      const buttons = [
+        await box(rowActions(name)),
+        await box(headingOf(name).getByRole('button', { name: `New chat in ${name}` }))
+      ]
+      for (const button of buttons) {
+        expect(Math.abs(middle(button) - middle(await box(projectRow(name))))).toBeLessThanOrEqual(1)
+      }
+      expect(right(await box(projectRow(name)))).toBeLessThanOrEqual(buttons[1].x)
     }
-    const [longRow, long] = [await box(projectRow(longName)), await nameBox(projectRow(longName), longName)]
-    expect(right(long)).toBeLessThanOrEqual(right(longRow) - actionsWidth)
 
     // Its name ends before the title bar's buttons, and the page doesn't scroll sideways.
     const buttons = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
@@ -255,10 +278,11 @@ test('five folded projects leave Chats on screen in the smallest window', async 
   for (const name of ['Kitchen', 'Garden', 'Thesis', 'Taxes 2026', longName]) {
     await expect(projectRow(name)).toBeVisible()
   }
-  await chevron('Taxes 2026').click()
-  await expect(chevron('Taxes 2026')).toHaveAttribute('aria-expanded', 'false')
+  // Only Taxes has a chat, so it is the only one with anything to fold.
+  await projectRow('Taxes 2026').click()
+  await expect(projectRow('Taxes 2026')).toHaveAttribute('aria-expanded', 'false')
 
-  const heading = await box(mainWindow.getByRole('heading', { level: 2, name: 'Chats' }))
+  const heading = await box(mainWindow.getByRole('heading', { level: 2, name: 'Chats', exact: true }))
   const list = await box(mainWindow.locator('#sidebar .overflow-y-auto'))
 
   expect(await mainWindow.evaluate(() => innerHeight)).toBeLessThanOrEqual(windowMinSize.height)
@@ -287,7 +311,7 @@ test('a chat is moved into a project, answered with its instructions, and goes w
   await rowActions('Move me').click()
   await mainWindow.getByRole('menuitem', { name: 'Move to project' }).click()
   await mainWindow.getByRole('menuitemradio', { name: 'Flow', exact: true }).click()
-  await expect(projects().getByTitle('Move me')).toBeVisible()
+  await expect(chatsOf('Flow').getByTitle('Move me')).toBeVisible()
   await expect(chats().getByTitle('Move me')).toHaveCount(0)
 
   const field = mainWindow.getByRole('textbox', { name: 'Instructions' })
@@ -300,7 +324,7 @@ test('a chat is moved into a project, answered with its instructions, and goes w
     })
     .toBe(true)
 
-  await mainWindow.getByRole('main').getByRole('button', { name: 'New chat', exact: true }).click()
+  await projects().getByRole('button', { name: 'New chat in Flow', exact: true }).click()
   await expect(mainWindow.getByRole('button', { name: 'Project: Flow' })).toBeVisible()
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await expect(message).toBeFocused()
@@ -320,12 +344,11 @@ test('a chat is moved into a project, answered with its instructions, and goes w
     await expect(mainWindow.getByRole('button', { name: `Project: ${to}`, exact: true })).toBeVisible()
   }
   await pick('No project', 'Flow')
-  await expect(projects().getByTitle('Stays outside')).toBeVisible()
+  await expect(chatsOf('Flow').getByTitle('Stays outside')).toBeVisible()
   await expect(chats().getByTitle('Stays outside')).toHaveCount(0)
   await pick('Flow', 'No project')
   await expect(chats().getByTitle('Stays outside')).toBeVisible()
 
-  await projectRow('Flow').hover()
   await rowActions('Flow').click()
   await mainWindow.getByRole('menuitem', { name: 'Delete' }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'Delete project' })
@@ -484,8 +507,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     // 2 and 3. The header of a chat with a long title in the project with the long name.
     const chatId = await newChat(`${longTitle} ${at}`)
     await core('PATCH', `/api/chats/${chatId}`, { projectId: long.id })
-    await projectRow(longName).click()
-    await mainWindow.getByRole('main').getByTitle(`${longTitle} ${at}`).click()
+    await chatsOf(longName).getByTitle(`${longTitle} ${at}`).click()
     const picker = mainWindow.getByRole('button', { name: `Project: ${longName}` })
     await expect(picker).toBeVisible()
     const model = mainWindow.getByRole('button', { name: /^Model: / })
@@ -519,31 +541,18 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     }
     await toggled(false, 'panel')
     await toggled(true, 'sidebar')
-    // 3 and 4. The page's … and name field, and the message in both places.
-    await projectRow(longName).click()
-    const main = mainWindow.getByRole('main')
-    const actions = main.getByRole('button', { name: `Actions for ${longName}` })
-    await clickable(actions)
+    // 3 and 4. A heading's name field and its message.
+    await openPage(longName)
     const rename = async (): Promise<void> => {
       await mainWindow.getByRole('menuitem', { name: 'Rename' }).click()
     }
-    await actions.click()
-    await rename()
-    const name = main.getByRole('textbox', { name: 'Project name' })
-    await expect(name).toBeFocused()
-    await clickable(name)
-    await name.fill('Taxes 2026')
-    await name.press('Enter')
-    console.log(`${at} title row error ${JSON.stringify(rounded(await whole(main.getByRole('alert'))))}`)
-    await name.press('Escape')
-
-    // Another of the rows the sidebar draws.
-    const other = projects().locator('[data-project-row]').nth(1)
-    await other.hover()
+    // Another of the headings the sidebar draws.
+    const other = projects().locator('[data-heading]').nth(1).locator('[title]').first()
     await rowActions((await other.getAttribute('title'))!).click()
     await rename()
     const rowField = mainWindow.locator('#sidebar').getByRole('textbox', { name: 'Project name' })
     await expect(rowField).toBeFocused()
+    await clickable(rowField, 'none')
     await rowField.fill(longName)
     await rowField.press('Enter')
     const rowError = await whole(mainWindow.locator('#sidebar').getByRole('alert'))
@@ -552,7 +561,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await rowField.press('Escape')
 
     // 5. The delete dialog of the 80-character name.
-    await actions.click()
+    await rowActions(longName).click()
     await mainWindow.getByRole('menuitem', { name: 'Delete' }).click()
     const dialog = mainWindow.getByRole('dialog', { name: 'Delete project' })
     await expect(dialog).toBeVisible()
@@ -606,7 +615,6 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await emulateFocus()
   await resize({ width: 1200, height: 800 })
   await newProject('Lighthouse')
-  const main = mainWindow.getByRole('main')
   const tower = [
     ...Array.from({ length: 300 }, (_, i) => `Page ${i + 1} of the album is empty.`),
     copied,
@@ -618,7 +626,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   ])
   await expect(fileRows()).toHaveText(['paper.pdf', 'tower.txt'], { timeout: 20_000 })
 
-  await main.getByRole('button', { name: 'New chat', exact: true }).click()
+  await projects().getByRole('button', { name: 'New chat in Lighthouse', exact: true }).click()
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await message.fill('Which notebook did the lighthouse keeper read?')
   await message.press('Enter')
@@ -636,11 +644,11 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
 
-  await projectRow('Lighthouse').click()
+  await openPage('Lighthouse')
   await opener('tower.txt').hover()
   await files().getByRole('button', { name: 'Remove tower.txt' }).click()
   await expect(fileRows()).toHaveText(['paper.pdf'])
-  await main.getByRole('region', { name: 'Chats' }).getByRole('listitem').getByRole('button').click()
+  await chatsOf('Lighthouse').locator('[data-chat-row]').click()
   await expect(conversation.getByText(copied)).toBeVisible()
   await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(0)
 })
@@ -654,7 +662,7 @@ test('a file is still being read after a visit to a chat', async () => {
 
   await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  await projectRow('Scans').click()
+  await openPage('Scans')
   await expect(fileRows()).toHaveText(['scan.pdfPage 0 of 1', 'next.txtReading…'])
 
   await release()

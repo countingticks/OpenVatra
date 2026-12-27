@@ -80,148 +80,123 @@ function show(
   return rendered
 }
 
-const section = (): HTMLElement => screen.getByRole('region', { name: 'Projects' })
-const projectList = (): Promise<HTMLElement> => within(section()).findByRole('list', { name: 'Projects' })
-/** The names in the section, from the top: of projects and of their chats. */
-const rowNames = (): string[] =>
-  within(section())
-    .queryAllByRole('button', { name: (_, element) => element.hasAttribute('title') })
-    .map((row) => row.getAttribute('title') ?? '')
-const chevron = (name: string): HTMLElement =>
-  within(section()).getByRole('button', { name: `Chats of ${name}` })
+const sidebarNav = (): HTMLElement => screen.getByRole('navigation', { name: 'Chats' })
+/** The names of the headings, from the top. */
+const headings = (): string[] =>
+  within(sidebarNav())
+    .queryAllByRole('heading', { level: 2 })
+    .map((heading) => heading.textContent)
+const settledNav = (): Promise<unknown> => waitFor(() => expect(headings()).not.toHaveLength(0))
+const button = (name: string): HTMLElement => within(sidebarNav()).getByRole('button', { name })
+/** A project's name in its heading: the fold button, or the text of one without chats. */
+const nameIn = (name: string): HTMLElement => within(sidebarNav()).getByTitle(name)
 const path = (rendered: Rendered): string => routePath(selectRoute(rendered.store.getState()))
-const stored = (rendered: Rendered): unknown =>
-  rendered.platform.storage.set.mock.calls.findLast(([key]) => key === 'chat.projects.open')?.[1]
 
 async function push(rendered: Rendered, ...events: Event[]): Promise<void> {
   await waitFor(() => expect(rendered.coreHttp.openStreams()).toBeGreaterThan(0))
   act(() => events.forEach((data) => rendered.coreHttp.push({ data })))
 }
 
-describe('ProjectSection', () => {
-  it('stands above the chats, and is only a heading without projects', async () => {
-    show([], [chat('c1', 'Trip to Cluj')])
+describe('project groups', () => {
+  it.each([
+    [0, 0, undefined],
+    [1, 1, undefined],
+    [6, 5, 'Show 1 more project'],
+    [12, 5, 'Show 7 more projects']
+  ])('draws %i projects as %i at first', async (count, drawn, more) => {
+    show(projectsOf(count))
+    await settledNav()
+    const names = projectsOf(count).map(({ name }) => name)
+    const shown = (): string[] => headings().filter((name) => name !== 'Chats')
+
+    expect(shown()).toEqual(names.slice(0, drawn))
+    if (more === undefined) {
+      expect(within(sidebarNav()).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument()
+      return
+    }
+    const row = button(more)
+    row.focus()
+    fireEvent.click(row)
+    expect(shown()).toEqual(names)
+    expect(row).toHaveTextContent('Show fewer projects')
+    expect(row).toHaveFocus()
+
+    fireEvent.click(row)
+    expect(shown()).toEqual(names.slice(0, drawn))
+    expect(row).toHaveTextContent(more)
+    expect(row).toHaveFocus()
+  })
+
+  it('stands the projects above the chats', async () => {
+    show([project('p1', 'Taxes')], [chat('c1', 'Trip to Cluj')])
     await screen.findByTitle('Trip to Cluj')
 
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(headings).toEqual(['Projects', 'Chats'])
-    expect(within(section()).getByRole('button', { name: 'New project' })).toBeInTheDocument()
-    expect(within(section()).queryByRole('list')).not.toBeInTheDocument()
+    expect(headings()).toEqual(['Taxes', 'Chats'])
   })
 
-  it('opens the page of a project from its name, and marks it', async () => {
-    const rendered = show([project('p1', 'Taxes'), project('p2', 'Kitchen')])
-    await projectList()
+  it('always draws the project of the open chat', async () => {
+    const old = chat('c1', 'Old one', { projectId: 'p8', updatedAt: -1 })
+    show(projectsOf(8), [old], { lastRoute: 'chat/c1' })
+    await screen.findByTitle('Old one')
 
-    fireEvent.click(within(section()).getByRole('button', { name: 'Taxes' }))
-
-    expect(path(rendered)).toBe('chat/project/p1')
-    expect(within(section()).getByRole('button', { name: 'Taxes' })).toHaveAttribute('aria-current', 'page')
-    expect(within(section()).getByRole('button', { name: 'Kitchen' })).not.toHaveAttribute('aria-current')
-  })
-
-  it('starts folded, folds out its chats, and is as it was left the next time', async () => {
-    const projects = [project('p1', 'Taxes'), project('p2', 'Kitchen')]
-    const chats = [chat('c1', 'Standard deduction', { projectId: 'p1' }), chat('c2', 'Trip to Cluj')]
-    const first = show(projects, chats, { storage: { 'chat.projects.open': '["gone"]' } })
-    await projectList()
-    expect(rowNames()).toEqual(['Taxes', 'Kitchen'])
-    expect(chevron('Taxes')).toHaveAttribute('aria-expanded', 'false')
-    expect(within(section()).queryByRole('button', { name: 'Chats of Kitchen' })).not.toBeInTheDocument()
-
-    fireEvent.click(chevron('Taxes'))
-
-    expect(chevron('Taxes')).toHaveAttribute('aria-expanded', 'true')
-    expect(rowNames()).toEqual(['Taxes', 'Standard deduction', 'Kitchen'])
-    expect(
-      within(screen.getByRole('list', { name: 'Taxes' })).getByTitle('Standard deduction')
-    ).toBeInTheDocument()
-    // Without the one that is gone.
-    expect(stored(first)).toBe('["p1"]')
-    first.unmount()
-
-    const second = show(projects, chats, { storage: { 'chat.projects.open': '["p1"]' } })
-    await projectList()
-    expect(rowNames()).toEqual(['Taxes', 'Standard deduction', 'Kitchen'])
-
-    fireEvent.click(chevron('Taxes'))
-    expect(rowNames()).toEqual(['Taxes', 'Kitchen'])
-    expect(stored(second)).toBeNull()
-  })
-
-  it('shows five projects, all of them, and five again', async () => {
-    show(projectsOf(7))
-    await projectList()
-    expect(rowNames()).toEqual(['Project 1', 'Project 2', 'Project 3', 'Project 4', 'Project 5'])
-
-    fireEvent.click(within(section()).getByRole('button', { name: 'Show 2 more' }))
-    expect(rowNames()).toHaveLength(7)
-
-    fireEvent.click(within(section()).getByRole('button', { name: 'Show fewer' }))
-    expect(rowNames()).toHaveLength(5)
-  })
-
-  it('shows the five newest chats of an open project, and the page has the others', async () => {
-    const rendered = show([project('p1', 'Taxes')], chatsOf(7), {
-      storage: { 'chat.projects.open': '["p1"]' }
-    })
-    await projectList()
-    expect(rowNames()).toEqual(['Taxes', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4', 'Chat 5'])
-
-    fireEvent.click(within(section()).getByRole('button', { name: '2 more chats of Taxes' }))
-
-    expect(path(rendered)).toBe('chat/project/p1')
-  })
-
-  it('always draws the open chat and its project, folded or not', async () => {
-    const chats = chatsOf(7).map((item) => ({ ...item, projectId: 'p7' }))
-    // Its chats would put it first; as old as they are, it is the seventh.
-    const old = chats.map((item, i) => ({ ...item, updatedAt: -i }))
-    show(projectsOf(7), old, { lastRoute: 'chat/c7' })
-    await projectList()
-
-    expect(rowNames()).toEqual([
+    expect(headings()).toEqual([
       ...['Project 1', 'Project 2', 'Project 3', 'Project 4', 'Project 5'],
-      ...['Project 7', 'Chat 7']
+      'Project 8'
     ])
-    expect(within(section()).getByTitle('Chat 7')).toHaveAttribute('aria-current', 'page')
-    expect(within(section()).getByRole('button', { name: 'Show 1 more' })).toBeInTheDocument()
+    expect(screen.getByTitle('Old one')).toHaveAttribute('aria-current', 'page')
+    expect(button('Show 2 more projects')).toBeInTheDocument()
+  })
 
-    fireEvent.click(chevron('Project 7'))
-    expect(rowNames().slice(5)).toEqual([
-      ...['Project 7', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4', 'Chat 5', 'Chat 7']
-    ])
-    expect(within(section()).getByRole('button', { name: '1 more chat of Project 7' })).toBeInTheDocument()
+  it('has nothing to fold in a project without chats', async () => {
+    show([project('p1', 'Taxes')])
+    await settledNav()
+
+    expect(nameIn('Taxes')).not.toHaveAttribute('aria-expanded')
+    expect(within(sidebarNav()).queryByRole('button', { name: 'Taxes' })).not.toBeInTheDocument()
+  })
+
+  it('starts a chat in the project from its +', async () => {
+    const rendered = show([project('p1', 'Taxes')])
+    await settledNav()
+
+    fireEvent.click(button('New chat in Taxes'))
+
+    expect(path(rendered)).toBe('chat/project/p1/new')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Project: Taxes' })).toBeInTheDocument()
   })
 
   it('takes a chat that core moved, and lets it go', async () => {
-    const rendered = show([project('p1', 'Taxes')], [chat('c1', 'Standard deduction')], {
-      storage: { 'chat.projects.open': '["p1"]' }
-    })
-    await projectList()
-    expect(rowNames()).toEqual(['Taxes'])
+    const rendered = show([project('p1', 'Taxes')], [chat('c1', 'Standard deduction')])
+    await screen.findByRole('list', { name: 'Chats' })
     const moved = (seq: number, projectId: string): Event =>
       ({ type: 'chat.project', stream: 'chat:c1', seq, v: 1, time: 0, data: { projectId } }) as Event
 
     await push(rendered, moved(2, 'p1'))
-    await waitFor(() => expect(rowNames()).toEqual(['Taxes', 'Standard deduction']))
-    expect(screen.queryByRole('list', { name: 'Today' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Taxes' })).getByTitle('Standard deduction')
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole('list', { name: 'Chats' })).not.toBeInTheDocument()
     expect(screen.queryByText('No chats yet')).not.toBeInTheDocument()
 
     await push(rendered, moved(3, ''))
-    await waitFor(() => expect(rowNames()).toEqual(['Taxes']))
-    expect(within(screen.getByRole('list', { name: 'Today' })).getByTitle('Standard deduction')).toBeVisible()
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Chats' })).getByTitle('Standard deduction')
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole('list', { name: 'Taxes' })).not.toBeInTheDocument()
   })
 
   it('gives the focus of a chat pinned out of a project to the chat after it', async () => {
-    const rendered = show([project('p1', 'Taxes')], chatsOf(2), {
-      storage: { 'chat.projects.open': '["p1"]' }
-    })
-    await projectList()
+    const rendered = show([project('p1', 'Taxes')], chatsOf(2))
+    const list = await screen.findByRole('list', { name: 'Taxes' })
     rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({
       body: { seq: 1, chat: chat('c1', 'Chat 1') }
     }))
-    const actions = within(section()).getByRole('button', { name: 'Actions for Chat 1' })
+    const actions = within(list).getByRole('button', { name: 'Actions for Chat 1' })
     actions.focus()
     fireEvent.click(actions)
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Pin' }))
@@ -237,31 +212,61 @@ describe('ProjectSection', () => {
       data: { pinned: true }
     } as Event)
 
-    await waitFor(() => expect(within(section()).getByTitle('Chat 2')).toHaveFocus())
+    await waitFor(() =>
+      expect(within(screen.getByRole('list', { name: 'Taxes' })).getByTitle('Chat 2')).toHaveFocus()
+    )
     expect(within(screen.getByRole('list', { name: 'Pinned' })).getByTitle('Chat 1')).toBeInTheDocument()
   })
 
-  it('says that the projects could not be loaded, and shows every chat in its group', async () => {
+  it('keeps the heading being renamed when another project gets a newer chat', async () => {
+    const chats = [chat('c6', 'Sixth one', { projectId: 'p6', updatedAt: -1 })]
+    const rendered = show(projectsOf(6), chats)
+    await settledNav()
+    const trigger = button('Actions for Project 5')
+    trigger.focus()
+    fireEvent.click(trigger)
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }))
+    const field = await within(sidebarNav()).findByRole('textbox', { name: 'Project name' })
+    await waitFor(() => expect(field).toHaveFocus())
+    fireEvent.change(field, { target: { value: 'half typed' } })
+
+    await push(rendered, {
+      type: 'input.received',
+      stream: 'run:r1',
+      seq: 2,
+      v: 1,
+      time: now,
+      data: { chatId: 'c6', requestId: 'q', text: 'Hi' }
+    } as Event)
+    await waitFor(() => expect(headings()[0]).toBe('Project 6'))
+
+    expect(field).toBeInTheDocument()
+    expect(field).toHaveValue('half typed')
+    expect(field).toHaveFocus()
+  })
+
+  it('says that the projects could not be loaded, and shows every chat in Chats', async () => {
     show(null, [chat('c1', 'Standard deduction', { projectId: 'p1' })])
 
-    expect(await within(section()).findByText("Projects couldn't be loaded")).toBeInTheDocument()
+    expect(await screen.findByText("Projects couldn't be loaded")).toBeInTheDocument()
     expect(
-      within(await screen.findByRole('list', { name: 'Today' })).getByTitle('Standard deduction')
-    ).toBeVisible()
+      within(screen.getByRole('list', { name: 'Chats' })).getByTitle('Standard deduction')
+    ).toBeInTheDocument()
   })
 
   it('shows the projects when only the chats could not be loaded', async () => {
     show([project('p1', 'Taxes')], null)
+    await settledNav()
 
-    expect(await projectList()).toBeInTheDocument()
-    expect(rowNames()).toEqual(['Taxes'])
+    expect(headings()).toEqual(['Taxes', 'Chats'])
     expect(screen.getByText("Chats couldn't be loaded")).toBeInTheDocument()
   })
 })
 
 describe('NewProjectDialog', () => {
   async function openDialog(): Promise<{ dialog: HTMLElement; field: HTMLElement; create: HTMLElement }> {
-    fireEvent.click(within(section()).getByRole('button', { name: 'New project' }))
+    const main = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(main).getByRole('button', { name: 'New project' }))
     const dialog = await screen.findByRole('dialog', { name: 'New project' })
     return {
       dialog,
@@ -293,7 +298,7 @@ describe('NewProjectDialog', () => {
       { method: 'POST', path: '/api/projects', body: { name: 'Kitchen' } }
     ])
     expect(await screen.findByRole('heading', { level: 1, name: 'Kitchen' })).toBeInTheDocument()
-    expect(within(section()).getByRole('button', { name: 'Kitchen' })).toHaveAttribute('aria-current', 'page')
+    expect(nameIn('Kitchen')).toHaveAttribute('aria-current', 'page')
   })
 
   it('says that a name is in use until it is changed, and stays open', async () => {
@@ -342,16 +347,16 @@ describe('NewProjectDialog', () => {
 
 describe('project actions', () => {
   const openRowMenu = async (name: string): Promise<HTMLElement> => {
-    const trigger = await within(section()).findByRole('button', { name: `Actions for ${name}` })
+    await settledNav()
+    const trigger = button(`Actions for ${name}`)
     trigger.focus()
     fireEvent.click(trigger)
     return screen.findByRole('menu')
   }
-  const projectRow = (name: string): HTMLElement => within(section()).getByRole('button', { name })
-  const items = (menu: HTMLElement): string[] =>
+  const items = (menu: HTMLElement): (string | null)[] =>
     within(menu)
       .getAllByRole('menuitem')
-      .map((item) => item.textContent ?? '')
+      .map((item) => item.textContent)
   const deleted = (seq: number, projectId: string): Event =>
     ({ type: 'project.deleted', stream: 'system', seq, v: 1, time: 0, data: { projectId } }) as Event
   const chatDeleted = (seq: number, id: string): Event =>
@@ -366,35 +371,96 @@ describe('project actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
   }
 
-  it('offers New chat, Rename and Delete from … and from a right-click of the row', async () => {
+  it('offers Project settings, Rename and Delete from … and from a right-click of the heading', async () => {
     show([project('p1', 'Taxes')])
+    const expected = ['Project settings', 'Rename', 'Delete']
     const menu = await openRowMenu('Taxes')
-    expect(items(menu)).toEqual(['New chat', 'Rename', 'Delete'])
+    expect(items(menu)).toEqual(expected)
     fireEvent.keyDown(menu, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
 
-    fireEvent.contextMenu(projectRow('Taxes'))
+    fireEvent.contextMenu(nameIn('Taxes'))
 
-    expect(items(await screen.findByRole('menu'))).toEqual(['New chat', 'Rename', 'Delete'])
+    expect(items(await screen.findByRole('menu'))).toEqual(expected)
   })
 
-  it('renames in the row, and gives the row the focus back', async () => {
-    const rendered = show([project('p1', 'Taxes')])
-    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => ({
-      body: { seq: 2, project: project('p1', 'Money') }
-    }))
+  it('opens the page of a project from Project settings, and marks its heading', async () => {
+    const rendered = show([project('p1', 'Taxes'), project('p2', 'Kitchen')])
+
+    fireEvent.click(within(await openRowMenu('Taxes')).getByRole('menuitem', { name: 'Project settings' }))
+
+    await waitFor(() => expect(path(rendered)).toBe('chat/project/p1'))
+    expect(nameIn('Taxes')).toHaveAttribute('aria-current', 'page')
+    expect(nameIn('Kitchen')).not.toHaveAttribute('aria-current')
+  })
+
+  const patches = (rendered: Rendered): unknown[] => coreWrites(rendered.coreHttp)
+  const renamed = { method: 'PATCH', path: '/api/projects/p1', body: { name: 'Money' } }
+  async function startRename(): Promise<{ rendered: Rendered; field: HTMLElement }> {
+    const rendered = show([project('p1', 'Taxes'), project('p2', 'Kitchen')])
+    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => {
+      rendered.coreHttp.answer('/api/projects', {
+        seq: 2,
+        projects: [project('p1', 'Money'), project('p2', 'Kitchen')]
+      })
+      return { body: { seq: 2, project: project('p1', 'Money') } }
+    })
     fireEvent.click(within(await openRowMenu('Taxes')).getByRole('menuitem', { name: 'Rename' }))
-    const field = await within(section()).findByRole('textbox', { name: 'Project name' })
+    const field = await within(sidebarNav()).findByRole('textbox', { name: 'Project name' })
     await waitFor(() => expect(field).toHaveFocus())
+    return { rendered, field }
+  }
+  const fieldGone = (): Promise<unknown> =>
+    waitFor(() =>
+      expect(within(sidebarNav()).queryByRole('textbox', { name: 'Project name' })).not.toBeInTheDocument()
+    )
+
+  it('renames in the heading on Enter, and gives its … the focus', async () => {
+    const { rendered, field } = await startRename()
 
     fireEvent.change(field, { target: { value: 'Money' } })
-    rendered.coreHttp.answer('/api/projects', { seq: 2, projects: [project('p1', 'Money')] })
     fireEvent.keyDown(field, { key: 'Enter' })
 
-    await waitFor(() => expect(projectRow('Money')).toHaveFocus())
-    expect(coreWrites(rendered.coreHttp)).toEqual([
-      { method: 'PATCH', path: '/api/projects/p1', body: { name: 'Money' } }
-    ])
+    await fieldGone()
+    await waitFor(() => expect(button('Actions for Money')).toHaveFocus())
+    expect(patches(rendered)).toEqual([renamed])
+  })
+
+  it('puts the old name back on Esc, and gives its … the focus', async () => {
+    const { rendered, field } = await startRename()
+
+    fireEvent.change(field, { target: { value: 'Money' } })
+    fireEvent.keyDown(field, { key: 'Escape' })
+
+    await fieldGone()
+    await waitFor(() => expect(button('Actions for Taxes')).toHaveFocus())
+    expect(patches(rendered)).toEqual([])
+  })
+
+  it('saves on leaving the field without taking the focus', async () => {
+    const { rendered, field } = await startRename()
+    const elsewhere = screen.getByRole('button', { name: 'Settings' })
+
+    fireEvent.change(field, { target: { value: 'Money' } })
+    elsewhere.focus()
+
+    await fieldGone()
+    await waitFor(() => expect(patches(rendered)).toEqual([renamed]))
+    await waitFor(() => expect(button('Actions for Money')).toBeInTheDocument())
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it('keeps the field with a message on a name in use', async () => {
+    const { rendered, field } = await startRename()
+
+    fireEvent.change(field, { target: { value: 'kitchen' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(within(sidebarNav()).getByRole('alert')).toHaveTextContent(
+      'There is already a project with this name.'
+    )
+    expect(field).toHaveFocus()
+    expect(patches(rendered)).toEqual([])
   })
 
   const full = { ...project('p1', 'Taxes'), instructions: 'Be brief' }
@@ -405,6 +471,49 @@ describe('project actions', () => {
     chat('c8', 'Outside')
   ]
   const file = { id: 'f1', name: 'a.pdf', kind: 'text', mime: 'text/plain', size: 1, tokens: 1 }
+
+  const refuse = (rendered: Rendered): void =>
+    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => ({
+      status: 409,
+      body: { error: 'project_exists', message: 'a project has this name' }
+    }))
+
+  it("counts core's 409 as a name in use: the field stays with the message after Enter", async () => {
+    const { rendered, field } = await startRename()
+    refuse(rendered)
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await within(sidebarNav()).findByRole('alert')).toHaveTextContent(
+      'There is already a project with this name.'
+    )
+    expect(field).toHaveValue('Garden')
+  })
+
+  it('brings the old name back when core refuses on leaving the field', async () => {
+    const { rendered, field } = await startRename()
+    refuse(rendered)
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.blur(field)
+
+    await waitFor(() => expect(patches(rendered)).toHaveLength(1))
+    await waitFor(() => expect(headings()).toContain('Taxes'))
+    expect(headings()).not.toContain('Garden')
+    expect(within(sidebarNav()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leads to a new chat when the project is deleted from the menu while its page is open', async () => {
+    const rendered = show([project('p1', 'Taxes')], [], { lastRoute: 'chat/project/p1' })
+    answerDelete(rendered, 'p1')
+
+    confirm(await askDelete('Taxes'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, deleted(2, 'p1'))
+
+    await waitFor(() => expect(path(rendered)).toBe('chat'))
+  })
 
   it.each<[string, ProjectItem, ChatItem[], object[], string]>([
     [
@@ -423,7 +532,7 @@ describe('project actions', () => {
   ])('says what goes with it: %s', async (_, made, chats, files, sentence) => {
     const rendered = show([made], chats)
     rendered.coreHttp.answer('/api/projects/p1/files', { files, maxFiles: 50, maxTokens: 1 })
-    await within(section()).findByRole('button', { name: 'Taxes' })
+    await settledNav()
 
     const dialog = await askDelete('Taxes')
 
@@ -435,8 +544,8 @@ describe('project actions', () => {
   })
 
   it.each([
-    ['the next row', 'Project 2', 'Project 3'],
-    ['the row before when it is the last', 'Project 3', 'Project 2']
+    ['the next heading', 'Project 2', 'Project 3'],
+    ['the one before when it is the last', 'Project 3', 'Project 2']
   ])('gives the focus to %s after a delete', async (_, name, heir) => {
     const rendered = show(projectsOf(3))
     const id = `p${name.at(-1)}`
@@ -446,19 +555,20 @@ describe('project actions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await push(rendered, deleted(2, id))
 
-    await waitFor(() => expect(within(section()).queryByRole('button', { name })).not.toBeInTheDocument())
-    await waitFor(() => expect(projectRow(heir)).toHaveFocus())
+    await waitFor(() => expect(headings()).not.toContain(name))
+    await waitFor(() => expect(button(`New chat in ${heir}`)).toHaveFocus())
   })
 
-  it('gives the focus to New project after the only one is deleted', async () => {
-    const rendered = show([project('p1', 'Taxes')])
+  it('gives the focus to Chats after the only project is deleted', async () => {
+    const rendered = show([project('p1', 'Taxes')], [chat('c1', 'Outside')])
     answerDelete(rendered, 'p1')
 
     confirm(await askDelete('Taxes'))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await push(rendered, deleted(2, 'p1'))
 
-    await waitFor(() => expect(within(section()).getByRole('button', { name: 'New project' })).toHaveFocus())
+    await waitFor(() => expect(headings()).toEqual(['Chats']))
+    await waitFor(() => expect(button('Chats')).toHaveFocus())
   })
 
   it('keeps the dialog open with core words when it fails, and has the button off while it runs', async () => {
@@ -478,7 +588,7 @@ describe('project actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(projectRow('Taxes')).toBeInTheDocument()
+    expect(headings()).toContain('Taxes')
   })
 
   it('leaves another chat that is open', async () => {
@@ -489,16 +599,13 @@ describe('project actions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await push(rendered, deleted(2, 'p1'))
 
-    await waitFor(() =>
-      expect(within(section()).queryByRole('button', { name: 'Taxes' })).not.toBeInTheDocument()
-    )
+    await waitFor(() => expect(headings()).not.toContain('Taxes'))
     expect(path(rendered)).toBe('chat/c1')
   })
 
   it('leads to a new chat when the chat that was open goes with it', async () => {
     const rendered = show([project('p1', 'Taxes')], chatsOf(1), { lastRoute: 'chat/c1' })
     answerDelete(rendered, 'p1')
-    await within(section()).findByRole('button', { name: 'Taxes' })
 
     confirm(await askDelete('Taxes'))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

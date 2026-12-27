@@ -185,8 +185,8 @@ test("ChatGPT's chats are imported once, found by the search and answered", asyn
   await expect(data().getByText('2 chats imported.')).toBeVisible(slow)
   await closeSettings()
 
-  const older = page.getByRole('list', { name: 'Older' })
-  await expect(older.getByRole('button', { name: /^(Mountains|Old bread)/ })).toHaveText([
+  const imported = page.getByRole('list', { name: 'Chats', exact: true })
+  await expect(imported.getByRole('button', { name: /^(Mountains|Old bread)/ })).toHaveText([
     'Mountains nearby',
     'Old bread recipe'
   ])

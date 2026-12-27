@@ -5,7 +5,7 @@ import { useAppDispatch } from '@app/store/hooks'
 
 const inUse = 'There is already a project with this name.'
 
-/** The field that renames a project, in its row and in its page's title row. */
+/** The field that renames a project, in its sidebar heading. */
 export function ProjectNameField({
   project,
   className,

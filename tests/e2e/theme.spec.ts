@@ -108,8 +108,8 @@ test('the last tab, the theme and the sidebar survive a restart', async () => {
   // Not the page's heading: without a chat model the welcome page stands there. The sidebar is closed.
   await expect(
     mainWindow
-      .getByRole('region', { name: 'Projects', includeHidden: true })
-      .getByRole('button', { name: 'Kitchen', exact: true, includeHidden: true })
+      .getByRole('navigation', { name: 'Chats', includeHidden: true })
+      .getByTitle('Kitchen', { exact: true })
   ).toHaveAttribute('aria-current', 'page')
   await expect.poll(isDark).toBe(true)
   await expect(mainWindow.locator('#sidebar')).toHaveAttribute('data-state', 'closed')
