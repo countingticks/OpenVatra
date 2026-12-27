@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
 
@@ -129,6 +130,15 @@ func TestPieces(t *testing.T) {
 		m := withFiles(msg(1, "user", "what is this?"), File{Name: "notes.txt", Text: "FILEBODY", Searched: true})
 		got := pieceLines(Pieces([]Message{m}, w, 20)[0])
 		if !strings.Contains(got, "User: "+searchedLine("notes.txt")+"\n\nwhat is this?\n") || strings.Contains(got, "FILEBODY") {
+			t.Fatalf("piece = %q", got)
+		}
+	})
+
+	t.Run("a piece holds the prompt block above the typed text", func(t *testing.T) {
+		use := []event.UsedPrompt{{Name: "summary", Text: "Sum up."}}
+		m := prompted(1, "/summary the notes", use...)
+		got := pieceLines(Pieces([]Message{m}, w, 20)[0])
+		if !strings.Contains(got, "User: "+PromptBlock(use)+"\n\n/summary the notes\n") {
 			t.Fatalf("piece = %q", got)
 		}
 	})
