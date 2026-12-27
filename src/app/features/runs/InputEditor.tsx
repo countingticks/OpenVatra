@@ -1,21 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Attachment, PromptItem, Quote } from '@app/core/generated'
 import { findNames } from '@app/lib/promptNames'
+import { cn } from '@app/lib/utils'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
+import { markedLine } from '@app/ui/markedLine'
 import { MarkedField } from '@app/ui/MarkedField'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
 import { SlashMenu } from './SlashMenu'
+import { useHandScroll } from './useHandScroll'
 import { useSlashMenu } from './useSlashMenu'
 
-/** A message edited in place: Enter sends, Shift+Enter breaks the line, Esc cancels. */
+/** A message edited in its own bubble: Enter sends, Shift+Enter breaks the line, Esc cancels. */
 export function InputEditor({
   text,
   quotes,
   attachments,
-  after,
   prompts,
   onSlash,
   scroller,
@@ -25,8 +27,6 @@ export function InputEditor({
   text: string
   quotes: Quote[]
   attachments: Attachment[]
-  /** Messages that sending removes (messagesAfter); 0 shows no hint. */
-  after: number
   /** The saved prompts that count now, whatever the message was sent with; undefined while they aren't known. */
   prompts?: readonly PromptItem[]
   /** The caret has just come into a `/word`. */
@@ -44,6 +44,7 @@ export function InputEditor({
   /** Why it wasn't sent, until the text changes or it is sent again. */
   const [problem, setProblem] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
+  const bubble = useRef<HTMLDivElement>(null)
 
   const change = (next: string): void => {
     setValue(next)
@@ -51,13 +52,20 @@ export function InputEditor({
   }
   const slash = useSlashMenu({ text: value, field, prompts, onChange: change, onSlash })
   const promptNames = prompts?.map((prompt) => prompt.name) ?? []
+  useHandScroll({ scroller, field, text: value, active: slash.menu !== null, onScroll: slash.close })
 
-  useEffect(() => {
+  // Before the first paint, and without a scroll: opening moves nothing.
+  useLayoutEffect(() => {
     const el = field.current
     if (!el) return
-    el.focus()
+    el.focus({ preventScroll: true })
     el.setSelectionRange(el.value.length, el.value.length)
   }, [])
+
+  // A field that is disabled loses the focus; without it Enter and Esc would do nothing.
+  useLayoutEffect(() => {
+    if (!pending && document.activeElement === document.body) field.current?.focus({ preventScroll: true })
+  }, [pending])
 
   const sendable = value.trim() !== '' || kept.some((quote) => quote.reply) || files.length > 0
 
@@ -77,9 +85,9 @@ export function InputEditor({
   }
 
   return (
-    <div className="flex w-full max-w-[80%] flex-col items-end gap-2 self-end">
+    <div className="flex flex-col items-end gap-1">
       {files.length > 0 && (
-        <ul aria-label="Attached files" className="flex max-w-full gap-2 overflow-x-auto pb-1">
+        <ul aria-label="Attached files" className="flex max-w-[80%] gap-2 overflow-x-auto pb-1">
           {files.map((file) => (
             <li key={file.id} className="shrink-0">
               <FileChip
@@ -92,75 +100,84 @@ export function InputEditor({
           ))}
         </ul>
       )}
-      {kept.map((quote, index) => (
-        <div key={index} className="flex w-full items-start gap-1">
-          <div className="min-w-0 flex-1 [&_button]:line-clamp-2 [&_button]:mb-0">
+      {/* The sent bubble's looks, with a ring inside it: the entry would cut off one outside. */}
+      <div
+        ref={bubble}
+        className="max-w-[80%] min-w-[72px] animate-[edit-ring_200ms_var(--panel-ease)] rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] wrap-break-word whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--border-strong)] select-text"
+      >
+        {kept.map((quote, index) => (
+          <div key={index} className="relative">
             <QuoteBlock text={quote.text} />
-            {quote.reply && (
-              <p className="mb-0 text-sm whitespace-pre-wrap text-muted-foreground">{quote.reply}</p>
-            )}
+            {quote.reply && <p className="mb-2 whitespace-pre-wrap">{quote.reply}</p>}
+            <Hint label="Remove quote">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Remove quote"
+                disabled={pending}
+                onClick={() => setKept(kept.filter((_, at) => at !== index))}
+                className="absolute top-0 -right-4 size-5"
+              >
+                <X aria-hidden className="size-3.5" />
+              </Button>
+            </Hint>
           </div>
-          <Hint label="Remove quote">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Remove quote"
-              disabled={pending}
-              onClick={() => setKept(kept.filter((_, at) => at !== index))}
-            >
-              <X aria-hidden className="size-3.5" />
-            </Button>
-          </Hint>
-        </div>
-      ))}
-      <MarkedField
-        ref={field}
-        aria-label="Edit message"
-        value={value}
-        marks={findNames(value, promptNames)}
-        disabled={pending}
-        rows={Math.min(8, Math.max(2, value.split('\n').length))}
-        {...slash.fieldProps}
-        onChange={(event) => {
-          slash.typed(event.target)
-          change(event.target.value)
-        }}
-        // The menu lies over the chat, so it goes with the focus; a blur of the window alone leaves it on the field.
-        onBlur={() => {
-          if (document.activeElement !== field.current) slash.close()
-        }}
-        onKeyDown={(event) => {
-          // An input method's keys are its own; Esc there drops what is composed, not the edit.
-          if (event.nativeEvent.isComposing || slash.keyDown(event)) return
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            onCancel()
-          } else if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            send()
-          }
-        }}
-        className="block w-full resize-none rounded-[inherit] border border-input bg-transparent px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
-        frameClassName="w-full rounded-2xl bg-bubble"
-      />
-      {slash.menu && <SlashMenu {...slash.menu} beside={{ field, scroller }} />}
-      {problem !== null && (
-        <p role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
+        ))}
+        <MarkedField
+          ref={field}
+          aria-label="Edit message"
+          value={value}
+          marks={findNames(value, promptNames)}
+          measured={slash.menu !== null}
+          disabled={pending}
+          {...slash.fieldProps}
+          onChange={(event) => {
+            slash.typed(event.target)
+            change(event.target.value)
+          }}
+          // The menu lies over the chat, so it goes with the focus; a blur of the window alone leaves it on the field.
+          onBlur={() => {
+            if (document.activeElement !== field.current) slash.close()
+          }}
+          onKeyDown={(event) => {
+            // An input method's keys are its own; Esc there drops what is composed, not the edit.
+            if (event.nativeEvent.isComposing || slash.keyDown(event)) return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              onCancel()
+            } else if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              send()
+            }
+          }}
+          className={cn(
+            // The bubble is as wide as the text, and the layer's text, cut in pieces at the names, is a fraction of a pixel
+            // wider: without the half pixel its last word goes to a line nobody sees.
+            'field-sizing-content block w-[calc(100%+0.5px)] resize-none overflow-hidden bg-transparent p-0 text-[15px] leading-[1.55] wrap-break-word outline-none',
+            pending && 'opacity-60'
+          )}
+        />
+      </div>
+      {slash.menu && (
+        <SlashMenu
+          {...slash.menu}
+          beside={{
+            field: bubble,
+            scroller,
+            line: () => field.current && markedLine(field.current, field.current.selectionEnd)
+          }}
+        />
       )}
-      {after > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {after === 1
-            ? 'Sending removes the message after it.'
-            : `Sending removes the ${after} messages after it.`}
-        </p>
-      )}
-      <div className="flex gap-2">
+      <div className="mt-1 flex max-w-full items-center justify-end gap-2">
+        {problem !== null && (
+          <p role="alert" className="min-w-0 text-xs text-destructive select-text">
+            {problem}
+          </p>
+        )}
         <Button variant="ghost" size="sm" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" disabled={pending} onClick={send}>
+        <Button size="sm" disabled={pending || !sendable} onClick={send}>
           Send
         </Button>
       </div>

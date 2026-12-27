@@ -8,8 +8,12 @@ const layer = (): HTMLElement | null =>
   box().parentElement!.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')
 const name = [{ start: 5, end: 13 }]
 
-const field = (value: string, marks: { start: number; end: number }[]): React.JSX.Element => (
-  <MarkedField aria-label="Text" value={value} marks={marks} onChange={() => {}} />
+const field = (
+  value: string,
+  marks: { start: number; end: number }[],
+  measured?: boolean
+): React.JSX.Element => (
+  <MarkedField aria-label="Text" value={value} marks={marks} measured={measured} onChange={() => {}} />
 )
 
 describe('MarkedField', () => {
@@ -25,6 +29,25 @@ describe('MarkedField', () => {
 
     expect(layer()!.textContent).toBe('read /summary now')
     expect([...layer()!.querySelectorAll('span')].map((span) => span.textContent)).toEqual(['/summary'])
+  })
+
+  it('has a see-through layer with the whole text while measured without marks', () => {
+    render(field('read /summar now', [], true))
+
+    expect(layer()!.textContent).toBe('read /summar now')
+    expect(layer()).toHaveClass('text-transparent')
+    expect(box()).not.toHaveClass('text-transparent')
+  })
+
+  it('keeps the measured layer when the first mark comes, and turns both round', () => {
+    const { rerender } = render(field('read /summar', [], true))
+    const first = layer()
+
+    rerender(field('read /summary', name, true))
+
+    expect(layer()).toBe(first)
+    expect(layer()).not.toHaveClass('text-transparent')
+    expect(box()).toHaveClass('text-transparent')
   })
 
   it('has a character after a line break at the end', () => {

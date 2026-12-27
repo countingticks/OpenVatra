@@ -472,72 +472,163 @@ test.describe('in the message box', () => {
     await resize(sizes[0])
   })
 
-  test("the menu of a sent message's editor stays whole beside it", async () => {
+  test('a sent message is edited in its bubble, with its menu whole beside it', async () => {
     const long = Array.from({ length: 40 }, (_, i) => `long line ${i + 1}`).join('\n')
     // A long message on both sides of the short one, so that the chat scrolls both ways around it.
     await ask(long, 3)
     await ask('short one', 4)
     await ask(long, 5)
-    await page.getByRole('button', { name: 'Edit message' }).nth(-2).click()
-    const editor = page.getByRole('textbox', { name: 'Edit message' })
-    await expect(editor).toHaveValue('short one')
     const scroller = page.getByRole('log', { name: 'Conversation' })
+    // Then a message with a file and a quote.
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha beta') })
+    await expect(page.getByRole('status', { name: 'Uploading notes.txt' })).toHaveCount(0, {
+      timeout: 20_000
+    })
+    await scroller.getByText('Hello from the fake model.', { exact: true }).last().selectText()
+    await page.getByRole('button', { name: 'Quote' }).click()
+    await page.getByRole('textbox', { name: 'Reply to this quote' }).fill('Explain this')
+    await page.getByRole('textbox', { name: 'Reply to this quote' }).press('Enter')
+    await ask('summarise', 6)
 
-    const rect = (locator: Locator): Promise<Record<'left' | 'top' | 'width' | 'bottom', number>> =>
+    const edits = page.getByRole('button', { name: 'Edit message' })
+    const editor = page.getByRole('textbox', { name: 'Edit message' })
+    const bubble = editor.locator('../..')
+
+    type Rect = Record<'left' | 'top' | 'right' | 'bottom' | 'width' | 'height', number>
+    const rect = (locator: Locator): Promise<Rect> =>
       locator.evaluate((e) => {
-        const { left, top, width, bottom } = e.getBoundingClientRect()
-        return { left, top, width, bottom }
+        const { left, top, right, bottom, width, height } = e.getBoundingClientRect()
+        return { left, top, right, bottom, width, height }
       })
-    /** Scrolls until the editor's top is there. */
-    const fieldAt = (top: number): Promise<void> =>
+    const viewBottom = async (): Promise<number> => (await rect(scroller)).bottom
+    /** Where the last line of the editor's text is, from the layer drawn while the menu is open. */
+    const caretLine = (): Promise<{ top: number; bottom: number }> =>
+      editor.evaluate((e) => {
+        const text = e.previousElementSibling!.firstChild!
+        const range = document.createRange()
+        const end = (e as HTMLTextAreaElement).value.length
+        range.setStart(text, end - 1)
+        range.setEnd(text, end)
+        const { top, bottom } = range.getBoundingClientRect()
+        return { top, bottom }
+      })
+    /** Scrolls until that edge of the bubble is there. */
+    const bubbleAt = (edge: 'top' | 'bottom', at: number): Promise<void> =>
       expect
         .poll(async () => {
-          const by = (await rect(editor)).top - top
+          const by = (await rect(bubble))[edge] - at
           await scroller.evaluate((e, px) => (e.scrollTop += px), by)
-          return Math.abs((await rect(editor)).top - top)
+          return Math.abs((await rect(bubble))[edge] - at)
         })
         .toBeLessThanOrEqual(1)
-    /** How far the menu is from its place; polled, since it follows the editor once a frame. */
+    /** How far the menu is from its place beside the bubble; polled, since it follows it once a frame. */
     const off = async (side: 'above' | 'below'): Promise<number> => {
-      const [own, field] = [await rect(menu()), await rect(editor)]
+      const [own, field] = [await rect(menu()), await rect(bubble)]
       const gap = side === 'above' ? field.top - own.bottom : own.top - field.bottom
-      return Math.max(Math.abs(gap - 8), Math.abs(own.left - field.left), Math.abs(own.width - field.width))
+      return Math.max(Math.abs(gap - 8), Math.abs(own.right - field.right), Math.abs(own.width - 360))
     }
-    const log = async (side: string): Promise<void> =>
-      console.log(
-        'editor menu',
-        side,
-        await page.evaluate(() => `${innerWidth}x${innerHeight}`),
-        JSON.stringify({ menu: await rect(menu()), field: await rect(editor) })
-      )
-
-    for (const size of sizes) {
-      await resize(size)
-
-      await fieldAt(340)
-      await editor.pressSequentially(' /')
+    const log = async (what: string, boxes: unknown): Promise<void> => {
+      const size = await page.evaluate(() => `${innerWidth}x${innerHeight}`)
+      console.log('editor', what, size, JSON.stringify(boxes))
+    }
+    const logMenu = async (what: string): Promise<void> =>
+      log(what, { menu: await rect(menu()), bubble: await rect(bubble), viewBottom: await viewBottom() })
+    /** The menu stays under the title row, over the message box and off the caret's line. */
+    const expectClear = async (line: () => Promise<{ top: number; bottom: number }>): Promise<void> => {
       await expect(menu()).toBeVisible()
-      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
-      expect((await rect(menu())).top).toBeGreaterThanOrEqual(titleRow)
-      await log('above')
-      await scroller.evaluate((e) => (e.scrollTop += 60))
-      await expect.poll(async () => (await rect(editor)).top).toBeLessThanOrEqual(281)
-      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
-      await expect.poll(async () => (await rect(menu())).top - titleRow).toBeGreaterThanOrEqual(-1)
-      await log('above, scrolled')
-
+      await expect
+        .poll(async () => {
+          const [own, caret, bottom] = [await rect(menu()), await line(), await viewBottom()]
+          const offLine = own.bottom <= caret.top + 1 || own.top >= caret.bottom - 1
+          return own.top >= titleRow - 1 && own.bottom <= bottom - 8 + 1 && offLine
+        })
+        .toBe(true)
+    }
+    const erase = async (): Promise<void> => {
       await editor.press('Escape')
       await expect(menu()).toHaveCount(0)
       await editor.press('Backspace')
       await editor.press('Backspace')
       await expect(editor).toHaveValue('short one')
+    }
 
-      await fieldAt(60)
+    /** Opening and cancelling move neither the bubble nor what comes after it. */
+    async function staysPut(what: string, index: number): Promise<void> {
+      const edit = edits.nth(index)
+      await edit.scrollIntoViewIfNeeded()
+      const key = await edit.evaluate((e) => e.closest('[data-entry]')!.getAttribute('data-entry'))
+      const entry = page.locator(`[data-entry="${key}"]`)
+      const next = entry.locator('xpath=following-sibling::*[1]')
+      const sent = entry.locator('[data-find]')
+      const last = index === -1
+      const places = async (box: Locator): Promise<number[]> => {
+        const { left, top, width, height } = await rect(box)
+        // The last message has its answer after it, which moves with the fade's entry: the bubble alone.
+        return [left, top, width, height, ...(last ? [] : [(await rect(next)).top])]
+      }
+      const before = await places(sent)
+      const moved = async (box: Locator): Promise<number> =>
+        Math.max(...(await places(box)).map((value, i) => Math.abs(value - before[i])))
+
+      await edit.click()
+      await expect(editor).toBeFocused()
+      await expect.poll(() => moved(bubble)).toBeLessThanOrEqual(1)
+      const during = await places(bubble)
+      await editor.press('Escape')
+      await expect(editor).toHaveCount(0)
+      await expect.poll(() => moved(sent)).toBeLessThanOrEqual(1)
+      await expect(entry.getByRole('button', { name: 'Edit message' })).toBeFocused()
+      await log(`${what} [left, top, width, height, next top]`, {
+        before,
+        during,
+        after: await places(sent)
+      })
+    }
+
+    for (const size of sizes) {
+      await resize(size)
+
+      await staysPut('short', -3)
+      await staysPut('40 lines', -2)
+      await staysPut('file and quote', -1)
+
+      await edits.nth(-3).click()
+      await expect(editor).toHaveValue('short one')
+
+      // The bubble is just as wide as its text: the layer, cut in pieces at the names, still has it on one line.
+      await editor.fill('read /summary, then /rezumă and stop')
+      await expect(layerOf(editor).locator('span')).toHaveCount(2)
+      expect(await placing(layerOf(editor))).toEqual(await placing(editor))
+      await editor.fill('short one')
+
+      await bubbleAt('top', 340)
+      await editor.pressSequentially(' /')
+      await expect(menu()).toBeVisible()
+      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
+      expect((await rect(menu())).top).toBeGreaterThanOrEqual(titleRow)
+      await logMenu('menu, top at 340')
+      await scroller.evaluate((e) => (e.scrollTop += 60))
+      await expect.poll(async () => (await rect(bubble)).top).toBeLessThanOrEqual(281)
+      // The line is the only one of the text box.
+      await expectClear(() => rect(editor))
+      await logMenu('menu, scrolled by 60')
+      await erase()
+
+      await bubbleAt('bottom', await viewBottom())
+      await editor.pressSequentially(' /')
+      await expect(menu()).toBeVisible()
+      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
+      await expect.poll(async () => (await rect(menu())).height).toBeGreaterThanOrEqual(277)
+      await logMenu('menu, bottom at the message box')
+      await erase()
+
+      await bubbleAt('top', 60)
       await editor.pressSequentially(' /')
       await expect(menu()).toBeVisible()
       await expect.poll(() => off('below')).toBeLessThanOrEqual(1)
-      const bottom = (await rect(menu())).bottom
-      expect(bottom).toBeLessThanOrEqual((await page.evaluate(() => innerHeight)) - 12 + 1)
+      expect((await rect(menu())).bottom).toBeLessThanOrEqual((await viewBottom()) - 8 + 1)
       // Nothing cuts the menu off or covers it.
       const covered = await menu().evaluate((e) => {
         const own = e.getBoundingClientRect()
@@ -549,7 +640,7 @@ test.describe('in the message box', () => {
         )
       })
       expect(covered).toEqual([false, false])
-      await log('below')
+      await logMenu('menu, top at 60')
 
       await editor.pressSequentially('sum')
       await editor.press('Enter')
@@ -564,10 +655,24 @@ test.describe('in the message box', () => {
       await expect(editor).toHaveCount(0)
       await expect(scroller.getByText('short one', { exact: true })).toBeAttached()
 
-      if (size !== sizes.at(-1)) {
-        await page.getByRole('button', { name: 'Edit message' }).nth(-2).click()
-        await expect(editor).toHaveValue('short one')
-      }
+      // Taller than the view: typing brings the chat to the caret, and the menu stays with it.
+      await edits.nth(-2).click()
+      await expect(editor).toHaveValue(long)
+      await editor.pressSequentially(' /')
+      await expectClear(caretLine)
+      await logMenu('menu, 40 lines')
+      const view = await rect(scroller)
+      await page.mouse.move(view.left + 20, view.top + 60)
+      await page.mouse.wheel(0, -120)
+      await expect(menu()).toHaveCount(0)
+      await expect(editor).toHaveValue(`${long} /`)
+      await expect(editor).toBeFocused()
+      await editor.pressSequentially('s')
+      await expectClear(caretLine)
+      await editor.press('PageUp')
+      await expect(menu()).toHaveCount(0)
+      await editor.press('Escape')
+      await expect(editor).toHaveCount(0)
     }
     await resize(sizes[0])
   })

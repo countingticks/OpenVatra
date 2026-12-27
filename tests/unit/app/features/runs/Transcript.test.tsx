@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Blob as NodeBlob } from 'node:buffer'
+import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { coreEvent, isDeltaEvent, liveDeltas } from '@app/core/events'
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '@app/core/generated'
 import { runView, Transcript } from '@app/features/runs'
 import { textRanges } from '@app/features/runs/findText'
+import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { applyMotion } from '@app/ui/motion'
 import { fullTime } from '@app/ui/relativeTime'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -102,6 +104,8 @@ interface Shown extends ReturnType<typeof renderWithStore> {
   onOpenFile: Mock<React.ComponentProps<typeof Transcript>['onOpenFile']>
   /** Dispatches a core event and lets the next animation frame render it. */
   push(event: Event): void
+  /** Shows what core has now. */
+  update(wire: Wire): void
 }
 
 function show(
@@ -133,9 +137,9 @@ function show(
   const onBranch = vi.fn<(seq: number) => void>()
   const onOpenFile = vi.fn<React.ComponentProps<typeof Transcript>['onOpenFile']>()
   const onRewind = options.onRewind ?? vi.fn<(runId: string) => Promise<void>>().mockResolvedValue(undefined)
-  const rendered = renderWithStore(
+  const element = (shownWire: Wire): React.JSX.Element => (
     <Transcript
-      view={runView(wire)}
+      view={runView(shownWire)}
       model="tiny"
       modelLoading={options.modelLoading ?? false}
       onContinue={onContinue}
@@ -153,10 +157,15 @@ function show(
       scroller={options.scroller}
       reveal={options.reveal}
       risingAfter={options.risingAfter}
-    />,
-    {},
-    { omit: options.omit }
+    />
   )
+  const rendered = renderWithStore(element(wire), {}, { omit: options.omit })
+  const update = (next: Wire): void =>
+    rendered.rerender(
+      <PlatformProvider platform={rendered.platform.platform}>
+        <Provider store={rendered.store}>{element(next)}</Provider>
+      </PlatformProvider>
+    )
   const push = (event: Event): void => {
     act(() => {
       rendered.store.dispatch(isDeltaEvent(event) ? liveDeltas([event]) : coreEvent(event))
@@ -172,7 +181,8 @@ function show(
     onRewind,
     onBranch,
     onOpenFile,
-    push
+    push,
+    update
   }
 }
 
@@ -1101,6 +1111,30 @@ describe('Transcript', () => {
 
       expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
       expect(screen.getByText('B')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit message' })).toHaveFocus()
+    })
+
+    it('Cancel restores the bubble and focuses its Edit button', () => {
+      show(two())
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Edit message' })).toHaveFocus()
+    })
+
+    it('after Esc the Edit button has the focus also when a run has started meanwhile', () => {
+      const running = run({ id: 'r2', state: 'running' })
+      const { update } = show(two())
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+      update(transcript([input(1, 'B'), answer(2)], [run(), running], running))
+
+      fireEvent.keyDown(editor(), { key: 'Escape' })
+
+      const edit = screen.getByRole('button', { name: 'Edit message' })
+      expect(edit).toHaveFocus()
+      expect(edit).toHaveAttribute('aria-disabled', 'true')
     })
 
     it('sends the new text with Enter, closes on success, and sends nothing when empty', async () => {
@@ -1110,6 +1144,7 @@ describe('Transcript', () => {
       fireEvent.change(editor(), { target: { value: '  ' } })
       fireEvent.keyDown(editor(), { key: 'Enter' })
       expect(shown.onEdit).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 
       fireEvent.change(editor(), { target: { value: 'B2' } })
       fireEvent.keyDown(editor(), { key: 'Enter', shiftKey: true })
@@ -1149,6 +1184,95 @@ describe('Transcript', () => {
 
       fireEvent.change(editor(), { target: { value: 'B3' } })
       expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    const refusing = (): Mock<
+      (runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>
+    > =>
+      vi
+        .fn<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>()
+        .mockRejectedValue(new Error('No chat model is installed.'))
+
+    it('keeps the fade after a refusal, with the line in the row of Send', async () => {
+      show(transcript([input(1, 'B'), answer(2), input(3, 'C', 'r2')], [run(), run({ id: 'r2' })]), {
+        onEdit: refusing()
+      })
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
+
+      fireEvent.keyDown(editor(), { key: 'Enter' })
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.parentElement).toBe(screen.getByRole('button', { name: 'Send' }).parentElement)
+      expect(document.querySelector('[data-entry="seq:2"]')).toHaveClass('opacity-40')
+    })
+
+    it('gives the field the focus again when it was lost while sending', async () => {
+      show(two(), { onEdit: refusing() })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      // jsdom leaves the focus on what is disabled; Chromium drops it.
+      const copy = screen.getByRole('button', { name: 'Copy answer' })
+      act(() => {
+        copy.focus()
+        copy.blur()
+      })
+      expect(document.body).toHaveFocus()
+      await screen.findByRole('alert')
+
+      expect(editor()).toHaveFocus()
+    })
+
+    it('leaves the focus on another button after a refusal', async () => {
+      show(two(), { onEdit: refusing() })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      const copy = screen.getByRole('button', { name: 'Copy answer' })
+      act(() => copy.focus())
+      await screen.findByRole('alert')
+
+      expect(copy).toHaveFocus()
+    })
+
+    it('disables the field, the buttons and every remove while sending', () => {
+      const notes: Attachment = {
+        id: 'a1',
+        kind: 'text',
+        mime: 'text/markdown',
+        name: 'notes.md',
+        size: 2048,
+        tokens: 512
+      }
+      show(
+        transcript([{ ...input(1, 'B'), quotes: [{ text: 'quoted' }], attachments: [notes] }, answer(2)]),
+        {
+          onEdit: vi
+            .fn<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>()
+            .mockReturnValue(new Promise(() => {}))
+        }
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+      expect(screen.getByRole('button', { name: 'Remove notes.md' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+      expect(editor()).toBeDisabled()
+      for (const name of ['Cancel', 'Send', 'Remove quote']) {
+        expect(screen.getByRole('button', { name })).toBeDisabled()
+      }
+      expect(screen.queryByRole('button', { name: 'Remove notes.md' })).toBeNull()
+    })
+
+    it('does not let a bubble rise in again after its edit is cancelled', () => {
+      show(two(), { risingAfter: 0 })
+      const bubble = (): Element => screen.getByText('B').closest('[data-entry]')!.firstElementChild!
+      expect(bubble()).toHaveClass('animate-in')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+      fireEvent.keyDown(editor(), { key: 'Escape' })
+
+      expect(bubble()).not.toHaveClass('animate-in')
     })
 
     const prompt = (name: string): PromptItem => ({
@@ -1329,6 +1453,114 @@ describe('Transcript', () => {
 
       expect(onSlash).toHaveBeenCalledTimes(1)
     })
+
+    /** The chat's scroller, with the sibling an overlay scrollbar is, the menu open in the editor. */
+    function scrolling(): Shown & { scroller: HTMLElement; bar: HTMLElement } {
+      const area = document.createElement('div')
+      const scroller = document.createElement('div')
+      const bar = document.createElement('div')
+      area.append(scroller, bar)
+      document.body.append(area)
+      areas.push(area)
+      const shown = edit({ prompts: offered, scroller: { current: scroller } })
+      type('see /')
+      editor().focus()
+      return { ...shown, scroller, bar }
+    }
+
+    const areas: HTMLElement[] = []
+    // Only these: React takes its own out of the body.
+    afterEach(() => {
+      for (const area of areas.splice(0)) area.remove()
+    })
+
+    interface Parts {
+      scroller: HTMLElement
+      bar: HTMLElement
+    }
+
+    it.each<[string, (parts: Parts) => unknown]>([
+      ['a wheel over the chat', ({ scroller }) => fireEvent.wheel(scroller)],
+      ['a wheel over the scrollbar', ({ bar }) => fireEvent.wheel(bar)],
+      ['a press on the scrollbar', ({ bar }) => fireEvent.pointerDown(bar, { button: 0 })],
+      ['a middle press on the chat', ({ scroller }) => fireEvent.pointerDown(scroller, { button: 1 })],
+      ['a touch drag', ({ scroller }) => fireEvent.touchMove(scroller)],
+      ['Page Up', () => key('PageUp')],
+      ['Page Down', () => key('PageDown')]
+    ])('closes the menu when %s scrolls the chat', (_, gesture) => {
+      const parts = scrolling()
+
+      gesture(parts)
+      fireEvent.scroll(parts.scroller)
+
+      expect(menu()).toBeNull()
+      expect(editor()).toHaveValue('see /')
+      expect(editor()).toHaveFocus()
+    })
+
+    it.each<[string, (parts: Parts) => unknown]>([
+      ['the chat moves by itself', ({ scroller }) => fireEvent.scroll(scroller)],
+      ['a wheel moves nothing', ({ scroller }) => fireEvent.wheel(scroller)],
+      [
+        'the chat moves after a plain press',
+        ({ scroller }) => {
+          fireEvent.pointerDown(scroller, { button: 0 })
+          fireEvent.scroll(scroller)
+        }
+      ],
+      [
+        'typing moves the chat after a wheel',
+        ({ scroller }) => {
+          fireEvent.wheel(scroller)
+          type('see /s')
+          fireEvent.scroll(scroller)
+        }
+      ],
+      [
+        'the chat moves after a wheel over the menu',
+        ({ scroller }) => {
+          fireEvent.wheel(screen.getByRole('listbox'))
+          fireEvent.scroll(scroller)
+        }
+      ]
+    ])('keeps the menu when %s', (_, act) => {
+      const parts = scrolling()
+
+      act(parts)
+
+      expect(menu()).not.toBeNull()
+    })
+
+    it('opens the menu again on a further letter after scrolling closed it', () => {
+      const { scroller } = scrolling()
+      fireEvent.wheel(scroller)
+      fireEvent.scroll(scroller)
+      expect(menu()).toBeNull()
+
+      type('see /s')
+
+      expect(menu()).not.toBeNull()
+    })
+
+    it('cancels with Esc after scrolling closed the menu', () => {
+      const { scroller } = scrolling()
+      fireEvent.wheel(scroller)
+      fireEvent.scroll(scroller)
+
+      key('Escape')
+
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
+    })
+
+    it('sends with Enter after scrolling closed the menu', () => {
+      const shown = scrolling()
+      fireEvent.wheel(shown.scroller)
+      fireEvent.scroll(shown.scroller)
+
+      key('Enter')
+
+      expect(shown.onEdit).toHaveBeenCalledWith('r1', 'see /', [], [])
+    })
   })
 
   describe('editing any message that starts a run', () => {
@@ -1339,11 +1571,24 @@ describe('Transcript', () => {
       )
     const editor = (): HTMLElement => screen.getByRole('textbox', { name: 'Edit message' })
 
-    it('editing an earlier message says how many messages go, and sends with its run', async () => {
-      const shown = show(twoRuns())
-      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
-      expect(screen.getByText('Sending removes the 3 messages after it.')).toBeInTheDocument()
+    const faded = (): boolean[] =>
+      [...document.querySelectorAll('[data-entry]')].map((entry) => entry.classList.contains('opacity-40'))
 
+    it('fades what comes after an edited message', async () => {
+      const shown = show(twoRuns())
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
+      expect(faded()).toEqual([false, true, true, true])
+      expect(screen.queryByText(/Sending removes/)).toBeNull()
+      fireEvent.keyDown(editor(), { key: 'Escape' })
+      expect(faded()).toEqual([false, false, false, false])
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[1])
+      expect(faded()).toEqual([false, false, false, true])
+      fireEvent.keyDown(editor(), { key: 'Escape' })
+      expect(faded()).toEqual([false, false, false, false])
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
       fireEvent.change(editor(), { target: { value: 'A2' } })
       fireEvent.keyDown(editor(), { key: 'Enter' })
 
@@ -1351,20 +1596,26 @@ describe('Transcript', () => {
       await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull())
     })
 
-    it("the last message's editor says the one answer after it goes, and an unanswered one says nothing", () => {
-      const answered = show(transcript([input(1, 'A'), answer(2)]))
-      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
-      expect(screen.getByText('Sending removes the message after it.')).toBeInTheDocument()
-      answered.unmount()
-
+    it("fades a failed run's notice after the edited message", () => {
       show(
         transcript(
           [input(1, 'A')],
           [run({ state: 'failed', error: { code: 'backend_failed', message: 'It stopped.' } })]
         )
       )
+
       fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
-      expect(screen.queryByText(/Sending removes/)).toBeNull()
+
+      expect(screen.getByText('It stopped.').closest('[data-entry]')).toHaveClass('opacity-40')
+    })
+
+    it('gives the focus to the Edit button of the message that was edited', () => {
+      show(twoRuns())
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit message' })[0])
+
+      fireEvent.keyDown(editor(), { key: 'Escape' })
+
+      expect(screen.getAllByRole('button', { name: 'Edit message' })[0]).toHaveFocus()
     })
 
     it('one editor at a time', () => {
@@ -1374,6 +1625,7 @@ describe('Transcript', () => {
 
       expect(screen.getAllByRole('textbox', { name: 'Edit message' })).toHaveLength(1)
       expect(editor()).toHaveValue('C')
+      expect(editor()).toHaveFocus()
     })
   })
 
@@ -1451,6 +1703,7 @@ describe('Transcript', () => {
         const shown = show(withFiles(''))
         fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
         fireEvent.click(screen.getByRole('button', { name: 'Remove notes.md' }))
+        expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
         fireEvent.click(screen.getByRole('button', { name: 'Send' }))
         expect(shown.onEdit).not.toHaveBeenCalled()
       })

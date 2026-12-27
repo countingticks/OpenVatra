@@ -10,7 +10,6 @@ export {
   estimateTokens,
   firstInputs,
   lastAnswerSeq,
-  messagesAfter,
   runIdOf,
   runView,
   waitingLine,

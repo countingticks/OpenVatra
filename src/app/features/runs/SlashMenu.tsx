@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PromptItem } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
-import { menuMaxHeight, menuPlace, titleRow, type MenuSide } from './menuPlace'
+import { menuMaxHeight, menuPlace, titleRow, type MenuSpot } from './menuPlace'
 import { commandReason, slashOptionId, type SlashCommand } from './slashCommands'
 
 export type SlashRow =
@@ -10,9 +10,16 @@ export type SlashRow =
 
 /** A field the menu stands beside, over the whole page, and what scrolls it. */
 interface Beside {
+  /** What the menu lines up with. */
   field: React.RefObject<HTMLElement | null>
   scroller?: React.RefObject<HTMLElement | null>
+  /** Where the caret's line is, for a field too tall to stand beside. */
+  line?(): { top: number; bottom: number } | null
 }
+
+/** The narrowest a menu beside a field is, and what it leaves of the window's width. */
+const minWidth = 360
+const sideMargin = 12
 
 /**
  * The style of a menu beside a field, read once a frame: scrolling, a resized window, a second line in the field and
@@ -23,9 +30,14 @@ function useBeside(
   beside: Beside | undefined
 ): React.CSSProperties {
   const [style, setStyle] = useState<React.CSSProperties>({ maxHeight: menuMaxHeight })
-  const side = useRef<MenuSide | null>(null)
+  const spot = useRef<MenuSpot | null>(null)
   const field = beside?.field
   const scroller = beside?.scroller
+  // Read anew each frame, without restarting the loop.
+  const line = useRef(beside?.line)
+  useLayoutEffect(() => {
+    line.current = beside?.line
+  })
   useLayoutEffect(() => {
     if (!field) return
     let frame = 0
@@ -38,22 +50,25 @@ function useBeside(
       let next: React.CSSProperties = { maxHeight: menuMaxHeight }
       // A field without a width can't be measured.
       if (at.width !== 0) {
+        const caret = line.current?.() ?? null
         const found = menuPlace({
           field: at,
+          line: caret,
           viewBottom: scroller?.current?.getBoundingClientRect().bottom ?? window.innerHeight,
-          windowHeight: window.innerHeight,
           // The content's height, which a max-height set before doesn't shrink.
           wanted: Math.min(menuMaxHeight, el.scrollHeight + el.offsetHeight - el.clientHeight),
-          side: side.current
+          spot: spot.current
         })
-        side.current = found.side
+        spot.current = { by: found.by, side: found.side }
+        const by = found.by === 'line' && caret ? caret : at
+        const width = Math.min(Math.max(at.width, minWidth), window.innerWidth - 2 * sideMargin)
         next = {
-          left: at.left,
-          width: at.width,
+          left: Math.max(sideMargin, at.right - width),
+          width,
           maxHeight: found.maxHeight,
           // Hidden, not unmounted: the menu stays open, so Enter still picks.
           visibility: found.shown ? undefined : 'hidden',
-          ...(found.side === 'above' ? { bottom: window.innerHeight - at.top + 8 } : { top: at.bottom + 8 })
+          ...(found.side === 'above' ? { bottom: window.innerHeight - by.top + 8 } : { top: by.bottom + 8 })
         }
       }
       const read = JSON.stringify(next)
