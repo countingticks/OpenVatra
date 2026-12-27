@@ -23,7 +23,7 @@ const panelEdge = 232
 
 type Phase = 'closed' | 'floating' | 'leaving'
 
-/** A menu, dialog or the search/rename field in the panel keeps it up: closing under them would lose their state. */
+/** A menu, dialog or the rename field in the panel keeps it up: closing under them would lose their state. */
 function panelInUse(): boolean {
   if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return true
   const active = document.activeElement

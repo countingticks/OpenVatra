@@ -105,14 +105,15 @@ async function filesWith(text: string): Promise<string[]> {
   return found
 }
 
-/** Looks for text in the sidebar's search and says how many chats have it. */
+/** Looks for text in the command palette and says how many chats have it. */
 async function expectFound(text: string, count: number): Promise<void> {
-  const button = page.getByRole('button', { name: 'Search chats' })
-  await button.click()
-  await page.getByRole('textbox', { name: 'Search chats' }).fill(text)
-  if (count === 0) await expect(page.getByText('No chats found')).toBeVisible()
-  else await expect(page.getByRole('list', { name: 'Chats' }).getByRole('listitem')).toHaveCount(count)
-  await button.click()
+  await page.keyboard.press('Control+k')
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  await palette.getByRole('combobox').fill(text)
+  if (count === 0) await expect(palette.getByText('No results')).toBeVisible()
+  else await expect(palette.getByRole('group', { name: 'Chats' }).getByRole('option')).toHaveCount(count)
+  await page.keyboard.press('Escape')
+  await expect(palette).toBeHidden()
 }
 
 async function resize(size: { width: number; height: number }): Promise<void> {
