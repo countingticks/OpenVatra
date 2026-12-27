@@ -32,27 +32,19 @@ const labels: Record<ChatGroupId, string> = {
   archived: 'Archived'
 }
 
+/** A tree with the newest `updatedAt` of its members. */
+type Dated = ChatNode & { newest: number }
+
 /**
- * The projects, the one with the newest chat first (without one: by createdAt), each with its trees, and the groups of
- * the other chats. The groups: archived roots, pinned roots (both latest filed first), the others by updatedAt in local
- * time (a tree's time is its newest member's); empty groups left out. Trees and siblings are newest subtree first, ties in
- * the input order. Calendar days, not 24 h blocks, so a DST change moves no chat.
+ * The chats as trees, each root with the chats branched from it that share its group. Trees and siblings are newest
+ * subtree first, ties in the input order.
  */
-export function groupSidebar(
-  chats: readonly ChatItem[],
-  projects: readonly ProjectItem[],
-  now: number
-): { projects: ProjectNode[]; groups: ChatGroup[] } {
-  const d = new Date(now)
-  const startOfToday = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7).getTime()
+function chatTrees(chats: readonly ChatItem[], projects: readonly ProjectItem[]): Dated[] {
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  const byProject = new Map<string, ProjectNode>(
-    projects.map((project) => [project.id, { project, families: [] }])
-  )
+  const known = new Set(projects.map((project) => project.id))
   // A chat whose project isn't in the list stands with those that have none.
-  const projectOf = (chat: ChatItem): ProjectNode | undefined =>
-    chat.projectId === undefined ? undefined : byProject.get(chat.projectId)
+  const projectOf = (chat: ChatItem): string | undefined =>
+    chat.projectId !== undefined && known.has(chat.projectId) ? chat.projectId : undefined
   // A pinned chat leaves its source's tree; archived chats and the others never share one, nor do two projects.
   const parentOf = (chat: ChatItem): ChatItem | undefined => {
     const source = chat.branchedFrom?.chatId
@@ -71,10 +63,10 @@ export function groupSidebar(
     return false
   }
 
-  const nodes = new Map<string, ChatNode & { newest: number }>(
+  const nodes = new Map<string, Dated>(
     chats.map((chat) => [chat.id, { chat, branches: [], newest: chat.updatedAt }])
   )
-  const roots: (ChatNode & { newest: number })[] = []
+  const roots: Dated[] = []
   for (const chat of chats) {
     const node = nodes.get(chat.id)
     const parent = parentOf(chat)
@@ -82,13 +74,88 @@ export function groupSidebar(
     if (parent === undefined || inLoop(chat)) roots.push(node)
     else nodes.get(parent.id)?.branches.push(node)
   }
-  const settle = (node: ChatNode & { newest: number }): number => {
-    for (const child of node.branches) node.newest = Math.max(node.newest, settle(child as typeof node))
-    node.branches.sort((a, b) => (b as typeof node).newest - (a as typeof node).newest)
+  const settle = (node: Dated): number => {
+    for (const child of node.branches) node.newest = Math.max(node.newest, settle(child as Dated))
+    node.branches.sort((a, b) => (b as Dated).newest - (a as Dated).newest)
     return node.newest
   }
   roots.forEach(settle)
   roots.sort((a, b) => b.newest - a.newest)
+  return roots
+}
+
+/** One group of the sidebar: `pinned`, `chats`, `archived`, or a project under its id. */
+export interface SidebarGroup {
+  id: string
+  label: string
+  project?: ProjectItem
+  families: ChatNode[]
+}
+
+/**
+ * The sidebar's groups. A chat stands in Archived, else Pinned, else its project, else Chats. Pinned and Archived are
+ * latest filed first, the others newest first; the projects are ordered by `orderProjects`.
+ */
+export function sidebarGroups(
+  chats: readonly ChatItem[],
+  projects: readonly ProjectItem[]
+): { pinned: SidebarGroup; projects: SidebarGroup[]; chats: SidebarGroup; archived: SidebarGroup } {
+  const pinned: SidebarGroup = { id: 'pinned', label: 'Pinned', families: [] }
+  const loose: SidebarGroup = { id: 'chats', label: 'Chats', families: [] }
+  const archived: SidebarGroup = { id: 'archived', label: 'Archived', families: [] }
+  const byProject = new Map<string, SidebarGroup>(
+    orderProjects(chats, projects).map((project) => [
+      project.id,
+      { id: project.id, label: project.name, project, families: [] }
+    ])
+  )
+  for (const root of chatTrees(chats, projects)) {
+    const { chat } = root
+    const group =
+      chat.archivedAt !== undefined
+        ? archived
+        : chat.pinnedAt !== undefined
+          ? pinned
+          : (byProject.get(chat.projectId ?? '') ?? loose)
+    group.families.push(root)
+  }
+  // Stable, so ties keep the order above.
+  pinned.families.sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!)
+  archived.families.sort((a, b) => b.chat.archivedAt! - a.chat.archivedAt!)
+  return { pinned, projects: [...byProject.values()], chats: loose, archived }
+}
+
+/** Whether a chat of the group is answering and isn't drawn while the group is folded. */
+export function hidesAnswer(group: SidebarGroup, openChat: string | undefined): boolean {
+  const hidden = (node: ChatNode): boolean => {
+    const state = node.chat.activeRun?.state
+    if ((state === 'queued' || state === 'running') && !holdsChat(node, openChat)) return true
+    return node.branches.some(hidden)
+  }
+  return group.families.some(hidden)
+}
+
+/**
+ * The projects, the one with the newest chat first (without one: by createdAt), each with its trees, and the groups of
+ * the other chats. The groups: archived roots, pinned roots (both latest filed first), the others by updatedAt in local
+ * time (a tree's time is its newest member's); empty groups left out. Trees and siblings are newest subtree first, ties in
+ * the input order. Calendar days, not 24 h blocks, so a DST change moves no chat.
+ */
+export function groupSidebar(
+  chats: readonly ChatItem[],
+  projects: readonly ProjectItem[],
+  now: number
+): { projects: ProjectNode[]; groups: ChatGroup[] } {
+  const d = new Date(now)
+  const startOfToday = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7).getTime()
+  const byProject = new Map<string, ProjectNode>(
+    projects.map((project) => [project.id, { project, families: [] }])
+  )
+  const roots = chatTrees(chats, projects)
+  // A chat whose project isn't in the list stands with those that have none.
+  const projectOf = (chat: ChatItem): ProjectNode | undefined =>
+    chat.projectId === undefined ? undefined : byProject.get(chat.projectId)
 
   const buckets: Record<ChatGroupId, ChatNode[]> = {
     pinned: [],
