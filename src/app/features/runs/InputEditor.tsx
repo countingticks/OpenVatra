@@ -9,6 +9,7 @@ import { MarkedField } from '@app/ui/MarkedField'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
 import { SlashMenu } from './SlashMenu'
+import { useHandScroll } from './useHandScroll'
 import { useSlashMenu } from './useSlashMenu'
 
 /** A message edited in place: Enter sends, Shift+Enter breaks the line, Esc cancels. */
@@ -52,6 +53,7 @@ export function InputEditor({
   }
   const slash = useSlashMenu({ text: value, field, prompts, onChange: change, onSlash })
   const promptNames = prompts?.map((prompt) => prompt.name) ?? []
+  useHandScroll({ scroller, field, text: value, active: slash.menu !== null, onScroll: slash.close })
 
   useEffect(() => {
     const el = field.current

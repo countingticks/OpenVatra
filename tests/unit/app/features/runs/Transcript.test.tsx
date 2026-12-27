@@ -1329,6 +1329,114 @@ describe('Transcript', () => {
 
       expect(onSlash).toHaveBeenCalledTimes(1)
     })
+
+    /** The chat's scroller, with the sibling an overlay scrollbar is, the menu open in the editor. */
+    function scrolling(): Shown & { scroller: HTMLElement; bar: HTMLElement } {
+      const area = document.createElement('div')
+      const scroller = document.createElement('div')
+      const bar = document.createElement('div')
+      area.append(scroller, bar)
+      document.body.append(area)
+      areas.push(area)
+      const shown = edit({ prompts: offered, scroller: { current: scroller } })
+      type('see /')
+      editor().focus()
+      return { ...shown, scroller, bar }
+    }
+
+    const areas: HTMLElement[] = []
+    // Only these: React takes its own out of the body.
+    afterEach(() => {
+      for (const area of areas.splice(0)) area.remove()
+    })
+
+    interface Parts {
+      scroller: HTMLElement
+      bar: HTMLElement
+    }
+
+    it.each<[string, (parts: Parts) => unknown]>([
+      ['a wheel over the chat', ({ scroller }) => fireEvent.wheel(scroller)],
+      ['a wheel over the scrollbar', ({ bar }) => fireEvent.wheel(bar)],
+      ['a press on the scrollbar', ({ bar }) => fireEvent.pointerDown(bar, { button: 0 })],
+      ['a middle press on the chat', ({ scroller }) => fireEvent.pointerDown(scroller, { button: 1 })],
+      ['a touch drag', ({ scroller }) => fireEvent.touchMove(scroller)],
+      ['Page Up', () => key('PageUp')],
+      ['Page Down', () => key('PageDown')]
+    ])('closes the menu when %s scrolls the chat', (_, gesture) => {
+      const parts = scrolling()
+
+      gesture(parts)
+      fireEvent.scroll(parts.scroller)
+
+      expect(menu()).toBeNull()
+      expect(editor()).toHaveValue('see /')
+      expect(editor()).toHaveFocus()
+    })
+
+    it.each<[string, (parts: Parts) => unknown]>([
+      ['the chat moves by itself', ({ scroller }) => fireEvent.scroll(scroller)],
+      ['a wheel moves nothing', ({ scroller }) => fireEvent.wheel(scroller)],
+      [
+        'the chat moves after a plain press',
+        ({ scroller }) => {
+          fireEvent.pointerDown(scroller, { button: 0 })
+          fireEvent.scroll(scroller)
+        }
+      ],
+      [
+        'typing moves the chat after a wheel',
+        ({ scroller }) => {
+          fireEvent.wheel(scroller)
+          type('see /s')
+          fireEvent.scroll(scroller)
+        }
+      ],
+      [
+        'the chat moves after a wheel over the menu',
+        ({ scroller }) => {
+          fireEvent.wheel(screen.getByRole('listbox'))
+          fireEvent.scroll(scroller)
+        }
+      ]
+    ])('keeps the menu when %s', (_, act) => {
+      const parts = scrolling()
+
+      act(parts)
+
+      expect(menu()).not.toBeNull()
+    })
+
+    it('opens the menu again on a further letter after scrolling closed it', () => {
+      const { scroller } = scrolling()
+      fireEvent.wheel(scroller)
+      fireEvent.scroll(scroller)
+      expect(menu()).toBeNull()
+
+      type('see /s')
+
+      expect(menu()).not.toBeNull()
+    })
+
+    it('cancels with Esc after scrolling closed the menu', () => {
+      const { scroller } = scrolling()
+      fireEvent.wheel(scroller)
+      fireEvent.scroll(scroller)
+
+      key('Escape')
+
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
+    })
+
+    it('sends with Enter after scrolling closed the menu', () => {
+      const shown = scrolling()
+      fireEvent.wheel(shown.scroller)
+      fireEvent.scroll(shown.scroller)
+
+      key('Enter')
+
+      expect(shown.onEdit).toHaveBeenCalledWith('r1', 'see /', [], [])
+    })
   })
 
   describe('editing any message that starts a run', () => {
