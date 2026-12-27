@@ -1,6 +1,7 @@
 package run
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,6 +117,68 @@ func TestAnswerLoop(t *testing.T) {
 		if got := partText(c.Parts, "text"); got != "Answer." || !c.Stats.Looped ||
 			strings.Count(partText(c.Parts, "reasoning"), "modular") != 1 {
 			t.Fatalf("completed %+v", c)
+		}
+	})
+
+	// numbered counts first, then 10 tokens more for each of the 40 copies.
+	numbered := func(first ...int) []int {
+		last := first[len(first)-1]
+		for i := range 40 {
+			first = append(first, last+10*(i+1))
+		}
+		return first
+	}
+	// afterCut is what f counted from the partial on: its numbers, then those of the second call.
+	afterCut := func(t *testing.T, f *fixture, runID string) []string {
+		t.Helper()
+		got := f.counted(runID)
+		i := slices.IndexFunc(got, func(s string) bool { return strings.HasPrefix(s, "partial") })
+		if i < 0 {
+			t.Fatalf("no partial in %q", got)
+		}
+		return got[i:]
+	}
+
+	t.Run("a cut text counts what is kept, and the second call adds to it", func(t *testing.T) {
+		f := newFixture(t)
+		f.useManualTimers(
+			providertest.Turn{Reasoning: []string{"plan"}, Text: looping("Intro. "), Tokens: numbered(3, 5)},
+			providertest.Turn{Text: []string{". The", " end."}, Tokens: []int{2, 4}})
+		ref := f.send("write a lot", "req-1")
+		f.finished(ref.RunID)
+		// Thinking 4; "Intro. " is 1 token and the first copy, which the cut goes through, 10.
+		if got, want := afterCut(t, f, ref.RunID), []string{"partial 4/11", "message . The end. 4/15"}; !slices.Equal(got, want) {
+			t.Fatalf("counted %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a cut thinking counts what is kept, and the answer adds to it", func(t *testing.T) {
+		f := newFixture(t)
+		f.useManualTimers(
+			providertest.Turn{Reasoning: looping("Let me think. "), Tokens: numbered(3)},
+			providertest.Turn{Text: []string{"The", " answer."}, Tokens: []int{1, 3}})
+		ref := f.send("hard question", "req-1")
+		f.finished(ref.RunID)
+		if got, want := afterCut(t, f, ref.RunID), []string{"partial 13/0", "message The 13/1", "message  answer. 13/3"}; !slices.Equal(got, want) {
+			t.Fatalf("counted %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a second cut that reaches into the first call's text takes that back too", func(t *testing.T) {
+		f := newFixture(t)
+		intro := "Intro. "
+		f.useManualTimers(
+			providertest.Turn{Text: looping(intro), Tokens: numbered(5)},
+			providertest.Turn{Text: looping(". "), Tokens: numbered(1)})
+		ref := f.send("write a lot", "req-1")
+		f.finished(ref.RunID)
+		text := partText(completedOf(t, f, ref.RunID).Parts, "text")
+		if len(text) > len(intro)+len(loopBlock) {
+			t.Fatalf("the second cut kept %q", text)
+		}
+		partials := f.seenOf("message.partial", ref.RunID)
+		if p := decodeAs[event.MessagePartial](t, partials[len(partials)-1]); len(partials) != 2 || p.AnswerTokens != 15 {
+			t.Fatalf("%d partials, the last %+v", len(partials), p)
 		}
 	})
 

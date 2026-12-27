@@ -258,16 +258,20 @@ func (RunFinished) EventType() Type { return Type{Name: "run.finished", V: 1, Cl
 
 // MessageDelta is a piece of the answer; N numbers the run's deltas from 1.
 type MessageDelta struct {
-	Text string `json:"text"`
-	N    int    `json:"n"`
+	Text           string `json:"text"`
+	N              int    `json:"n"`
+	AnswerTokens   int    `json:"answerTokens,omitempty" doc:"tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say"`
+	ThinkingTokens int    `json:"thinkingTokens,omitempty" doc:"tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say"`
 }
 
 func (MessageDelta) EventType() Type { return Type{Name: "message.delta", V: 1, Class: Ephemeral} }
 
 // ReasoningDelta is a piece of the model's reasoning, numbered with the message deltas.
 type ReasoningDelta struct {
-	Text string `json:"text"`
-	N    int    `json:"n"`
+	Text           string `json:"text"`
+	N              int    `json:"n"`
+	AnswerTokens   int    `json:"answerTokens,omitempty" doc:"tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say"`
+	ThinkingTokens int    `json:"thinkingTokens,omitempty" doc:"tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say"`
 }
 
 func (ReasoningDelta) EventType() Type { return Type{Name: "reasoning.delta", V: 1, Class: Ephemeral} }
@@ -283,9 +287,11 @@ func (PromptProgress) EventType() Type { return Type{Name: "prompt.progress", V:
 
 // MessagePartial is the answer so far, sent to a client attaching mid-answer; it holds the deltas up to N.
 type MessagePartial struct {
-	Text      string `json:"text"`
-	Reasoning string `json:"reasoning"`
-	N         int    `json:"n"`
+	Text           string `json:"text"`
+	Reasoning      string `json:"reasoning"`
+	N              int    `json:"n"`
+	AnswerTokens   int    `json:"answerTokens,omitempty" doc:"tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say"`
+	ThinkingTokens int    `json:"thinkingTokens,omitempty" doc:"tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say"`
 }
 
 func (MessagePartial) EventType() Type { return Type{Name: "message.partial", V: 1, Class: Ephemeral} }

@@ -1740,8 +1740,12 @@ export type RunFinishedEvent = {
   v: number
 }
 export type MessageDelta = {
+  /** tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say */
+  answerTokens?: number
   n: number
   text: string
+  /** tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say */
+  thinkingTokens?: number
 }
 export type MessageDeltaEvent = {
   data: MessageDelta
@@ -1753,8 +1757,12 @@ export type MessageDeltaEvent = {
   v: number
 }
 export type ReasoningDelta = {
+  /** tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say */
+  answerTokens?: number
   n: number
   text: string
+  /** tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say */
+  thinkingTokens?: number
 }
 export type ReasoningDeltaEvent = {
   data: ReasoningDelta
@@ -1780,9 +1788,13 @@ export type PromptProgressEvent = {
   v: number
 }
 export type MessagePartial = {
+  /** tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say */
+  answerTokens?: number
   n: number
   reasoning: string
   text: string
+  /** tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say */
+  thinkingTokens?: number
 }
 export type MessagePartialEvent = {
   data: MessagePartial

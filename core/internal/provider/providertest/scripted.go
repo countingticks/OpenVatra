@@ -13,6 +13,7 @@ type Turn struct {
 	Progress  []provider.Progress // progress deltas, sent before the reasoning
 	Reasoning []string            // reasoning deltas, sent first
 	Text      []string            // text deltas, sent after
+	Tokens    []int               // Delta.Tokens of each delta, the reasoning's first; one it doesn't reach has 0
 	Usage     provider.Usage      // returned in Result.Usage
 	Err       error               // returned after the deltas; nil = a normal end
 	Hang      bool                // after the deltas, block until ctx is done, then return Stop = StopCancelled
@@ -47,12 +48,16 @@ func (s *Scripted) Complete(ctx context.Context, req provider.Request, emit func
 	s.started <- struct{}{}
 
 	var parts []provider.Part
+	tokens := turn.Tokens
 	send := func(kind provider.PartKind, texts []string) bool {
 		for _, t := range texts {
 			if ctx.Err() != nil {
 				return false
 			}
 			d := provider.Delta{Kind: kind, Text: t}
+			if len(tokens) > 0 {
+				d.Tokens, tokens = tokens[0], tokens[1:]
+			}
 			parts = provider.AppendDelta(parts, d)
 			emit(d)
 		}

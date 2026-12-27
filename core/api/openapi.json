@@ -2763,11 +2763,19 @@
       },
       "MessageDelta": {
         "properties": {
+          "answerTokens": {
+            "description": "tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say",
+            "type": "integer"
+          },
           "n": {
             "type": "integer"
           },
           "text": {
             "type": "string"
+          },
+          "thinkingTokens": {
+            "description": "tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say",
+            "type": "integer"
           }
         },
         "required": [
@@ -2865,6 +2873,10 @@
       },
       "MessagePartial": {
         "properties": {
+          "answerTokens": {
+            "description": "tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say",
+            "type": "integer"
+          },
           "n": {
             "type": "integer"
           },
@@ -2873,6 +2885,10 @@
           },
           "text": {
             "type": "string"
+          },
+          "thinkingTokens": {
+            "description": "tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say",
+            "type": "integer"
           }
         },
         "required": [
@@ -3686,11 +3702,19 @@
       },
       "ReasoningDelta": {
         "properties": {
+          "answerTokens": {
+            "description": "tokens of the answer's text so far; neither this nor thinkingTokens = the server didn't say",
+            "type": "integer"
+          },
           "n": {
             "type": "integer"
           },
           "text": {
             "type": "string"
+          },
+          "thinkingTokens": {
+            "description": "tokens of the answer's thinking so far; neither this nor answerTokens = the server didn't say",
+            "type": "integer"
           }
         },
         "required": [
