@@ -34,12 +34,16 @@ function markedText(value: string, marks: readonly Mark[], markLook: string): Re
  *
  * `className` goes to both, so it holds everything that places letters (type, line height, padding, border width);
  * `frameClassName` goes around them (place, background, corners).
+ *
+ * With `measured` the layer is there also without marks, see-through, so that a line of the text can be found
+ * (`markedLine`).
  */
 export function MarkedField({
   value,
   marks,
   className,
   frameClassName,
+  measured = false,
   ref,
   onScroll,
   onCompositionStart,
@@ -49,27 +53,29 @@ export function MarkedField({
   value: string
   marks: readonly Mark[]
   frameClassName?: string
+  measured?: boolean
 }): React.JSX.Element {
   const field = useRef<HTMLTextAreaElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const [composing, setComposing] = useState(false)
   const marked = marks.length > 0
+  const layered = marked || measured
   useImperativeHandle(ref, () => field.current as HTMLTextAreaElement, [])
 
   function follow(): void {
     if (layer.current && field.current) layer.current.scrollTop = field.current.scrollTop
   }
-  useLayoutEffect(follow, [value, marked])
+  useLayoutEffect(follow, [value, layered])
   useEffect(() => {
-    if (!marked || !field.current || typeof ResizeObserver === 'undefined') return
+    if (!layered || !field.current || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(follow)
     observer.observe(field.current)
     return () => observer.disconnect()
-  }, [marked])
+  }, [layered])
 
   return (
     <div className={cn('relative', frameClassName)}>
-      {marked && (
+      {layered && (
         <div
           ref={layer}
           aria-hidden
@@ -77,9 +83,9 @@ export function MarkedField({
           tabIndex={-1}
           className={cn(
             // It scrolls as the textarea does, with a scrollbar nobody sees: so both break their lines at one width.
-            'pointer-events-none absolute inset-0 overflow-y-auto wrap-break-word whitespace-pre-wrap select-none [scrollbar-color:transparent_transparent] forced-colors:hidden',
+            'pointer-events-none absolute inset-0 overflow-y-auto wrap-break-word whitespace-pre-wrap select-none [scrollbar-color:transparent_transparent] forced-colors:invisible',
             className,
-            composing && 'text-transparent'
+            (composing || !marked) && 'text-transparent'
           )}
         >
           {markedText(value, marks, cn(markClass, composing && 'text-transparent'))}

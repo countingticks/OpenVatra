@@ -4,6 +4,7 @@ import type { Attachment, PromptItem, Quote } from '@app/core/generated'
 import { findNames } from '@app/lib/promptNames'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
+import { markedLine } from '@app/ui/markedLine'
 import { MarkedField } from '@app/ui/MarkedField'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
@@ -118,6 +119,7 @@ export function InputEditor({
         aria-label="Edit message"
         value={value}
         marks={findNames(value, promptNames)}
+        measured={slash.menu !== null}
         disabled={pending}
         rows={Math.min(8, Math.max(2, value.split('\n').length))}
         {...slash.fieldProps}
@@ -143,7 +145,16 @@ export function InputEditor({
         className="block w-full resize-none rounded-[inherit] border border-input bg-transparent px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
         frameClassName="w-full rounded-2xl bg-bubble"
       />
-      {slash.menu && <SlashMenu {...slash.menu} beside={{ field, scroller }} />}
+      {slash.menu && (
+        <SlashMenu
+          {...slash.menu}
+          beside={{
+            field,
+            scroller,
+            line: () => field.current && markedLine(field.current, field.current.selectionEnd)
+          }}
+        />
+      )}
       {problem !== null && (
         <p role="alert" className="text-xs text-destructive">
           {problem}
