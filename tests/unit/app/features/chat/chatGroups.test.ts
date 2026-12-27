@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, ProjectItem } from '@app/core/generated'
-import { groupSidebar, nextLocalMidnight, type ChatGroup, type ChatNode } from '@app/features/chat/chatGroups'
+import {
+  groupSidebar,
+  nextLocalMidnight,
+  orderProjects,
+  type ChatGroup,
+  type ChatNode
+} from '@app/features/chat/chatGroups'
 
 const at = (y: number, m: number, d: number, h = 0, min = 0, s = 0): number =>
   new Date(y, m, d, h, min, s).getTime()
@@ -290,6 +296,40 @@ describe('projects', () => {
       projects: [['p', []]],
       groups: [['today', [['a', [['b', []]]]]]]
     })
+  })
+})
+
+describe('orderProjects', () => {
+  const project = (id: string, createdAt = 0): ProjectItem => ({ id, name: id, instructions: '', createdAt })
+  const idsIn = (chats: ChatItem[], projects: ProjectItem[]): string[] =>
+    orderProjects(chats, projects).map(({ id }) => id)
+
+  it('puts the project with the newest chat first', () => {
+    const chats = [
+      chat('a', 10, undefined, { projectId: 'p' }),
+      chat('b', 30, undefined, { projectId: 'q' }),
+      chat('c', 20, undefined, { projectId: 'p' })
+    ]
+    expect(idsIn(chats, [project('p'), project('q')])).toEqual(['q', 'p'])
+  })
+
+  it('counts a pinned and an archived chat', () => {
+    const chats = [
+      chat('a', 10, undefined, { projectId: 'p' }),
+      chat('b', 30, undefined, { projectId: 'q', archivedAt: 1 }),
+      chat('c', 20, undefined, { projectId: 'r', pinnedAt: 1 })
+    ]
+    expect(idsIn(chats, [project('p'), project('r'), project('q')])).toEqual(['q', 'r', 'p'])
+  })
+
+  it('places a project without chats by when it was made', () => {
+    const chats = [chat('a', 10, undefined, { projectId: 'p' }), chat('b', 30, undefined, { projectId: 'q' })]
+    expect(idsIn(chats, [project('p', 900), project('q'), project('empty', 20)])).toEqual(['q', 'empty', 'p'])
+  })
+
+  it('keeps the order of the list on a tie', () => {
+    const chats = [chat('a', 10, undefined, { projectId: 'p' })]
+    expect(idsIn(chats, [project('q', 10), project('p'), project('r', 10)])).toEqual(['q', 'p', 'r'])
   })
 })
 

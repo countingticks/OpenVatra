@@ -30,7 +30,8 @@ export function PersonaGone({
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-0.5 pl-2 text-xs">
+    // Gives way before the picker, down to what Remove needs.
+    <div className="flex min-w-[4.25rem] shrink-[999] items-center gap-0.5 pl-2 text-xs">
       {failed ? (
         <p role="alert" className="fade-cut text-destructive">
           {"Couldn't save. Try again."}

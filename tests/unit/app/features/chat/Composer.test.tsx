@@ -59,6 +59,27 @@ function show(
 
 const box = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Message' })
 
+describe('Composer row under the box', () => {
+  it('has the picker first, then the error', () => {
+    renderWithStore(
+      <Composer
+        chatId="c1"
+        answering={false}
+        onSend={vi.fn().mockResolvedValue(undefined)}
+        onStop={vi.fn()}
+        picker={<button>Project: Taxes</button>}
+        footer={null}
+        problem="No chat model is installed."
+      />
+    )
+
+    const picker = screen.getByRole('button', { name: 'Project: Taxes' })
+    const error = screen.getByRole('alert')
+    expect(picker.parentElement!.parentElement).toContainElement(error)
+    expect(picker.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
 describe('Composer yieldFocus', () => {
   const composer = (yieldFocus: boolean, other: boolean): React.ReactElement => (
     <>

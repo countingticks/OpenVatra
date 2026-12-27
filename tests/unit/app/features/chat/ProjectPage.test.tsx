@@ -480,12 +480,12 @@ describe('ProjectPage: new chat', () => {
 
     await waitFor(() => expect(path(rendered)).toBe('chat/project/p1/new'))
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
-    expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
+    expect(within(main()).getByRole('button', { name: 'Project: Taxes 2026' })).toBeInTheDocument()
   })
 
   it('leaves the project with the + beside Chats and stays in it with Ctrl+N', async () => {
     const rendered = show([taxes], [], 'chat/project/p1/new')
-    await within(main()).findByRole('button', { name: 'Project Taxes 2026' })
+    await within(main()).findByRole('button', { name: 'Project: Taxes 2026' })
 
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
@@ -500,6 +500,6 @@ describe('ProjectPage: new chat', () => {
     fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
 
     expect(path(rendered)).toBe('chat/project/p1/new')
-    expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
+    expect(within(main()).getByRole('button', { name: 'Project: Taxes 2026' })).toBeInTheDocument()
   })
 })

@@ -47,11 +47,11 @@ export function groupSidebar(
   const startOfToday = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const startOfWeek = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7).getTime()
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  const byProject = new Map<string, ProjectNode & { newest: number | null }>(
-    projects.map((project) => [project.id, { project, families: [], newest: null }])
+  const byProject = new Map<string, ProjectNode>(
+    projects.map((project) => [project.id, { project, families: [] }])
   )
   // A chat whose project isn't in the list stands with those that have none.
-  const projectOf = (chat: ChatItem): (ProjectNode & { newest: number | null }) | undefined =>
+  const projectOf = (chat: ChatItem): ProjectNode | undefined =>
     chat.projectId === undefined ? undefined : byProject.get(chat.projectId)
   // A pinned chat leaves its source's tree; archived chats and the others never share one, nor do two projects.
   const parentOf = (chat: ChatItem): ChatItem | undefined => {
@@ -122,15 +122,22 @@ export function groupSidebar(
     .filter((id) => buckets[id].length > 0)
     .map((id) => ({ id, label: labels[id], families: buckets[id] }))
 
-  // Every chat of a project counts for its place, the pinned and archived ones too.
-  for (const chat of chats) {
-    const project = projectOf(chat)
-    if (project !== undefined) project.newest = Math.max(project.newest ?? chat.updatedAt, chat.updatedAt)
+  const ordered = orderProjects(chats, projects).map((project) => byProject.get(project.id)!)
+  return { projects: ordered, groups }
+}
+
+/**
+ * The projects, the one with the newest chat first. Every chat of a project counts, the pinned and archived ones too;
+ * one without chats stands by when it was made. Ties keep the list's order.
+ */
+export function orderProjects(chats: readonly ChatItem[], projects: readonly ProjectItem[]): ProjectItem[] {
+  const newest = new Map<string, number>()
+  for (const { projectId, updatedAt } of chats) {
+    if (projectId !== undefined)
+      newest.set(projectId, Math.max(newest.get(projectId) ?? updatedAt, updatedAt))
   }
-  const placeOf = ({ newest, project }: ProjectNode & { newest: number | null }): number =>
-    newest ?? project.createdAt
-  const sorted = [...byProject.values()].sort((a, b) => placeOf(b) - placeOf(a))
-  return { projects: sorted.map(({ project, families }) => ({ project, families })), groups }
+  const placeOf = (project: ProjectItem): number => newest.get(project.id) ?? project.createdAt
+  return [...projects].sort((a, b) => placeOf(b) - placeOf(a))
 }
 
 /** Whether the tree has this chat. */
