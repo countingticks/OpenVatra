@@ -86,7 +86,7 @@ export function GroupHeading({
             className={cn(
               nameClass,
               tone,
-              'rounded-sm text-left focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
+              'text-left focus-visible:text-foreground focus-visible:outline-hidden',
               !page && 'hover:text-sidebar-foreground'
             )}
           >
@@ -134,7 +134,8 @@ export function GroupHeading({
       data-heading={id}
       data-slide={`heading ${id}`}
       className={cn(
-        'mb-0.5 flex h-7 items-center rounded-sm pr-1',
+        // The name's focus fills the whole row, under the buttons too, as a chat's.
+        'mb-0.5 flex h-7 items-center rounded-sm pr-1 has-[h2>button:focus-visible]:bg-focus-fill',
         page && 'bg-sidebar-accent text-sidebar-accent-foreground'
       )}
     >

@@ -267,6 +267,17 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
       expect(right(await box(projectRow(name)))).toBeLessThanOrEqual(buttons[1].x)
     }
 
+    // Reached by keyboard, the name fills its whole heading, under the buttons too.
+    const fill = (target: Locator): Promise<string> =>
+      target.evaluate((element) => getComputedStyle(element).backgroundColor)
+    const none = 'rgba(0, 0, 0, 0)'
+    await headingOf('Taxes 2026').getByRole('button', { name: 'New chat in Taxes 2026' }).focus()
+    expect(await fill(headingOf('Taxes 2026'))).toBe(none)
+    await mainWindow.keyboard.press('Shift+Tab')
+    await expect(projectRow('Taxes 2026')).toBeFocused()
+    expect(await fill(headingOf('Taxes 2026'))).not.toBe(none)
+    expect(await fill(projectRow('Taxes 2026'))).toBe(none)
+
     // Its name ends before the title bar's buttons, and the page doesn't scroll sideways.
     const buttons = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
     const scroller = mainWindow.getByRole('main').locator('[data-scroller]')
