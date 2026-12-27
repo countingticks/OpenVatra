@@ -736,7 +736,7 @@ func TestUpdateMovesAChatToAProjectAndOut(t *testing.T) {
 	steps := []struct {
 		name  string
 		to    *string
-		added int // events appended
+		added int // events appended, and contexts published
 	}{
 		{"in", &trip, 1},
 		{"again", &trip, 0},
@@ -753,6 +753,9 @@ func TestUpdateMovesAChatToAProjectAndOut(t *testing.T) {
 		}
 		if n := f.logLen() - before; n != step.added {
 			t.Errorf("%s: %d events appended, want %d", step.name, n, step.added)
+		}
+		if n := f.publishedContexts(); n != step.added {
+			t.Errorf("%s: %d chat.context published, want %d", step.name, n, step.added)
 		}
 		if chat.ProjectID != *step.to || chat.PinnedAt != pinnedAt || chat.ArchivedAt != 0 {
 			t.Errorf("%s: chat = %+v, want project %q and the pin unchanged", step.name, chat, *step.to)
@@ -919,13 +922,18 @@ func TestUpdateOfTheSameOptionsOrOnlyTheTitlePublishesNoContext(t *testing.T) {
 	f.waitFor("run.finished", "run:"+ref.RunID)
 	f.publishedContexts()
 
-	options, title := f.chatOptions(ref.ChatID), "Trip"
-	for name, c := range map[string]ChatChange{"same options": {Options: &options}, "title": {Title: &title}} {
+	options, title, yes := f.chatOptions(ref.ChatID), "Trip", true
+	for name, c := range map[string]ChatChange{"same options": {Options: &options}, "title": {Title: &title},
+		"pinned": {Pinned: &yes}, "archived": {Archived: &yes}} {
+		before := f.logLen()
 		if _, _, err := f.svc.Update(bg, ref.ChatID, c); err != nil {
 			t.Fatal(err)
 		}
 		if n := f.publishedContexts(); n != 0 {
 			t.Errorf("%s: %d chat.context published, want none", name, n)
+		}
+		if changed := f.logLen() != before; changed == (c.Options != nil) {
+			t.Errorf("%s: the chat changed: %t", name, changed)
 		}
 	}
 }

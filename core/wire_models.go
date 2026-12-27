@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/countingticks/openvatra/core/internal/chats"
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/downloads"
 	"github.com/countingticks/openvatra/core/internal/engine"
@@ -564,6 +565,38 @@ func notifyOnModelSections(cfg *config.Store, notify func()) (cancel func()) {
 			notify()
 		}
 	})
+}
+
+// notifyOnInstructions calls changed after every Put that changed the text of the global instructions. The section is
+// also written when a model or options are remembered.
+func notifyOnInstructions(cfg *config.Store, changed func()) (cancel func()) {
+	text := func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions }
+	last := text() // needs no lock: subscribers run one after the other
+	return cfg.Subscribe(func(section string, _ int) {
+		if section != chats.ID {
+			return
+		}
+		if now := text(); now != last {
+			last = now
+			changed()
+		}
+	})
+}
+
+// followSignals calls changed after every signal of subscribe, on a goroutine of its own, until ctx ends.
+func followSignals(ctx context.Context, subscribe func() (<-chan struct{}, func()), changed func()) {
+	signals, cancel := subscribe()
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-signals:
+				changed()
+			}
+		}
+	}()
 }
 
 // modelArgs are the user's arguments for one model. A copy, so appending to it never writes into the config.

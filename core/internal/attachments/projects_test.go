@@ -267,6 +267,49 @@ func TestOfProjects(t *testing.T) {
 	}
 }
 
+func TestAProjectThatGotOrLostAFileIsTold(t *testing.T) {
+	f := newFixture(t)
+	project := f.newProject(t)
+	var inside []event.Attachment
+	f.heard = func(id string) {
+		var err error
+		if inside, err = f.svc.ProjectFiles(ctx, id); err != nil {
+			t.Error(err)
+		}
+	}
+	a := f.put(t, Upload{Name: "a.txt", Data: []byte("a"), ProjectID: project})
+	if !slices.Equal(f.told, []string{project}) || !slices.Equal(inside, []event.Attachment{a}) {
+		t.Errorf("added: told %q, files inside it %+v; want the project once, with the file", f.told, inside)
+	}
+	f.told = nil
+	if err := f.svc.DeleteProjectFile(ctx, project, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.told, []string{project}) || len(inside) != 0 {
+		t.Errorf("removed: told %q, files inside it %+v; want the project once, without the file", f.told, inside)
+	}
+}
+
+func TestNoProjectIsToldWhenItsFilesStay(t *testing.T) {
+	f := newFixture(t)
+	project, chatID := f.newProject(t), f.newChat(t)
+	f.seed(t, project, MaxProjectFiles, 1)
+	if _, err := f.svc.Put(ctx, Upload{Name: "more.txt", Data: []byte("x"), ProjectID: project}); !errors.Is(err, ErrProjectFull) {
+		t.Errorf("a file over the limit = %v, want ErrProjectFull", err)
+	}
+	if err := f.svc.DeleteProjectFile(ctx, project, store.NewID()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete an unknown file = %v, want ErrNotFound", err)
+	}
+	f.put(t, Upload{Name: "chat.txt", Data: []byte("x"), ChatID: chatID})
+	f.put(t, Upload{Name: "pending.txt", Data: []byte("x")})
+	if err := f.svc.DeleteProject(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.told) != 0 {
+		t.Errorf("told %q, want nothing", f.told)
+	}
+}
+
 func TestDeleteProjectFiles(t *testing.T) {
 	f, x := newIndexedFixture(t)
 	project, other := f.newProject(t), f.newProject(t)

@@ -224,12 +224,19 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	bus := event.NewBus(256)
 
-	var chatService *chats.Service // made below; stays nil without a database
+	// Made below; both stay nil without a database.
+	var chatService *chats.Service
+	var runEngine *runengine.Engine
 	// Files of their own, so they work without the database.
 	savedPrompts := prompts.New(prompts.Config{Dir: filepath.Join(*dataDir, "prompts"), Trash: trash.Move, Logger: logger,
 		Renamed: func(from, to string) {
 			if chatService != nil {
 				chatService.RenamePersona(ctx, from, to)
+			}
+		},
+		Changed: func(name string) {
+			if runEngine != nil {
+				runEngine.PersonaChanged(name)
 			}
 		}})
 
@@ -566,7 +573,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	feed.Start(ctx, eventLog, lc, listModels, choose, dl)
 	defer lc.Close() // after the server is down, so no request is mid-stream
 	// Runs need a writable database; without one the run and chat routes answer 503 and /v1 takes no lease.
-	var engine *runengine.Engine
 	var projectService *projects.Service
 	var backups *backup.Service
 	var imports *importer.Service
@@ -576,14 +582,15 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if chatStore != nil && chatStore.ReadOnly() == nil {
 		index := rag.NewIndex(rag.IndexConfig{Embed: lc, Model: emb.Get, Store: chatStore, Logger: logger,
 			Publish: func(e event.AttachmentIndexing) { eventLog.Publish("system", e) }})
-		// Deferred before engine.Close, so it runs after it, and before the provider and the store close.
+		// Deferred before runEngine.Close, so it runs after it, and before the provider and the store close.
 		defer index.Close()
 		fileIndex = index
 		files = attachments.New(attachments.Config{Dir: filepath.Join(*dataDir, "attachments"), Store: chatStore,
-			Logger: logger, Index: index})
+			Logger: logger, Index: index,
+			ProjectChanged: func(id string) { runEngine.ProjectChanged(id) }}) // only a request changes a project's files
 		go cleanAttachments(ctx, files, time.Hour, logger)
 		fifo := sched.NewFIFO(func(st sched.State) { eventLog.Publish("system", schedState(st)) })
-		engine = runengine.New(runengine.Config{Log: eventLog, Views: chatStore, Writer: chatStore, Chat: lc, Sched: fifo,
+		runEngine = runengine.New(runengine.Config{Log: eventLog, Views: chatStore, Writer: chatStore, Chat: lc, Sched: fifo,
 			Model:    runModelFunc(lc.Model, func() ([]models.Model, error) { return models.Discover(resolve().ModelsDir) }),
 			Profiles: profile.Builtin(), Counter: lc, Logger: logger, Files: files, Search: searcher,
 			Index:        index,
@@ -591,12 +598,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 			Instructions: func() string { return config.Get[chats.Settings](cfg, chats.ID).Instructions },
 			Persona:      savedPrompts.PersonaText,
 			Prompt:       savedPrompts.PromptText})
-		chatService = chats.New(chats.Config{Store: chatStore, Engine: engine, Config: cfg, Models: lc.Models, Files: files,
+		chatService = chats.New(chats.Config{Store: chatStore, Engine: runEngine, Config: cfg, Models: lc.Models, Files: files,
 			ForgetCache: lc.ForgetChat, Logger: logger})
 		backups = backup.New(backup.Config{DataDir: *dataDir, Version: version, Store: chatStore, DiskFree: hw.DiskFree,
 			Check: cfg.Check, Logger: logger})
 		imports = importer.New(importer.Config{Store: chatStore, Files: files, Logger: logger})
-		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Files: files, Logger: logger})
+		projectService = projects.New(projects.Config{Store: chatStore, Chats: chatService, Files: files, Logger: logger,
+			InstructionsChanged: runEngine.ProjectChanged})
+		// The open chats' context numbers follow the models and the global instructions.
+		followSignals(ctx, lc.Subscribe, runEngine.ModelsChanged)
+		notifyOnInstructions(cfg, runEngine.InstructionsChanged)
 		scheduler = fifo
 		// Before Recover, which would mark an open run of one interrupted.
 		if err := deleteTemporaryChats(ctx, chatStore, files, lc.ForgetChat); err != nil {
@@ -604,12 +615,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 		// Before serving, so no client sees a run that is open but has no worker. Not fatal: those runs stay open
 		// and the next start tries again.
-		if err := engine.Recover(ctx); err != nil {
+		if err := runEngine.Recover(ctx); err != nil {
 			logger.Error("mark interrupted runs", "err", err)
 		}
 		// Deferred after lc.Close, so it runs first: once the server is down, before the provider and the store
 		// close. It writes nothing, so the next start marks the open runs interrupted.
-		defer engine.Close()
+		defer runEngine.Close()
 		// Deferred after it, so it runs before it: only an engine that is open can stop an answer.
 		defer func() {
 			delCtx, cancel := context.WithTimeout(context.Background(), temporaryGrace)
@@ -637,7 +648,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	deps := api.Deps{
 		Token: token, Origins: origins, Port: actualPort, Version: version, Shutdown: stop, ListModels: listModels, Choose: choose, Fit: fitAt, Resident: lc, Upstream: lc,
 		Config: cfg, Hardware: hardware, Catalog: cat, Removal: remover, Downloads: dl, Engines: engines, HF: hfClient, HFToken: tokens,
-		Log: eventLog, Chats: chatService, Runs: engine, Projects: projectService, Prompts: savedPrompts, Attachments: files, FileIndex: fileIndex, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
+		Log: eventLog, Chats: chatService, Runs: runEngine, Projects: projectService, Prompts: savedPrompts, Attachments: files, FileIndex: fileIndex, OCR: ocr.New(*tesseractDir, logger), Search: searcher, Sched: scheduler,
 		Logger: logger, CatalogRefresh: refresher, Relay: relay, Data: jobs, Backup: backups, Import: imports,
 	}
 	// The opt-in local OpenAI API: its own listener and key, following the api section (decision 12).

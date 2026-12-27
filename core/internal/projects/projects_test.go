@@ -53,6 +53,9 @@ type fixture struct {
 	chats *fakeChats
 	files *fakeFiles
 	svc   *Service
+
+	instructed []string        // the project of each InstructionsChanged
+	heard      func(id string) // run at each, after it is recorded; nil = nothing
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -64,8 +67,14 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { st.Close() })
 	chats := &fakeChats{store: st, errors: map[string]error{}}
 	files := &fakeFiles{store: st}
-	return &fixture{t: t, store: st, chats: chats, files: files,
-		svc: New(Config{Store: st, Chats: chats, Files: files})}
+	f := &fixture{t: t, store: st, chats: chats, files: files}
+	f.svc = New(Config{Store: st, Chats: chats, Files: files, InstructionsChanged: func(id string) {
+		f.instructed = append(f.instructed, id)
+		if f.heard != nil {
+			f.heard(id)
+		}
+	}})
+	return f
 }
 
 func (f *fixture) create(name string) store.ProjectRow {
@@ -215,6 +224,53 @@ func TestAnUpdateThatChangesNothingAppendsNothing(t *testing.T) {
 	}
 	if after := f.head(); after != before {
 		t.Errorf("head moved from %d to %d", before, after)
+	}
+}
+
+func TestOnlyOtherInstructionsAreTold(t *testing.T) {
+	f := newFixture(t)
+	p := f.create("Trip")
+	text, same, name, long := "Prices in euro.", " Prices in euro.\n", "Journey", strings.Repeat("x", 4001)
+	for _, c := range []struct {
+		name    string
+		change  Change
+		refused bool
+		want    []string
+	}{
+		{"new instructions", Change{Instructions: &text}, false, []string{p.ID}},
+		{"a name alone", Change{Name: &name}, false, nil},
+		{"the same instructions", Change{Instructions: &same}, false, nil},
+		{"too long", Change{Instructions: &long}, true, nil},
+	} {
+		f.instructed = nil
+		if _, _, err := f.svc.Update(bg, p.ID, c.change); (err != nil) != c.refused {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !slices.Equal(f.instructed, c.want) {
+			t.Errorf("%s: told %q, want %q", c.name, f.instructed, c.want)
+		}
+	}
+}
+
+func TestTheServiceCanBeUsedWhileOtherInstructionsAreTold(t *testing.T) {
+	f := newFixture(t)
+	p := f.create("Trip")
+	text, name := "Prices in euro.", "Journey"
+	var seen store.ProjectRow
+	f.heard = func(id string) { // would deadlock under the mutex
+		var err error
+		if seen, _, err = f.svc.Get(bg, id); err != nil {
+			t.Error(err)
+		}
+		if _, _, err := f.svc.Update(bg, id, Change{Name: &name}); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, _, err := f.svc.Update(bg, p.ID, Change{Instructions: &text}); err != nil {
+		t.Fatal(err)
+	}
+	if seen.Instructions != text || !slices.Equal(f.names(), []string{name}) {
+		t.Errorf("Get inside it = %+v, names after = %q", seen, f.names())
 	}
 }
 
