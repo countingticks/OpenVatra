@@ -597,6 +597,12 @@ test.describe('in the message box', () => {
       await edits.nth(-3).click()
       await expect(editor).toHaveValue('short one')
 
+      // The bubble is just as wide as its text: the layer, cut in pieces at the names, still has it on one line.
+      await editor.fill('read /summary, then /rezumă and stop')
+      await expect(layerOf(editor).locator('span')).toHaveCount(2)
+      expect(await placing(layerOf(editor))).toEqual(await placing(editor))
+      await editor.fill('short one')
+
       await bubbleAt('top', 340)
       await editor.pressSequentially(' /')
       await expect(menu()).toBeVisible()

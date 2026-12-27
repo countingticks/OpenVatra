@@ -151,7 +151,9 @@ export function InputEditor({
             }
           }}
           className={cn(
-            'field-sizing-content block w-full resize-none overflow-hidden bg-transparent p-0 text-[15px] leading-[1.55] wrap-break-word outline-none',
+            // The bubble is as wide as the text, and the layer's text, cut in pieces at the names, is a fraction of a pixel
+            // wider: without the half pixel its last word goes to a line nobody sees.
+            'field-sizing-content block w-[calc(100%+0.5px)] resize-none overflow-hidden bg-transparent p-0 text-[15px] leading-[1.55] wrap-break-word outline-none',
             pending && 'opacity-60'
           )}
         />
