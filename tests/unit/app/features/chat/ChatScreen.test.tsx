@@ -25,7 +25,7 @@ import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { applyMotion } from '@app/ui/motion'
 import { useOverPanel } from '@app/ui/overPanel'
 import type { Route } from '@app/store/route'
-import { navigated, selectCanGoBack, selectRoute, sidebarToggled } from '@app/store/uiSlice'
+import { navigated, selectCanGoBack, selectRoute, sidebarToggled, wentBack } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { endFakeFrames } from '../../../endFakeFrames'
 import { exampleCatalogEntry, renderWithStore } from '../../../renderWithStore'
@@ -3082,6 +3082,288 @@ describe('ChatScreen in a project', () => {
     await push(event('chat.project', 2, { projectId: '' }, 'chat:c1'))
 
     await waitFor(() => expect(anyCrumb()).not.toBeInTheDocument())
+  })
+
+  describe('the project picker', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const picker = (name = 'No project'): HTMLElement =>
+      screen.getByRole('button', { name: `Project: ${name}` })
+    const findPicker = (name = 'No project'): Promise<HTMLElement> =>
+      screen.findByRole('button', { name: `Project: ${name}` })
+    const anyPicker = (): HTMLElement | null => screen.queryByRole('button', { name: /^Project: / })
+    const closed = (): Promise<void> =>
+      waitFor(() => {
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      })
+    const patches = (rendered: ReturnType<typeof show>): unknown[] =>
+      coreWrites(rendered.coreHttp)
+        .filter((write) => write.method === 'PATCH')
+        .map(({ path, body }) => ({ path, body }))
+    const patch = (projectId: string): object => ({ path: '/api/chats/c1', body: { projectId } })
+    const ready = async (name?: string): Promise<HTMLElement> => {
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      const button = await findPicker(name)
+      await waitFor(() => expect(button).toBeEnabled())
+      return button
+    }
+    /** Opens the picker's menu, from the button that has the focus. */
+    async function open(button: HTMLElement): Promise<void> {
+      button.focus()
+      fireEvent.click(button)
+      await screen.findByRole('menuitemradio', { name: 'No project' })
+    }
+    async function choose(button: HTMLElement, name: string): Promise<void> {
+      await open(button)
+      fireEvent.click(await screen.findByRole('menuitemradio', { name }))
+      await closed()
+    }
+    /** Holds core's answers to the requests that match until the returned function is called. */
+    function hold(match: (request: Request) => boolean): () => void {
+      const answered = globalThis.fetch
+      let release = (): void => {}
+      const opened = new Promise<void>((resolve) => (release = resolve))
+      vi.stubGlobal('fetch', (async (input, init) => {
+        const response = await answered(input, init)
+        if (input instanceof Request && match(input)) await opened
+        return response
+      }) satisfies typeof fetch)
+      return release
+    }
+    const onPath =
+      (path: string) =>
+      (request: Request): boolean =>
+        new URL(request.url).pathname === path
+
+    it('moves a new chat without a step in the history, keeping the text and focusing the box', async () => {
+      const rendered = showIn()
+      const { store } = rendered
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c1' })))
+      act(() => void store.dispatch(navigated({ tab: 'chat' })))
+      await type('half a thought')
+
+      await choose(await ready(), 'Taxes')
+
+      await waitFor(() =>
+        expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p1', newChat: true })
+      )
+      expect(picker('Taxes')).toBeInTheDocument()
+      expect(message()).toHaveValue('half a thought')
+      await waitFor(() => expect(message()).toHaveFocus())
+
+      await choose(picker('Taxes'), 'No project')
+
+      await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat' }))
+      await waitFor(() => expect(message()).toHaveFocus())
+      expect(message()).toHaveValue('half a thought')
+
+      act(() => void store.dispatch(wentBack()))
+      expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
+    })
+
+    it('moves an open chat, and names the new project once core says so', async () => {
+      const rendered = showIn({ open: { chat: inProject('p1') } })
+      rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: inProject('p1') }))
+      const button = await ready('Taxes')
+
+      await choose(button, 'Kitchen')
+
+      await waitFor(() => expect(patches(rendered)).toEqual([patch('p2')]))
+      expect(button).toHaveAccessibleName('Project: Taxes')
+      await waitFor(() => expect(button).toHaveFocus())
+
+      await rendered.push(event('chat.project', 1, { projectId: 'p2' }, 'chat:c1'))
+
+      await waitFor(() => expect(button).toHaveAccessibleName('Project: Kitchen'))
+      expect(button).toHaveFocus()
+
+      await choose(button, 'Kitchen')
+
+      expect(patches(rendered)).toEqual([patch('p2')])
+    })
+
+    it('keeps the old name when core refuses, which is logged', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const rendered = showIn({ open: { chat: inProject('p1') } })
+      rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({
+        status: 404,
+        body: { error: 'project_not_found', message: 'no such project' }
+      }))
+
+      await choose(await ready('Taxes'), 'Kitchen')
+
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith('Could not move the chat to the project', expect.anything())
+      )
+      expect(picker('Taxes')).toBeInTheDocument()
+    })
+
+    it.each<[string, Options]>([
+      [
+        'while it answers',
+        {
+          open: {
+            transcript: transcript({
+              activeRun: run({ state: 'running' }),
+              runs: [run({ state: 'running' })]
+            })
+          }
+        }
+      ],
+      [
+        'when it is archived',
+        { open: { chat: { ...chatBody(), chat: { ...chatBody().chat, archivedAt: 5 } } } }
+      ]
+    ])('can move an open chat %s', async (_name, options) => {
+      const rendered = showIn(options)
+      rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: chatBody() }))
+      const button = await ready()
+      if (options.open?.transcript) await screen.findByRole('button', { name: 'Stop (Esc)' })
+      else await screen.findByRole('button', { name: 'Unarchive' })
+
+      expect(button).toBeEnabled()
+      await choose(button, 'Kitchen')
+
+      await waitFor(() => expect(patches(rendered)).toEqual([patch('p2')]))
+    })
+
+    it('is not there on a temporary chat, new or with messages', async () => {
+      const rendered = showIn()
+      rendered.coreHttp.answer('/api/chats/c1/messages', transcript({ items: [input(1, 'q')], seq: 1 }))
+      await ready()
+
+      act(() => void rendered.store.dispatch(navigated({ tab: 'chat', temporary: true })))
+
+      await screen.findByText('Temporary chat. Not saved. Deleted when you leave it.')
+      expect(anyPicker()).not.toBeInTheDocument()
+
+      act(() => void rendered.store.dispatch(navigated({ tab: 'chat', chatId: 'c1', temporary: true })))
+
+      await screen.findByText('q')
+      expect(anyPicker()).not.toBeInTheDocument()
+    })
+
+    it('waits for the projects', async () => {
+      showIn({ open: { chat: inProject('p1') } })
+      const release = hold(onPath('/api/projects'))
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+
+      expect(picker()).toBeDisabled()
+
+      release()
+
+      await waitFor(() => expect(picker('Taxes')).toBeEnabled())
+    })
+
+    it('stays disabled when the projects could not be loaded', async () => {
+      const rendered = show({ open: { chat: inProject('p1') } })
+      rendered.coreHttp.answer('/api/projects', { error: 'internal', message: 'disk' }, { status: 500 })
+      await screen.findByRole('button', { name: /^Model: tiny,/ })
+      await waitFor(() =>
+        expect(coreApi.endpoints.listProjects.select()(rendered.store.getState()).isError).toBe(true)
+      )
+
+      expect(picker()).toBeDisabled()
+    })
+
+    it('is disabled while the first message is on its way, then stands for the open chat', async () => {
+      const rendered = showIn({ lastRoute: 'chat/project/p1/new' })
+      rendered.coreHttp.answer('/api/chats/c1', inProject('p1'))
+      await ready('Taxes')
+      const release = hold((request) => request.method === 'POST' && request.url.endsWith('/api/runs'))
+
+      await type('hi')
+      enter()
+      await waitFor(() => expect(runPosts(rendered.coreHttp)).toHaveLength(1))
+
+      expect(picker('Taxes')).toBeDisabled()
+
+      release()
+
+      await waitFor(() =>
+        expect(selectRoute(rendered.store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
+      )
+      await waitFor(() => expect(picker('Taxes')).toBeEnabled())
+    })
+
+    /** Core makes "Garden", and lists it from then on. */
+    function makesGarden(rendered: ReturnType<typeof show>): void {
+      const garden = { id: 'p9', name: 'Garden', instructions: '', createdAt: 2 }
+      rendered.coreHttp.respond('POST', '/api/projects', () => {
+        rendered.coreHttp.answer('/api/projects', { seq: 2, projects: [garden, ...projects] })
+        return { status: 201, body: { seq: 2, project: garden } }
+      })
+    }
+    async function newProject(button: HTMLElement): Promise<HTMLElement> {
+      await open(button)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+      return screen.findByRole('dialog', { name: 'New project' })
+    }
+    function create(dialog: HTMLElement): void {
+      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Garden' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+    }
+
+    it('puts a new chat in a new project, keeping the text and focusing the box', async () => {
+      const rendered = showIn()
+      makesGarden(rendered)
+      await type('half a thought')
+
+      create(await newProject(await ready()))
+
+      expect(await findPicker('Garden')).toBeInTheDocument()
+      expect(selectRoute(rendered.store.getState())).toEqual({ tab: 'chat', projectId: 'p9', newChat: true })
+      expect(message()).toHaveValue('half a thought')
+      await waitFor(() => expect(message()).toHaveFocus())
+    })
+
+    it('moves an open chat to a new project', async () => {
+      const rendered = showIn({ open: { chat: inProject('p1') } })
+      makesGarden(rendered)
+      rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: inProject('p9') }))
+
+      create(await newProject(await ready('Taxes')))
+
+      await waitFor(() => expect(patches(rendered)).toEqual([patch('p9')]))
+    })
+
+    it('changes nothing when the new project is cancelled', async () => {
+      const rendered = showIn()
+      const button = await ready()
+
+      const dialog = await newProject(button)
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(button).toHaveFocus())
+      expect(selectRoute(rendered.store.getState())).toEqual({ tab: 'chat' })
+      expect(coreWrites(rendered.coreHttp)).toEqual([])
+    })
+
+    it("knows an open chat's project from the list before the chat is read", async () => {
+      const rendered = showIn({ open: { chat: inProject('p1') } })
+      rendered.coreHttp.answer('/api/chats', { seq: 0, chats: [inProject('p2').chat] })
+      const release = hold(onPath('/api/chats/c1'))
+
+      expect(await findPicker('Kitchen')).toBeInTheDocument()
+
+      release()
+
+      expect(await findPicker('Taxes')).toBeInTheDocument()
+    })
+
+    it('closes on Esc with the focus on its button', async () => {
+      showIn()
+      const button = await ready()
+      await open(button)
+
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+
+      await closed()
+      await waitFor(() => expect(button).toHaveFocus())
+    })
   })
 
   describe("links to the project's files", () => {

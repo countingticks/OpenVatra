@@ -92,11 +92,13 @@ interface ComposerProps {
   answering: boolean
   onSend(text: string, requestId: string, quotes: Quote[], attachments: string[]): Promise<void>
   onStop(): void
-  /** The row under the box: the model button and the context meter. */
+  /** First in the row under the box, at the left: the chat's project. */
+  picker?: React.ReactNode
+  /** At the right of the row under the box: the model button and the context meter. */
   footer: React.ReactNode
   /** An error of something other than sending, shown where a send's is. */
   problem?: string
-  /** Stands left in the row under the box while no send error does. */
+  /** Stands after the picker while no send error does. */
   notice?: React.ReactNode
   /** Slash commands offered when the draft starts with `/`. */
   commands?: SlashCommand[]
@@ -123,6 +125,7 @@ export function Composer({
   onSend,
   onStop,
   menuItems,
+  picker,
   footer,
   problem,
   notice,
@@ -144,7 +147,7 @@ export function Composer({
   // The state as of the last event, read by handlers that run before React re-renders (two quick Enters).
   const current = useRef(machine)
   const field = useRef<HTMLTextAreaElement>(null)
-  const picker = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const composerFiles = useComposerFiles(chatId, storage)
   const { files } = composerFiles
 
@@ -448,7 +451,7 @@ export function Composer({
         )}
         <div className="flex items-end gap-1.5">
           <input
-            ref={picker}
+            ref={fileInput}
             type="file"
             multiple
             hidden
@@ -468,7 +471,7 @@ export function Composer({
               </DropdownMenuTrigger>
             </Hint>
             <DropdownMenuContent side="top" className="w-72">
-              <DropdownMenuItem onClick={() => picker.current?.click()}>
+              <DropdownMenuItem onClick={() => fileInput.current?.click()}>
                 <Paperclip aria-hidden />
                 Attach files
               </DropdownMenuItem>
@@ -534,9 +537,11 @@ export function Composer({
       </div>
       {/* An error shares the footer's row, so it never moves the model button; a long one is cut, whole in its hint. */}
       <div className="flex items-center gap-2">
+        {picker && <div className="min-w-0 pl-1.5">{picker}</div>}
         {error !== undefined ? (
           <Hint label={error}>
-            <p role="alert" className="min-w-0 fade-cut pl-2 text-xs text-destructive">
+            {/* Gives way long before the picker does. */}
+            <p role="alert" className="min-w-0 shrink-[999] fade-cut pl-2 text-xs text-destructive">
               {error}
             </p>
           </Hint>

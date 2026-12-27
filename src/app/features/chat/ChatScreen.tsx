@@ -7,6 +7,7 @@ import {
   useCompactChatMutation,
   useGetChatQuery,
   useGetSearchQuery,
+  useListChatsQuery,
   useListProjectFilesQuery,
   useListProjectsQuery,
   useListPromptsQuery,
@@ -55,6 +56,7 @@ import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
 import { ChatTitle } from './ChatTitle'
 import { ProjectPage } from './ProjectPage'
+import { ProjectPicker } from './ProjectPicker'
 import { Composer, type ComposerHandle } from './Composer'
 import { PersonaGone } from './PersonaGone'
 import { WebSearchItem } from './WebSearchItem'
@@ -175,7 +177,16 @@ function ChatView({
   const showPage = useShowPage(chatId)
   const { view, context, status } = useRunView(chatId)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
-  const inProject = chatId === undefined ? newIn : chat?.chat.projectId
+  // Until getChat has answered, the list knows. Only this id is watched, so other chats' changes don't draw the page.
+  const { listedIn } = useListChatsQuery(
+    {},
+    {
+      selectFromResult: ({ data }) => ({
+        listedIn: data?.chats.find((item) => item.id === chatId)?.projectId
+      })
+    }
+  )
+  const inProject = chatId === undefined ? newIn : chat ? chat.chat.projectId : listedIn
   const project = projects.data?.projects.find((item) => item.id === inProject)
   // Of a saved chat only: a new one has no answer with links yet.
   const chatProject = chat?.chat.projectId
@@ -492,6 +503,17 @@ function ChatView({
       .catch((error: unknown) => console.error('Could not unarchive the chat', error))
   }
 
+  function chooseProject(projectId: string): void {
+    if (chatId === undefined) {
+      // The same new chat, somewhere else: no step in the history.
+      dispatch(routeReplaced(projectId ? { tab: 'chat', projectId, newChat: true } : { tab: 'chat' }))
+      return
+    }
+    updateChat({ id: chatId, body: { projectId } })
+      .unwrap()
+      .catch((error: unknown) => console.error('Could not move the chat to the project', error))
+  }
+
   function resume(runId: string): void {
     resumeRun({ id: runId })
       .unwrap()
@@ -704,6 +726,17 @@ function ChatView({
                     model={model}
                     onRemoved={() => composer.current?.focus()}
                   />
+                }
+                picker={
+                  // A temporary chat can't be in a project.
+                  temporary ? undefined : (
+                    <ProjectPicker
+                      key={chatId ?? newChatKey}
+                      project={project}
+                      disabled={projects.data === undefined || (chatId === undefined && sending)}
+                      onChoose={chooseProject}
+                    />
+                  )
                 }
                 footer={
                   <div className="flex items-center justify-end px-1.5">
