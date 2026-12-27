@@ -19,6 +19,8 @@ const (
 type shownChat struct {
 	id, model string
 	size      modelSize
+	estimated bool // some number was an estimate
+	ready     bool // the model could count when the chat was read, or at the last pass that asked (see countOnceReady)
 }
 
 // changes is what changed since the last pass.
@@ -39,8 +41,8 @@ type refresher struct {
 	closed bool
 }
 
-// ModelsChanged tells the engine that the size or vision of any model may have changed. Like the three below it
-// returns at once, may be called from any goroutine and does nothing after Close.
+// ModelsChanged tells the engine that the size, vision or file of any model may have changed, or whether it is loaded.
+// Like the three below it returns at once, may be called from any goroutine and does nothing after Close.
 func (e *Engine) ModelsChanged() { e.noteChange(func(c *changes) { c.models = true }) }
 
 // InstructionsChanged tells the engine that the global instructions changed.
@@ -102,6 +104,21 @@ func (e *Engine) refresh() {
 			e.log.Warn("chat context", "chat", chat.id, "err", err)
 		}
 	}
+	if noted.models {
+		e.countOnceReady()
+	}
+}
+
+// countOnceReady queues the most recently shown chat when its model has become ready since and its numbers still hold
+// an estimate. It is the one count that a pass starts: a model that gets ready changes no size, so nothing else would.
+func (e *Engine) countOnceReady() {
+	if !e.counting() {
+		return
+	}
+	last, ok := e.refresher.last()
+	if ok && e.refresher.setReady(last.id, e.c.Counter.Ready(last.model)) {
+		e.queueCount(last.id)
+	}
 }
 
 // touches reports whether chat's numbers can differ after noted. sizes keeps the models already asked for in this pass.
@@ -112,7 +129,7 @@ func (e *Engine) touches(ctx context.Context, noted changes, chat shownChat, siz
 	if noted.models {
 		now, asked := sizes[chat.model]
 		if !asked {
-			if size, err := e.modelSize(ctx, chat.model); err != nil {
+			if _, size, err := e.readModel(ctx, chat.model); err != nil {
 				e.log.Warn("chat context", "model", chat.model, "err", err)
 			} else {
 				now = &size
@@ -156,6 +173,7 @@ func (r *refresher) note(chat shownChat, recent bool) {
 	i := slices.IndexFunc(r.shown, func(c shownChat) bool { return c.id == chat.id })
 	if !recent {
 		if i >= 0 {
+			chat.ready = r.shown[i].ready // left to the pass, which would miss the model getting ready
 			r.shown[i] = chat
 		}
 		return
@@ -166,6 +184,30 @@ func (r *refresher) note(chat shownChat, recent bool) {
 		r.shown = slices.Delete(r.shown, 0, 1)
 	}
 	r.shown = append(r.shown, chat)
+}
+
+// last is the most recently shown chat; false = there is none.
+func (r *refresher) last() (shownChat, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.shown) == 0 {
+		return shownChat{}, false
+	}
+	return r.shown[len(r.shown)-1], true
+}
+
+// setReady notes whether the chat's model can count now. True means it couldn't before and an estimate is shown.
+func (r *refresher) setReady(chatID string, ready bool) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := slices.IndexFunc(r.shown, func(c shownChat) bool { return c.id == chatID })
+	if i < 0 {
+		return false
+	}
+	c := &r.shown[i]
+	turned := ready && !c.ready
+	c.ready = ready
+	return turned && c.estimated
 }
 
 func (r *refresher) forget(chatID string) {

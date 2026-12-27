@@ -41,6 +41,8 @@ type Config struct {
 	Sched    sched.Scheduler
 	Profiles *profile.Registry
 	Counter  provider.Counter // nil = estimate the fixed part
+	// Counts keeps what was counted. nil = nothing is kept or counted in the background, and the numbers are estimates.
+	Counts CountStore
 	// Load loads model for the run that holds the lease, before anything of it is counted; nil = nothing is loaded ahead.
 	Load         func(ctx context.Context, model string) error
 	Instructions func() string // the user's global instructions; nil = none
@@ -164,9 +166,12 @@ type Engine struct {
 
 	// plansMu is taken last and never held over a call.
 	plansMu sync.Mutex
-	plans   map[string]sentPlan // the prompt being answered, by chat id: a chat has at most one active run
+	plans   map[string]planned // the prompt being answered, by chat id: a chat has at most one active run
 
 	links linkQueue
+
+	counts countQueue
+	memory memoryCounts // the temporary chats'
 
 	refresher refresher
 }
@@ -197,8 +202,9 @@ func New(c Config) *Engine {
 		c.DeltaTimer = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
 	}
 	e := &Engine{c: c, log: c.Logger, now: c.Now, workers: map[string]*worker{}, deleting: map[string]bool{},
-		lives: map[string]*live{}, plans: map[string]sentPlan{}}
+		lives: map[string]*live{}, plans: map[string]planned{}}
 	e.links.ctx, e.links.cancel = context.WithCancel(context.Background())
+	e.counts.ctx, e.counts.cancel = context.WithCancel(context.Background())
 	if e.log == nil {
 		e.log = slog.New(slog.DiscardHandler)
 	}
@@ -282,6 +288,8 @@ func (e *Engine) DeleteChat(ctx context.Context, chatID string) error {
 	err = e.c.Writer.DeleteChat(ctx, chatID)
 	if err == nil {
 		e.refresher.forget(chatID)
+		e.counts.remove(chatID)
+		e.memory.drop(chatID)
 	}
 	lock.Unlock()
 	unmark()
@@ -393,7 +401,7 @@ func (e *Engine) Partials(f event.Filter) []event.Event {
 
 // Close cancels every worker's step without writing events and waits for the workers to exit; their runs stay
 // open for the next core's Recover. Answers not matched with their files yet stay without links. It also ends the
-// refresh of the shown chats' numbers.
+// refresh of the shown chats' numbers and the count of their prompts.
 func (e *Engine) Close() {
 	e.mu.Lock()
 	e.closed = true
@@ -404,6 +412,9 @@ func (e *Engine) Close() {
 	}
 	if linking := e.links.close(); linking != nil {
 		done = append(done, linking)
+	}
+	if counting := e.counts.close(); counting != nil {
+		done = append(done, counting)
 	}
 	e.mu.Unlock()
 	e.refresher.close()

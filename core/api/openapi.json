@@ -1585,7 +1585,7 @@
           },
           "parts": {
             "$ref": "#/components/schemas/ContextParts",
-            "description": "may sum to a little more or less than used: used is the estimate"
+            "description": "system, messages, search and files add up to used"
           },
           "rev": {
             "description": "grows with every reading of a chat's numbers: of two, the higher is the newer",
