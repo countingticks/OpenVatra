@@ -58,7 +58,6 @@ type Input struct {
 	Model, CacheKey string
 	Private         bool          // provider.Request.Private of every request made from it
 	Fixed           string        // the profile's system prompt, date filled in
-	FixedTokens     int           // exact count of Fixed; 0 = estimate it
 	Summary         *Summary      // latest compaction, if any
 	Messages        []Message     // from the summary's first kept message on; a last "user" message is the input being answered
 	Earlier         []Message     // the messages before the summary's first kept one, oldest first; nil without a summary
@@ -70,6 +69,8 @@ type Input struct {
 	Force           bool   // plan as if over Trigger: the retry after the provider said the prompt is too long
 	Vision          bool   // the model sees images: the last imageTurns user messages send theirs as parts
 	Search          string // the web results block, appended to the last message when it is the user's input; "" = none
+	// Counts is what was counted of Texts and of the images; what is missing is estimated. Total and Rest aren't read.
+	Counts Counts
 }
 
 // Verdict is what the caller does next.
@@ -85,7 +86,7 @@ const (
 // Parts is where a prompt's tokens go. System + Messages + Search + Files == Plan.Tokens, except when Messages
 // would be negative (then it is 0).
 type Parts struct {
-	System        int // the fixed prompt: FixedTokens (or its estimate) plus perMessageTokens
+	System        int // the fixed prompt: its count (or its estimate) plus perMessageTokens
 	Messages      int // Tokens - System - Search - Files, never below 0; the summary counts here
 	MessageCount  int // messages sent; the summary is not a message
 	Search, Files int // Search: the web results block; Files: the attachments' and the project's blocks in the messages sent
@@ -256,7 +257,7 @@ type sentMsg struct {
 	role   string
 	text   string
 	images []Image // sent as parts, before the text
-	cost   int
+	size   int     // by the counts there are
 }
 
 // message is s as the provider reads it: its image parts in order, then its text unless that is empty. A message
@@ -298,22 +299,19 @@ func joinBlocks(blocks ...string) string {
 // Assemble plans one prompt: send it, prune old tool results, compact the start, or refuse.
 func Assemble(in Input, w Window) Plan {
 	in.Messages = MarkSearched(in, w)
-	system := in.Fixed
-	summaryCost := 0
-	if in.Summary != nil {
-		add := summaryHeading + in.Summary.Text
-		system += add
-		summaryCost = EstimateTokens(add)
-	}
+	system := systemText(in)
 	fixedCost := systemCost(in)
 
 	window := imageWindow(in.Messages, in.Vision)
 	sent := make([]sentMsg, 0, len(in.Messages))
 	index := map[int64]int{} // seq → position in sent
-	costOf := map[int]int{}  // position in in.Messages → cost, 0 when not sent
+	costOf := map[int]int{}  // position in in.Messages → size, 0 when not sent
 	filesCost, searchCost := 0, 0
 	var blocks Blocks
-	made := pieces{fixed: in.Fixed, system: system, fixedCost: fixedCost, summaryCost: summaryCost}
+	// Estimates, whatever is counted: Measure puts the counts in their place.
+	guess := in
+	guess.Counts = Counts{}
+	made := pieces{fixed: in.Fixed, system: system, fixedCost: systemCost(guess), summaryCost: summaryCost(guess)}
 	for i, m := range in.Messages {
 		text, ok := sentText(m, window[i])
 		if !ok {
@@ -326,7 +324,7 @@ func Assemble(in Input, w Window) Plan {
 			} else {
 				text += "\n\n" + in.Search
 			}
-			blocks.Search, searchCost = in.Search, EstimateTokens(in.Search)
+			blocks.Search, searchCost = in.Search, in.Counts.text(in.Search).tokens()
 		}
 		var images []Image
 		if window[i] {
@@ -339,25 +337,30 @@ func Assemble(in Input, w Window) Plan {
 				text = capTool(text, w.ToolCap)
 			}
 		}
-		c := EstimateTokens(text) + perMessageTokens + ImageTokens*len(images)
+		estimate := EstimateTokens(text) + perMessageTokens
+		imagesCost, filesMore := in.Counts.images(images).tokens(), in.Counts.filesMore(m)
+		size := estimate + imagesCost + filesMore + in.Counts.more(textWithoutFiles(m, window[i]))
+		if blocks.Search != "" {
+			size += in.Counts.more(in.Search)
+		}
 		index[m.Seq] = len(sent)
-		costOf[i] = c
-		sent = append(sent, sentMsg{m.Seq, m.Role, text, images, c})
-		piece := msgPiece{text: text, cost: c, images: images}
+		costOf[i] = size
+		sent = append(sent, sentMsg{m.Seq, m.Role, text, images, size})
+		piece := msgPiece{text: text, cost: estimate + ImageTokens*len(images), images: images}
 		if m.Role == "user" {
 			if len(m.Files) > 0 {
 				piece.files = fileBlocks(m)
-				filesCost += EstimateTokens(piece.files)
+				filesCost += EstimateTokens(piece.files) + filesMore
 			}
-			filesCost += ImageTokens * len(images)
+			filesCost += imagesCost
 		}
 		made.msgs = append(made.msgs, piece)
 	}
 	made.search = blocks.Search
 
-	tokens := fixedCost + summaryCost
+	tokens := fixedCost + summaryCost(in)
 	for _, s := range sent {
-		tokens += s.cost
+		tokens += s.size
 	}
 	if in.Known.Seq != 0 && (in.Summary == nil || in.Known.Seq > in.Summary.Seq) {
 		answer := slices.IndexFunc(in.Messages, func(m Message) bool { return m.Seq == in.Known.Seq })
@@ -365,7 +368,7 @@ func Assemble(in Input, w Window) Plan {
 			tokens = in.Known.PromptTokens
 			made.known, made.knownUsed, made.knownAt = tokens, true, at
 			for _, s := range sent[at:] {
-				tokens += s.cost
+				tokens += s.size
 			}
 		}
 	}

@@ -24,11 +24,42 @@ func searchedLine(name string) string {
 
 // systemCost is what the system message costs without the summary.
 func systemCost(in Input) int {
-	fixed := in.FixedTokens
-	if fixed == 0 {
-		fixed = EstimateTokens(in.Fixed)
+	return in.Counts.text(in.Fixed).tokens() + perMessageTokens
+}
+
+// systemText is the whole system message.
+func systemText(in Input) string {
+	if in.Summary == nil {
+		return in.Fixed
 	}
-	return fixed + perMessageTokens
+	return in.Fixed + summaryHeading + in.Summary.Text
+}
+
+// summaryCost is what the summary adds to the system message; 0 without one.
+func summaryCost(in Input) int {
+	if in.Summary == nil {
+		return 0
+	}
+	whole, counted := in.Counts.Texts[systemText(in)]
+	fixed, ok := in.Counts.Texts[in.Fixed]
+	if counted && (ok || in.Fixed == "") {
+		return whole - fixed
+	}
+	return EstimateTokens(summaryHeading + in.Summary.Text)
+}
+
+// textWithoutFiles is m's text as sent without the blocks of its files, as it is counted; "" = none, and for a tool's
+// result, which is never counted.
+func textWithoutFiles(m Message, imageParts bool) string {
+	if m.Role == "tool" {
+		return ""
+	}
+	m.Files = nil
+	text, _ := sentText(m, imageParts)
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // sentUser reports whether m is a user message the model reads.
@@ -54,7 +85,7 @@ func MarkSearched(in Input, w Window) []Message {
 		for j := range files {
 			files[j].Searched = false
 			if !files[j].Gone {
-				costs[j] = EstimateTokens(FileBlock(files[j].Name, files[j].Text))
+				costs[j] = in.Counts.text(FileBlock(files[j].Name, files[j].Text)).tokens()
 				order = append(order, j)
 			}
 		}
@@ -83,11 +114,12 @@ func ownCost(in Input) int {
 	}
 	imageParts := imageWindow(in.Messages, in.Vision)[n-1]
 	text, _ := sentText(last, imageParts)
-	cost := EstimateTokens(joinBlocks(text, in.Search)) + perMessageTokens
+	size := EstimateTokens(joinBlocks(text, in.Search)) + perMessageTokens +
+		in.Counts.more(textWithoutFiles(last, imageParts)) + in.Counts.more(in.Search)
 	if imageParts {
-		cost += ImageTokens * len(last.Images)
+		size += in.Counts.images(last.Images).tokens()
 	}
-	return cost
+	return size
 }
 
 // carriedIDs is the ids of m's searched files, in order.

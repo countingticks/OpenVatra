@@ -99,7 +99,9 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 	if err != nil {
 		return fail(err)
 	}
-	in.FixedTokens = w.fixedTokens
+	if w.fixedTokens > 0 {
+		in.Counts.Texts = map[string]int{in.Fixed: w.fixedTokens}
+	}
 	return st, prepared{lease: lease, model: model, contextSize: contextSize, in: in, win: budget.NewWindow(contextSize)}, stepOutcome{}
 }
 
@@ -351,7 +353,7 @@ func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, last budge
 	if err != nil {
 		return failed(err)
 	}
-	in.FixedTokens = last.FixedTokens
+	in.Counts = last.Counts
 	// An input sent since the read above is not in st: left in, it would move the cut.
 	for i, m := range in.Messages {
 		if m.Role == "user" && m.Seq > st.LastSeq {
@@ -641,7 +643,7 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 			break
 		}
 	}
-	pieces := budget.Pieces(budget.MarkSearched(in, win)[:cut], win, budget.EstimateTokens(system)+perMessageTokens)
+	pieces := budget.Pieces(budget.MarkSearched(in, win)[:cut], in.Counts, win, budget.EstimateTokens(system)+perMessageTokens)
 	if len(pieces) == 0 {
 		return in, errors.New("nothing to summarise")
 	}

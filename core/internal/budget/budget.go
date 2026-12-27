@@ -12,8 +12,8 @@ const (
 )
 
 // Costs are counted in 21sts of a token so they add up exactly: a digit is 1 token, a CJK character 1/1.5 and any
-// other 1/3.5, a rough average for English and code. Being a little pessimistic is safe because the run compacts and
-// retries once if the server still says the prompt doesn't fit.
+// other 1/3.5, a rough average for English and code. The estimate stands in for a count that is missing: it is up to
+// half too high for prose and far too low for base64 or emoji.
 const (
 	tokenUnits = 21
 	digitUnits = 21
