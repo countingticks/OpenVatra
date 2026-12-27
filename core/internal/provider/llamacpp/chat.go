@@ -42,10 +42,11 @@ type wireUsage struct {
 
 type wireTimings struct {
 	PredictedPerSecond float64 `json:"predicted_per_second"`
-	DraftN             int     `json:"draft_n"`   // tokens drafted for this answer; absent = 0
-	CacheN             int     `json:"cache_n"`   // prompt tokens read from the server's cache
-	PromptN            int     `json:"prompt_n"`  // prompt tokens read, without the cached ones
-	PromptMs           float64 `json:"prompt_ms"` // how long reading them took
+	DraftN             int     `json:"draft_n"`     // tokens drafted for this answer; absent = 0
+	CacheN             int     `json:"cache_n"`     // prompt tokens read from the server's cache
+	PromptN            int     `json:"prompt_n"`    // prompt tokens read, without the cached ones
+	PromptMs           float64 `json:"prompt_ms"`   // how long reading them took
+	PredictedN         int     `json:"predicted_n"` // tokens written so far
 }
 
 type wireToolCall struct {
@@ -106,6 +107,7 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 	base := l.inst.BaseURL()
 
 	body["stream"], body["return_progress"] = true, true
+	body["timings_per_token"] = true // a server that doesn't know it ignores it
 	body["stream_options"] = map[string]bool{"include_usage": true}
 	if req.CacheKey == "" {
 		body["cache_prompt"] = false // one-off calls would push the chats' prompts out of the server's cache
@@ -312,7 +314,12 @@ func (s *stream) read(client *http.Client, req *http.Request) error {
 		if c.Usage != nil {
 			s.usage = c.Usage
 		}
+		tokens := 0
 		if c.Timings != nil {
+			tokens = c.Timings.PredictedN
+		}
+		// Every chunk has timings; only the last one's are the whole answer's. A stopped answer has none.
+		if c.Timings != nil && len(c.Choices) == 0 && c.PromptProgress == nil {
 			s.tps, s.drafts, s.cachedTimings = c.Timings.PredictedPerSecond, c.Timings.DraftN, c.Timings.CacheN
 			s.timed, s.promptN, s.promptMs = true, c.Timings.PromptN, c.Timings.PromptMs
 		}
@@ -323,10 +330,10 @@ func (s *stream) read(client *http.Client, req *http.Request) error {
 		}
 		for _, ch := range c.Choices {
 			if r := ch.Delta.Reasoning; r != "" {
-				s.send(provider.Delta{Kind: provider.PartReasoning, Text: r})
+				s.send(provider.Delta{Kind: provider.PartReasoning, Text: r, Tokens: tokens})
 			}
 			if t := ch.Delta.Content; t != "" {
-				s.send(provider.Delta{Kind: provider.PartText, Text: t})
+				s.send(provider.Delta{Kind: provider.PartText, Text: t, Tokens: tokens})
 			}
 			for _, tc := range ch.Delta.ToolCalls {
 				s.addCall(tc)

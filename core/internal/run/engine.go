@@ -391,8 +391,7 @@ func (e *Engine) Partials(f event.Filter) []event.Event {
 		l.flushLocked()
 		// An answer just completed has an empty buffer: there is nothing to show until its next delta.
 		if l.n > 0 && (l.text.Len() > 0 || l.reasoning.Len() > 0) {
-			out = append(out, event.New(l.stream,
-				event.MessagePartial{Text: l.text.String(), Reasoning: l.reasoning.String(), N: l.n}, e.now()))
+			out = append(out, event.New(l.stream, l.partialLocked(), e.now()))
 		}
 		l.mu.Unlock()
 	}

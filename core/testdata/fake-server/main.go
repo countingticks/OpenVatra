@@ -195,8 +195,9 @@ func main() {
 		defer burn.leave()
 		// Like a real server, max_tokens caps the answer; thinking doesn't count here, so a title call stays short.
 		var opts struct {
-			MaxTokens      int  `json:"max_tokens"`
-			ReturnProgress bool `json:"return_progress"`
+			MaxTokens       int  `json:"max_tokens"`
+			ReturnProgress  bool `json:"return_progress"`
+			TimingsPerToken bool `json:"timings_per_token"`
 		}
 		json.Unmarshal(body, &opts)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -218,6 +219,7 @@ func main() {
 			}
 			return true
 		}
+		predicted := 0 // chunks of thinking and text sent; a chunk is a token
 		words := func(field, text string, limit int) (int, bool) {
 			ws := chunks(text)
 			if limit > 0 && len(ws) > limit {
@@ -225,7 +227,12 @@ func main() {
 			}
 			for _, word := range ws {
 				b, _ := json.Marshal(word)
-				if !frame(fmt.Sprintf(`{"choices":[{"delta":{%q:%s}}]}`, field, b)) {
+				predicted++
+				timings := ""
+				if opts.TimingsPerToken {
+					timings = fmt.Sprintf(`,"timings":{"predicted_n":%d}`, predicted)
+				}
+				if !frame(fmt.Sprintf(`{"choices":[{"delta":{%q:%s}}]%s}`, field, b, timings)) {
 					return 0, false
 				}
 			}

@@ -202,6 +202,7 @@ type Delta struct {
 	Text     string
 	Call     *ToolCall
 	Progress *Progress // set: a prompt-progress report; Kind and Text are unused
+	Tokens   int       // tokens of the call's answer up to and with this delta, thinking and markers included; 0 = the server didn't say
 }
 
 type Usage struct {

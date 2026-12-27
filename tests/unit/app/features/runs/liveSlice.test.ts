@@ -54,6 +54,29 @@ describe('liveSlice', () => {
     expect(state.runs.r1).toMatchObject({ text: 'Hello!', reasoning: 'hmm', n: 6 })
   })
 
+  const reasoned = event('reasoning.delta', { text: 'hmm', n: 1, thinkingTokens: 4 })
+  const answered = event('message.delta', { text: 'hi', n: 2, thinkingTokens: 5, answerTokens: 1 })
+  const partial = { text: 'hi', reasoning: 'hmm', n: 3 }
+
+  it.each<[string, Event[], object | undefined]>([
+    ['one field sets both, the missing one 0', [reasoned], { answer: 0, thinking: 4 }],
+    ['the next delta replaces them', [reasoned, answered], { answer: 1, thinking: 5 }],
+    ['a delta without them removes them', [reasoned, answered, delta('!', 3)], undefined],
+    [
+      'a delta dropped by its n changes nothing',
+      [reasoned, answered, event('message.delta', { text: 'hi', n: 2, answerTokens: 9 }), delta('hi', 2)],
+      { answer: 1, thinking: 5 }
+    ],
+    [
+      'a partial sets them',
+      [reasoned, event('message.partial', { ...partial, answerTokens: 7, thinkingTokens: 5 })],
+      { answer: 7, thinking: 5 }
+    ],
+    ['a partial without them removes them', [reasoned, event('message.partial', partial)], undefined]
+  ])("keeps the answer's tokens: %s", (_case, events, tokens) => {
+    expect(fold(events).runs.r1.tokens).toEqual(tokens)
+  })
+
   it("prompt.progress sets the entry's progress and keeps its first time", () => {
     const progress = (processed: number): Event =>
       event('prompt.progress', { chatId: 'c1', processed, total: 2000 })

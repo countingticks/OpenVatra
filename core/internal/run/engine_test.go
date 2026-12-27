@@ -2664,6 +2664,38 @@ func TestSharing(t *testing.T) {
 			t.Fatalf("partials after stop %+v", after)
 		}
 	})
+
+	t.Run("a partial has the last delta's tokens, and the run's next answer counts from 0", func(t *testing.T) {
+		f := newFixture(t,
+			providertest.Turn{Reasoning: []string{"hm"}, Text: []string{"ab", "cd"}, Tokens: []int{4, 6, 9}},
+			providertest.Turn{Text: []string{"ef", "gh"}, Tokens: []int{1, 2}, Hang: true})
+		release := f.model.holdCall(1)
+		ref := f.send("one", "req-1")
+		f.entered()
+		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "req-2"})
+		release()
+		f.waitFor("message.completed", ref.RunID)
+		first := f.seenOf("message.delta", ref.RunID)
+		if d := decodeAs[event.MessageDelta](t, first[len(first)-1]); d.ThinkingTokens != 5 || d.AnswerTokens != 4 {
+			t.Fatalf("the first answer's last delta %+v", d)
+		}
+		var last event.MessageDelta
+		for text := ""; text != "efgh"; text += last.Text {
+			last = decodeAs[event.MessageDelta](t, f.waitFor("message.delta", ref.RunID))
+		}
+		parts := f.eng.Partials(event.Filter{})
+		if len(parts) != 1 {
+			t.Fatalf("partials %+v", parts)
+		}
+		p := decodeAs[event.MessagePartial](t, parts[0])
+		if p.N != last.N || p.AnswerTokens != last.AnswerTokens || p.ThinkingTokens != last.ThinkingTokens ||
+			p.AnswerTokens != 2 || p.ThinkingTokens != 0 {
+			t.Fatalf("partial %+v, last delta %+v", p, last)
+		}
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // say sends text to the chat (a new one when chatID is "") and waits for its run to finish.

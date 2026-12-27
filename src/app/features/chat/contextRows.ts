@@ -31,14 +31,15 @@ export function contextRows({ used, size, parts, estimated }: ContextUse): Conte
   return rows
 }
 
-/** The context with a streaming answer's text and reasoning added as an estimate (decision 10). */
+/** The context with a streaming answer's text and reasoning added: the server's count, or an estimate (decision 10). */
 export function withLive(context: ContextUse, live: LiveAnswer | undefined): ContextUse {
   if (!live || !(live.text || live.reasoning)) return context
-  const n = estimateTokens(live.text + live.reasoning)
+  const { tokens } = live
+  const n = tokens ? tokens.answer + tokens.thinking : estimateTokens(live.text + live.reasoning)
   return {
     ...context,
     used: context.used + n,
     parts: { ...context.parts, messages: context.parts.messages + n },
-    estimated: [...new Set([...context.estimated, 'used', 'messages'])]
+    estimated: tokens ? context.estimated : [...new Set([...context.estimated, 'used', 'messages'])]
   }
 }

@@ -764,9 +764,7 @@ func (e *Engine) appendCompleted(ctx context.Context, st State, parts []event.Me
 		ChatID: st.ChatID, Parts: parts, Partial: partial, Model: st.Model, Stats: stats,
 	})
 	if err == nil && w != nil {
-		w.text.Reset()
-		w.reasoning.Reset()
-		w.reasoningFrom, w.reasoningTo = time.Time{}, time.Time{}
+		w.clearLocked()
 	}
 	return events, err
 }

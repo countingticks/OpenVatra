@@ -110,6 +110,49 @@ func TestCompleteStreamsReasoningThenText(t *testing.T) {
 	}
 }
 
+func TestCompleteNumbersItsDeltas(t *testing.T) {
+	tokensOf := func(t *testing.T, chunks ...string) ([]int, provider.Result) {
+		t.Helper()
+		up := &upstream{handler: func(_ int, w http.ResponseWriter, _ *http.Request) { sse(w, append(chunks, `[DONE]`)...) }}
+		deltas, res, err := completeWith(t, up, hello())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int
+		for _, d := range deltas {
+			out = append(out, d.Tokens)
+		}
+		return out, res
+	}
+
+	t.Run("each delta has its chunk's predicted_n", func(t *testing.T) {
+		got, _ := tokensOf(t,
+			`{"choices":[{"delta":{"reasoning_content":"hmm "}}],"timings":{"predicted_n":4}}`,
+			`{"choices":[{"delta":{"reasoning_content":"ok"}}],"timings":{"predicted_n":5}}`,
+			`{"choices":[{"delta":{"content":"Hi"}}],"timings":{"predicted_n":7}}`)
+		if want := []int{4, 5, 7}; !slices.Equal(got, want) {
+			t.Fatalf("tokens %v, want %v", got, want)
+		}
+	})
+
+	t.Run("without timings there is no number", func(t *testing.T) {
+		got, _ := tokensOf(t, `{"choices":[{"delta":{"reasoning_content":"hmm"}}]}`, `{"choices":[{"delta":{"content":"Hi"}}]}`)
+		if want := []int{0, 0}; !slices.Equal(got, want) {
+			t.Fatalf("tokens %v, want %v", got, want)
+		}
+	})
+
+	t.Run("the last chunk's numbers are the answer's", func(t *testing.T) {
+		_, res := tokensOf(t,
+			`{"choices":[{"delta":{"content":"Hi"}}],"timings":{"predicted_n":1,"predicted_per_second":900,"cache_n":3}}`,
+			`{"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":2},"timings":{"predicted_n":2,"predicted_per_second":42.5,"cache_n":12}}`,
+			`{"choices":[{"delta":{}}],"timings":{"predicted_n":2,"predicted_per_second":800,"cache_n":4}}`)
+		if res.Usage.TokensPerSecond != 42.5 || res.Usage.CachedPromptTokens != 12 || res.Usage.AnswerTokens != 2 {
+			t.Fatalf("usage %+v", res.Usage)
+		}
+	})
+}
+
 func TestCompleteReportsPromptProgress(t *testing.T) {
 	up := &upstream{handler: func(_ int, w http.ResponseWriter, _ *http.Request) {
 		sse(w,
@@ -194,11 +237,12 @@ func TestCompletePlainRequestBody(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"cache_prompt", "messages", "model", "return_progress", "stream", "stream_options"}) {
+	if !slices.Equal(keys, []string{"cache_prompt", "messages", "model", "return_progress", "stream", "stream_options", "timings_per_token"}) {
 		t.Fatalf("keys = %v", keys)
 	}
 	if string(m["model"]) != `"qwen"` || string(m["messages"]) != `[{"role":"user","content":"hi"}]` ||
-		string(m["cache_prompt"]) != "false" || string(m["stream"]) != "true" || string(m["return_progress"]) != "true" || string(m["stream_options"]) != `{"include_usage":true}` {
+		string(m["cache_prompt"]) != "false" || string(m["stream"]) != "true" || string(m["return_progress"]) != "true" ||
+		string(m["timings_per_token"]) != "true" || string(m["stream_options"]) != `{"include_usage":true}` {
 		t.Fatalf("body = %s", up.bodies()[0])
 	}
 }
@@ -667,7 +711,9 @@ func TestCompleteRecordsNothingForAnswersWithoutASpeed(t *testing.T) {
 		case 1: // the server fails
 			http.Error(w, "boom", http.StatusInternalServerError)
 		default: // cancelled mid-stream, with a speed already reported
-			sse(w, `{"choices":[{"delta":{"content":"half"}}],"timings":{"predicted_per_second":50}}`)
+			sse(w,
+				`{"choices":[],"prompt_progress":{"total":9,"cache":0,"processed":9},"timings":{"predicted_per_second":60}}`,
+				`{"choices":[{"delta":{"content":"half"}}],"timings":{"predicted_n":1,"predicted_per_second":50}}`)
 			<-r.Context().Done()
 		}
 	}}
@@ -680,8 +726,16 @@ func TestCompleteRecordsNothingForAnswersWithoutASpeed(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if _, err := p.Complete(ctx, req, func(provider.Delta) { cancel() }); err != nil {
+	res, err := p.Complete(ctx, req, func(d provider.Delta) {
+		if d.Text != "" {
+			cancel()
+		}
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if textOf(res.Parts) != "half" || res.Usage.TokensPerSecond != 0 {
+		t.Fatalf("stopped answer %+v, want its text and no speed", res)
 	}
 	if got := rec.all(); len(got) != 0 {
 		t.Fatalf("recorded %+v, want nothing", got)

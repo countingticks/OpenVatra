@@ -569,6 +569,39 @@ describe('ChatScreen', () => {
     })
   })
 
+  it("a running answer with the server's tokens has a context without “about”", async () => {
+    const running = run({ state: 'running' })
+    const { push } = show({
+      open: {
+        transcript: transcript({
+          seq: 3,
+          items: [input(2, 'hi')],
+          runs: [running],
+          activeRun: running,
+          context: {
+            rev: 0,
+            used: 3174,
+            size: 32768,
+            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+            estimated: []
+          }
+        })
+      }
+    })
+    await screen.findByRole('button', { name: /^Context: / })
+
+    await push(
+      event('run.started', 4, { chatId: 'c1' }),
+      event('message.delta', undefined, { text: 'x'.repeat(35), n: 10, answerTokens: 20, thinkingTokens: 5 })
+    )
+    await waitFor(() => {
+      nextFrame()
+      expect(
+        screen.getByRole('button', { name: 'Context: 3,199 of 32,768 tokens used. Show details' })
+      ).toBeInTheDocument()
+    })
+  })
+
   it.each([
     ['a new chat', {}, 'Ask anything…'],
     ['a saved chat', { open: {} }, 'Reply…']
