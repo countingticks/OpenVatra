@@ -20,7 +20,7 @@ import { linkUrl } from './passageUrl'
 import { PromptName } from './PromptName'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
-import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
+import { chatFiles, firstInputs, type RunView, type TranscriptEntry } from './runView'
 import { SourceList } from './SourceList'
 import { SummaryLine } from './SummaryLine'
 import { batchStart } from './transcriptWindow'
@@ -128,10 +128,16 @@ export function Transcript({
 }: TranscriptProps): React.JSX.Element {
   const { core } = usePlatform()
   const [editing, setEditing] = useState<string | null>(null)
+  // The messages that have had an editor: their bubbles come back without rising again.
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set())
+  // The message whose edit was cancelled: its Edit button gets the focus back.
+  const refocus = useRef<string | null>(null)
   const [previewing, setPreviewing] = useState<Attachment | null>(null)
   // What is shown; everything that decides on the chat's state reads the view, which is already past a held answer.
   const entries = useHeldAnswer(view.entries)
   const { start, sentinel } = useWindow(entries, scroller, reveal ?? null)
+  // What sending an edit removes fades; -1: nothing is edited, or its entry is gone.
+  const editedAt = entries.findIndex((entry) => entry.key === editing)
   const files = useMemo(() => [...chatFiles(view.entries), ...projectFiles], [view.entries, projectFiles])
   // The answers whose links need no fade: those that had them when the chat opened, then those drawn since.
   const [drawnLinks] = useState(() => new Set(linkedKeys(entries)))
@@ -160,14 +166,16 @@ export function Transcript({
               text={entry.text}
               quotes={entry.quotes}
               attachments={entry.attachments}
-              after={messagesAfter(view.entries, entry.key)}
               prompts={prompts}
               onSlash={onSlash}
               scroller={scroller}
               onSend={(text, quotes, attachments) =>
                 onEdit(entry.runId, text, quotes, attachments).then(() => setEditing(null))
               }
-              onCancel={() => setEditing(null)}
+              onCancel={() => {
+                refocus.current = entry.key
+                setEditing(null)
+              }}
             />
           )
         }
@@ -175,7 +183,8 @@ export function Transcript({
           <div
             className={cn(
               'flex flex-col items-end gap-1',
-              risingAfter != null &&
+              !edited.has(entry.key) &&
+                risingAfter != null &&
                 entry.seq > risingAfter &&
                 'animate-in fade-in slide-in-from-bottom-[10px] duration-260 ease-(--panel-ease)'
             )}
@@ -203,7 +212,7 @@ export function Transcript({
               <div
                 data-find
                 className={cn(
-                  'max-w-[80%] rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap select-text',
+                  'max-w-[80%] rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] wrap-break-word whitespace-pre-wrap select-text',
                   entry.queued && 'opacity-60'
                 )}
               >
@@ -232,12 +241,19 @@ export function Transcript({
               {starters.has(entry.key) && (
                 <Hint label={idle ? 'Edit' : 'Stop the answer first'} describe={!idle}>
                   <Button
+                    ref={(button: HTMLElement | null) => {
+                      if (!button || refocus.current !== entry.key) return
+                      refocus.current = null
+                      button.focus({ preventScroll: true })
+                    }}
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Edit message"
                     aria-disabled={!idle || undefined}
                     onClick={() => {
-                      if (idle) setEditing(entry.key)
+                      if (!idle) return
+                      setEdited((keys) => new Set(keys).add(entry.key))
+                      setEditing(entry.key)
                     }}
                   >
                     <Pencil aria-hidden className="size-3.5" />
@@ -382,14 +398,19 @@ export function Transcript({
       {/* A layer of its own: a slide that only moves the column needn't draw its text again at each step. */}
       <div data-glide="" className="mx-auto flex w-full max-w-[720px] flex-col gap-6 will-change-transform">
         {start === 0 && header}
-        {entries.slice(start).map((entry) => (
+        {entries.slice(start).map((entry, index) => (
           // Off-screen turns skip layout and paint: the sidebar's slide and window resizes change the column's
           // width every frame, which would otherwise re-wrap and repaint the whole chat. `auto` keeps each turn's
           // last measured height, so the scroll height stays put.
           <div
             key={entry.key}
             data-entry={entry.key}
-            className="group/message [contain-intrinsic-size:auto_400px] [content-visibility:auto]"
+            className={cn(
+              'group/message transition-opacity duration-200 ease-(--panel-ease) [contain-intrinsic-size:auto_400px] [content-visibility:auto]',
+              // The buttons under an editor are 4 px further from the bubble than the icons are.
+              editing === entry.key && '-mb-1',
+              editedAt >= 0 && start + index > editedAt && 'opacity-40'
+            )}
           >
             {render(entry)}
           </div>

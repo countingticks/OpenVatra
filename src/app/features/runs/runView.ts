@@ -580,13 +580,6 @@ export function firstInputs(entries: TranscriptEntry[]): Set<string> {
   return keys
 }
 
-/** How many input and answer entries come after the entry with this key; 0 when the key is not there. */
-export function messagesAfter(entries: TranscriptEntry[], key: string): number {
-  const at = entries.findIndex((entry) => entry.key === key)
-  if (at < 0) return 0
-  return entries.slice(at + 1).filter((entry) => entry.kind === 'input' || entry.kind === 'answer').length
-}
-
 /** Whether Compact now would summarise anything: core's `budget.NowCut` rule over the entries. */
 export function compactable(view: RunView): boolean {
   const summaries = view.entries.filter((entry) => entry.kind === 'summary')

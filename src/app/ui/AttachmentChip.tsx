@@ -42,7 +42,7 @@ export function AttachmentChip({
   return (
     <div
       className={cn(
-        'flex max-w-[240px] items-center gap-2 rounded-lg border bg-background py-1.5 pr-1.5 pl-2',
+        'flex min-h-[34px] max-w-[240px] items-center gap-2 rounded-lg border bg-background py-1.5 pr-1.5 pl-2',
         failed && 'border-destructive'
       )}
     >
