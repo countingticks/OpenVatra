@@ -39,8 +39,8 @@ describe('Settings › Prompts', () => {
         .map((row) => row.textContent ?? '')
     expect(rows('Prompts')).toEqual(['summarysummary description', 'weeklyweekly description'])
     expect(rows('Personas')).toEqual(['tutortutor description'])
-    expect(group('Prompts')).toHaveTextContent('Type / in the message box to use one')
-    expect(group('Personas')).toHaveTextContent('Instructions a chat can take, chosen in the model menu')
+    expect(body()).not.toHaveTextContent('Type / in the message box')
+    expect(body()).not.toHaveTextContent('instructions a chat can take')
     expect(within(group('Prompts')).getByRole('button', { name: 'New prompt' })).toBeInTheDocument()
     expect(within(group('Personas')).getByRole('button', { name: 'New persona' })).toBeInTheDocument()
     expect(group('Files')).toHaveTextContent(
@@ -63,11 +63,36 @@ describe('Settings › Prompts', () => {
     )
   })
 
+  const noPrompts = 'No prompts yet. Type / in the message box to use one.'
+  const noPersonas = 'No personas yet. A persona is instructions a chat can take, chosen in the model menu.'
+
   it('says when a group is empty', async () => {
     await show([])
 
-    expect(await screen.findByText('No prompts yet')).toBeInTheDocument()
-    expect(screen.getByText('No personas yet')).toBeInTheDocument()
+    expect(await screen.findByText(noPrompts)).toBeInTheDocument()
+    expect(screen.getByText(noPersonas)).toBeInTheDocument()
+  })
+
+  it("says only the personas' group is empty when there is a prompt", async () => {
+    await show([prompt('summary')])
+
+    expect(await screen.findByText(noPersonas)).toBeInTheDocument()
+    expect(screen.queryByText(noPrompts)).not.toBeInTheDocument()
+  })
+
+  it("doesn't say a group with only a broken file is empty", async () => {
+    await show([prompt('broken', { body: '', description: '', problem: { message: 'Broken.' } })])
+
+    await screen.findByText('Broken.')
+    expect(screen.queryByText(noPrompts)).not.toBeInTheDocument()
+  })
+
+  it('has only the name in the row of a prompt without a description', async () => {
+    await show([prompt('summary', { description: '' })])
+
+    const row = await screen.findByRole('button', { name: /^summary/ })
+    expect(row.textContent).toBe('summary')
+    expect(row.querySelector('[title=""]')).toBeNull()
   })
 
   it.each([

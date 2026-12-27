@@ -6,7 +6,10 @@ import { Button } from '@app/ui/button'
 import { Fold } from '@app/ui/Fold'
 import type { PromptItem } from '@app/core/generated'
 
-/** A saved prompt on one line; a click opens its editor. */
+// As high as a SettingRow. The divider is the row's own, since SettingGroup only reaches the list.
+const item = 'flex min-h-[52px] flex-col border-b border-border last:border-b-0'
+
+/** A saved prompt, its description under its name; a click opens its editor. */
 export function PromptRow({
   prompt,
   unsaved,
@@ -24,18 +27,22 @@ export function PromptRow({
   if (problem) return <ProblemRow prompt={prompt} unsaved={unsaved} onDeleted={onDeleted} />
 
   return (
-    <li className="flex flex-col">
+    <li className={item}>
       <button
         type="button"
         data-prompt={name}
         onClick={onOpen}
-        className="-mx-2.5 flex h-11 w-[calc(100%+20px)] items-center gap-2.5 rounded-md px-2.5 text-left hover:bg-hover-fill focus-visible:bg-focus-fill focus-visible:outline-hidden"
+        className="-mx-2.5 flex w-[calc(100%+20px)] flex-1 items-center gap-3 rounded-md px-2.5 py-2 text-left hover:bg-hover-fill focus-visible:bg-focus-fill focus-visible:outline-hidden"
       >
-        <span title={name} className="max-w-[45%] shrink-0 fade-cut text-[13.5px] font-medium">
-          {name}
-        </span>
-        <span title={description} className="min-w-0 flex-1 fade-cut text-[12.5px] text-muted-foreground">
-          {description}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span title={name} className="fade-cut text-sm font-medium">
+            {name}
+          </span>
+          {description && (
+            <span title={description} className="fade-cut text-[12.5px] text-muted-foreground">
+              {description}
+            </span>
+          )}
         </span>
         {unsaved && <span className="shrink-0 text-xs text-muted-foreground">Not saved yet</span>}
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -60,14 +67,16 @@ function ProblemRow({
   const reason = problem?.line ? `Line ${problem.line}: ${problem.message}` : problem?.message
 
   return (
-    <li className="flex flex-col">
-      <div className="flex h-11 items-center gap-2.5">
-        <span className="max-w-[45%] shrink-0 fade-cut font-mono text-[13px]" title={name}>
-          {name}
-        </span>
-        <span className="min-w-0 flex-1 fade-cut text-xs text-destructive select-text" title={reason}>
-          {reason}
-        </span>
+    <li className={item}>
+      <div className="flex flex-1 items-center gap-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="fade-cut font-mono text-sm" title={name}>
+            {name}
+          </span>
+          <span className="fade-cut text-[12.5px] text-destructive select-text" title={reason}>
+            {reason}
+          </span>
+        </div>
         {unsaved && <span className="shrink-0 text-xs text-muted-foreground">Not saved yet</span>}
         <Button
           ref={deleteButton}
