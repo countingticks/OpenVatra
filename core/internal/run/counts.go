@@ -242,7 +242,7 @@ func (e *Engine) kept(ctx context.Context, chatID string, p planned) (keptCounts
 	}
 	rest, counted := kept[request]
 	system, ok := c.Texts[systemText(p.request)]
-	c.request = counted
+	c.request, c.Rest = counted, rest
 	if counted && ok {
 		c.Total = rest + system
 		return c, nil

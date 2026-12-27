@@ -344,6 +344,19 @@ func TestOnlyWhatChangedIsCounted(t *testing.T) {
 		}
 	})
 
+	t.Run("other instructions, the model unloaded: the messages keep their size", func(t *testing.T) {
+		f, _, chatID, before := counted(t)
+		f.counter.setReady(false)
+		f.instructions = strings.Repeat("Prefer simple words. ", 20)
+		got := f.contextOf(chatID)
+		if want := []string{"used", "system", "messages"}; !slices.Equal(got.Estimated, want) {
+			t.Fatalf("estimated %q, want %q", got.Estimated, want)
+		}
+		if got.Parts.Messages != before.Parts.Messages || got.Parts.System <= before.Parts.System {
+			t.Fatalf("parts %+v, want the messages of %+v beside a larger system part", got.Parts, before.Parts)
+		}
+	})
+
 	for _, tc := range []struct {
 		name   string
 		change func(f *fixture)

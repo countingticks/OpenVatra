@@ -34,6 +34,7 @@ type Counts struct {
 	Texts  map[string]int
 	Images map[string]int // by id
 	Total  int            // the whole prompt; 0 = not counted
+	Rest   int            // the whole prompt less its system text, for when only that isn't counted; 0 = not counted
 }
 
 // Measured is a plan's numbers: System + Messages + Search + Files of Parts is Tokens. Estimated is as in chat.context:
@@ -127,7 +128,7 @@ func (c Counts) images(images []Image) tally {
 //
 // With the total counted, the messages get what the other parts leave, so the template's markers and the summary count
 // there; estimates that don't fit are shrunk, as the total is right and they aren't. Without it the total is
-// Assemble's, with each count in place of the estimate it holds.
+// the rest's count beside the system text's size, or else Assemble's, with each count in place of the estimate it holds.
 func (p Plan) Measure(c Counts) Measured {
 	s := p.pieces
 	n, ok := c.Texts[s.fixed]
@@ -147,7 +148,12 @@ func (p Plan) Measure(c Counts) Measured {
 	others := parts()
 	total := c.Total
 	if total == 0 {
-		total = max(p.sum(c), others.tokens())
+		if c.Rest > 0 {
+			total = c.Rest + system.tokens() + s.summaryCost
+		} else {
+			total = p.sum(c)
+		}
+		total = max(total, others.tokens())
 	} else if over := others.tokens() - total; over > 0 {
 		// Counted parts alone never pass a counted total; if they did, the parts must still add up to it.
 		total = max(total, others.counted)
