@@ -69,7 +69,16 @@ test.describe('in Settings', () => {
     expect(await read('summary.md')).toContain('Summarise {{text}}')
 
     await row('summary').click()
-    await dialog().getByRole('textbox', { name: 'Name' }).fill('digest')
+    // The name corrects itself key by key, and the caret keeps its place.
+    const name = dialog().getByRole('textbox', { name: 'Name' })
+    await name.fill('')
+    await name.pressSequentially('Weekly Plan ')
+    await expect(name).toHaveValue('weekly-plan-')
+    await name.press('Home')
+    await name.pressSequentially('My ')
+    await expect(name).toHaveValue('my-weekly-plan-')
+    expect(await name.evaluate((e: HTMLInputElement) => e.selectionStart)).toBe(3)
+    await name.fill('digest')
     await dialog().getByRole('button', { name: 'Save' }).click()
 
     await expect(row('digest')).toBeFocused()
@@ -98,6 +107,28 @@ test.describe('in Settings', () => {
     await writeFile(join(folder(), 'A file name that is not a name for a prompt, at all.md'), 'text')
     await windowFocused()
     await expect(row(long)).toBeVisible()
+
+    // The rows are as high as those of the other tabs.
+    await resize(sizes[0])
+    const height = (locator: Locator): Promise<number> =>
+      locator.evaluate((e) => e.getBoundingClientRect().height)
+    const item = (filter: Parameters<Locator['filter']>[0]): Locator =>
+      body().getByRole('listitem').filter(filter)
+    const named = (name: string): Locator => page.getByRole('button', { name: new RegExp(`^${name}`) })
+    const folderRow = body().getByRole('region', { name: 'Files' }).locator(':scope > div:last-child > div')
+    const heights = {
+      folder: await height(folderRow),
+      long: await height(item({ has: named(long) })),
+      digest: await height(item({ has: named('digest') })),
+      broken: await height(item({ hasText: /^broken/ })),
+      huge: await height(item({ has: named('huge') }))
+    }
+    const near = (found: number, wanted: number): void =>
+      expect(Math.abs(found - wanted)).toBeLessThanOrEqual(0.5)
+    near(heights.long, heights.folder)
+    near(heights.digest, heights.long + 1)
+    near(heights.broken, heights.digest)
+    near(heights.huge, 52)
 
     for (const size of sizes) {
       await resize(size)

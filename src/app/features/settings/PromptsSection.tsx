@@ -18,15 +18,13 @@ const groups = [
     persona: false,
     title: 'Prompts',
     add: 'New prompt',
-    hint: 'Type / in the message box to use one',
-    none: 'No prompts yet'
+    none: 'No prompts yet. Type / in the message box to use one.'
   },
   {
     persona: true,
     title: 'Personas',
     add: 'New persona',
-    hint: 'Instructions a chat can take, chosen in the model menu',
-    none: 'No personas yet'
+    none: 'No personas yet. A persona is instructions a chat can take, chosen in the model menu.'
   }
 ]
 
@@ -150,7 +148,6 @@ export function PromptsSection(): React.JSX.Element {
 function PromptGroup({
   title,
   add,
-  hint,
   none,
   persona,
   prompts,
@@ -161,7 +158,6 @@ function PromptGroup({
 }: {
   title: string
   add: string
-  hint: string
   none: string
   persona: boolean
   prompts: PromptItem[]
@@ -186,7 +182,6 @@ function PromptGroup({
         </Button>
       }
     >
-      <p className="mb-1 text-[12.5px] text-muted-foreground">{hint}</p>
       {prompts.length > 0 ? (
         <ul className="flex flex-col">
           {prompts.map((prompt) => (

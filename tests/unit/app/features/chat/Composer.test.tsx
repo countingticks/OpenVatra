@@ -322,7 +322,7 @@ describe('Composer slash commands', () => {
         checkArgs: (args) => (args.includes('!') ? 'No shouting' : null),
         run
       },
-      { name: 'clear', description: 'Clear it', disabled: 'Nothing to clear', run: runOff }
+      { name: 'branch', description: 'Branch it', disabled: 'Nothing to branch', run: runOff }
     ]
     const { platform } = renderWithStore(
       <Composer
@@ -348,10 +348,10 @@ describe('Composer slash commands', () => {
     type('/')
     expect(options()).toHaveLength(2)
     expect(options()[0]).toHaveTextContent('/compact')
-    expect(options()[1]).toHaveTextContent('Nothing to clear')
+    expect(options()[1]).toHaveTextContent('Nothing to branch')
 
     type('/c')
-    expect(options()).toHaveLength(2)
+    expect(options()).toHaveLength(1)
     type('/co')
     expect(options()).toHaveLength(1)
   })
@@ -417,12 +417,12 @@ describe('Composer slash commands', () => {
 
   it('Enter on a disabled row does nothing and keeps the text', () => {
     const { onSend, runOff } = showCommands()
-    type('/clear')
+    type('/branch')
 
     fireEvent.keyDown(box(), { key: 'Enter' })
 
     expect(runOff).not.toHaveBeenCalled()
-    expect(box()).toHaveValue('/clear')
+    expect(box()).toHaveValue('/branch')
     expect(onSend).not.toHaveBeenCalled()
   })
 

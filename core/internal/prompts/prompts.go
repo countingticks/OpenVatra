@@ -30,6 +30,18 @@ const (
 	ext                 = ".md"
 )
 
+// commandNames are the commands of the message box, so no prompt takes one; the window's list is tested against
+// the same file (testdata/commands.json).
+var commandNames = []string{"compact", "branch"}
+
+// commandName is why a prompt can't be called name, or "" when name is no command's.
+func commandName(name string) string {
+	if !slices.Contains(commandNames, name) {
+		return ""
+	}
+	return "/" + name + " is a command. Choose another name."
+}
+
 // Prompt is one file.
 type Prompt struct {
 	Name, Description, Body string
@@ -345,6 +357,10 @@ func (s *Service) load(f file, info fs.FileInfo) (Prompt, mdfile.File) {
 		}
 		p.Persona = v == "true"
 	}
+	// A persona is never typed, so it may have a command's name.
+	if message := commandName(f.name); message != "" && !p.Persona {
+		return bad(message, 0)
+	}
 	if md.Body == "" {
 		return bad("There is no text under the frontmatter.", 0)
 	}
@@ -376,6 +392,8 @@ func check(in Input) (Input, error) {
 		return bad("Use 1 to 40 small letters, digits and hyphens in the name, starting with a letter or digit.")
 	case !ValidName(in.Name):
 		return bad("Windows keeps this name for itself.")
+	case !in.Persona && commandName(in.Name) != "":
+		return bad(commandName(in.Name))
 	case utf8.RuneCountInString(in.Description) > maxDescriptionRunes || strings.ContainsAny(in.Description, "\r\n"):
 		return bad("The description is too long: at most 120 characters on one line.")
 	case in.Body == "":

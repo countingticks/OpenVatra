@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -89,6 +90,71 @@ func (f *fixture) names() []string {
 	return out
 }
 
+func TestCommandNamesMatchFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/commands.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	if err := json.Unmarshal(data, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(commandNames, want) {
+		t.Errorf("commandNames differs from testdata/commands.json (slashCommands.ts is tested against the same file)")
+	}
+}
+
+func TestTheSentenceForACommandsName(t *testing.T) {
+	for name, want := range map[string]string{
+		"compact": "/compact is a command. Choose another name.",
+		"branch":  "/branch is a command. Choose another name.",
+	} {
+		f := newFixture(t)
+		if _, err := f.s.Create(Input{Name: name, Body: "x"}); err == nil || err.Error() != want {
+			t.Errorf("Create(%q) = %v, want %q", name, err, want)
+		}
+	}
+}
+
+func TestAPersonaMayHaveACommandsName(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.s.Create(Input{Name: "compact", Body: "one", Persona: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.put("guide.md", "---\npersona: true\n---\ntwo")
+	if _, err := f.s.Update("guide", Input{Name: "branch", Body: "two", Persona: true}); err != nil {
+		t.Fatal(err)
+	}
+	list := f.list()
+	if len(list) != 2 || list[0].Name != "branch" || list[1].Name != "compact" || list[0].Problem != nil || list[1].Problem != nil {
+		t.Fatalf("List = %+v", list)
+	}
+	for name, want := range map[string]string{"compact": "one", "branch": "two"} {
+		if got, ok := f.s.PersonaText(name); !ok || got != want {
+			t.Errorf("PersonaText(%q) = %q, %v; want %q", name, got, ok, want)
+		}
+	}
+	path := filepath.Join(f.dir, "compact.md")
+	before := f.read(path)
+	if _, err := f.s.Update("compact", Input{Name: "compact", Body: "new"}); !errors.Is(err, ErrBadPrompt) {
+		t.Errorf("Update = %v, want ErrBadPrompt", err)
+	}
+	if got := f.read(path); got != before {
+		t.Errorf("file = %q, want %q", got, before)
+	}
+}
+
+func TestDeleteTrashesAPromptNamedAsACommand(t *testing.T) {
+	f := newFixture(t)
+	path := f.put("compact.md", "x")
+	if err := f.s.Delete("compact"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.trashed, []string{path}) || len(f.names()) != 0 {
+		t.Errorf("trashed %q, folder %q", f.trashed, f.names())
+	}
+}
+
 func TestValidName(t *testing.T) {
 	for _, name := range []string{"a", "7", "rezumă", "a-b-2", "日本", strings.Repeat("a", 40), strings.Repeat("ă", 40)} {
 		if !ValidName(name) {
@@ -152,6 +218,10 @@ func TestAFileThatCantBeUsedHasAProblem(t *testing.T) {
 		"a prompt over 20,000":  {"a.md", strings.Repeat("x", 20001), "The text is too long: at most 20,000 characters.", 0},
 		"a persona over 4,000":  {"a.md", "---\npersona: true\n---\n" + long, "The text is too long: at most 4,000 characters.", 0},
 		"a persona over 20,000": {"a.md", "---\npersona: true\n---\n" + strings.Repeat("x", 20001), "The text is too long: at most 4,000 characters.", 0},
+		"compact":               {"compact.md", "x", "/compact is a command. Choose another name.", 0},
+		"branch in capitals":    {"Branch.md", "x", "/branch is a command. Choose another name.", 0},
+		"compact with no text":  {"compact.md", "", "/compact is a command. Choose another name.", 0},
+		"compact, bad persona":  {"compact.md", "---\npersona: yes\n---\nx", "persona must be true or false.", 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -262,6 +332,8 @@ func TestCreateAndUpdateRefuseWhatTheyCantSave(t *testing.T) {
 	}{
 		"a bad name":               {Input{Name: "Foo", Body: "x"}, "name"},
 		"a path":                   {Input{Name: "../a", Body: "x"}, "name"},
+		"the command compact":      {Input{Name: "compact", Body: "x"}, "name"},
+		"the command branch":       {Input{Name: "branch", Body: "x"}, "name"},
 		"no name":                  {Input{Body: "x"}, "name"},
 		"a long description":       {Input{Name: "a", Description: strings.Repeat("x", 121), Body: "x"}, "description"},
 		"a line break":             {Input{Name: "a", Description: "x\ny", Body: "x"}, "description"},
