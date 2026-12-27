@@ -151,7 +151,7 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
         onSeeOtherModels={() => dispatch(settingsOpened({ section: 'models', page: 'more' }))}
       />
     )
-  // Keyed: another project starts with its first chats, at the top.
+  // Keyed: another project's page starts anew, at the top.
   if (projectId !== undefined) return <ProjectPage key={projectId} projectId={projectId} />
   return <ChatView afterWelcome={afterWelcome} noModel={showWelcome} />
 }

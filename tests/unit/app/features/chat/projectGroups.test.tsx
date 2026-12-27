@@ -162,6 +162,8 @@ describe('project groups', () => {
     fireEvent.click(button('New chat in Taxes'))
 
     expect(path(rendered)).toBe('chat/project/p1/new')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Project: Taxes' })).toBeInTheDocument()
   })
 
   it('takes a chat that core moved, and lets it go', async () => {
@@ -469,6 +471,49 @@ describe('project actions', () => {
     chat('c8', 'Outside')
   ]
   const file = { id: 'f1', name: 'a.pdf', kind: 'text', mime: 'text/plain', size: 1, tokens: 1 }
+
+  const refuse = (rendered: Rendered): void =>
+    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => ({
+      status: 409,
+      body: { error: 'project_exists', message: 'a project has this name' }
+    }))
+
+  it("counts core's 409 as a name in use: the field stays with the message after Enter", async () => {
+    const { rendered, field } = await startRename()
+    refuse(rendered)
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await within(sidebarNav()).findByRole('alert')).toHaveTextContent(
+      'There is already a project with this name.'
+    )
+    expect(field).toHaveValue('Garden')
+  })
+
+  it('brings the old name back when core refuses on leaving the field', async () => {
+    const { rendered, field } = await startRename()
+    refuse(rendered)
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.blur(field)
+
+    await waitFor(() => expect(patches(rendered)).toHaveLength(1))
+    await waitFor(() => expect(headings()).toContain('Taxes'))
+    expect(headings()).not.toContain('Garden')
+    expect(within(sidebarNav()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leads to a new chat when the project is deleted from the menu while its page is open', async () => {
+    const rendered = show([project('p1', 'Taxes')], [], { lastRoute: 'chat/project/p1' })
+    answerDelete(rendered, 'p1')
+
+    confirm(await askDelete('Taxes'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await push(rendered, deleted(2, 'p1'))
+
+    await waitFor(() => expect(path(rendered)).toBe('chat'))
+  })
 
   it.each<[string, ProjectItem, ChatItem[], object[], string]>([
     [
