@@ -629,6 +629,10 @@
               }
             ]
           },
+          "createdAt": {
+            "description": "Unix ms",
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },
@@ -685,7 +689,8 @@
           "title",
           "titleSource",
           "model",
-          "updatedAt"
+          "updatedAt",
+          "createdAt"
         ],
         "type": "object"
       },

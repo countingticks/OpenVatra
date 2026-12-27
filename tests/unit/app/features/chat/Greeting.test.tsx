@@ -13,6 +13,7 @@ const chatItem = (updatedAt: number): ChatItem => ({
   title: 'Trip',
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt,
   activeRun: null
 })

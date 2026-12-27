@@ -21,6 +21,7 @@ const chat = (
   title: id,
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt,
   activeRun: null,
   ...(branchedFrom === undefined ? {} : { branchedFrom: { chatId: branchedFrom, title: branchedFrom } }),

@@ -955,6 +955,8 @@ export type ChatItem = {
   archivedAt?: number
   /** the chat this one was branched from */
   branchedFrom?: BranchedFrom | null
+  /** Unix ms */
+  createdAt: number
   id: string
   model: string
   /** getChat and updateChat only */

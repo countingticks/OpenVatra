@@ -132,6 +132,17 @@ func TestDocumentTemporaryChats(t *testing.T) {
 	}
 }
 
+func TestDocumentChatItemSaysWhenItWasCreated(t *testing.T) {
+	doc := decodeDoc(t, Document(Deps{}))
+	if got := at(t, doc, "components", "schemas", "ChatItem", "properties", "createdAt", "type"); got != "integer" {
+		t.Errorf("ChatItem.createdAt = %v, want an integer", got)
+	}
+	required := anyStrings(at(t, doc, "components", "schemas", "ChatItem", "required"))
+	if !slices.Contains(required, "createdAt") {
+		t.Errorf("ChatItem.required = %v, want createdAt in it", required)
+	}
+}
+
 func anyStrings(v any) []string {
 	var out []string
 	for _, s := range v.([]any) {

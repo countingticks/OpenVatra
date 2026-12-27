@@ -116,6 +116,7 @@ type ChatItem struct {
 	TitleSource  string             `json:"titleSource" enum:"auto,user"`
 	Model        string             `json:"model"`
 	UpdatedAt    int64              `json:"updatedAt" doc:"Unix ms"`
+	CreatedAt    int64              `json:"createdAt" doc:"Unix ms"`
 	ActiveRun    *ActiveRun         `json:"activeRun,omitempty"`
 	Snippet      []SnippetPart      `json:"snippet,omitempty" doc:"search only: the best matching message"`
 	Options      *event.ChatOptions `json:"options,omitempty" doc:"getChat and updateChat only"`
@@ -486,7 +487,7 @@ func chatBody(seq int64, c store.ChatRow) ChatBody {
 
 func chatItem(c store.ChatRow) ChatItem {
 	item := ChatItem{ID: c.ID, Title: c.Title, TitleSource: c.TitleSource, Model: c.Model, UpdatedAt: c.UpdatedAt,
-		PinnedAt: c.PinnedAt, ArchivedAt: c.ArchivedAt, ProjectID: c.ProjectID, Temporary: c.Temporary}
+		CreatedAt: c.CreatedAt, PinnedAt: c.PinnedAt, ArchivedAt: c.ArchivedAt, ProjectID: c.ProjectID, Temporary: c.Temporary}
 	if c.ActiveRun != "" {
 		item.ActiveRun = &ActiveRun{ID: c.ActiveRun, State: c.ActiveState}
 	}
