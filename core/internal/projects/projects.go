@@ -41,6 +41,8 @@ type Config struct {
 	Chats  Chats
 	Files  Files        // nil = no files
 	Logger *slog.Logger // nil = discard
+	// InstructionsChanged is called after a project got other instructions; nil = nobody to tell.
+	InstructionsChanged func(projectID string)
 }
 
 // Service is safe for concurrent use.
@@ -92,31 +94,43 @@ type Change struct {
 
 // Update changes a project and returns it after. A change that changes nothing appends nothing.
 func (s *Service) Update(ctx context.Context, id string, c Change) (store.ProjectRow, int64, error) {
+	p, seq, instructed, err := s.update(ctx, id, c)
+	// Told outside the mutex: whoever hears it may use the service.
+	if err == nil && instructed && s.c.InstructionsChanged != nil {
+		s.c.InstructionsChanged(id)
+	}
+	return p, seq, err
+}
+
+// update is Update under the mutex; instructed: the project got other instructions.
+func (s *Service) update(ctx context.Context, id string, c Change) (p store.ProjectRow, seq int64, instructed bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p, seq, err := s.Get(ctx, id)
+	p, seq, err = s.Get(ctx, id)
 	if err != nil {
-		return store.ProjectRow{}, 0, err
+		return store.ProjectRow{}, 0, false, err
 	}
 	next := event.ProjectUpdated{Name: p.Name, Instructions: p.Instructions}
 	if c.Name != nil {
 		if next.Name, err = checkName(*c.Name); err != nil {
-			return store.ProjectRow{}, 0, err
+			return store.ProjectRow{}, 0, false, err
 		}
 	}
 	if c.Instructions != nil {
 		next.Instructions = strings.TrimSpace(*c.Instructions)
 		if utf8.RuneCountInString(next.Instructions) > maxInstructionRunes {
-			return store.ProjectRow{}, 0, fmt.Errorf("%w: instructions must be at most 4,000 characters", ErrBadProject)
+			return store.ProjectRow{}, 0, false, fmt.Errorf("%w: instructions must be at most 4,000 characters", ErrBadProject)
 		}
 	}
-	if next.Name == p.Name && next.Instructions == p.Instructions {
-		return p, seq, nil
+	instructed = next.Instructions != p.Instructions
+	if next.Name == p.Name && !instructed {
+		return p, seq, false, nil
 	}
 	if err := s.checkFree(ctx, next.Name, id); err != nil {
-		return store.ProjectRow{}, 0, err
+		return store.ProjectRow{}, 0, false, err
 	}
-	return s.append(ctx, id, next)
+	p, seq, err = s.append(ctx, id, next)
+	return p, seq, instructed, err
 }
 
 // Delete deletes a project and all its chats, one by one as from the sidebar, then its files. When a chat fails, the

@@ -14,7 +14,12 @@ const snapshot = (seq: number): Transcript => ({
   items: [],
   runs: [],
   activeRun: null,
-  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+  context: {
+    rev: 0,
+    used: 0,
+    size: 0,
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+  }
 })
 
 const event = (type: string, seq: number, data: object, stream = 'run:r1'): Event =>
@@ -40,8 +45,8 @@ interface Connected {
   push(...events: Event[]): void
   /** Pushes a sched.state marker after what came before and waits for it: everything before it has been applied. */
   flush(): Promise<void>
-  /** Holds GET /messages until release() is called. */
-  gate: { release(): void }
+  /** Holds GET /messages until release() is called; hold() holds the ones after it again. */
+  gate: { hold(): void; release(): void }
 }
 
 let marker = 0
@@ -49,12 +54,16 @@ let marker = 0
 async function connect(options: { gated?: boolean } = {}): Promise<Connected> {
   const http = createFakeCoreHttp()
   let release = (): void => {}
-  const opened = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  let opened = Promise.resolve()
+  const hold = (): void => {
+    opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+  }
+  if (options.gated) hold()
   const fetch: typeof globalThis.fetch = async (request, init) => {
     const url = request instanceof Request ? request.url : String(request)
-    if (options.gated && url.endsWith(transcriptPath)) await opened
+    if (url.endsWith(transcriptPath)) await opened
     return http.fetch(request, init)
   }
   vi.stubGlobal('fetch', fetch)
@@ -74,7 +83,7 @@ async function connect(options: { gated?: boolean } = {}): Promise<Connected> {
     push({ type: 'sched.state', stream: 'system', v: 1, time: 0, data: sched } as Event)
     await vi.waitFor(() => expect(selectSched(store.getState())).toEqual(sched))
   }
-  return { store, http, push, flush, gate: { release } }
+  return { store, http, push, flush, gate: { hold, release: () => release() } }
 }
 
 const cachedTranscript = (store: AppStore): Transcript | undefined =>
@@ -164,7 +173,7 @@ describe('registerRuns', () => {
     expect(http.requests.some((request) => request.url.includes('/api/chats/c1'))).toBe(false)
   })
 
-  const contextEvent = (used: number, chatId = 'c1'): Event =>
+  const contextEvent = (rev: number, used: number, chatId = 'c1'): Event =>
     ({
       type: 'chat.context',
       stream: `chat:${chatId}`,
@@ -172,6 +181,7 @@ describe('registerRuns', () => {
       time: 0,
       data: {
         chatId,
+        rev,
         used,
         size: 4096,
         parts: { system: 1, messages: used - 1, messageCount: 2, search: 0, files: 0 }
@@ -183,14 +193,74 @@ describe('registerRuns', () => {
     http.answer(transcriptPath, snapshot(1))
     await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
 
-    push(contextEvent(500))
+    push(contextEvent(1, 500))
     await flush()
 
     expect(cachedTranscript(store)?.context).toEqual({
+      rev: 1,
       used: 500,
       size: 4096,
       parts: { system: 1, messages: 499, messageCount: 2, search: 0, files: 0 }
     })
+  })
+
+  const snapshotWithRev = (rev: number, used: number): Transcript => ({
+    ...snapshot(1),
+    context: { ...snapshot(1).context, rev, used }
+  })
+
+  it('changes nothing for a chat.context with a lower or an equal rev, and replaces it for a higher one', async () => {
+    const { store, http, push, flush } = await connect()
+    http.answer(transcriptPath, snapshotWithRev(5, 50))
+    await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    const before = cachedTranscript(store)?.context
+
+    push(contextEvent(4, 400), contextEvent(5, 500))
+    await flush()
+    expect(cachedTranscript(store)?.context).toBe(before)
+
+    push(contextEvent(6, 600))
+    await flush()
+    expect(cachedTranscript(store)?.context).toMatchObject({ rev: 6, used: 600 })
+  })
+
+  it.each([
+    ['the higher of two held revs, though it came first', 1, [5, 3], 5],
+    ['the snapshot, when the held rev is lower', 7, [5], 7],
+    ['the held rev, when it is over the snapshot', 7, [9], 9]
+  ])('after loading keeps %s', async (_case, inSnapshot, revs, kept) => {
+    const { store, http, push, flush, gate } = await connect({ gated: true })
+    http.answer(transcriptPath, snapshotWithRev(inSnapshot, inSnapshot * 100))
+    const loading = store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+
+    // input(8) tells when the held events have been worked off.
+    push(...revs.map((rev) => contextEvent(rev, rev * 100)), input(8, 'new'))
+    await flush()
+    gate.release()
+    await loading
+
+    await vi.waitFor(() => expect(cachedTranscript(store)?.seq).toBe(8))
+    expect(cachedTranscript(store)?.context).toMatchObject({ rev: kept, used: kept * 100 })
+  })
+
+  it('keeps the transcript read after a reconnect over an older chat.context that core sends again', async () => {
+    const { store, http, push, flush } = await connect()
+    http.answer(transcriptPath, snapshotWithRev(1, 100))
+    const query = store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    await query
+    push(contextEvent(2, 200))
+    await flush()
+
+    http.answer(transcriptPath, snapshotWithRev(3, 300))
+    http.hello = { log: 'log-2', head: 0, reset: true }
+    http.endStreams()
+    await vi.waitFor(() => expect(cachedTranscript(store)?.context.rev).toBe(3), { timeout: 5000 })
+    await vi.waitFor(() => expect(http.openStreams()).toBe(1))
+    const before = cachedTranscript(store)?.context
+    push(contextEvent(2, 200))
+    await flush()
+
+    expect(cachedTranscript(store)?.context).toBe(before)
   })
 
   it('keeps the newest chat.context that arrived while the transcript loaded, after the held events', async () => {
@@ -198,7 +268,7 @@ describe('registerRuns', () => {
     http.answer(transcriptPath, snapshot(7))
     const loading = store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
 
-    push(contextEvent(100), input(8, 'new'), contextEvent(200))
+    push(contextEvent(1, 100), input(8, 'new'), contextEvent(2, 200))
     await flush()
     gate.release()
     await loading
@@ -208,10 +278,33 @@ describe('registerRuns', () => {
     expect(cachedTranscript(store)?.context.used).toBe(200)
   })
 
+  it('keeps a cached transcript current when reading it again fails, during that read and after it', async () => {
+    const { store, http, push, flush, gate } = await connect()
+    http.answer(transcriptPath, snapshotWithRev(1, 100))
+    await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    http.answer(transcriptPath, { error: 'internal', message: 'no' }, { status: 500 })
+    gate.hold()
+    const again = store.dispatch(
+      coreApi.endpoints.getTranscript.initiate({ id: 'c1' }, { forceRefetch: true })
+    )
+
+    push(input(8, 'during'), contextEvent(2, 200))
+    await flush()
+    expect(cachedTranscript(store)?.items).toEqual([])
+    gate.release()
+    expect((await again).isError).toBe(true)
+
+    await vi.waitFor(() => expect(cachedTranscript(store)?.context.used).toBe(200))
+    push(input(9, 'after'), contextEvent(3, 300))
+    await flush()
+    expect(cachedTranscript(store)?.items.map((item) => item.text)).toEqual(['during', 'after'])
+    expect(cachedTranscript(store)?.context.used).toBe(300)
+  })
+
   it('ignores a chat.context for a chat with no cached transcript, without asking core', async () => {
     const { store, http, push, flush } = await connect()
 
-    push(contextEvent(500))
+    push(contextEvent(1, 500))
     await flush()
 
     expect(cachedTranscript(store)).toBeUndefined()
@@ -224,7 +317,7 @@ describe('registerRuns', () => {
     await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
     const before = cachedTranscript(store)?.context
 
-    push(contextEvent(500, 'c2'))
+    push(contextEvent(1, 500, 'c2'))
     await flush()
 
     expect(cachedTranscript(store)?.context).toBe(before)

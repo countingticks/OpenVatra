@@ -1019,6 +1019,8 @@ export type ContextParts = {
 export type ContextUse = {
   /** may sum to a little more or less than used: used is the estimate */
   parts: ContextParts
+  /** grows with every reading of a chat's numbers: of two, the higher is the newer */
+  rev: number
   /** 0 when the chat's model is not installed */
   size: number
   used: number
@@ -1630,6 +1632,8 @@ export type ProjectDeletedEvent = {
 export type ChatContextBody = {
   chatId: string
   parts: ContextParts
+  /** grows with every reading of a chat's numbers: of two, the higher is the newer */
+  rev: number
   /** 0 when the chat's model is not installed */
   size: number
   used: number

@@ -261,7 +261,12 @@ describe('runView', () => {
       ],
       runs: [run()],
       activeRun: run(),
-      context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+      context: {
+        rev: 0,
+        used: 0,
+        size: 0,
+        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+      }
     }
 
     expect(shown(runView(transcript).entries)).toEqual([
@@ -282,7 +287,12 @@ describe('runView', () => {
       ],
       runs: [run({ state: 'done' })],
       activeRun: null,
-      context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+      context: {
+        rev: 0,
+        used: 0,
+        size: 0,
+        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+      }
     }
 
     expect(runView(transcript).entries).toMatchObject([
@@ -313,6 +323,7 @@ describe('runView', () => {
 
 describe('firstInputs', () => {
   const context = {
+    rev: 0,
     used: 0,
     size: 0,
     parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -344,7 +355,12 @@ describe('applyRunEvent', () => {
     ],
     runs: [run()],
     activeRun: run(),
-    context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+    context: {
+      rev: 0,
+      used: 0,
+      size: 0,
+      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    }
   }
 
   it('a failed run.finished after a complete answer leaves that answer not failed', () => {

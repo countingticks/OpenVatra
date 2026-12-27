@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,19 @@ type fixture struct {
 	store *store.Store
 	dir   string
 	now   time.Time
+
+	toldMu sync.Mutex
+	told   []string        // the project of each ProjectChanged
+	heard  func(id string) // run at each, after it is recorded; nil = nothing
+}
+
+func (f *fixture) projectChanged(id string) {
+	f.toldMu.Lock()
+	f.told = append(f.told, id)
+	f.toldMu.Unlock()
+	if f.heard != nil {
+		f.heard(id)
+	}
 }
 
 // newFixture is a Service over a real store and an empty Dir; f.now is its clock, moved by the test.
@@ -38,7 +52,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { st.Close() })
 	f := &fixture{store: st, dir: t.TempDir(), now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
-	f.svc = New(Config{Dir: f.dir, Store: st, Now: func() time.Time { return f.now }})
+	f.svc = New(Config{Dir: f.dir, Store: st, Now: func() time.Time { return f.now }, ProjectChanged: f.projectChanged})
 	return f
 }
 
@@ -61,7 +75,8 @@ func (x *fakeIndex) Copy(_ context.Context, ids map[string]string) error {
 func newIndexedFixture(t *testing.T) (*fixture, *fakeIndex) {
 	t.Helper()
 	f, x := newFixture(t), &fakeIndex{}
-	f.svc = New(Config{Dir: f.dir, Store: f.store, Now: func() time.Time { return f.now }, Index: x})
+	f.svc = New(Config{Dir: f.dir, Store: f.store, Now: func() time.Time { return f.now }, Index: x,
+		ProjectChanged: f.projectChanged})
 	return f, x
 }
 

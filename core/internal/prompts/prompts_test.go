@@ -23,19 +23,25 @@ type fixture struct {
 	trash   error // what Trash answers instead of removing
 	log     bytes.Buffer
 	renamed [][2]string // the from and to of each call
+	told    []string    // every call in order: "renamed <from> <to>" and "changed <name>"
 	heard   func()      // run at each call, after it is recorded
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, dir: filepath.Join(t.TempDir(), "prompts")}
-	renamed := func(from, to string) {
-		f.renamed = append(f.renamed, [2]string{from, to})
+	tell := func(call string) {
+		f.told = append(f.told, call)
 		if f.heard != nil {
 			f.heard()
 		}
 	}
-	f.s = New(Config{Dir: f.dir, Logger: slog.New(slog.NewTextHandler(&f.log, nil)), Renamed: renamed, Trash: func(path string) error {
+	renamed := func(from, to string) {
+		f.renamed = append(f.renamed, [2]string{from, to})
+		tell("renamed " + from + " " + to)
+	}
+	changed := func(name string) { tell("changed " + name) }
+	f.s = New(Config{Dir: f.dir, Logger: slog.New(slog.NewTextHandler(&f.log, nil)), Renamed: renamed, Changed: changed, Trash: func(path string) error {
 		if f.trash != nil {
 			return f.trash
 		}
@@ -595,6 +601,64 @@ func TestOnlyARenamedPersonaIsTold(t *testing.T) {
 			t.Errorf("renamed = %q", f.renamed)
 		}
 	})
+}
+
+func TestEveryWrittenOrRemovedPromptIsTold(t *testing.T) {
+	f := newFixture(t)
+	listed := 0
+	f.heard = func() { // would deadlock under the mutex
+		f.list()
+		listed++
+	}
+	want := func(step string, err error, calls ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if !slices.Equal(f.told, calls) {
+			t.Errorf("%s told %q, want %q", step, f.told, calls)
+		}
+		f.told = nil
+	}
+	_, err := f.s.Create(Input{Name: "guide", Body: "You are a guide.", Persona: true})
+	want("a new prompt", err, "changed guide")
+	_, err = f.s.Update("guide", Input{Name: "guide", Body: "You guide.", Persona: true})
+	want("a new text", err, "changed guide")
+	_, err = f.s.Update("guide", Input{Name: "host", Body: "You guide.", Persona: true})
+	want("another name", err, "renamed guide host", "changed guide", "changed host")
+	want("a delete", f.s.Delete("host"), "changed host")
+	if listed != 6 {
+		t.Errorf("List ran inside %d calls, want 6", listed)
+	}
+}
+
+func TestAPromptThatStaysAsItWasIsNotTold(t *testing.T) {
+	good := Input{Name: "a", Body: "new"}
+	for name, change := range map[string]func(f *fixture) error{
+		"a refused name": func(f *fixture) error { _, err := f.s.Create(Input{Name: "Not a name", Body: "x"}); return err },
+		"a name in use":  func(f *fixture) error { _, err := f.s.Create(good); return err },
+		"a refused name for an old prompt": func(f *fixture) error {
+			_, err := f.s.Update("a", Input{Name: "Not a name", Body: "x"})
+			return err
+		},
+		"an update of a missing prompt": func(f *fixture) error { _, err := f.s.Update("b", good); return err },
+		"a delete of a missing prompt":  func(f *fixture) error { return f.s.Delete("b") },
+		"a failed trash": func(f *fixture) error {
+			f.trash = errors.New("no bin here")
+			return f.s.Delete("a")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.put("a.md", "old")
+			if err := change(f); err == nil {
+				t.Fatal("it worked")
+			}
+			if len(f.told) != 0 {
+				t.Errorf("told %q, want nothing", f.told)
+			}
+		})
+	}
 }
 
 func TestDeleteTrashesTheFile(t *testing.T) {

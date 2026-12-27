@@ -611,6 +611,7 @@ type ChatContextParts struct {
 // GET /api/chats/{id}/messages gives them.
 type ChatContext struct {
 	ChatID string           `json:"chatId"`
+	Rev    int64            `json:"rev"` // grows with every reading of a chat's numbers: of two, the higher is the newer
 	Used   int              `json:"used"`
 	Size   int              `json:"size"`
 	Parts  ChatContextParts `json:"parts"`

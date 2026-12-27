@@ -445,6 +445,9 @@ func TestTranscriptIsInputThenAnswerWithStatsAndTheRun(t *testing.T) {
 	if tr.Context.Size != 8192 || tr.Context.Used <= 0 {
 		t.Errorf("context = %+v, want size 8192 and some used", tr.Context)
 	}
+	if tr.Context.Rev <= 0 {
+		t.Errorf("context.rev = %d, want over 0", tr.Context.Rev)
+	}
 	if p := tr.Context.Parts; p.MessageCount <= 0 || p.System+p.Messages != tr.Context.Used {
 		t.Errorf("parts = %+v, want messages counted and system + messages == used", p)
 	}

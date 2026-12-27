@@ -65,7 +65,12 @@ const chat = (links?: AnswerLink[], pages?: (typeof towerPage)[]): Wire => {
     items,
     runs: [{ id: 'r1', chatId: 'c1', state: 'done', profile: 'chat', model: 'tiny', seq: 1, error: null }],
     activeRun: null,
-    context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+    context: {
+      rev: 0,
+      used: 0,
+      size: 0,
+      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    }
   }
 }
 

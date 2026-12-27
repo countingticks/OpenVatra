@@ -1300,6 +1300,89 @@ func TestNotifyOnModelSections(t *testing.T) {
 	}
 }
 
+func TestNotifyOnInstructions(t *testing.T) {
+	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := config.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	registerSections(cfg, llamaserver.Env{}, "")
+	put := func(section string, value any) {
+		t.Helper()
+		e, err := cfg.Section(section)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Put(section, e.Rev, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := "m1"
+	put(chats.ID, chats.Settings{Instructions: "Be brief."})
+
+	calls := 0
+	cancel := notifyOnInstructions(cfg, func() { calls++ }) // Put calls subscribers on its own goroutine
+	models, err := cfg.Section(llamacpp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		section string
+		value   any
+		want    int
+	}{
+		{"another field, the text as it was", chats.ID, chats.Settings{Instructions: "Be brief.", LastModel: &model}, 0},
+		{"a new text", chats.ID, chats.Settings{Instructions: "Be kind.", LastModel: &model}, 1},
+		{"the same text again", chats.ID, chats.Settings{Instructions: "Be kind."}, 0},
+		{"a models section", llamacpp.ID, models.Value, 0},
+		{"no text", chats.ID, chats.Settings{}, 1},
+	} {
+		calls = 0
+		put(c.section, c.value)
+		if calls != c.want {
+			t.Errorf("%s: called %d times, want %d", c.name, calls, c.want)
+		}
+	}
+
+	cancel()
+	calls = 0
+	put(chats.ID, chats.Settings{Instructions: "Be quick."})
+	if calls != 0 {
+		t.Errorf("called %d times after cancel, want none", calls)
+	}
+}
+
+func TestFollowSignals(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	signals, called, cancelled := make(chan struct{}), make(chan struct{}, 8), make(chan struct{})
+	wait := func(ch <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: not within 5 s", what)
+		}
+	}
+	followSignals(ctx, func() (<-chan struct{}, func()) { return signals, func() { close(cancelled) } },
+		func() { called <- struct{}{} })
+	for range 3 {
+		signals <- struct{}{}
+		wait(called, "a call after a signal")
+	}
+	stop()
+	wait(cancelled, "the unsubscribe after ctx ended")
+	if n := len(called); n != 0 {
+		t.Errorf("%d calls more than signals", n)
+	}
+}
+
 // fakeTrimmer records each cutoff and returns counts in turn (0 once they run out).
 type fakeTrimmer struct {
 	t       *testing.T

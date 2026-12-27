@@ -180,6 +180,31 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
   expect((await tinyLines()).at(-1)).not.toContain('--spec-type')
 })
 
+test('a new context size reaches the open chat without a message', async () => {
+  const meter = mainWindow.getByRole('button', { name: /^Context: / })
+  await expect(meter).toHaveAccessibleName(/ of 4,096 tokens used/)
+
+  await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
+  const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Models' }).click()
+  await dialog.getByRole('button', { name: /^tiny, .*Settings$/ }).click()
+  const size = dialog.getByLabel('Context size in tokens')
+  await size.fill('8192')
+  await size.press('Enter')
+  await size.blur()
+  await dialog.getByRole('button', { name: 'Back to Models' }).click()
+  await mainWindow.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // The model is still loaded with the old size: the next message reloads it.
+  await expect(meter).toHaveAccessibleName(/ of 8,192 tokens used/)
+
+  await mainWindow.getByRole('textbox', { name: 'Message' }).fill('hi once more')
+  await mainWindow.keyboard.press('Enter')
+  await expect(mainWindow.getByRole('button', { name: 'Model: tiny, loaded. Change model' })).toBeVisible()
+  await expect(meter).toHaveAccessibleName(/ of 8,192 tokens used/)
+})
+
 test('Manage models… opens Settings on the Models list, not on a model', async () => {
   await mainWindow.getByRole('button', { name: /^Model:/ }).click()
   await mainWindow.getByRole('button', { name: 'Manage models…' }).click()

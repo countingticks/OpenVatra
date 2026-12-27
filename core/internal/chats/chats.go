@@ -756,6 +756,7 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 	if len(payloads) == 0 {
 		return chat, seq, nil
 	}
+	moved := c.ProjectID != nil && *c.ProjectID != chat.ProjectID
 	if _, err := s.c.Store.Log().Append(ctx, "chat:"+id, payloads...); err != nil {
 		return store.ChatRow{}, 0, err
 	}
@@ -766,8 +767,8 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 		}
 		s.rememberOptions(*options, &chat.Options, on)
 	}
-	// A title alone leaves the next prompt as it was.
-	if model != nil || options != nil {
+	// A title, a pin, the archive and keeping a temporary chat leave the next prompt as it was.
+	if model != nil || options != nil || moved {
 		s.c.Engine.PublishContext(ctx, id)
 	}
 	return s.c.Store.Chat(ctx, id)

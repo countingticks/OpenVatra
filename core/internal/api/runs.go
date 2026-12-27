@@ -192,6 +192,7 @@ type ContextParts struct {
 }
 
 type ContextUse struct {
+	Rev   int64        `json:"rev" doc:"grows with every reading of a chat's numbers: of two, the higher is the newer"`
 	Used  int          `json:"used"`
 	Size  int          `json:"size" doc:"0 when the chat's model is not installed"`
 	Parts ContextParts `json:"parts" doc:"may sum to a little more or less than used: used is the estimate"`
@@ -200,6 +201,7 @@ type ContextUse struct {
 // ChatContextBody documents chat.context's data (event.ChatContext) with the transcript's ContextParts schema.
 type ChatContextBody struct {
 	ChatID string       `json:"chatId"`
+	Rev    int64        `json:"rev" doc:"grows with every reading of a chat's numbers: of two, the higher is the newer"`
 	Used   int          `json:"used"`
 	Size   int          `json:"size" doc:"0 when the chat's model is not installed"`
 	Parts  ContextParts `json:"parts"`
@@ -415,7 +417,7 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				if err != nil {
 					return Transcript{}, err
 				}
-				out.Context = ContextUse{Used: use.Used, Size: use.Size, Parts: ContextParts{
+				out.Context = ContextUse{Rev: use.Rev, Used: use.Used, Size: use.Size, Parts: ContextParts{
 					System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
 					Search: use.Parts.Search, Files: use.Parts.Files,
 				}}

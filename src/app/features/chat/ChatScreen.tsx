@@ -183,7 +183,8 @@ function ChatView({
   const projects = useListProjectsQuery()
   const showFile = useShowFile(chatId)
   const showPage = useShowPage(chatId)
-  const { view, context, status } = useRunView(chatId)
+  // Fresh: core publishes a changed context size for the chats read lately only.
+  const { view, context, status } = useRunView(chatId, { fresh: true })
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: chatId === undefined })
   // Until getChat has answered, the list knows. Only this id is watched, so other chats' changes don't draw the page.
   const { listedIn } = useListChatsQuery(

@@ -63,6 +63,8 @@ type Config struct {
 	Now    func() time.Time // nil = time.Now
 	Logger *slog.Logger     // nil = discard
 	Index  Index            // nil = files are not indexed
+	// ProjectChanged is called after a project got or lost a file; nil = nobody to tell.
+	ProjectChanged func(projectID string)
 }
 
 // Upload is one file the user attached.
@@ -85,8 +87,10 @@ type Service struct {
 	log   *slog.Logger
 	index Index
 
+	projectChanged func(projectID string)
+
 	// projectMu covers a project file's checks and its insert, so two uploads can't pass a limit together, and keeps
-	// deletes of project files out of that.
+	// deletes of project files out of that. projectChanged is called without it: whoever hears it may use the service.
 	projectMu sync.Mutex
 
 	openedMu sync.Mutex
@@ -96,7 +100,10 @@ type Service struct {
 // New returns a Service over c.
 func New(c Config) *Service {
 	s := &Service{dir: c.Dir, store: c.Store, now: c.Now, log: c.Logger, index: c.Index,
-		opened: map[string]string{}}
+		projectChanged: c.ProjectChanged, opened: map[string]string{}}
+	if s.projectChanged == nil {
+		s.projectChanged = func(string) {}
+	}
 	if s.now == nil {
 		s.now = time.Now
 	}

@@ -105,7 +105,12 @@ const transcript = (overrides: Partial<Transcript> = {}): Transcript => ({
   items: [],
   runs: [],
   activeRun: null,
-  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } },
+  context: {
+    rev: 0,
+    used: 0,
+    size: 0,
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+  },
   ...overrides
 })
 
@@ -390,6 +395,71 @@ describe('ChatScreen', () => {
     expect(await within(conversation()).findByText('other question')).toBeInTheDocument()
   })
 
+  describe('opening a chat again', () => {
+    const path = '/api/chats/c1/messages'
+    const sized = (rev: number, size: number): Transcript =>
+      transcript({
+        seq: 2,
+        items: [input(1, 'first'), answer(2, 'earlier answer')],
+        context: { ...transcript().context, rev, used: 100, size }
+      })
+
+    /** Opens c1, goes to c2 and comes back to c1, whose next answer waits for release. */
+    async function reopen(
+      body: unknown,
+      status: number
+    ): Promise<{ reads(): number; release(): void; store: ReturnType<typeof show>['store'] }> {
+      const { coreHttp, store } = show({ open: { transcript: sized(1, 4096) } })
+      await screen.findByRole('button', { name: /^Context: 100 of 4,096 / })
+      const c2: ChatBody = { seq: 0, chat: { ...chatBody('Second chat').chat, id: 'c2' } }
+      coreHttp.answer('/api/chats/c2', c2)
+      coreHttp.answer('/api/chats/c2/messages', transcript({ seq: 1, items: [input(1, 'other question')] }))
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))
+      await within(conversation()).findByText('other question')
+
+      let release = (): void => {}
+      const opened = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const original = coreHttp.fetch
+      let asked = 0
+      vi.stubGlobal('fetch', (async (request, init) => {
+        const url = request instanceof Request ? request.url : String(request)
+        if (new URL(url).pathname === path) {
+          asked++
+          await opened
+        }
+        return original(request, init)
+      }) as typeof fetch)
+      coreHttp.answer(path, body, { status })
+      act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c1' })))
+      return { reads: () => asked, release, store }
+    }
+
+    it('reads its messages again and shows the cached ones meanwhile', async () => {
+      const { reads, release } = await reopen(sized(2, 8192), 200)
+
+      await waitFor(() => expect(reads()).toBe(1))
+      expect(within(conversation()).getByText('earlier answer')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Context: 100 of 4,096 / })).toBeInTheDocument()
+
+      release()
+      expect(await screen.findByRole('button', { name: /^Context: 100 of 8,192 / })).toBeInTheDocument()
+      expect(within(conversation()).getByText('earlier answer')).toBeInTheDocument()
+    })
+
+    it('keeps the conversation when that read fails', async () => {
+      const { reads, release, store } = await reopen({ error: { code: 'internal', message: 'No' } }, 500)
+      await waitFor(() => expect(reads()).toBe(1))
+
+      release()
+      const read = coreApi.endpoints.getTranscript.select({ id: 'c1' })
+      await waitFor(() => expect(read(store.getState()).status).toBe('rejected'))
+      await act(async () => {})
+      expect(within(conversation()).getByText('earlier answer')).toBeInTheDocument()
+    })
+  })
+
   it.each([
     ['installed', 'big', /^Model: big,/],
     ['not installed', 'gone', /^Model: tiny,/]
@@ -446,6 +516,7 @@ describe('ChatScreen', () => {
           runs: [running],
           activeRun: running,
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -480,6 +551,7 @@ describe('ChatScreen', () => {
         time: 0,
         data: {
           chatId: 'c1',
+          rev: 1,
           used: 3250,
           size: 32768,
           parts: { system: 0, messages: 3250, messageCount: 2, search: 0, files: 0 }
@@ -1043,6 +1115,7 @@ describe('ChatScreen', () => {
       open: {
         transcript: transcript({
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1071,6 +1144,7 @@ describe('ChatScreen', () => {
         ]).flat(),
         runs: [run({ state: 'done' })],
         context: {
+          rev: 0,
           used: 3000,
           size: 32768,
           parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1248,6 +1322,7 @@ describe('ChatScreen', () => {
     const withContext = (t: Transcript): Transcript => ({
       ...t,
       context: {
+        rev: 0,
         used: 3000,
         size: 32768,
         parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1370,6 +1445,7 @@ describe('ChatScreen', () => {
       open: {
         transcript: transcript({
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 900, messages: 0, messageCount: 2, search: 0, files: 0 }
@@ -1410,6 +1486,7 @@ describe('ChatScreen', () => {
           runs: [running],
           activeRun: running,
           context: {
+            rev: 0,
             used: 20,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1433,6 +1510,7 @@ describe('ChatScreen', () => {
         time: 0,
         data: {
           chatId: 'c1',
+          rev: 1,
           used: 1000,
           size: 32768,
           parts: { system: 0, messages: 1000, messageCount: 2, search: 0, files: 0 }

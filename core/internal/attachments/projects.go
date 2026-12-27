@@ -39,13 +39,22 @@ func (s *Service) putInProject(ctx context.Context, u Upload) (event.Attachment,
 		return event.Attachment{}, err
 	}
 	row.ProjectID, row.ClaimedAt = u.ProjectID, row.CreatedAt
+	a, err := s.saveInProject(ctx, row, u, text)
+	if err == nil {
+		s.projectChanged(u.ProjectID)
+	}
+	return a, err
+}
 
+// saveInProject saves and indexes a project's file when there is room for it, under projectMu.
+func (s *Service) saveInProject(ctx context.Context, row store.AttachmentRow, u Upload, text string) (event.Attachment, error) {
 	s.projectMu.Lock()
 	defer s.projectMu.Unlock()
 	if err := s.checkProjectRoom(ctx, row); err != nil {
 		return event.Attachment{}, err
 	}
-	if row, err = s.save(ctx, row, u.Data, text); err != nil {
+	row, err := s.save(ctx, row, u.Data, text)
+	if err != nil {
 		return event.Attachment{}, err
 	}
 	if s.index != nil && !u.NoIndex {
@@ -113,6 +122,15 @@ func (s *Service) OfProjects(ctx context.Context, ids []string) (map[string]bool
 // DeleteProjectFile removes one file of a project; an id that is unknown, or not this project's, is ErrNotFound. A file
 // that can't be removed from disk is logged, the delete stands.
 func (s *Service) DeleteProjectFile(ctx context.Context, projectID, id string) error {
+	if err := s.removeFromProject(ctx, projectID, id); err != nil {
+		return err
+	}
+	s.projectChanged(projectID)
+	return nil
+}
+
+// removeFromProject is DeleteProjectFile under projectMu.
+func (s *Service) removeFromProject(ctx context.Context, projectID, id string) error {
 	s.projectMu.Lock()
 	defer s.projectMu.Unlock()
 	row, err := s.row(ctx, id)
