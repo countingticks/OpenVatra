@@ -90,9 +90,11 @@ test('the last tab, the theme and the sidebar survive a restart', async () => {
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Kitchen')
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog).toBeHidden()
+  await mainWindow.getByRole('button', { name: 'Actions for Kitchen' }).click()
+  await mainWindow.getByRole('menuitem', { name: 'Project settings' }).click()
   await mainWindow.getByRole('button', { name: 'Sidebar' }).click()
   await expect.poll(settingsOnDisk).toMatchObject({
-    lastRoute: expect.stringMatching(/^chat\/project\//),
+    lastRoute: expect.stringMatching(/^chat\/project\/[^/]+$/),
     theme: 'dark',
     sidebarOpen: false
   })

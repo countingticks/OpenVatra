@@ -66,13 +66,11 @@ export const SidebarColumn = memo(function SidebarColumn(): React.JSX.Element {
       <NewProjectDialog
         open={naming}
         onOpenChange={setNaming}
-        onCreated={({ id }) => dispatch(navigated({ tab: 'chat', projectId: id }))}
+        onCreated={({ id }) => dispatch(navigated({ tab: 'chat', projectId: id, newChat: true }))}
       />
 
-      {/* The chats scroll under the rows above; the gear below stays at the bottom. */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <ChatList />
-      </div>
+      {/* It scrolls under the rows above; the gear below stays at the bottom. */}
+      <ChatList />
 
       {/* Settings is a dialog, not a page, so it's a row at the bottom (design decision). */}
       <Hint label="Settings" shortcut={settingsShortcut} side="right">

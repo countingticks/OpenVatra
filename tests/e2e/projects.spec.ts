@@ -114,9 +114,9 @@ async function newProject(name: string): Promise<void> {
   const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
   await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  await expect(projectRow(name)).toHaveAttribute('aria-current', 'page')
+  await expect(mainWindow.getByRole('button', { name: `Project: ${name}`, exact: true })).toBeVisible()
+  await expect(projectRow(name)).toBeVisible()
 }
 
 /** Sends a message in a new chat, waits for its answer and gives the chat this title; its id. */
@@ -318,6 +318,7 @@ test('a chat is moved into a project, answered with its instructions, and goes w
   await newChat('Move me')
   await newChat('Stays outside')
   await newProject('Flow')
+  await openPage('Flow')
 
   await chats().getByTitle('Move me').hover()
   await rowActions('Move me').click()
@@ -651,6 +652,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await emulateFocus()
   await resize({ width: 1200, height: 800 })
   await newProject('Lighthouse')
+  await openPage('Lighthouse')
   const tower = [
     ...Array.from({ length: 300 }, (_, i) => `Page ${i + 1} of the album is empty.`),
     copied,
@@ -691,6 +693,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
 
 test('a file is still being read after a visit to a chat', async () => {
   await newProject('Scans')
+  await openPage('Scans')
   const release = await holdRecognition('what the scanned page says')
   // Too little text for a page, so it is recognised.
   await addFiles([await onDisk('scan.pdf', minimalPdf(['Short'])), await onDisk('next.txt', 'The next one.')])
@@ -740,6 +743,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
       await call.fulfill({ response, json: { ...list, files: [...list.files, ...told] } })
     })
     await newProject(`Files ${at}`)
+    await openPage(`Files ${at}`)
     await expect(fileRows()).toHaveCount(states.length)
 
     const release = await holdRecognition('what the scanned page says')
@@ -815,3 +819,53 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await mainWindow.unroute(route)
   })
 }
+
+test('with many projects the list scrolls, and what is opened or answered in is in sight', async () => {
+  test.slow()
+  await resize(windowMinSize)
+  await core('POST', '/api/projects', { name: 'Far down' })
+  const { projects: made } = await core<{ projects: { id: string; name: string }[] }>('GET', '/api/projects')
+  const chatId = await newChat('Deep chat')
+  await core('PATCH', `/api/chats/${chatId}`, { projectId: made.find(({ name }) => name === 'Far down')!.id })
+  // Newer than the chat, so they stand above its project.
+  for (let i = 1; i <= 20; i++) await core('POST', '/api/projects', { name: `Many ${i}` })
+  await expect(projectRow('Many 20')).toBeVisible()
+  const { scrollHeight, clientHeight } = await projects().evaluate((list) => ({
+    scrollHeight: list.scrollHeight,
+    clientHeight: list.clientHeight
+  }))
+  expect(scrollHeight).toBeGreaterThan(clientHeight)
+
+  // Another chat, then this one from the command palette while the list is at its top.
+  await mainNav().getByRole('button', { name: 'New chat' }).click()
+  await projects().evaluate((list) => list.scrollTo(0, 0))
+  const row = projects().getByTitle('Deep chat', { exact: true })
+  await expect(row).not.toBeInViewport()
+  await mainWindow.keyboard.press('Control+k')
+  await mainWindow.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox').fill('Deep chat')
+  await mainWindow
+    .getByRole('option', { name: /Deep chat/ })
+    .first()
+    .click()
+  await expect(row).toHaveAttribute('aria-current', 'page')
+  await expect(row).toBeInViewport({ ratio: 1 })
+
+  // A message in it moves its project to the top.
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await message.fill('One more')
+  await message.press('Enter')
+  await expect.poll(async () => (await box(row)).y < (await box(projectRow('Many 20'))).y).toBe(true)
+  await expect(row).toBeInViewport({ ratio: 1 })
+
+  // A project made while the list is at its end.
+  await projects().evaluate((list) => list.scrollTo(0, list.scrollHeight))
+  await newProject('Newest')
+  await expect(projectRow('Newest')).toBeInViewport({ ratio: 1 })
+  await expect(message).toBeFocused()
+
+  // Opening something is what scrolls: the list then stays where the user leaves it.
+  await projects().evaluate((list) => list.scrollTo(0, list.scrollHeight))
+  await core('PATCH', `/api/chats/${chatId}`, { title: 'Deep chat, renamed' })
+  await expect(projects().getByTitle('Deep chat, renamed')).toHaveCount(1)
+  await expect(projectRow('Newest')).not.toBeInViewport()
+})

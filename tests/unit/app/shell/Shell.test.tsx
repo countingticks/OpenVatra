@@ -80,7 +80,7 @@ describe('Shell', () => {
     expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
   })
 
-  it('makes a project with the New project row and opens its page', async () => {
+  it('makes a project with the New project row and opens a new chat in it', async () => {
     const { store, coreHttp } = renderWithStore(<Shell />)
     coreHttp.respond('POST', '/api/projects', () => ({
       status: 201,
@@ -94,7 +94,9 @@ describe('Shell', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Taxes' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
 
-    await waitFor(() => expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p9' }))
+    await waitFor(() =>
+      expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p9', newChat: true })
+    )
   })
 
   it('gives the focus back to the New project row when cancelled', async () => {
