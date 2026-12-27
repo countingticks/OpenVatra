@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
-import type { Attachment, Quote, SearchSource } from '@app/core/generated'
+import type { Attachment, Quote, SearchSource, UsedPrompt } from '@app/core/generated'
+import { findNames } from '@app/lib/promptNames'
 import { cn } from '@app/lib/utils'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
@@ -16,6 +17,7 @@ import { CopyButton } from '@app/ui/CopyButton'
 import { MessageActions } from './MessageActions'
 import { MessageTime } from './MessageTime'
 import { linkUrl } from './passageUrl'
+import { PromptName } from './PromptName'
 import { QuoteBlock } from './QuoteBlock'
 import { RewindButton } from './RewindButton'
 import { chatFiles, firstInputs, messagesAfter, type RunView, type TranscriptEntry } from './runView'
@@ -81,6 +83,23 @@ const noFiles: readonly Attachment[] = []
 /** The answers among the entries that have links. */
 function linkedKeys(entries: TranscriptEntry[]): string[] {
   return entries.flatMap((entry) => (entry.kind === 'answer' && entry.links.length > 0 ? [entry.key] : []))
+}
+
+/** A sent message's text, the names of its own prompts opening what they stood for. */
+function namedText(text: string, prompts: readonly UsedPrompt[]): React.ReactNode {
+  const found = findNames(
+    text,
+    prompts.map((prompt) => prompt.name)
+  )
+  if (found.length === 0) return text
+  let from = 0
+  const parts = found.flatMap(({ start, end, name }) => {
+    const before = text.slice(from, start)
+    from = end
+    const prompt = prompts.find((candidate) => candidate.name === name)!
+    return [before, <PromptName key={start} typed={text.slice(start, end)} prompt={prompt} />]
+  })
+  return [...parts, text.slice(from)]
 }
 
 /** A chat's conversation: the user's bubbles, the answers, the live answer and the notices, in reading order. */
@@ -189,7 +208,7 @@ export function Transcript({
                     {quote.reply && <p className="mb-2 whitespace-pre-wrap">{quote.reply}</p>}
                   </div>
                 ))}
-                {entry.text.trim() !== '' && <div data-quote>{entry.text}</div>}
+                {entry.text.trim() !== '' && <div data-quote>{namedText(entry.text, entry.prompts)}</div>}
               </div>
             )}
             {entry.queued && <span className="text-xs text-muted-foreground">Queued</span>}

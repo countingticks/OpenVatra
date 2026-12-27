@@ -413,6 +413,24 @@ describe('applyRunEvent', () => {
     expect(quote(fold([at({ chatId: 'c1', requestId: 'x', text: 'B' })]))).toEqual([])
   })
 
+  it("an input's prompts come from the item, and from input.received", () => {
+    const at = (data: object): Event =>
+      ({ type: 'input.received', stream: 'run:r1', seq: 4, v: 1, time: 0, data }) as Event
+    const item = { kind: 'input', seq: 1, runId: 'r1', time: 0, text: '/a' } as const
+    const prompts = [
+      { name: 'a', text: 'first' },
+      { name: 'b', text: 'second' }
+    ]
+    const named = (t: Transcript): unknown => {
+      const found = runView(t).entries.find((e) => e.kind === 'input')
+      return found?.kind === 'input' ? found.prompts : undefined
+    }
+    expect(named({ ...emptyTranscript, items: [{ ...item, prompts }] })).toEqual(prompts)
+    expect(named({ ...emptyTranscript, items: [item] })).toEqual([])
+    expect(named(fold([at({ chatId: 'c1', requestId: 'x', text: '/a', prompts })]))).toEqual(prompts)
+    expect(named(fold([at({ chatId: 'c1', requestId: 'x', text: 'B' })]))).toEqual([])
+  })
+
   it("an input's files come from the item, and from input.received", () => {
     const files = [
       { id: 'a1', kind: 'text', mime: 'text/plain', name: 'a.txt', size: 10, tokens: 100 },

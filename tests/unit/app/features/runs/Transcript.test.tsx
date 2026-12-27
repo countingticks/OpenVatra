@@ -12,6 +12,7 @@ import type {
   TranscriptItem
 } from '@app/core/generated'
 import { runView, Transcript } from '@app/features/runs'
+import { textRanges } from '@app/features/runs/findText'
 import { applyMotion } from '@app/ui/motion'
 import { fullTime } from '@app/ui/relativeTime'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -636,6 +637,60 @@ describe('Transcript', () => {
       vi.advanceTimersByTime(60_000)
     })
     expect(screen.getByText('1 minute ago')).toBeInTheDocument()
+  })
+
+  describe("a sent message's prompt names", () => {
+    const summaryPrompt = { name: 'summary', text: 'Five **points**' }
+    const named = (text: string): TranscriptItem => ({ ...input(1, text), prompts: [summaryPrompt] })
+    const names = (): HTMLElement[] =>
+      screen.queryAllByRole('button', { name: "/summary, show the prompt's text" })
+    const bubble = (): Element => document.querySelector('[data-find]')!
+
+    it('marks the name and leaves the text as typed', () => {
+      show(transcript([named('read /Summary, please')]))
+
+      expect(screen.getAllByRole('button', { name: /show the prompt's text/ })).toHaveLength(1)
+      expect(names()).toHaveLength(1)
+      expect(bubble().textContent).toBe('read /Summary, please')
+    })
+
+    it('gives a name used twice the same text behind both', async () => {
+      show(transcript([named('/summary then /summary')]))
+      expect(names()).toHaveLength(2)
+
+      for (const name of names()) {
+        fireEvent.click(name)
+        const dialog = await screen.findByRole('dialog', { name: '/summary' })
+        expect(within(dialog).getByText('Five **points**')).toBeInTheDocument()
+        fireEvent.click(name)
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      }
+    })
+
+    it('marks nothing in a message without prompts', () => {
+      show(transcript([input(1, 'read /summary')]))
+
+      expect(screen.queryByRole('button', { name: /show the prompt's text/ })).toBeNull()
+      expect(bubble().textContent).toBe('read /summary')
+    })
+
+    it('copies the text as typed', async () => {
+      show(transcript([named('read /Summary, please')]))
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
+      })
+
+      expect(writeText).toHaveBeenCalledWith('read /Summary, please')
+    })
+
+    it('is found across the name', () => {
+      show(transcript([named('read /summary please')]))
+
+      const ranges = textRanges(bubble(), 'read /summary')
+
+      expect(ranges.map((range) => range.toString())).toEqual(['read /summary'])
+    })
   })
 
   it('shows Copy on every message without hover', () => {
