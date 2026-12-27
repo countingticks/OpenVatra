@@ -649,7 +649,8 @@ function ChatView({
                 onOpenFile={showFile}
                 onOpenPage={showPage}
                 projectFiles={projectFiles}
-                promptNames={promptNames}
+                prompts={offered}
+                onSlash={() => void readPrompts()}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }

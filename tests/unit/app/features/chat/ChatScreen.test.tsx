@@ -2506,6 +2506,33 @@ describe('ChatScreen saved prompts', () => {
     )
   })
 
+  it('offers the editor the prompts without personas, reads them again, and sends the picked one', async () => {
+    const { coreHttp, editor } = await editWith(saved('summary'), saved('tutor', { persona: true }))
+    await waitFor(() => expect(listReads(coreHttp)).toBeGreaterThan(0))
+    const before = listReads(coreHttp)
+
+    fireEvent.change(editor, { target: { value: '/', selectionStart: 1, selectionEnd: 1 } })
+
+    await waitFor(() => expect(rows()).toEqual(['/summary']))
+    await waitFor(() => expect(listReads(coreHttp)).toBe(before + 1))
+
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(editor).toHaveValue('/summary ')
+    fireEvent.keyDown(editor, { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(runPosts(coreHttp)).toEqual([
+        {
+          requestId: expect.any(String),
+          chatId: 'c1',
+          text: '/summary ',
+          replaceFrom: 'r1',
+          prompts: ['summary']
+        }
+      ])
+    )
+  })
+
   it('says in the editor that a prompt of an edited message is gone, and reads the prompts again', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { coreHttp, editor } = await editWith(saved('summary'))

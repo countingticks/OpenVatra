@@ -5,6 +5,7 @@ import { coreEvent, isDeltaEvent, liveDeltas } from '@app/core/events'
 import type {
   Attachment,
   Event,
+  PromptItem,
   MessageStats,
   Quote,
   RunSnapshot,
@@ -114,7 +115,8 @@ function show(
     reveal?: string | null
     risingAfter?: number | null
     projectFiles?: readonly Attachment[]
-    promptNames?: readonly string[]
+    prompts?: readonly PromptItem[]
+    onSlash?: Mock<() => void>
     onSearchWeb?: Mock<() => void>
     /** Platform members left out, as on a host without them. */
     omit?: readonly OptionalMember[]
@@ -145,7 +147,8 @@ function show(
       onBranch={onBranch}
       onOpenFile={onOpenFile}
       projectFiles={options.projectFiles}
-      promptNames={options.promptNames}
+      prompts={options.prompts}
+      onSlash={options.onSlash}
       header={options.header}
       scroller={options.scroller}
       reveal={options.reveal}
@@ -1148,17 +1151,183 @@ describe('Transcript', () => {
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
+    const prompt = (name: string): PromptItem => ({
+      name,
+      body: `The ${name} text`,
+      description: '',
+      persona: false,
+      updatedAt: 0
+    })
+    const offered = [prompt('summary'), prompt('tutor')]
+
     it.each([
-      ['the names it is given', ['summary'], ['/summary']],
+      ['the names it is given', [prompt('summary')], ['/summary']],
       ['nothing without names', undefined, []]
-    ])('marks %s', (_, promptNames, marks) => {
-      show(two(), { promptNames })
+    ])('marks %s', (_, prompts, marks) => {
+      show(two(), { prompts })
       fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
 
       fireEvent.change(editor(), { target: { value: 'read /summary and /other' } })
 
       const spans = editor().parentElement!.querySelectorAll('[aria-hidden="true"] > span')
       expect([...spans].map((span) => span.textContent)).toEqual(marks)
+    })
+
+    /** A change by hand, which leaves the caret at its end. */
+    const type = (text: string): void => {
+      fireEvent.change(editor(), {
+        target: { value: text, selectionStart: text.length, selectionEnd: text.length }
+      })
+    }
+    const key = (name: string, init: object = {}): boolean =>
+      fireEvent.keyDown(editor(), { key: name, ...init })
+    const menu = (): HTMLElement | null => screen.queryByRole('listbox')
+    const rows = (): (string | null)[] => screen.queryAllByRole('option').map((option) => option.textContent)
+
+    function edit(options: Parameters<typeof show>[1] = { prompts: offered }): Shown {
+      const shown = show(two(), options)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+      return shown
+    }
+
+    it('lists the prompts on "/", outside the transcript, and points the textbox at the active row', () => {
+      edit()
+
+      type('see /')
+
+      expect(rows()).toEqual(['/summary', '/tutor'])
+      expect(menu()!.closest('[data-entry]')).toBeNull()
+      expect(editor()).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0].id)
+    })
+
+    it('closes the menu on the first Esc and cancels on the next', () => {
+      edit()
+      type('see /')
+
+      key('Escape')
+
+      expect(menu()).toBeNull()
+      expect(editor()).toHaveValue('see /')
+
+      key('Escape')
+
+      expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull()
+      expect(screen.getByText('B')).toBeInTheDocument()
+    })
+
+    it('picks with Enter and sends with the next one', () => {
+      const shown = edit()
+      type('/sum')
+
+      key('Enter')
+
+      expect(editor()).toHaveValue('/summary ')
+      expect(shown.onEdit).not.toHaveBeenCalled()
+
+      key('Enter')
+
+      expect(shown.onEdit).toHaveBeenCalledWith('r1', '/summary ', [], [])
+    })
+
+    it('picks a name typed whole with Enter instead of sending', () => {
+      const shown = edit()
+      type('/summary')
+
+      key('Enter')
+
+      expect(editor()).toHaveValue('/summary ')
+      expect(menu()).toBeNull()
+      expect(shown.onEdit).not.toHaveBeenCalled()
+    })
+
+    it('moves with the arrows, and a click picks too', () => {
+      edit()
+      type('/')
+
+      key('ArrowDown')
+      key('Enter')
+
+      expect(editor()).toHaveValue('/tutor ')
+
+      type('/')
+      fireEvent.click(screen.getByRole('option', { name: /^\/summary/ }))
+
+      expect(editor()).toHaveValue('/summary ')
+    })
+
+    it('leaves the keys of an input method alone', () => {
+      const shown = edit()
+      type('/')
+
+      key('Escape', { isComposing: true })
+      key('Enter', { isComposing: true })
+
+      expect(rows()).toEqual(['/summary', '/tutor'])
+      expect(editor()).toHaveValue('/')
+      expect(shown.onEdit).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['without prompts', undefined],
+      ['with an empty list', []]
+    ])('shows no listbox on "/" %s', (_, prompts) => {
+      edit({ prompts })
+
+      type('/')
+
+      expect(menu()).toBeNull()
+    })
+
+    it('shows no menu for a name the editor opens on, only once something is typed', () => {
+      show(transcript([input(1, 'read /summary'), answer(2)]), { prompts: offered })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+      expect(editor()).toHaveValue('read /summary')
+      expect(menu()).toBeNull()
+
+      type('read /summar')
+
+      expect(menu()).not.toBeNull()
+    })
+
+    it('closes the menu when the focus leaves the field, not when only the window loses it', () => {
+      edit()
+      type('/')
+
+      fireEvent.blur(editor())
+
+      expect(editor()).toHaveFocus()
+      expect(menu()).not.toBeNull()
+
+      act(() => screen.getByRole('button', { name: 'Cancel' }).focus())
+
+      expect(menu()).toBeNull()
+    })
+
+    it("takes a refusal's line away when a prompt is picked", async () => {
+      const onEdit = vi
+        .fn<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>()
+        .mockRejectedValue(new Error('No chat model is installed.'))
+      edit({ prompts: offered, onEdit })
+      type('/sum')
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('No chat model is installed.')
+
+      key('Enter')
+
+      expect(editor()).toHaveValue('/summary ')
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('says once that a "/word" begins, not for its further letters', () => {
+      const onSlash = vi.fn<() => void>()
+      edit({ prompts: offered, onSlash })
+
+      type('see /')
+      type('see /s')
+      type('see /su')
+
+      expect(onSlash).toHaveBeenCalledTimes(1)
     })
   })
 

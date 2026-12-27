@@ -472,6 +472,106 @@ test.describe('in the message box', () => {
     await resize(sizes[0])
   })
 
+  test("the menu of a sent message's editor stays whole beside it", async () => {
+    const long = Array.from({ length: 40 }, (_, i) => `long line ${i + 1}`).join('\n')
+    // A long message on both sides of the short one, so that the chat scrolls both ways around it.
+    await ask(long, 3)
+    await ask('short one', 4)
+    await ask(long, 5)
+    await page.getByRole('button', { name: 'Edit message' }).nth(-2).click()
+    const editor = page.getByRole('textbox', { name: 'Edit message' })
+    await expect(editor).toHaveValue('short one')
+    const scroller = page.getByRole('log', { name: 'Conversation' })
+
+    const rect = (locator: Locator): Promise<Record<'left' | 'top' | 'width' | 'bottom', number>> =>
+      locator.evaluate((e) => {
+        const { left, top, width, bottom } = e.getBoundingClientRect()
+        return { left, top, width, bottom }
+      })
+    /** Scrolls until the editor's top is there. */
+    const fieldAt = (top: number): Promise<void> =>
+      expect
+        .poll(async () => {
+          const by = (await rect(editor)).top - top
+          await scroller.evaluate((e, px) => (e.scrollTop += px), by)
+          return Math.abs((await rect(editor)).top - top)
+        })
+        .toBeLessThanOrEqual(1)
+    /** How far the menu is from its place; polled, since it follows the editor once a frame. */
+    const off = async (side: 'above' | 'below'): Promise<number> => {
+      const [own, field] = [await rect(menu()), await rect(editor)]
+      const gap = side === 'above' ? field.top - own.bottom : own.top - field.bottom
+      return Math.max(Math.abs(gap - 8), Math.abs(own.left - field.left), Math.abs(own.width - field.width))
+    }
+    const log = async (side: string): Promise<void> =>
+      console.log(
+        'editor menu',
+        side,
+        await page.evaluate(() => `${innerWidth}x${innerHeight}`),
+        JSON.stringify({ menu: await rect(menu()), field: await rect(editor) })
+      )
+
+    for (const size of sizes) {
+      await resize(size)
+
+      await fieldAt(340)
+      await editor.pressSequentially(' /')
+      await expect(menu()).toBeVisible()
+      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
+      expect((await rect(menu())).top).toBeGreaterThanOrEqual(titleRow)
+      await log('above')
+      await scroller.evaluate((e) => (e.scrollTop += 60))
+      await expect.poll(async () => (await rect(editor)).top).toBeLessThanOrEqual(281)
+      await expect.poll(() => off('above')).toBeLessThanOrEqual(1)
+      await expect.poll(async () => (await rect(menu())).top - titleRow).toBeGreaterThanOrEqual(-1)
+      await log('above, scrolled')
+
+      await editor.press('Escape')
+      await expect(menu()).toHaveCount(0)
+      await editor.press('Backspace')
+      await editor.press('Backspace')
+      await expect(editor).toHaveValue('short one')
+
+      await fieldAt(60)
+      await editor.pressSequentially(' /')
+      await expect(menu()).toBeVisible()
+      await expect.poll(() => off('below')).toBeLessThanOrEqual(1)
+      const bottom = (await rect(menu())).bottom
+      expect(bottom).toBeLessThanOrEqual((await page.evaluate(() => innerHeight)) - 12 + 1)
+      // Nothing cuts the menu off or covers it.
+      const covered = await menu().evaluate((e) => {
+        const own = e.getBoundingClientRect()
+        const inView = [...e.querySelectorAll('[role="option"]')]
+          .map((row) => row.getBoundingClientRect())
+          .filter((row) => row.top >= own.top && row.bottom <= own.bottom)
+        return [inView[0], inView[inView.length - 1]].map(
+          (row) => !e.contains(document.elementFromPoint(row.left + row.width / 2, row.top + row.height / 2))
+        )
+      })
+      expect(covered).toEqual([false, false])
+      await log('below')
+
+      await editor.pressSequentially('sum')
+      await editor.press('Enter')
+      await expect(editor).toHaveValue('short one /summary ')
+      await expect(menu()).toHaveCount(0)
+      await editor.press('Control+z')
+      await expect(editor).toHaveValue('short one /sum')
+      await expect(menu()).toBeVisible()
+      await editor.press('Escape')
+      await expect(menu()).toHaveCount(0)
+      await editor.press('Escape')
+      await expect(editor).toHaveCount(0)
+      await expect(scroller.getByText('short one', { exact: true })).toBeAttached()
+
+      if (size !== sizes.at(-1)) {
+        await page.getByRole('button', { name: 'Edit message' }).nth(-2).click()
+        await expect(editor).toHaveValue('short one')
+      }
+    }
+    await resize(sizes[0])
+  })
+
   const row = (): Locator => page.getByRole('button', { name: /^Persona: / })
   const modelButton = (): Locator => page.getByRole('button', { name: /^Model: / })
   const modelMenu = (): Locator => page.getByRole('dialog', { name: 'Models service' })
