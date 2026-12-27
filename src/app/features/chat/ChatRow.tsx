@@ -219,7 +219,7 @@ export function ChatRow({
     // React calls this for the menus and the dialog too, though they are elsewhere in the page.
     <li onFocus={onInUse}>
       <ContextMenu onOpenChangeComplete={onMenuClosed}>
-        <ContextMenuTrigger className="group relative flex">
+        <ContextMenuTrigger data-slide={chat.id} className="group relative flex">
           {editing ? (
             <input
               ref={input}

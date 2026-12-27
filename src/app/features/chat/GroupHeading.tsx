@@ -4,7 +4,7 @@ import { cn } from '@app/lib/utils'
 import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
 import type { SidebarGroup, SortKey } from './chatGroups'
-import { GroupMenu } from './GroupMenu'
+import { GroupMenu, type ProjectMoves } from './GroupMenu'
 import { ProjectNameField } from './ProjectNameField'
 
 const nameClass = 'flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-1.5 pl-2.5 text-[13px] font-medium'
@@ -20,6 +20,7 @@ export function GroupHeading({
   onSort,
   onToggle,
   onNewChat,
+  moves,
   onDelete
 }: {
   group: SidebarGroup
@@ -36,6 +37,8 @@ export function GroupHeading({
   /** Left out for a group without chats, which has nothing to fold. */
   onToggle?(): void
   onNewChat?(): void
+  /** Given for a project's group. */
+  moves?: ProjectMoves
   /** Asks to delete the group's project. */
   onDelete?(): void
 }): React.JSX.Element {
@@ -53,7 +56,7 @@ export function GroupHeading({
 
   if (editing && project) {
     return (
-      <div className="mb-0.5 flex h-7">
+      <div data-slide={`heading ${id}`} className="mb-0.5 flex h-7">
         <ProjectNameField
           project={project}
           onDone={(viaKey) => {
@@ -129,6 +132,7 @@ export function GroupHeading({
     <div
       ref={heading}
       data-heading={id}
+      data-slide={`heading ${id}`}
       className={cn(
         'mb-0.5 flex h-7 items-center rounded-sm pr-1',
         page && 'bg-sidebar-accent text-sidebar-accent-foreground'
@@ -138,6 +142,7 @@ export function GroupHeading({
         group={group}
         sort={sort}
         onSort={onSort}
+        moves={moves}
         onRename={project ? () => setEditing(true) : undefined}
         onDelete={onDelete}
       >

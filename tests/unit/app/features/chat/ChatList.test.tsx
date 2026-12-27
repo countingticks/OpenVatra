@@ -1301,7 +1301,7 @@ describe('Move to project', () => {
     expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('scrolls the checked project into view; only the projects are in the box that scrolls', async () => {
+  it('scrolls the checked project into view, in one box with No project but not New project…', async () => {
     const scrollIntoView = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoView
     showProjects()
@@ -1313,7 +1313,7 @@ describe('Move to project', () => {
     expect(scrollIntoView.mock.contexts).toContain(checked)
     const scrolls = checked.parentElement!
     expect(scrolls).toContainElement(screen.getByRole('menuitemradio', { name: 'Kitchen' }))
-    expect(scrolls).not.toContainElement(screen.getByRole('menuitemradio', { name: 'No project' }))
+    expect(scrolls).toContainElement(screen.getByRole('menuitemradio', { name: 'No project' }))
     expect(scrolls).not.toContainElement(screen.getByRole('menuitem', { name: 'New project…' }))
   })
 

@@ -6,8 +6,8 @@ import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectChoices } from './ProjectChoices'
 
 /**
- * A closing menu or dialog hands the focus back in a microtask: act after it, so that it can't undo the message box
- * taking the focus.
+ * A closing menu hands the focus back in a microtask: act after it, so that it can't undo the message box taking the
+ * focus.
  */
 const afterFocusReturns = (action: () => void): void => void setTimeout(action)
 
@@ -64,7 +64,7 @@ export function ProjectPicker({
       <NewProjectDialog
         open={naming}
         onOpenChange={setNaming}
-        onCreated={(created) => afterFocusReturns(() => onChoose(created.id))}
+        onCreated={(created) => onChoose(created.id)}
       />
     </>
   )

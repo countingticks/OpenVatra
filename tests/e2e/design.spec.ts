@@ -67,7 +67,7 @@ test("a cut name fades, a whole one doesn't", async () => {
     await dialog.getByRole('textbox', { name: 'Name' }).fill(project)
     await dialog.getByRole('button', { name: 'Create' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(name(project)).toHaveAttribute('aria-current', 'page')
+    await expect(name(project)).toBeVisible()
   }
 
   // The mask comes a frame after the layout.

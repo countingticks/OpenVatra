@@ -99,33 +99,12 @@ async function push(rendered: Rendered, ...events: Event[]): Promise<void> {
 }
 
 describe('project groups', () => {
-  it.each([
-    [0, 0, undefined],
-    [1, 1, undefined],
-    [6, 5, 'Show 1 more project'],
-    [12, 5, 'Show 7 more projects']
-  ])('draws %i projects as %i at first', async (count, drawn, more) => {
+  it.each([0, 1, 6, 30])('draws all of %i projects, with nothing to show more of', async (count) => {
     show(projectsOf(count))
     await settledNav()
-    const names = projectsOf(count).map(({ name }) => name)
-    const shown = (): string[] => headings().filter((name) => name !== 'Chats')
 
-    expect(shown()).toEqual(names.slice(0, drawn))
-    if (more === undefined) {
-      expect(within(sidebarNav()).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument()
-      return
-    }
-    const row = button(more)
-    row.focus()
-    fireEvent.click(row)
-    expect(shown()).toEqual(names)
-    expect(row).toHaveTextContent('Show fewer projects')
-    expect(row).toHaveFocus()
-
-    fireEvent.click(row)
-    expect(shown()).toEqual(names.slice(0, drawn))
-    expect(row).toHaveTextContent(more)
-    expect(row).toHaveFocus()
+    expect(headings().filter((name) => name !== 'Chats')).toEqual(projectsOf(count).map(({ name }) => name))
+    expect(within(sidebarNav()).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument()
   })
 
   it('stands the projects above the chats', async () => {
@@ -133,19 +112,6 @@ describe('project groups', () => {
     await screen.findByTitle('Trip to Cluj')
 
     expect(headings()).toEqual(['Taxes', 'Chats'])
-  })
-
-  it('always draws the project of the open chat', async () => {
-    const old = chat('c1', 'Old one', { projectId: 'p8', updatedAt: -1 })
-    show(projectsOf(8), [old], { lastRoute: 'chat/c1' })
-    await screen.findByTitle('Old one')
-
-    expect(headings()).toEqual([
-      ...['Project 1', 'Project 2', 'Project 3', 'Project 4', 'Project 5'],
-      'Project 8'
-    ])
-    expect(screen.getByTitle('Old one')).toHaveAttribute('aria-current', 'page')
-    expect(button('Show 2 more projects')).toBeInTheDocument()
   })
 
   it('has nothing to fold in a project without chats', async () => {
@@ -276,7 +242,7 @@ describe('NewProjectDialog', () => {
     }
   }
 
-  it('makes a project with the trimmed name, closes, and opens its page', async () => {
+  it('makes a project with the trimmed name, closes, and opens a new chat in it', async () => {
     const rendered = show([])
     const made = project('p1', 'Kitchen', now)
     rendered.coreHttp.respond('POST', '/api/projects', () => {
@@ -293,13 +259,14 @@ describe('NewProjectDialog', () => {
     fireEvent.click(create)
     expect(create).toBeDisabled()
 
-    await waitFor(() => expect(path(rendered)).toBe('chat/project/p1'))
+    await waitFor(() => expect(path(rendered)).toBe('chat/project/p1/new'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(coreWrites(rendered.coreHttp)).toEqual([
       { method: 'POST', path: '/api/projects', body: { name: 'Kitchen' } }
     ])
-    expect(await screen.findByRole('heading', { level: 1, name: 'Kitchen' })).toBeInTheDocument()
-    expect(nameIn('Kitchen')).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('button', { name: 'Project: Kitchen' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    expect(nameIn('Kitchen')).toBeInTheDocument()
   })
 
   it('says that a name is in use until it is changed, and stays open', async () => {
@@ -383,6 +350,34 @@ describe('project actions', () => {
     fireEvent.contextMenu(nameIn('Taxes'))
 
     expect(items(await screen.findByRole('menu'))).toEqual(expected)
+  })
+
+  it('moves a project from its menu, keeps that order, and gives it up again', async () => {
+    const newest = chat('c3', 'In the third', { projectId: 'p3', updatedAt: 1 })
+    const { storage } = show(projectsOf(3), [newest]).platform
+    const names = (): string[] => headings().filter((name) => name !== 'Chats')
+    const pick = async (project: string, item: string): Promise<void> => {
+      fireEvent.click(within(await openRowMenu(project)).getByRole('menuitem', { name: item }))
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    }
+    const menu = await openRowMenu('Project 1')
+    const start = names()
+    expect(items(menu)).toEqual(['Move up', 'Move down', 'Project settings', 'Rename', 'Delete'])
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+    await pick(start[2], 'Move up')
+
+    await waitFor(() => expect(names()).toEqual([start[0], start[2], start[1]]))
+    expect(button(`Actions for ${start[2]}`)).toHaveFocus()
+    expect(JSON.parse(storage.get('chat.projects.order')!)).toHaveLength(3)
+
+    const last = await openRowMenu(start[1])
+    expect(within(last).getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(within(last).getByRole('menuitem', { name: 'Projects by last activity' }))
+
+    await waitFor(() => expect(names()).toEqual(start))
+    expect(storage.get('chat.projects.order')).toBeNull()
   })
 
   it('opens the page of a project from Project settings, and marks its heading', async () => {

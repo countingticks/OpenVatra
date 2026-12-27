@@ -100,7 +100,7 @@ export function NewProjectDialog({
 }: {
   open: boolean
   onOpenChange(open: boolean): void
-  /** Once core has made it and the dialog has closed, so that the focus it gives back doesn't come after. */
+  /** Once core has made it, the dialog has closed and the focus is back, so that it can go elsewhere from here. */
   onCreated(project: ProjectItem): void
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null)
@@ -112,7 +112,8 @@ export function NewProjectDialog({
       onOpenChangeComplete={(isOpen) => {
         const project = created.current
         created.current = null
-        if (!isOpen && project !== null) onCreated(project)
+        // The closing dialog hands the focus back in a microtask, after this.
+        if (!isOpen && project !== null) setTimeout(() => onCreated(project))
       }}
     >
       <DialogContent showCloseButton={false} initialFocus={field} className="sm:max-w-[400px]">

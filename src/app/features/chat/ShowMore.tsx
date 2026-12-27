@@ -1,16 +1,19 @@
 /** A row of a long list: draws more of it, or goes back to the first few. */
 export function ShowMore({
+  group,
   label,
   onPress,
   children
 }: {
+  /** The id of its group. */
+  group: string
   /** The button's name, when it says more than the text. */
   label?: string
   onPress(button: HTMLButtonElement): void
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <li>
+    <li data-slide={`more ${group}`}>
       <button
         type="button"
         data-more=""

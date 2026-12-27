@@ -1,5 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
   useListChatsQuery,
@@ -8,35 +7,34 @@ import {
   type ChatItem,
   type ProjectItem
 } from '@app/core/generated'
-import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import { navigated, selectRoute } from '@app/store/uiSlice'
+import { useAppSelector } from '@app/store/hooks'
+import { selectRoute } from '@app/store/uiSlice'
 import { usePlatform } from '@app/platform/usePlatform'
 import {
-  hidesAnswer,
   holdsChat,
-  maxBranchDepth,
   parseIds,
   parseSorts,
+  projectOrderKey,
   sidebarGroups,
   sortKeysOf,
   sortOf,
-  type ChatNode,
   type SidebarGroup,
   type SortKey,
   type StoredSorts
 } from './chatGroups'
-import { ChatRow } from './ChatRow'
+import { ChatGroup, type GroupActions } from './ChatGroup'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
-import { GroupHeading } from './GroupHeading'
 import { NewProjectDialog } from './NewProjectDialog'
-import { ShowMore } from './ShowMore'
+import { useFoldSlide } from './useFoldSlide'
+import { useProjectDrag } from './useProjectDrag'
 
 // How many trees a group draws at first, and how many more per "Show more". Without projects every chat that isn't
 // filed stands in Chats, which then starts with more.
 const shownAtFirst = 5
 const looseShownAtFirst = 15
 const shownPerPress = 10
-const projectsShownAtFirst = 5
+// How many rows and headings are drawn before the rest: more than a window shows.
+const drawnFirst = 30
 const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
@@ -48,7 +46,9 @@ const openProjectsKey = 'chat.projects.open'
 const goneGroups = ['today', 'week', 'older', 'archived']
 // The groups that are there whatever the projects are.
 const fixedGroups = ['pinned', 'chats', 'archived']
-const messageClass = 'px-2.5 py-1.5 text-[13px] text-muted-foreground'
+const noChats: ChatItem[] = []
+const noProjects: ProjectItem[] = []
+const noIds: string[] = []
 
 /** The sidebar's groups of chats (kept current by registerProjects and registerChatList). */
 export function ChatList(): React.JSX.Element {
@@ -57,25 +57,25 @@ export function ChatList(): React.JSX.Element {
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => parseIds(storage.get(collapsedKey)))
   const [sorts, setSorts] = useState(() => parseSorts(storage.get(sortsKey)))
+  // The user's own order of the projects; empty while they stand by their newest chat.
+  const [order, setOrder] = useState(() => parseIds(storage.get(projectOrderKey)))
   // How many trees the groups that drew more than the first ones show. Not stored.
   const [limits, setLimits] = useState<Partial<Record<string, number>>>({})
-  const [allProjects, setAllProjects] = useState(false)
   // The chat New project… was chosen for; kept while the dialog closes.
   const [newProjectFor, setNewProjectFor] = useState<ChatItem | null>(null)
   const [naming, setNaming] = useState(false)
   // The project Delete was chosen for, and the headings that take the focus in its place; kept while the dialog closes.
   const [deleting, setDeleting] = useState<{ project: ProjectItem; heirs: string[] } | null>(null)
   const [confirming, setConfirming] = useState(false)
-  // The group and the tree that have the focus, an open menu, a dialog or a rename field: they stay drawn beyond the
-  // limits, so that an answer in another chat takes nothing away from under the hands.
-  const [inUse, setInUse] = useState<{ group: string; tree: string | null } | null>(null)
+  // The tree that has the focus, an open menu, a dialog or a rename field: it stays drawn beyond the limit, so that an
+  // answer in another chat takes nothing away from under the hands.
+  const [inUse, setInUse] = useState<string | null>(null)
   const [updateChat] = useUpdateChatMutation()
-  const listId = useId()
   const nav = useRef<HTMLElement>(null)
+  const slide = useFoldSlide(nav)
   const all = useListChatsQuery({})
   const projects = useListProjectsQuery()
   const route = useAppSelector(selectRoute)
-  const dispatch = useAppDispatch()
   const openChat = route.chatId
 
   // Nothing is drawn until both lists are here or have failed, so that no chat is drawn in Chats first and then moves
@@ -83,17 +83,69 @@ export function ChatList(): React.JSX.Element {
   const settled = [all, projects].every(
     (list) => list.data !== undefined || (list.isError && !isCoreUnavailable(list.error))
   )
-  const chats = all.data?.chats ?? []
-  const listed = projects.data?.projects ?? []
-  const groups = sidebarGroups(chats, listed, sorts)
+  const chats = all.data?.chats ?? noChats
+  const listed = projects.data?.projects ?? noProjects
+  const groups = useMemo(() => sidebarGroups(chats, listed, sorts, order), [chats, listed, sorts, order])
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
-  // The project of what is open, which is always drawn.
-  const held = openChat ? chats.find((chat) => chat.id === openChat)?.projectId : route.projectId
-  const fewProjects = groups.projects.filter(
-    (group, i) => i < projectsShownAtFirst || group.id === held || group.id === inUse?.group
-  )
-  const hiddenProjects = groups.projects.length - fewProjects.length
-  const shownProjects = allProjects ? groups.projects : fewProjects
+  const inOrder = [groups.pinned, ...groups.projects, groups.chats, groups.archived].filter((group) => {
+    if (group.project || group.families.length > 0) return true
+    return group === groups.chats && (listed.length === 0 || all.data === undefined)
+  })
+  // The groups below the window are drawn right after the first ones, which would otherwise wait for them.
+  const drawAll = useDeferredValue(settled, false)
+  let drawn = 0
+  const shownGroups = inOrder.filter((group) => {
+    if (!drawAll && drawn >= drawnFirst) return false
+    drawn += 1 + (foldedNow(group) ? 0 : Math.min(group.families.length, limitOf(group)))
+    return true
+  })
+
+  const openItem = chats.find((chat) => chat.id === openChat)
+  // A message in the open chat makes it the newest one, which moves its row and its project up.
+  const openIsNewest = !!openItem && chats.every((chat) => chat.updatedAt <= openItem.updatedAt)
+  const openRow = openChat
+    ? `[data-chat-row="${openChat}"]`
+    : route.projectId
+      ? `[data-heading="${route.projectId}"]`
+      : null
+
+  // What is open is scrolled into sight when it opens and when it moves up by itself; else the list stays where the
+  // user left it. Tried at each render until the row is there: a new chat or project comes from core later.
+  const inSight = useRef<{ row: string | null; newest: boolean }>({ row: null, newest: false })
+  useLayoutEffect(() => {
+    const last = inSight.current
+    if (openRow === last.row && (last.newest || !openIsNewest)) {
+      last.newest = openIsNewest
+      return
+    }
+    const list = nav.current
+    const row = openRow === null ? null : list?.querySelector(openRow)
+    if (openRow !== null && !row) return
+    inSight.current = { row: openRow, newest: openIsNewest }
+    if (row) reveal(row)
+  })
+
+  // Not scrollIntoView: it would also scroll the closed sidebar's panel sideways.
+  function reveal(element: Element): void {
+    const list = nav.current
+    if (!list) return
+    const seen = list.getBoundingClientRect()
+    const { top, bottom } = element.getBoundingClientRect()
+    if (top < seen.top) list.scrollTop -= seen.top - top
+    else if (bottom > seen.bottom) list.scrollTop += bottom - seen.bottom
+  }
+
+  function foldedNow(group: SidebarGroup): boolean {
+    return group === groups.archived ? !archivedOpen : folded.includes(group.id)
+  }
+
+  function firstOf(group: SidebarGroup): number {
+    return group === groups.chats && listed.length === 0 ? looseShownAtFirst : shownAtFirst
+  }
+
+  function limitOf(group: SidebarGroup): number {
+    return limits[group.id] ?? firstOf(group)
+  }
 
   // Only the focus going elsewhere ends the use: a window that loses the focus gets none of these.
   useEffect(() => {
@@ -104,19 +156,6 @@ export function ChatList(): React.JSX.Element {
     document.addEventListener('focusin', onFocusIn)
     return () => document.removeEventListener('focusin', onFocusIn)
   }, [])
-
-  // The focus is in the group: on its way to a row, which then names its tree, or on something of the group's own
-  // (`noRow`). The object stays
-  // while nothing changes, so that the arrow keys and Tab draw no list twice.
-  function markGroup(group: string, noRow: boolean): void {
-    setInUse((used) =>
-      used?.group === group && (!noRow || used.tree === null) ? used : { group, tree: null }
-    )
-  }
-
-  function markTree(tree: string): void {
-    setInUse((used) => (used === null || used.tree === tree ? used : { ...used, tree }))
-  }
 
   // The row a request may move to another group, and which rows take the focus in its place: those after it, then
   // those before it from the nearest.
@@ -198,8 +237,43 @@ export function ChatList(): React.JSX.Element {
     ;(heir ?? nav.current?.querySelector('button'))?.focus({ preventScroll: true })
   })
 
+  function storeOrder(ids: string[]): void {
+    setOrder(ids)
+    storage.set(projectOrderKey, ids.length === 0 ? null : JSON.stringify(ids))
+  }
+
+  /** Puts a project before another one, or last. From then on all of them keep their places. */
+  function moveProject(id: string, before: string | null): void {
+    const ids = groups.projects.map((group) => group.id).filter((other) => other !== id)
+    const at = before === null ? -1 : ids.indexOf(before)
+    ids.splice(at === -1 ? ids.length : at, 0, id)
+    reorder(ids, id)
+  }
+
+  function stepProject(id: string, by: -1 | 1): void {
+    const ids = groups.projects.map((group) => group.id)
+    const from = ids.indexOf(id)
+    const other = ids[from + by]
+    if (from === -1 || other === undefined) return
+    ids[from] = other
+    ids[from + by] = id
+    reorder(ids, id)
+  }
+
+  // The project the user acted on stays in sight, and what had the focus keeps it: a row that is put elsewhere in the
+  // page loses it.
+  function reorder(ids: string[], id: string): void {
+    const focused = document.activeElement
+    slide(() => storeOrder(ids))
+    if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
+    const heading = nav.current?.querySelector(`[data-heading="${id}"]`)
+    if (heading) reveal(heading)
+  }
+
+  const drag = useProjectDrag(nav, (id) => groups.projects.some((group) => group.id === id), moveProject)
+
   function askDelete(project: ProjectItem): void {
-    const ids = shownProjects.map((group) => group.id)
+    const ids = groups.projects.map((group) => group.id)
     const index = ids.indexOf(project.id)
     setDeleting({ project, heirs: [...ids.slice(index + 1), ...ids.slice(0, index).reverse()] })
     setConfirming(true)
@@ -220,155 +294,113 @@ export function ChatList(): React.JSX.Element {
     const list = button.closest('nav')
     // The open chat's tree and the one in use may be drawn already.
     const next = group.families.find(
-      (node, i) => i >= limit && !holdsChat(node, openChat) && node.chat.id !== inUse?.tree
+      (node, i) => i >= limit && !holdsChat(node, openChat) && node.chat.id !== inUse
     )
-    flushSync(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
+    slide(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
     list?.querySelector<HTMLElement>(`[data-chat-row="${next?.chat.id}"]`)?.focus()
   }
 
   function showFewer(id: string, button: HTMLElement): void {
     const item = button.closest('[data-group]')
-    flushSync(() => setLimits({ ...limits, [id]: undefined }))
+    slide(() => setLimits({ ...limits, [id]: undefined }))
     item?.querySelector<HTMLElement>('[data-more]')?.focus()
   }
 
   function toggleGroup(id: string): void {
-    setLimits({ ...limits, [id]: undefined })
-    if (id === 'archived') {
-      setArchivedOpen(!archivedOpen)
-      storage.set(archivedOpenKey, archivedOpen ? null : 'true')
-      return
-    }
-    storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
+    slide(() => {
+      setLimits({ ...limits, [id]: undefined })
+      if (id === 'archived') {
+        setArchivedOpen(!archivedOpen)
+        storage.set(archivedOpenKey, archivedOpen ? null : 'true')
+        return
+      }
+      storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
+    })
   }
 
   function toggleBranches(id: string): void {
     const next = collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id]
-    setCollapsed(next)
+    slide(() => setCollapsed(next))
     const known = new Set(all.data?.chats.map((c) => c.id))
     const kept = next.filter((c) => known.has(c))
     storage.set(collapsedKey, kept.length === 0 ? null : JSON.stringify(kept))
   }
 
-  // pathOnly: show only the branches that lead to the open chat (a folded group, or under a collapsed chat).
-  function renderNode(node: ChatNode, depth: number, pathOnly: boolean): React.JSX.Element {
-    const { chat } = node
-    const isCollapsed = collapsed.includes(chat.id)
-    const only = pathOnly || isCollapsed
-    const shown = only ? node.branches.filter((branch) => holdsChat(branch, openChat)) : node.branches
-    return (
-      <ChatRow
-        key={chat.id}
-        chat={chat}
-        current={chat.id === openChat}
-        depth={Math.min(depth, maxBranchDepth)}
-        expanded={node.branches.length > 0 ? !isCollapsed : undefined}
-        onToggleBranches={() => toggleBranches(chat.id)}
-        onMove={move}
-        onUnfold={unfold}
-        onNewProject={newProject}
-        onInUse={depth === 0 ? () => markTree(chat.id) : undefined}
-        branches={
-          shown.length > 0 ? shown.map((branch) => renderNode(branch, depth + 1, pathOnly)) : undefined
-        }
-      />
-    )
-  }
+  const latest = useRef<GroupActions>(null)
+  useLayoutEffect(() => {
+    latest.current = {
+      toggle: toggleGroup,
+      toggleBranches,
+      sort: sortGroup,
+      showMore,
+      showFewer,
+      stepProject,
+      orderByActivity: (id) => reorder([], id),
+      askDelete,
+      move,
+      unfold,
+      newProject,
+      use: (tree) => setInUse(tree)
+    }
+  })
+  const [actions] = useState<GroupActions>(() => ({
+    toggle: (...args) => latest.current?.toggle(...args),
+    toggleBranches: (...args) => latest.current?.toggleBranches(...args),
+    sort: (...args) => latest.current?.sort(...args),
+    showMore: (...args) => latest.current?.showMore(...args),
+    showFewer: (...args) => latest.current?.showFewer(...args),
+    stepProject: (...args) => latest.current?.stepProject(...args),
+    orderByActivity: (...args) => latest.current?.orderByActivity(...args),
+    askDelete: (...args) => latest.current?.askDelete(...args),
+    move: (...args) => latest.current?.move(...args),
+    unfold: (...args) => latest.current?.unfold(...args),
+    newProject: (...args) => latest.current?.newProject(...args),
+    use: (...args) => latest.current?.use(...args)
+  }))
 
-  function renderGroup(group: SidebarGroup): React.JSX.Element {
-    const { project } = group
-    const isFolded = group === groups.archived ? !archivedOpen : folded.includes(group.id)
-    const first = group === groups.chats && listed.length === 0 ? looseShownAtFirst : shownAtFirst
-    // A folded group keeps only the path from a source to the open chat; an open one its first trees, and the open
-    // chat's further down.
-    const limit = isFolded ? 0 : (limits[group.id] ?? first)
-    const rows = group.families.filter(
-      (node, i) => i < limit || holdsChat(node, openChat) || (!isFolded && node.chat.id === inUse?.tree)
-    )
-    const hasMore = !isFolded && rows.length < group.families.length
-    const hasFewer = !isFolded && !hasMore && limits[group.id] !== undefined && group.families.length > first
-    const innerId = `${listId}-${group.id}`
-    const filed = group === groups.pinned || group === groups.archived
-    return (
-      <li
-        key={group.id}
-        data-group={group.id}
-        onFocusCapture={({ target }) =>
-          markGroup(group.id, target.closest('[data-heading], [data-more]') !== null)
-        }
-      >
-        <GroupHeading
-          group={group}
-          folded={isFolded}
-          answering={isFolded && hidesAnswer(group, openChat)}
-          page={project !== undefined && project.id === page}
-          controls={rows.length > 0 ? innerId : undefined}
-          sort={sortOf(group.id, sorts)}
-          onSort={(key) => sortGroup(group.id, key)}
-          onToggle={group.families.length > 0 ? () => toggleGroup(group.id) : undefined}
-          onNewChat={
-            filed
-              ? undefined
-              : () =>
-                  dispatch(
-                    navigated(
-                      project ? { tab: 'chat', projectId: project.id, newChat: true } : { tab: 'chat' }
-                    )
-                  )
-          }
-          onDelete={project ? () => askDelete(project) : undefined}
-        />
-        {group === groups.chats && group.families.length === 0 && (
-          <p className={messageClass}>
-            {all.data === undefined ? "Chats couldn't be loaded" : 'No chats yet'}
-          </p>
-        )}
-        {rows.length > 0 && (
-          <ul id={innerId} aria-label={group.label} className="flex flex-col gap-0.5">
-            {rows.map((node) => renderNode(node, 0, isFolded))}
-            {hasMore && (
-              <ShowMore
-                key="more"
-                label={`Show more chats of ${group.label}`}
-                onPress={(button) => showMore(group, limit, button)}
-              >
-                Show more
-              </ShowMore>
-            )}
-            {hasFewer && (
-              <ShowMore key="more" onPress={(button) => showFewer(group.id, button)}>
-                Show fewer
-              </ShowMore>
-            )}
-          </ul>
-        )}
-      </li>
-    )
-  }
-
-  const hiddenLabel = `Show ${hiddenProjects} more ${hiddenProjects === 1 ? 'project' : 'projects'}`
   return (
     <>
-      <nav ref={nav} aria-label="Chats">
+      <nav
+        ref={nav}
+        aria-label="Chats"
+        onPointerDown={drag}
+        className="relative min-h-0 flex-1 overflow-y-auto pb-2"
+      >
         {settled && (
           <ul className="flex flex-col gap-2">
-            {groups.pinned.families.length > 0 && renderGroup(groups.pinned)}
-            {projects.data === undefined && (
-              <li key="failed">
-                <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
-                  Projects couldn&apos;t be loaded
-                </p>
-              </li>
-            )}
-            {shownProjects.map(renderGroup)}
-            {hiddenProjects > 0 && (
-              <ShowMore key="projects" onPress={() => setAllProjects(!allProjects)}>
-                {allProjects ? 'Show fewer projects' : hiddenLabel}
-              </ShowMore>
-            )}
-            {(groups.chats.families.length > 0 || listed.length === 0 || all.data === undefined) &&
-              renderGroup(groups.chats)}
-            {groups.archived.families.length > 0 && renderGroup(groups.archived)}
+            {shownGroups.map((group) => (
+              <Fragment key={group.id}>
+                {group === groups.chats && projects.data === undefined && (
+                  <li>
+                    <p data-slide="projects" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                      Projects couldn&apos;t be loaded
+                    </p>
+                  </li>
+                )}
+                <ChatGroup
+                  group={group}
+                  folded={foldedNow(group)}
+                  collapsed={group.families.some(({ branches }) => branches.length > 0) ? collapsed : noIds}
+                  sort={sortOf(group.id, sorts)}
+                  limitAtFirst={firstOf(group)}
+                  limit={limitOf(group)}
+                  openChat={group.families.some((node) => holdsChat(node, openChat)) ? openChat : undefined}
+                  inUse={group.families.some(({ chat }) => chat.id === inUse) ? inUse : null}
+                  first={group === groups.projects[0]}
+                  last={group === groups.projects.at(-1)}
+                  ordered={order.length > 0}
+                  page={group.project !== undefined && group.id === page}
+                  message={
+                    group !== groups.chats || group.families.length > 0
+                      ? undefined
+                      : all.data === undefined
+                        ? "Chats couldn't be loaded"
+                        : 'No chats yet'
+                  }
+                  on={actions}
+                />
+              </Fragment>
+            ))}
           </ul>
         )}
       </nav>

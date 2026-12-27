@@ -114,9 +114,9 @@ async function newProject(name: string): Promise<void> {
   const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
   await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(mainWindow.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  await expect(projectRow(name)).toHaveAttribute('aria-current', 'page')
+  await expect(mainWindow.getByRole('button', { name: `Project: ${name}`, exact: true })).toBeVisible()
+  await expect(projectRow(name)).toBeVisible()
 }
 
 /** Sends a message in a new chat, waits for its answer and gives the chat this title; its id. */
@@ -318,6 +318,7 @@ test('a chat is moved into a project, answered with its instructions, and goes w
   await newChat('Move me')
   await newChat('Stays outside')
   await newProject('Flow')
+  await openPage('Flow')
 
   await chats().getByTitle('Move me').hover()
   await rowActions('Move me').click()
@@ -519,7 +520,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
         `names ${scroll.scrollHeight} in ${scroll.clientHeight}`
     )
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
-    expect(scroll.clientHeight).toBeLessThanOrEqual(148)
+    expect(scroll.clientHeight).toBeLessThanOrEqual(178)
     await mainWindow.keyboard.press('Escape')
     await mainWindow.keyboard.press('Escape')
     await expect(mainWindow.getByRole('menu')).toHaveCount(0)
@@ -651,6 +652,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await emulateFocus()
   await resize({ width: 1200, height: 800 })
   await newProject('Lighthouse')
+  await openPage('Lighthouse')
   const tower = [
     ...Array.from({ length: 300 }, (_, i) => `Page ${i + 1} of the album is empty.`),
     copied,
@@ -691,6 +693,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
 
 test('a file is still being read after a visit to a chat', async () => {
   await newProject('Scans')
+  await openPage('Scans')
   const release = await holdRecognition('what the scanned page says')
   // Too little text for a page, so it is recognised.
   await addFiles([await onDisk('scan.pdf', minimalPdf(['Short'])), await onDisk('next.txt', 'The next one.')])
@@ -740,6 +743,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
       await call.fulfill({ response, json: { ...list, files: [...list.files, ...told] } })
     })
     await newProject(`Files ${at}`)
+    await openPage(`Files ${at}`)
     await expect(fileRows()).toHaveCount(states.length)
 
     const release = await holdRecognition('what the scanned page says')
@@ -815,3 +819,147 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await mainWindow.unroute(route)
   })
 }
+
+test('with many projects the list scrolls, and what is opened or answered in is in sight', async () => {
+  test.slow()
+  await resize(windowMinSize)
+  await core('POST', '/api/projects', { name: 'Far down' })
+  const { projects: made } = await core<{ projects: { id: string; name: string }[] }>('GET', '/api/projects')
+  const chatId = await newChat('Deep chat')
+  await core('PATCH', `/api/chats/${chatId}`, { projectId: made.find(({ name }) => name === 'Far down')!.id })
+  // Newer than the chat, so they stand above its project.
+  for (let i = 1; i <= 20; i++) await core('POST', '/api/projects', { name: `Many ${i}` })
+  await expect(projectRow('Many 20')).toBeVisible()
+  const { scrollHeight, clientHeight } = await projects().evaluate((list) => ({
+    scrollHeight: list.scrollHeight,
+    clientHeight: list.clientHeight
+  }))
+  expect(scrollHeight).toBeGreaterThan(clientHeight)
+
+  // A fold slides what is in view, and nothing else.
+  const slides = (): Promise<{ seen: number; unseen: number; reachable: number }> =>
+    projects().evaluate((list) => {
+      const view = list.getBoundingClientRect()
+      const boxes = list
+        .getAnimations({ subtree: true })
+        .filter(({ id }) => id === 'fold-slide')
+        .map(({ effect }) => (effect as KeyframeEffect).target!)
+      const near = boxes.filter((element) => {
+        const { top, bottom } = element.getBoundingClientRect()
+        return bottom > view.top - view.height && top < view.bottom + view.height
+      })
+      return {
+        seen: near.length,
+        unseen: boxes.length - near.length,
+        reachable: list.querySelectorAll('[inert] [data-chat-row]').length
+      }
+    })
+  await chats().scrollIntoViewIfNeeded()
+  const fold = projects().getByRole('button', { name: 'Chats', exact: true })
+  for (const expanded of ['false', 'true']) {
+    // In one step with the click: the slide is over in 160 to 300 ms.
+    const [, during] = await Promise.all([fold.evaluate((button: HTMLElement) => button.click()), slides()])
+    expect(during.seen).toBeGreaterThan(0)
+    expect(during.unseen).toBe(0)
+    expect(during.reachable).toBe(0)
+    await expect(fold).toHaveAttribute('aria-expanded', expanded)
+    await expect(projects().locator('[inert]')).toHaveCount(0)
+  }
+
+  // Another chat, then this one from the command palette while the list is at its top.
+  await mainNav().getByRole('button', { name: 'New chat' }).click()
+  await projects().evaluate((list) => list.scrollTo(0, 0))
+  const row = projects().getByTitle('Deep chat', { exact: true })
+  await expect(row).not.toBeInViewport()
+  await mainWindow.keyboard.press('Control+k')
+  await mainWindow.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox').fill('Deep chat')
+  await mainWindow
+    .getByRole('option', { name: /Deep chat/ })
+    .first()
+    .click()
+  await expect(row).toHaveAttribute('aria-current', 'page')
+  await expect(row).toBeInViewport({ ratio: 1 })
+
+  // A message in it moves its project to the top.
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await message.fill('One more')
+  await message.press('Enter')
+  await expect.poll(async () => (await box(row)).y < (await box(projectRow('Many 20'))).y).toBe(true)
+  await expect(row).toBeInViewport({ ratio: 1 })
+
+  // A project made while the list is at its end.
+  await projects().evaluate((list) => list.scrollTo(0, list.scrollHeight))
+  await newProject('Newest')
+  await expect(projectRow('Newest')).toBeInViewport({ ratio: 1 })
+  await expect(message).toBeFocused()
+
+  // Opening something is what scrolls: the list then stays where the user leaves it.
+  await projects().evaluate((list) => list.scrollTo(0, list.scrollHeight))
+  await core('PATCH', `/api/chats/${chatId}`, { title: 'Deep chat, renamed' })
+  await expect(projects().getByTitle('Deep chat, renamed')).toHaveCount(1)
+  await expect(projectRow('Newest')).not.toBeInViewport()
+})
+
+test('a project is dragged up or down among the projects, and keeps its place', async () => {
+  test.slow()
+  await resize({ width: 1200, height: 800 })
+  await projects().evaluate((list) => list.scrollTo(0, 0))
+  const names = (): Promise<string[]> =>
+    projects()
+      .locator('[data-heading] [title]')
+      .evaluateAll((all) => all.map((name) => name.getAttribute('title')!))
+  // The first is Pinned while a chat is pinned; none is here.
+  const [first, second, third, ...rest] = await names()
+  const hold = async (name: string): Promise<void> => {
+    const { x, y, width, height } = await box(projectRow(name))
+    await mainWindow.mouse.move(x + Math.min(width, 60) / 2, y + height / 2)
+    await mainWindow.mouse.down()
+  }
+  const to = async (y: number): Promise<void> => {
+    await mainWindow.mouse.move(60, y, { steps: 8 })
+  }
+  const under = async (name: string): Promise<number> => {
+    const { y, height } = await box(
+      projects()
+        .locator('[data-group]')
+        .filter({ has: mainWindow.locator('[data-heading]').getByTitle(name, { exact: true }) })
+    )
+    return y + height + 2
+  }
+
+  await hold(first)
+  await to(await under(second))
+  await expect(projects().locator('[aria-hidden="true"].bg-primary')).toBeVisible()
+  expect(await names()).toEqual([first, second, third, ...rest])
+  await mainWindow.mouse.up()
+  const moved = [second, first, third, ...rest]
+  await expect.poll(names).toEqual(moved)
+  await expect(projects().locator('[aria-hidden="true"].bg-primary')).toHaveCount(0)
+
+  // Esc leaves it where it was, and letting go then is no click.
+  await hold(third)
+  await to((await box(projectRow(second))).y - 4)
+  await mainWindow.keyboard.press('Escape')
+  await mainWindow.mouse.up()
+  expect(await names()).toEqual(moved)
+
+  // Held at the list's end it scrolls there, and the last place is above Chats.
+  const view = await box(projects())
+  await hold(second)
+  await to(view.y + view.height - 2)
+  await expect
+    .poll(() => projects().evaluate((list) => list.scrollHeight - list.clientHeight - list.scrollTop), {
+      timeout: 15_000
+    })
+    .toBeLessThanOrEqual(1)
+  await mainWindow.mouse.up()
+  const last = (await names()).filter((name) => !['Pinned', 'Chats', 'Archived'].includes(name)).at(-1)
+  expect(last).toBe(second)
+  expect((await names()).indexOf('Chats')).toBeGreaterThan((await names()).indexOf(second))
+
+  const order = await names()
+  await app.close()
+  await launch()
+  await coreReady()
+  await expect.poll(names).toEqual(order)
+})
