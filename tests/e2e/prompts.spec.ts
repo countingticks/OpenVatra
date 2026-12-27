@@ -69,7 +69,16 @@ test.describe('in Settings', () => {
     expect(await read('summary.md')).toContain('Summarise {{text}}')
 
     await row('summary').click()
-    await dialog().getByRole('textbox', { name: 'Name' }).fill('digest')
+    // The name corrects itself key by key, and the caret keeps its place.
+    const name = dialog().getByRole('textbox', { name: 'Name' })
+    await name.fill('')
+    await name.pressSequentially('Weekly Plan ')
+    await expect(name).toHaveValue('weekly-plan-')
+    await name.press('Home')
+    await name.pressSequentially('My ')
+    await expect(name).toHaveValue('my-weekly-plan-')
+    expect(await name.evaluate((e: HTMLInputElement) => e.selectionStart)).toBe(3)
+    await name.fill('digest')
     await dialog().getByRole('button', { name: 'Save' }).click()
 
     await expect(row('digest')).toBeFocused()

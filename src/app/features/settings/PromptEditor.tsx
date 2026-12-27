@@ -9,6 +9,7 @@ import {
   textLength,
   type PromptDraft
 } from './promptDrafts'
+import { savedName, typedName } from './promptName'
 import { DeletePrompt } from './DeletePrompt'
 import { refusal } from './refusal'
 import { textField } from './textField'
@@ -53,6 +54,7 @@ export function PromptEditor({
   const [nameProblem, setNameProblem] = useState<string>()
   const [failed, setFailed] = useState(false)
   const nameField = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
   const deletion = useDeletePrompt(file?.name ?? '')
   const deleteButton = useRef<HTMLButtonElement>(null)
   // Keep gives the focus back to the button the question took the place of.
@@ -75,7 +77,7 @@ export function PromptEditor({
     draft !== undefined &&
     !saving &&
     !deletion.asking &&
-    values.name.trim() !== '' &&
+    savedName(values.name) !== '' &&
     values.body.trim() !== '' &&
     !tooLong
 
@@ -112,6 +114,21 @@ export function PromptEditor({
     deletion.clear()
   }
 
+  // The field is corrected within the event: left to React, a value that differs from it moves the caret to the end.
+  function nameTyped(input: HTMLInputElement): void {
+    const text = input.value
+    // Rewriting the field would break the composition.
+    if (composing.current) return change({ name: text })
+    const name = typedName(text)
+    // A right value isn't written, so the field keeps its own undo.
+    if (name !== text) {
+      const caret = typedName(text.slice(0, input.selectionStart ?? text.length)).length
+      input.value = name
+      input.setSelectionRange(caret, caret)
+    }
+    change({ name })
+  }
+
   async function remove(): Promise<void> {
     if (!file) return
     const next = rowAfter(prompts, file)
@@ -120,7 +137,10 @@ export function PromptEditor({
 
   async function save(): Promise<void> {
     if (!canSave) return
-    const body = { ...values }
+    const name = savedName(values.name)
+    // The draft too, so a refused save shows the name that was refused.
+    if (name !== values.name) change({ name })
+    const body = { ...values, name }
     const old = page.page === 'edit' ? page.name : undefined
     const create = (): Promise<PromptItem> => createPrompt({ createPrompt: body }).unwrap()
     setSaving(true)
@@ -184,7 +204,18 @@ export function PromptEditor({
           autoComplete="off"
           aria-invalid={nameProblem !== undefined}
           aria-describedby={nameNoteId}
-          onChange={(event) => change({ name: event.target.value })}
+          onChange={(event) => nameTyped(event.target)}
+          onCompositionStart={() => (composing.current = true)}
+          onCompositionEnd={(event) => {
+            composing.current = false
+            nameTyped(event.currentTarget)
+          }}
+          onBlur={(event) => {
+            // Switching to another window isn't leaving the field.
+            if (document.activeElement === event.currentTarget) return
+            const name = savedName(values.name)
+            if (name !== values.name) change({ name })
+          }}
         />
         {nameProblem ? (
           <p id={nameNoteId} role="alert" className={problemText}>
