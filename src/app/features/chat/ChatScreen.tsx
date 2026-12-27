@@ -703,7 +703,7 @@ function ChatView({
                           ? []
                           : [
                               {
-                                name: 'branch',
+                                name: 'branch' as const,
                                 description: 'Continue in a new chat from the last answer',
                                 disabled:
                                   lastAnswerSeq(view) === null ? 'No answer to branch from yet' : null,

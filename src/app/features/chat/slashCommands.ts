@@ -1,5 +1,10 @@
+/** Core refuses these as a prompt's name; its list is tested against the same file. */
+export const commandNames = ['compact', 'branch'] as const
+
+export type CommandName = (typeof commandNames)[number]
+
 export interface SlashCommand {
-  name: string
+  name: CommandName
   description: string
   /** Shown after the name while arguments are typed, e.g. '[focus]'. */
   hint?: string
