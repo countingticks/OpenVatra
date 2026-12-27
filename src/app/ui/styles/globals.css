@@ -25,6 +25,11 @@
   /* A stretch of an answer that is close to an attached file; -on: pointed at or focused. Both themes. */
   --linked: color-mix(in oklch, var(--foreground) 7%, transparent);
   --linked-on: color-mix(in oklch, var(--foreground) 15%, transparent);
+  /* A saved prompt's name in a message, on a tint of its colour; -on: pointed at, focused or open. Ember a little darker:
+     --primary on that tint in a bubble is 4.4:1. */
+  --mention: oklch(0.5 0.159 32.6);
+  --mention-fill: color-mix(in oklch, var(--mention) 10%, transparent);
+  --mention-on: color-mix(in oklch, var(--mention) 16%, transparent);
   --background: oklch(1 0 0); /* #FFFFFF */
   --foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --card: oklch(0.967 0.001 286.4); /* #F4F4F5 */
@@ -70,6 +75,9 @@
 
 .dark {
   --hover-fill: color-mix(in oklch, var(--foreground) 6%, transparent);
+  --mention: oklch(0.726 0.162 60.2); /* --brand */
+  --mention-fill: color-mix(in oklch, var(--mention) 16%, transparent);
+  --mention-on: color-mix(in oklch, var(--mention) 20%, transparent);
   --background: oklch(0.179 0.004 286); /* #111113 */
   --foreground: oklch(0.985 0 0); /* #FAFAFA */
   --card: oklch(0.258 0.007 285.9); /* #232327 */
@@ -137,6 +145,9 @@
   --color-hover-fill: var(--hover-fill);
   --color-linked: var(--linked);
   --color-linked-on: var(--linked-on);
+  --color-mention: var(--mention);
+  --color-mention-fill: var(--mention-fill);
+  --color-mention-on: var(--mention-on);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);

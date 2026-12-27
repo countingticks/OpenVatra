@@ -5,7 +5,9 @@ import { QuoteCard } from './QuoteCard'
 import { SlashMenu, type SlashRow } from './SlashMenu'
 import { commandReason, matchCommands, slashOptionId, slashQuery, type SlashCommand } from './slashCommands'
 import { fillPrompt, matchPrompts, promptQuery } from './slashPrompts'
+import { findNames } from '@app/lib/promptNames'
 import { Hint } from '@app/ui/Hint'
+import { MarkedField } from '@app/ui/MarkedField'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -179,6 +181,10 @@ export function Composer({
   if (activeKey === null ? picked !== null : picked?.query !== queried || picked.key !== activeKey) {
     setPicked(activeKey === null ? null : { query: queried, key: activeKey })
   }
+  // A command with its focus: Enter gives the text to the command, so no name in it is a prompt's.
+  const asFocus = menuOpen && asCommand !== null && asCommand.args !== null && rows[0].kind === 'command'
+  const promptNames = prompts?.map((prompt) => prompt.name) ?? []
+  const marks = asFocus ? [] : findNames(text, promptNames)
   // While an input method composes, a click on a row does nothing, as no key does.
   const composing = useRef(false)
 
@@ -481,11 +487,12 @@ export function Composer({
           <label htmlFor="chat-message" className="sr-only">
             Message
           </label>
-          <textarea
+          <MarkedField
             id="chat-message"
             ref={field}
             rows={1}
             value={text}
+            marks={marks}
             placeholder={chatId === undefined || chatId === '' ? 'Ask anything…' : 'Reply…'}
             onChange={(event) => change(event.target.value)}
             onKeyDown={onKeyDown}
@@ -501,7 +508,8 @@ export function Composer({
             aria-controls={menuOpen ? menuId : undefined}
             aria-activedescendant={menuOpen ? slashOptionId(menuId, active) : undefined}
             // Grows with its text up to 8 lines of 24 px (plus padding), then scrolls. One line is 34 px, as high as the buttons beside it.
-            className="field-sizing-content max-h-[204px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
+            className="block field-sizing-content max-h-[204px] w-full resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
+            frameClassName="min-w-0 flex-1"
           />
           {answering ? (
             <Hint label="Stop" shortcut="Escape">

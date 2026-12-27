@@ -192,6 +192,7 @@ test.describe('in the message box', () => {
       writeFile(join(folder(), `${name}.md`), `---\ndescription: ${description}\n---\n${text}\n`)
     await prompt('summary', 'Summarise these notes:\n{{text}}\nThank you.')
     await prompt('sixty', sixty.join('\n'))
+    await prompt('rezumă', 'Text')
     await prompt(
       'a-prompt-with-the-longest-name-of-all-12',
       'Text',
@@ -229,6 +230,98 @@ test.describe('in the message box', () => {
     await app.close().catch(() => undefined)
     await removeUserDataDir(userDataDir)
     await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  })
+
+  /** The layer that draws a text box's text while a name in it is marked. */
+  const layerOf = (field: Locator): Locator => field.locator('..').locator('> [aria-hidden="true"]')
+  const color = (locator: Locator): Promise<string> => locator.evaluate((e) => getComputedStyle(e).color)
+  const seeThrough = 'rgba(0, 0, 0, 0)'
+  /** What must be the same of a text box and its layer for their lines to be in one place. */
+  const placing = (locator: Locator): Promise<Record<string, number>> =>
+    locator.evaluate((e) => ({
+      width: e.clientWidth,
+      height: e.clientHeight,
+      scrollHeight: e.scrollHeight,
+      scrollTop: e.scrollTop
+    }))
+
+  test('a name in the box is drawn in place, also while an input method composes', async () => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const layer = layerOf(box())
+    const names = layer.locator('span')
+    const compose = (text: string): Promise<unknown> =>
+      cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    const commit = (text: string): Promise<unknown> => cdp.send('Input.insertText', { text })
+
+    // The layer draws the text, the box its caret and a see-through selection.
+    await box().pressSequentially('/summary ')
+    await expect(names).toHaveText(['/summary'])
+    // Polled, here and below: with reduced motion a colour takes a frame to change.
+    await expect.poll(() => color(box())).toBe(seeThrough)
+    expect(await color(layer)).not.toBe(seeThrough)
+    expect(await color(names)).not.toBe(await color(layer))
+    const tint = await names.evaluate((e) => getComputedStyle(e).backgroundColor)
+    expect(tint).not.toBe(seeThrough)
+    const selection = await box().evaluate((e) => getComputedStyle(e, '::selection').backgroundColor)
+    expect(selection).toMatch(/0\.38\)$/)
+
+    // Composing: the box draws, the tint stays.
+    await compose('rezu')
+    await expect(box()).toHaveValue('/summary rezu')
+    await expect.poll(() => color(box())).not.toBe(seeThrough)
+    await expect.poll(() => color(layer)).toBe(seeThrough)
+    await expect.poll(() => color(names)).toBe(seeThrough)
+    expect(await names.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(tint)
+    await commit('rezumat')
+    await expect(box()).toHaveValue('/summary rezumat')
+    await expect.poll(() => color(box())).toBe(seeThrough)
+    expect(await color(layer)).not.toBe(seeThrough)
+    await expect(layer).toHaveText('/summary rezumat')
+
+    // A name that was composed counts as a typed one.
+    await box().pressSequentially(' /')
+    await compose('rezumă')
+    await commit('rezumă')
+    await expect(box()).toHaveValue('/summary rezumat /rezumă')
+    await expect(names).toHaveText(['/summary', '/rezumă'])
+
+    // Long lines, names that wrap and a scrollbar.
+    const long = `Read ${'/a-prompt-with-the-longest-name-of-all-12 '.repeat(8)}`
+    const lines = Array.from({ length: 20 }, (_, i) => (i === 3 || i === 12 ? long : `line ${i + 1}`))
+    await box().fill(lines.join('\n'))
+    await expect(names).toHaveCount(16)
+    for (const size of sizes) {
+      await resize(size)
+      const wrapped = await names.evaluateAll(
+        (all) => all.filter((name) => name.getClientRects().length > 1).length
+      )
+      expect(wrapped).toBeGreaterThan(0)
+      for (const share of [1, 0.5]) {
+        await box().evaluate((e, part) => (e.scrollTop = (e.scrollHeight - e.clientHeight) * part), share)
+        await expect.poll(() => placing(layer)).toEqual(await placing(box()))
+        const found = await placing(box())
+        console.log(
+          size.width,
+          size.height,
+          share,
+          JSON.stringify(found),
+          JSON.stringify(await placing(layer))
+        )
+        expect(found.scrollTop).toBeGreaterThan(0)
+      }
+    }
+    await resize(sizes[0])
+
+    await page.emulateMedia({ forcedColors: 'active' })
+    await expect(layer).toBeHidden()
+    expect(await color(box())).not.toBe(seeThrough)
+    await page.emulateMedia({ forcedColors: null })
+    await expect(layer).toBeVisible()
+
+    await box().fill('')
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+    await cdp.detach()
   })
 
   test('picking a prompt puts its text in the box, and Ctrl+Z gives the draft back', async () => {

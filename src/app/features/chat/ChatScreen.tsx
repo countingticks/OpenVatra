@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelector } from '@reduxjs/toolkit'
 import { flushSync } from 'react-dom'
 import { ArrowDown } from 'lucide-react'
@@ -47,6 +47,7 @@ import { Button } from '@app/ui/button'
 import { useRegisterCommands, type Command } from '@app/ui/commands'
 import { Hint } from '@app/ui/Hint'
 import { createParticles } from '@app/ui/mascot/effects'
+import { usedNames } from '@app/lib/promptNames'
 import { cn } from '@app/lib/utils'
 import { OverlayScroll } from '@app/ui/OverlayScroll'
 import { setOverPanel } from '@app/ui/overPanel'
@@ -123,6 +124,12 @@ function LiveContextPopover({
 /** Core's own words. It refuses a new chat with them, but would take a saved chat's send and fail the answer. */
 const noChatModel = 'No chat model is installed.'
 const noModelError = (): Error => Object.assign(new Error(noChatModel), { data: { message: noChatModel } })
+
+/** Core refused a message because a prompt it names is gone. */
+function isPromptGone(error: unknown): boolean {
+  const { data } = (error ?? {}) as { data?: { error?: unknown } }
+  return data?.error === 'prompt_not_found'
+}
 
 /**
  * The page: one chat's transcript and its message box, or a project's page. While no chat model is installed the
@@ -222,6 +229,8 @@ function ChatView({
   const { saved, refetch: readPrompts } = useListPromptsQuery(undefined, {
     selectFromResult: ({ data }) => ({ saved: data?.prompts })
   })
+  const offered = useMemo(() => saved?.filter((prompt) => !prompt.persona && !prompt.problem), [saved])
+  const promptNames = useMemo(() => offered?.map((prompt) => prompt.name) ?? [], [offered])
   const [rewindChat] = useRewindChatMutation()
   const [branchChat] = useBranchChatMutation()
   const [updateChat] = useUpdateChatMutation()
@@ -301,6 +310,17 @@ function ChatView({
     if (status === 'notFound') dispatch(routeReplaced({ tab: 'chat' }))
   }, [status, dispatch])
 
+  /** The saved prompts a text names, for core: the names the box marks. */
+  function namedPrompts(text: string): { prompts?: string[] } {
+    const prompts = usedNames(text, promptNames)
+    return prompts.length > 0 ? { prompts } : {}
+  }
+
+  /** Reads the prompts again when a message was refused for one that is gone: its name then loses its mark. */
+  function readGonePrompt(error: unknown): void {
+    if (isPromptGone(error)) void readPrompts()
+  }
+
   async function send(
     text: string,
     requestId: string,
@@ -325,12 +345,14 @@ function ChatView({
         ...(temporary && !chatId ? { temporary } : {}),
         ...(options ? { options } : {}),
         ...(quotes.length > 0 ? { quotes } : {}),
-        ...(attachments.length > 0 ? { attachments } : {})
+        ...(attachments.length > 0 ? { attachments } : {}),
+        ...namedPrompts(text)
       }
     })
       .unwrap()
       .catch((error: unknown) => {
         setSent(null)
+        readGonePrompt(error)
         throw error
       })
     if (chatId === undefined && temporary && !isOpen(boxStorage, storage)) {
@@ -682,7 +704,7 @@ function ChatView({
                 onStop={stop}
                 onSending={setSending}
                 menuItems={<WebSearchItem chatId={chatId} model={model} />}
-                prompts={saved?.filter((prompt) => !prompt.persona && !prompt.problem)}
+                prompts={offered}
                 onSlash={() => void readPrompts()}
                 onNewPrompt={() =>
                   dispatch(settingsOpened({ section: 'prompts', page: { page: 'new', persona: false } }))

@@ -2398,6 +2398,83 @@ describe('ChatScreen saved prompts', () => {
     await waitFor(() => expect(rows()).toEqual(['/summary']))
   })
 
+  /** Opens a new chat with these prompts read. */
+  async function showWith(...prompts: PromptItem[]): Promise<ReturnType<typeof show>> {
+    const rendered = show()
+    rendered.coreHttp.answer('/api/prompts', { prompts })
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    // A mark says that the list is there.
+    await type(`see /${prompts[0].name}`)
+    await waitFor(() => expect(marked()).toEqual([`/${prompts[0].name}`]))
+    return rendered
+  }
+  /** The names marked in the box, as the layer behind it draws them. */
+  const marked = (): (string | null)[] =>
+    [...message().parentElement!.querySelectorAll('[aria-hidden="true"] > span')].map(
+      (span) => span.textContent
+    )
+  const gone = { error: 'prompt_not_found', message: "A prompt named in this message isn't there any more." }
+
+  it('sends the names of the prompts in a message, once each, and the text as typed', async () => {
+    const { coreHttp } = await showWith(saved('summary'))
+
+    await type('read /summary twice, /Summary')
+    enter()
+
+    await waitFor(() =>
+      expect(runPosts(coreHttp)).toEqual([
+        {
+          requestId: expect.any(String),
+          text: 'read /summary twice, /Summary',
+          model: 'tiny',
+          prompts: ['summary']
+        }
+      ])
+    )
+  })
+
+  it("sends no prompts without a name, nor for a persona's name or a broken file's", async () => {
+    const { coreHttp } = await showWith(
+      saved('summary'),
+      saved('tutor', { persona: true }),
+      saved('broken', { body: '', problem: { message: 'No text', line: 0 } })
+    )
+
+    await type('and/or')
+    enter()
+    await waitFor(() => expect(runPosts(coreHttp)).toHaveLength(1))
+    await waitFor(() => expect(message()).toHaveValue(''))
+    await type('ask /tutor and /broken now')
+    enter()
+
+    await waitFor(() => expect(runPosts(coreHttp)).toHaveLength(2))
+    expect(runPosts(coreHttp)[0]).not.toHaveProperty('prompts')
+    expect(runPosts(coreHttp)[1]).toMatchObject({ text: 'ask /tutor and /broken now' })
+    expect(runPosts(coreHttp)[1]).not.toHaveProperty('prompts')
+  })
+
+  it('keeps a message refused for a prompt that is gone, and sends it without the prompt next', async () => {
+    const { coreHttp } = await showWith(saved('summary'))
+    coreHttp.respond('POST', '/api/runs', () => ({ status: 404, body: gone }))
+    coreHttp.answer('/api/prompts', { prompts: [] })
+    await type('read /summary twice')
+    const before = listReads(coreHttp)
+
+    enter()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(gone.message)
+    expect(message()).toHaveValue('read /summary twice')
+    await waitFor(() => expect(marked()).toEqual([]))
+    expect(listReads(coreHttp)).toBe(before + 1)
+
+    enter()
+
+    await waitFor(() => expect(runPosts(coreHttp)).toHaveLength(2))
+    expect(runPosts(coreHttp)[0]).toMatchObject({ prompts: ['summary'] })
+    expect(runPosts(coreHttp)[1]).toMatchObject({ text: 'read /summary twice' })
+    expect(runPosts(coreHttp)[1]).not.toHaveProperty('prompts')
+  })
+
   it('"New prompt…" opens the editor with Name focused, and closing Settings gives the box the focus', async () => {
     renderWithStore(
       <>

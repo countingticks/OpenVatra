@@ -785,6 +785,28 @@ describe('Composer prompts', () => {
     expect(onSlash).toHaveBeenCalledTimes(2)
   })
 
+  /** The names marked in the box, as the layer behind it draws them. */
+  const marked = (): (string | null)[] =>
+    [...box().parentElement!.querySelectorAll('[aria-hidden="true"] > span')].map((span) => span.textContent)
+
+  it("marks a prompt's name in the draft, and no other", () => {
+    showPrompts()
+
+    type('read /summary, /tutor and /unknown')
+
+    expect(marked()).toEqual(['/summary'])
+  })
+
+  it("marks nothing in a command's focus until Esc makes it a message", () => {
+    showPrompts({ prompts: [summary], commands: [compact()] })
+
+    type('/compact keep /summary')
+    expect(marked()).toEqual([])
+
+    key('Escape')
+    expect(marked()).toEqual(['/summary'])
+  })
+
   it('scrolls the active row into view', () => {
     const scrollIntoView = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoView
