@@ -3,7 +3,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { cn } from '@app/lib/utils'
 import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
-import type { SidebarGroup } from './chatGroups'
+import type { SidebarGroup, SortKey } from './chatGroups'
 import { GroupMenu } from './GroupMenu'
 import { ProjectNameField } from './ProjectNameField'
 
@@ -16,6 +16,8 @@ export function GroupHeading({
   answering,
   page,
   controls,
+  sort,
+  onSort,
   onToggle,
   onNewChat,
   onDelete
@@ -28,6 +30,9 @@ export function GroupHeading({
   page: boolean
   /** id of the group's list while it is drawn. */
   controls?: string
+  /** What the group's chats are ordered by. */
+  sort: SortKey
+  onSort(key: SortKey): void
   /** Left out for a group without chats, which has nothing to fold. */
   onToggle?(): void
   onNewChat?(): void
@@ -129,13 +134,15 @@ export function GroupHeading({
         page && 'bg-sidebar-accent text-sidebar-accent-foreground'
       )}
     >
-      {project && onDelete ? (
-        <GroupMenu project={project} onRename={() => setEditing(true)} onDelete={onDelete}>
-          {content}
-        </GroupMenu>
-      ) : (
-        content
-      )}
+      <GroupMenu
+        group={group}
+        sort={sort}
+        onSort={onSort}
+        onRename={project ? () => setEditing(true) : undefined}
+        onDelete={onDelete}
+      >
+        {content}
+      </GroupMenu>
     </div>
   )
 }

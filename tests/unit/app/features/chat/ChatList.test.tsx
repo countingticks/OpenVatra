@@ -644,6 +644,16 @@ describe('groups', () => {
     for (const button of [name, add, actions]) expect(button).not.toHaveAttribute('tabindex', '-1')
   })
 
+  it('has the name, + and … of Chats in the tab order', async () => {
+    showWith([chat('c1', 'Loose')], [])
+    await screen.findByRole('list', { name: 'Chats' })
+    const [name, add, actions] = ['Chats', 'New chat', 'Actions for Chats'].map(header)
+
+    expect(name.compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(add.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    for (const button of [name, add, actions]) expect(button).not.toHaveAttribute('tabindex', '-1')
+  })
+
   describe('Archived', () => {
     const away = chat('c9', 'Put away', { updatedAt: now, archivedAt: now })
     const foldKeys = (rendered: ReturnType<typeof renderWithStore>): unknown[] =>
