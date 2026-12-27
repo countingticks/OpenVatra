@@ -16,9 +16,14 @@ import {
   holdsChat,
   maxBranchDepth,
   parseIds,
+  parseSorts,
   sidebarGroups,
+  sortKeysOf,
+  sortOf,
   type ChatNode,
-  type SidebarGroup
+  type SidebarGroup,
+  type SortKey,
+  type StoredSorts
 } from './chatGroups'
 import { ChatRow } from './ChatRow'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
@@ -36,10 +41,13 @@ const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
 const collapsedKey = 'chat.branches.collapsed'
+const sortsKey = 'chat.groups.sort'
 // Which projects were open when they started folded: no longer read.
 const openProjectsKey = 'chat.projects.open'
 // Folds that are stored but stand for nothing in the list of folded groups any more.
 const goneGroups = ['today', 'week', 'older', 'archived']
+// The groups that are there whatever the projects are.
+const fixedGroups = ['pinned', 'chats', 'archived']
 const messageClass = 'px-2.5 py-1.5 text-[13px] text-muted-foreground'
 
 /** The sidebar's groups of chats (kept current by registerProjects and registerChatList). */
@@ -48,6 +56,7 @@ export function ChatList(): React.JSX.Element {
   const [folded, setFolded] = useState(() => parseIds(storage.get(foldedKey)))
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => parseIds(storage.get(collapsedKey)))
+  const [sorts, setSorts] = useState(() => parseSorts(storage.get(sortsKey)))
   // How many trees the groups that drew more than the first ones show. Not stored.
   const [limits, setLimits] = useState<Partial<Record<string, number>>>({})
   const [allProjects, setAllProjects] = useState(false)
@@ -76,7 +85,7 @@ export function ChatList(): React.JSX.Element {
   )
   const chats = all.data?.chats ?? []
   const listed = projects.data?.projects ?? []
-  const groups = sidebarGroups(chats, listed)
+  const groups = sidebarGroups(chats, listed, sorts)
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
   // The project of what is open, which is always drawn.
   const held = openChat ? chats.find((chat) => chat.id === openChat)?.projectId : route.projectId
@@ -133,15 +142,25 @@ export function ChatList(): React.JSX.Element {
     }
   }
 
+  // Without the list of projects, an id it doesn't know may still be a project's.
+  const mayStand = (id: string): boolean =>
+    !projects.data || fixedGroups.includes(id) || listed.some((project) => project.id === id)
+
   function storeFolded(ids: string[]): void {
-    // Without the list of projects, an id it doesn't know may still be a project's.
-    const known = projects.data && new Set(listed.map((project) => project.id))
-    const kept = ids.filter(
-      (id) => !goneGroups.includes(id) && (!known || id === 'pinned' || id === 'chats' || known.has(id))
-    )
+    const kept = ids.filter((id) => !goneGroups.includes(id) && mayStand(id))
     setFolded(kept)
     storage.set(foldedKey, kept.length === 0 ? null : JSON.stringify(kept))
     storage.set(openProjectsKey, null)
+  }
+
+  // A group's default isn't stored.
+  function sortGroup(id: string, key: SortKey): void {
+    const kept = Object.entries({ ...sorts, [id]: key }).filter(
+      ([group, value]) => value !== sortKeysOf(group)[0] && mayStand(group)
+    )
+    const next = Object.fromEntries(kept) as StoredSorts
+    setSorts(next)
+    storage.set(sortsKey, kept.length === 0 ? null : JSON.stringify(next))
   }
 
   function unfold(projectId: string): void {
@@ -284,6 +303,8 @@ export function ChatList(): React.JSX.Element {
           answering={isFolded && hidesAnswer(group, openChat)}
           page={project !== undefined && project.id === page}
           controls={rows.length > 0 ? innerId : undefined}
+          sort={sortOf(group.id, sorts)}
+          onSort={(key) => sortGroup(group.id, key)}
           onToggle={group.families.length > 0 ? () => toggleGroup(group.id) : undefined}
           onNewChat={
             filed

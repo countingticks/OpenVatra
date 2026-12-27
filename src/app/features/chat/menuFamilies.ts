@@ -1,5 +1,7 @@
 import {
+  ContextMenuGroup,
   ContextMenuItem,
+  ContextMenuLabel,
   ContextMenuRadioGroup,
   ContextMenuRadioItem,
   ContextMenuSeparator,
@@ -8,7 +10,9 @@ import {
   ContextMenuSubTrigger
 } from '@app/ui/context-menu'
 import {
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -25,7 +29,9 @@ const dropdownParts = {
   RadioGroup: DropdownMenuRadioGroup,
   RadioItem: DropdownMenuRadioItem,
   Separator: DropdownMenuSeparator,
-  Item: DropdownMenuItem
+  Item: DropdownMenuItem,
+  Group: DropdownMenuGroup,
+  Label: DropdownMenuLabel
 }
 const contextParts = {
   Sub: ContextMenuSub,
@@ -34,7 +40,9 @@ const contextParts = {
   RadioGroup: ContextMenuRadioGroup,
   RadioItem: ContextMenuRadioItem,
   Separator: ContextMenuSeparator,
-  Item: ContextMenuItem
+  Item: ContextMenuItem,
+  Group: ContextMenuGroup,
+  Label: ContextMenuLabel
 }
 const families = { dropdown: dropdownParts, context: contextParts }
 export type MenuFamily = 'dropdown' | 'context'

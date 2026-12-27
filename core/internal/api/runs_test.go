@@ -1389,3 +1389,80 @@ func TestRewindChatAnswersTheFirstInputsAttachments(t *testing.T) {
 		t.Errorf("rewind = %d %s, want attachments %+v", rec.Code, rec.Body, a)
 	}
 }
+
+// createdTime is the time of the chat.created event of a chat.
+func (f *runsFixture) createdTime(chatID string) int64 {
+	f.t.Helper()
+	events, err := f.store.Log().Read(context.Background(), 0, event.Filter{}, 1000)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, e := range events {
+		if e.Type == "chat.created" && e.Stream == "chat:"+chatID {
+			return e.Time
+		}
+	}
+	f.t.Fatalf("no chat.created for %s", chatID)
+	return 0
+}
+
+// pastMillisecond returns once the clock that stamps events has left ms.
+func pastMillisecond(t *testing.T, ms int64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().UnixMilli() <= ms {
+		if time.Now().After(deadline) {
+			t.Fatalf("the clock stayed at %d", ms)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestChatItemsSayWhenTheyWereCreated(t *testing.T) {
+	f := newRunsFixture(t, chatModels, twoAnswers...)
+	first := f.say("", "one", "r1")
+	created := f.createdTime(first.ChatID)
+
+	check := func(when string) (updated int64) {
+		t.Helper()
+		var list, hits ChatList
+		var body ChatBody
+		f.get("/api/chats", &list)
+		f.get("/api/chats/"+first.ChatID, &body)
+		f.get("/api/chats?q=one", &hits)
+		if len(list.Chats) != 1 || len(hits.Chats) != 1 {
+			t.Fatalf("%s: list %+v, hits %+v, want the one chat", when, list.Chats, hits.Chats)
+		}
+		for name, item := range map[string]ChatItem{"list": list.Chats[0], "chat": body.Chat, "search": hits.Chats[0]} {
+			if item.CreatedAt != created || created == 0 {
+				t.Errorf("%s, %s: createdAt = %d, want %d", when, name, item.CreatedAt, created)
+			}
+		}
+		return body.Chat.UpdatedAt
+	}
+
+	before := check("first")
+	pastMillisecond(t, before)
+	f.say(first.ChatID, "two", "r2")
+	if after := check("after another message"); after <= before {
+		t.Errorf("updatedAt = %d, want later than %d", after, before)
+	}
+}
+
+func TestABranchHasItsOwnCreationTime(t *testing.T) {
+	f := newRunsFixture(t, chatModels, twoAnswers...)
+	src, _, answer := f.branchable()
+	source := f.createdTime(src)
+	pastMillisecond(t, source)
+
+	rec := f.call(http.MethodPost, "/api/chats/"+src+"/branch", fmt.Sprintf(`{"seq":%d}`, answer))
+	var out Branched
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("branch = %d %s", rec.Code, rec.Body)
+	}
+	var body ChatBody
+	f.get("/api/chats/"+out.ChatID, &body)
+	if body.Chat.CreatedAt != f.createdTime(out.ChatID) || body.Chat.CreatedAt <= source {
+		t.Errorf("branch createdAt = %d, want its own, later than %d", body.Chat.CreatedAt, source)
+	}
+}

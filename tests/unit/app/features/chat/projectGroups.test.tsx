@@ -21,6 +21,7 @@ const chat = (id: string, title: string, overrides: Partial<ChatItem> = {}): Cha
   title,
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt: now,
   activeRun: null,
   ...overrides
@@ -613,5 +614,227 @@ describe('project actions', () => {
 
     await waitFor(() => expect(path(rendered)).toBe('chat'))
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+  })
+})
+
+describe('the sort of a group', () => {
+  const sortKey = 'chat.groups.sort'
+  const taxes = project('p1', 'Taxes')
+  // By last activity Banana, Cherry, Apple; by creation Cherry, Apple, Banana; by name Apple, Banana, Cherry.
+  const fruit = (projectId?: string): ChatItem[] =>
+    (
+      [
+        ['Banana', 1, 3],
+        ['Cherry', 3, 2],
+        ['Apple', 2, 1]
+      ] as const
+    ).map(([title, createdAt, age]) =>
+      chat(`${projectId ?? 'loose'}-${title}`, title, {
+        createdAt,
+        updatedAt: now - (3 - age),
+        ...(projectId === undefined ? {} : { projectId })
+      })
+    )
+  const used = ['Banana', 'Cherry', 'Apple']
+  const byName = ['Apple', 'Banana', 'Cherry']
+
+  const rows = (group: string): string[] =>
+    within(screen.getByRole('list', { name: group }))
+      .getAllByRole('button', { name: (_, element) => element.hasAttribute('title') })
+      .map((row) => row.getAttribute('title') ?? '')
+  const lastSorts = (rendered: Rendered): unknown =>
+    rendered.platform.storage.set.mock.calls.findLast(([key]) => key === sortKey)?.[1]
+  const closed = (): Promise<unknown> =>
+    waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+
+  function openMenu(group: string): HTMLElement {
+    const trigger = button(`Actions for ${group}`)
+    trigger.focus()
+    fireEvent.click(trigger)
+    return trigger
+  }
+  const choose = (name: string): void => {
+    fireEvent.click(screen.getByRole('menuitemradio', { name }))
+  }
+  /** Through the submenu of a project's menu. */
+  async function sortProject(group: string, name: string): Promise<HTMLElement> {
+    const trigger = openMenu(group)
+    const sub = await screen.findByRole('menuitem', { name: /^Sort by/ })
+    sub.focus()
+    fireEvent.keyDown(sub, { key: 'ArrowRight' })
+    await screen.findByRole('menuitemradio', { name })
+    choose(name)
+    await closed()
+    return trigger
+  }
+  /** Through the menu of Pinned, Chats or Archived, which has the choices at once. */
+  async function sortGroup(group: string, name: string): Promise<HTMLElement> {
+    const trigger = openMenu(group)
+    await screen.findByRole('menu')
+    choose(name)
+    await closed()
+    return trigger
+  }
+
+  it('orders by name from the submenu of a project and from the menu of Chats', async () => {
+    const rendered = show([taxes], [...fruit('p1'), ...fruit()])
+    await screen.findByRole('list', { name: 'Taxes' })
+    expect(rows('Taxes')).toEqual(used)
+    expect(rows('Chats')).toEqual(used)
+
+    await sortProject('Taxes', 'Name')
+    expect(rows('Taxes')).toEqual(byName)
+    expect(rows('Chats')).toEqual(used)
+    expect(lastSorts(rendered)).toBe('{"p1":"name"}')
+
+    await sortProject('Taxes', 'Last activity')
+    expect(rows('Taxes')).toEqual(used)
+    expect(lastSorts(rendered)).toBeNull()
+
+    await sortGroup('Chats', 'Name')
+    expect(rows('Chats')).toEqual(byName)
+    expect(lastSorts(rendered)).toBe('{"chats":"name"}')
+
+    await sortGroup('Chats', 'Last activity')
+    expect(rows('Chats')).toEqual(used)
+    expect(lastSorts(rendered)).toBeNull()
+  })
+
+  it.each<[string, string[]]>([
+    ['{"chats":"name"}', byName],
+    ['["x"]', used],
+    ['{"chats":"date"}', used]
+  ])('starts from the stored %s', async (stored, expected) => {
+    show([], fruit(), { storage: { [sortKey]: stored } })
+    await screen.findByRole('list', { name: 'Chats' })
+
+    expect(rows('Chats')).toEqual(expected)
+  })
+
+  it('draws the rows by creation otherwise than by last activity', async () => {
+    show([], fruit())
+    await screen.findByRole('list', { name: 'Chats' })
+    expect(rows('Chats')).toEqual(used)
+
+    await sortGroup('Chats', 'Created')
+
+    expect(rows('Chats')).toEqual(['Cherry', 'Apple', 'Banana'])
+  })
+
+  it('shows the first five names of seven chats ordered by name', async () => {
+    const chats = ['G', 'F', 'E', 'D', 'C', 'B', 'A'].map((title, i) =>
+      chat(title, title, { projectId: 'p1', updatedAt: now - i })
+    )
+    show([taxes], chats)
+    await screen.findByRole('list', { name: 'Taxes' })
+
+    await sortProject('Taxes', 'Name')
+
+    expect(rows('Taxes')).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(button('Show more chats of Taxes')).toBeInTheDocument()
+  })
+
+  it.each<[string, string, Partial<ChatItem>]>([
+    ['Pinned', 'Date pinned', { pinnedAt: 1 }],
+    ['Archived', 'Date archived', { archivedAt: 1 }]
+  ])('offers %s %s first, checked, also on a right click', async (group, first, filed) => {
+    show([], [chat('c1', 'Filed', filed)])
+    await settledNav()
+    const check = async (): Promise<HTMLElement> => {
+      const menu = await screen.findByRole('menu')
+      expect(menu).toHaveTextContent('Sort by')
+      const items = within(menu).getAllByRole('menuitemradio')
+      expect(items.map((item) => item.textContent)).toEqual([first, 'Last activity', 'Created', 'Name'])
+      expect(items[0]).toHaveAttribute('aria-checked', 'true')
+      return menu
+    }
+    openMenu(group)
+    fireEvent.keyDown(await check(), { key: 'Escape' })
+    await closed()
+
+    fireEvent.contextMenu(nameIn(group))
+    await check()
+  })
+
+  it('has no Sort by for a project without chats', async () => {
+    show([taxes])
+    await settledNav()
+
+    openMenu('Taxes')
+    const menu = await screen.findByRole('menu')
+
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['Project settings', 'Rename', 'Delete'])
+    expect(within(menu).getAllByRole('separator')).toHaveLength(1)
+  })
+
+  it('has no menu for Chats that could not be loaded', async () => {
+    show([taxes], null)
+    await settledNav()
+
+    expect(screen.queryByRole('button', { name: 'Actions for Chats' })).not.toBeInTheDocument()
+    fireEvent.contextMenu(within(sidebarNav()).getByTitle('Chats'))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it.each<[string, ProjectItem[] | null, string]>([
+    ['drops the sort of a project that is gone, with the projects there', [], '{"chats":"name"}'],
+    ['keeps it while the projects could not be loaded', null, '{"gone":"name","chats":"name"}']
+  ])('%s', async (_, projects, expected) => {
+    const rendered = show(projects, fruit(), { storage: { [sortKey]: '{"gone":"name"}' } })
+    await screen.findByRole('list', { name: 'Chats' })
+
+    await sortGroup('Chats', 'Name')
+
+    expect(lastSorts(rendered)).toBe(expected)
+  })
+
+  it('gives its … the focus after a choice by click', async () => {
+    show([taxes], [...fruit('p1'), ...fruit()])
+    await screen.findByRole('list', { name: 'Taxes' })
+
+    const chats = await sortGroup('Chats', 'Name')
+    await waitFor(() => expect(chats).toHaveFocus())
+
+    const trigger = openMenu('Taxes')
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Sort by/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Name' }))
+    await closed()
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it('gives its … the focus after a choice by the keyboard', async () => {
+    show([taxes], fruit('p1'))
+    await screen.findByRole('list', { name: 'Taxes' })
+    const trigger = openMenu('Taxes')
+    const sub = await screen.findByRole('menuitem', { name: /^Sort by/ })
+    sub.focus()
+    fireEvent.keyDown(sub, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Last activity' })).toHaveFocus())
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Name' })).toHaveFocus())
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+
+    await closed()
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(rows('Taxes')).toEqual(byName)
+  })
+
+  it('gives its … the focus after a choice in the menu of a right click', async () => {
+    show([], fruit())
+    await screen.findByRole('list', { name: 'Chats' })
+
+    fireEvent.contextMenu(nameIn('Chats'))
+    await screen.findByRole('menu')
+    choose('Name')
+    await closed()
+
+    await waitFor(() => expect(button('Actions for Chats')).toHaveFocus())
+    expect(rows('Chats')).toEqual(byName)
   })
 })

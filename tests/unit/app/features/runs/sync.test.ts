@@ -234,7 +234,15 @@ describe('registerRuns', () => {
     const { store, http, push, flush } = await connect()
     const body: ChatBody = {
       seq: 2,
-      chat: { id: 'c1', model: 'tiny', title: 'Hello', titleSource: 'auto', updatedAt: 0, activeRun: null }
+      chat: {
+        id: 'c1',
+        model: 'tiny',
+        title: 'Hello',
+        titleSource: 'auto',
+        createdAt: 0,
+        updatedAt: 0,
+        activeRun: null
+      }
     }
     http.answer('/api/chats/c1', body)
     await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
@@ -257,7 +265,15 @@ describe('registerRuns', () => {
     const { store, http, push, flush } = await connect()
     http.answer('/api/chats/c1', {
       seq: 2,
-      chat: { id: 'c1', model: 'tiny', title: 'Hello', titleSource: 'auto', updatedAt: 0, activeRun: null }
+      chat: {
+        id: 'c1',
+        model: 'tiny',
+        title: 'Hello',
+        titleSource: 'auto',
+        createdAt: 0,
+        updatedAt: 0,
+        activeRun: null
+      }
     } satisfies ChatBody)
     await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
 
@@ -275,7 +291,15 @@ describe('registerRuns', () => {
     const { store, http, push, flush } = await connect()
     const body: ChatBody = {
       seq: 2,
-      chat: { id: 'c1', model: 'tiny', title: 'Hello', titleSource: 'auto', updatedAt: 0, activeRun: null }
+      chat: {
+        id: 'c1',
+        model: 'tiny',
+        title: 'Hello',
+        titleSource: 'auto',
+        createdAt: 0,
+        updatedAt: 0,
+        activeRun: null
+      }
     }
     http.answer('/api/chats/c1', body)
     await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
@@ -295,7 +319,15 @@ describe('registerRuns', () => {
     const { store, http, push, flush } = await connect()
     http.answer('/api/chats/c1', {
       seq: 2,
-      chat: { id: 'c1', model: 'tiny', title: 'Hello', titleSource: 'auto', updatedAt: 0, activeRun: null }
+      chat: {
+        id: 'c1',
+        model: 'tiny',
+        title: 'Hello',
+        titleSource: 'auto',
+        createdAt: 0,
+        updatedAt: 0,
+        activeRun: null
+      }
     } satisfies ChatBody)
     await store.dispatch(coreApi.endpoints.getChat.initiate({ id: 'c1' }))
     const chat = (): ChatBody['chat'] | undefined =>
@@ -326,6 +358,7 @@ describe('registerRuns', () => {
         model: 'tiny',
         title: 'Hello',
         titleSource: 'auto',
+        createdAt: 0,
         updatedAt: 0,
         pinnedAt: 5,
         activeRun: null

@@ -116,6 +116,7 @@ const chatBody = (title = 'Quantization formats', branchedFrom?: BranchedFrom | 
     title,
     titleSource: 'auto',
     model: 'tiny',
+    createdAt: 0,
     updatedAt: 0,
     ...(branchedFrom !== undefined ? { branchedFrom } : {})
   }

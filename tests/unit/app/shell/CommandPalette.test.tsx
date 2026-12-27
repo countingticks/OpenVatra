@@ -177,6 +177,7 @@ describe('CommandPalette chats', () => {
     title,
     titleSource: 'auto',
     model: 'tiny',
+    createdAt: 0,
     updatedAt: 0,
     activeRun: null
   })
@@ -468,7 +469,14 @@ describe('CommandPalette chat rows', () => {
   }
   const chatBody: ChatBody = {
     seq: 0,
-    chat: { id: 'c1', title: 'Quantization formats', titleSource: 'auto', model: 'tiny', updatedAt: 0 }
+    chat: {
+      id: 'c1',
+      title: 'Quantization formats',
+      titleSource: 'auto',
+      model: 'tiny',
+      createdAt: 0,
+      updatedAt: 0
+    }
   }
 
   function showChat(saved: Parameters<typeof renderWithStore>[1]): ReturnType<typeof renderWithStore> {
@@ -558,6 +566,7 @@ describe('CommandPalette and projects', () => {
     title,
     titleSource: 'auto',
     model: 'tiny',
+    createdAt: 0,
     updatedAt: 1,
     activeRun: null,
     ...overrides

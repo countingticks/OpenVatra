@@ -18,6 +18,7 @@ const chat = (id: string, title: string, overrides: Partial<ChatItem> = {}): Cha
   title,
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt: now,
   activeRun: null,
   projectId: 'p1',

@@ -17,6 +17,7 @@ const chat = (id: string, title: string, overrides: Partial<ChatItem> = {}): Cha
   title,
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt: 0,
   activeRun: null,
   ...overrides
@@ -637,6 +638,16 @@ describe('groups', () => {
     showWith([chat('c1', 'Taxed', { projectId: 'p1' })], [taxes])
     await screen.findByRole('list', { name: 'Taxes' })
     const [name, add, actions] = ['Taxes', 'New chat in Taxes', 'Actions for Taxes'].map(header)
+
+    expect(name.compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(add.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    for (const button of [name, add, actions]) expect(button).not.toHaveAttribute('tabindex', '-1')
+  })
+
+  it('has the name, + and … of Chats in the tab order', async () => {
+    showWith([chat('c1', 'Loose')], [])
+    await screen.findByRole('list', { name: 'Chats' })
+    const [name, add, actions] = ['Chats', 'New chat', 'Actions for Chats'].map(header)
 
     expect(name.compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(add.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)

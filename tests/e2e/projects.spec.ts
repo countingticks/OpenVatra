@@ -198,6 +198,8 @@ test('a chat in a project is under it after a restart, and the fold is kept', as
   await newProject(longName)
 
   const inProject = await newChat('Standard deduction')
+  // Older than the trip, so that the order by name isn't the one by last activity.
+  await newChat('Apple pie')
   await newChat('Trip to Lisbon')
   const { projects: made } = await core<{ projects: { id: string; name: string }[] }>('GET', '/api/projects')
   await core('PATCH', `/api/chats/${inProject}`, {
@@ -212,6 +214,15 @@ test('a chat in a project is under it after a restart, and the fold is kept', as
   await projectRow('Taxes 2026').click()
   await expect(projects().getByTitle('Standard deduction')).toHaveCount(0)
 
+  const looseTitles = (): Promise<(string | null)[]> =>
+    chats()
+      .locator('[data-chat-row]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('title')))
+  await expect.poll(looseTitles).toEqual(['Trip to Lisbon', 'Apple pie'])
+  await rowActions('Chats').click()
+  await mainWindow.getByRole('menuitemradio', { name: 'Name', exact: true }).click()
+  await expect.poll(looseTitles).toEqual(['Apple pie', 'Trip to Lisbon'])
+
   await app.close()
   await launch()
   await coreReady()
@@ -219,6 +230,7 @@ test('a chat in a project is under it after a restart, and the fold is kept', as
   await expect(projectRow('Taxes 2026')).toHaveAttribute('aria-expanded', 'false')
   await expect(projects().getByTitle('Standard deduction')).toHaveCount(0)
   await expect(projectRow(longName)).not.toHaveAttribute('aria-expanded')
+  await expect.poll(looseTitles).toEqual(['Apple pie', 'Trip to Lisbon'])
   await projectRow('Taxes 2026').click()
   await expect(chatsOf('Taxes 2026').getByTitle('Standard deduction')).toBeVisible()
 })
@@ -387,6 +399,14 @@ async function insideWindow(target: Locator): Promise<Box> {
   return found
 }
 
+/** The menu once it has stopped growing into place. */
+async function opened(menu: Locator): Promise<Locator> {
+  await menu.evaluate((element) =>
+    Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+  )
+  return menu
+}
+
 /** It takes a click at its middle, and the title bar's drag region doesn't have it: 'none' is below that region. */
 async function clickable(target: Locator, region = 'no-drag'): Promise<void> {
   const found = await target.evaluate((element) => {
@@ -478,7 +498,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     const title = `Last row ${at}`
     const id = await newChat(title)
     await core('PATCH', `/api/chats/${id}`, { archived: true })
-    const archived = mainWindow.locator('#sidebar').getByRole('button', { name: 'Archived' })
+    const archived = mainWindow.locator('#sidebar').getByRole('button', { name: 'Archived', exact: true })
     if ((await archived.getAttribute('aria-expanded')) !== 'true') await archived.click()
     const last = mainWindow.locator('#sidebar [data-chat-row]').last()
     await last.scrollIntoViewIfNeeded()
@@ -504,9 +524,25 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await mainWindow.keyboard.press('Escape')
     await expect(mainWindow.getByRole('menu')).toHaveCount(0)
 
+    // The menu of the sidebar's lowest heading.
+    await rowActions('Archived').click()
+    await insideWindow(await opened(mainWindow.getByRole('menu')))
+    await mainWindow.keyboard.press('Escape')
+    await expect(mainWindow.getByRole('menu')).toHaveCount(0)
+
     // 2 and 3. The header of a chat with a long title in the project with the long name.
     const chatId = await newChat(`${longTitle} ${at}`)
     await core('PATCH', `/api/chats/${chatId}`, { projectId: long.id })
+    // Its project has a chat to sort now.
+    await rowActions(longName).scrollIntoViewIfNeeded()
+    await rowActions(longName).click()
+    await mainWindow.getByRole('menuitem', { name: /^Sort by/ }).click()
+    await expect(mainWindow.getByRole('menuitemradio')).toHaveCount(3)
+    const sorts = await insideWindow(await opened(mainWindow.getByRole('menu').last()))
+    console.log(`${at} sort submenu ${JSON.stringify(rounded(sorts))}`)
+    await mainWindow.keyboard.press('Escape')
+    await mainWindow.keyboard.press('Escape')
+    await expect(mainWindow.getByRole('menu')).toHaveCount(0)
     await chatsOf(longName).getByTitle(`${longTitle} ${at}`).click()
     const picker = mainWindow.getByRole('button', { name: `Project: ${longName}` })
     await expect(picker).toBeVisible()

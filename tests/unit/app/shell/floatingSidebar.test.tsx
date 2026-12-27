@@ -48,6 +48,7 @@ const aChat: ChatItem = {
   title: 'A chat',
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt: 0,
   activeRun: null
 }

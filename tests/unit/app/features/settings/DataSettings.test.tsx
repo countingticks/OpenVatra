@@ -417,6 +417,7 @@ describe('after the data changed under the window', () => {
     title,
     titleSource: 'auto',
     model: 'tiny',
+    createdAt: 0,
     updatedAt: 0,
     activeRun: null
   })

@@ -3,9 +3,13 @@ import type { ChatItem, ProjectItem } from '@app/core/generated'
 import {
   hidesAnswer,
   orderProjects,
+  parseSorts,
   sidebarGroups,
+  sortKeysOf,
+  sortOf,
   type ChatNode,
-  type SidebarGroup
+  type SidebarGroup,
+  type StoredSorts
 } from '@app/features/chat/chatGroups'
 
 const at = (y: number, m: number, d: number, h = 0, min = 0, s = 0): number =>
@@ -21,6 +25,7 @@ const chat = (
   title: id,
   titleSource: 'auto',
   model: 'tiny',
+  createdAt: 0,
   updatedAt,
   activeRun: null,
   ...(branchedFrom === undefined ? {} : { branchedFrom: { chatId: branchedFrom, title: branchedFrom } }),
@@ -30,8 +35,8 @@ const chat = (
 const now = at(2026, 10, 18, 15, 30)
 
 /** The sidebar's groups that have chats, in the sidebar's order. */
-const filled = (chats: ChatItem[], projects: ProjectItem[] = []): SidebarGroup[] => {
-  const all = sidebarGroups(chats, projects)
+const filled = (chats: ChatItem[], projects: ProjectItem[] = [], sorts: StoredSorts = {}): SidebarGroup[] => {
+  const all = sidebarGroups(chats, projects, sorts)
   return [all.pinned, ...all.projects, all.chats, all.archived].filter((group) => group.families.length > 0)
 }
 
@@ -188,7 +193,7 @@ describe('projects', () => {
     chats: ChatItem[],
     projects: ProjectItem[]
   ): { projects: [string, Shape[]][]; groups: [string, Shape[]][] } => {
-    const all = sidebarGroups(chats, projects)
+    const all = sidebarGroups(chats, projects, {})
     return {
       projects: all.projects.map((group) => [group.id, group.families.map(shapeOf)]),
       groups: [all.pinned, all.chats, all.archived]
@@ -332,6 +337,147 @@ describe('hidesAnswer', () => {
     ['the open chat itself', [chat('a', 1, undefined, running)], 'a', false],
     ['an interrupted chat', [chat('a', 1, undefined, interrupted)], undefined, false]
   ])('is right for %s', (_name, chats, open, hidden) => {
-    expect(hidesAnswer(sidebarGroups(chats, []).chats, open)).toBe(hidden)
+    expect(hidesAnswer(sidebarGroups(chats, [], {}).chats, open)).toBe(hidden)
+  })
+})
+
+describe('the sorts of a group', () => {
+  const titled = (
+    id: string,
+    title: string,
+    createdAt: number,
+    updatedAt: number,
+    extra: { pinnedAt?: number; archivedAt?: number; projectId?: string; branchedFrom?: string } = {}
+  ): ChatItem => {
+    const { branchedFrom, ...filed } = extra
+    return { ...chat(id, updatedAt, branchedFrom, filed), title, createdAt }
+  }
+  const ids = (nodes: ChatNode[]): string[] => nodes.map((node) => node.chat.id)
+  const sorted = (chats: ChatItem[], sorts: StoredSorts, group = 'chats'): string[] =>
+    ids(filled(chats, [], sorts).find((g) => g.id === group)!.families)
+
+  // By last activity b, c, a; by creation a, c, b; by name c, a, b.
+  const three = [titled('a', 'Banana', 3, 1), titled('b', 'Cherry', 1, 3), titled('c', 'Apple', 2, 2)]
+
+  it.each<[StoredSorts, string[]]>([
+    [{}, ['b', 'c', 'a']],
+    [{ chats: 'used' }, ['b', 'c', 'a']],
+    [{ chats: 'created' }, ['a', 'c', 'b']],
+    [{ chats: 'name' }, ['c', 'a', 'b']]
+  ])('orders Chats by %o', (sorts, expected) => {
+    expect(sorted(three, sorts)).toEqual(expected)
+  })
+
+  it.each<[string, StoredSorts, string]>([
+    ['chats', {}, 'used'],
+    ['chats', { chats: 'created' }, 'created'],
+    ['chats', { chats: 'name' }, 'name'],
+    ['pinned', {}, 'filed'],
+    ['pinned', { pinned: 'used' }, 'used'],
+    ['pinned', { pinned: 'created' }, 'created'],
+    ['pinned', { pinned: 'name' }, 'name'],
+    ['archived', {}, 'filed']
+  ])('keeps the input order of ties in %s with %o (%s)', (group, sorts) => {
+    const filed = group === 'pinned' ? { pinnedAt: 7 } : group === 'archived' ? { archivedAt: 7 } : {}
+    const tied = ['z', 'x', 'y'].map((id) => titled(id, 'Same', 1, 1, filed))
+    expect(sorted(tied, sorts, group)).toEqual(['z', 'x', 'y'])
+  })
+
+  it('keeps the input order of pinned chats filed at once, whatever their activity', () => {
+    const chats = [titled('old', 'Old', 1, 1, { pinnedAt: 7 }), titled('new', 'New', 2, 2, { pinnedAt: 7 })]
+    expect(sorted(chats, {}, 'pinned')).toEqual(['old', 'new'])
+  })
+
+  it('orders names A to Z, without regard to case and accents first, with numbers by value', () => {
+    const chats = ['Zebra', 'apple', 'Item 10', 'Item 2', 'Éclair'].map((title) => titled(title, title, 0, 0))
+    expect(sorted(chats, { chats: 'name' })).toEqual(['apple', 'Éclair', 'Item 2', 'Item 10', 'Zebra'])
+  })
+
+  it.each<[StoredSorts, string[]]>([
+    [{ chats: 'used' }, ['a', 'b']],
+    [{ chats: 'created' }, ['b', 'a']],
+    [{ chats: 'name' }, ['b', 'a']]
+  ])('by %o looks at the root for created and name, at the newest branch for used', (sorts, expected) => {
+    const chats = [
+      titled('a', 'Delta', 1, 1),
+      titled('a1', 'Alpha', 10, 10, { branchedFrom: 'a' }),
+      titled('b', 'Charlie', 2, 5)
+    ]
+    expect(sorted(chats, sorts)).toEqual(expected)
+  })
+
+  // By last activity y, z, x; by creation x, z, y; by name z, x, y.
+  const branches = (root: { pinnedAt?: number; archivedAt?: number }): ChatItem[] => [
+    titled('root', 'Root', 0, 0, root),
+    ...(
+      [
+        ['x', 'Banana', 3, 1],
+        ['y', 'Cherry', 1, 3],
+        ['z', 'Apple', 2, 2]
+      ] as const
+    ).map(([id, title, createdAt, updatedAt]) =>
+      titled(id, title, createdAt, updatedAt, {
+        branchedFrom: 'root',
+        ...(root.archivedAt === undefined ? {} : { archivedAt: root.archivedAt })
+      })
+    )
+  ]
+
+  it.each<[string, { pinnedAt?: number; archivedAt?: number }, StoredSorts, string[]]>([
+    ['chats', {}, { chats: 'name' }, ['z', 'x', 'y']],
+    ['chats', {}, { chats: 'created' }, ['x', 'z', 'y']],
+    ['pinned', { pinnedAt: 7 }, {}, ['y', 'z', 'x']],
+    ['archived', { archivedAt: 7 }, {}, ['y', 'z', 'x']]
+  ])('orders the branches in %s filed %o with %o', (group, root, sorts, expected) => {
+    const found = filled(branches(root), [], sorts).find((g) => g.id === group)!
+    expect(ids(found.families[0]!.branches)).toEqual(expected)
+  })
+
+  it.each(['pinned', 'archived'] as const)('orders %s by the date filed, or by the three others', (group) => {
+    const at = (when: number): { pinnedAt: number } | { archivedAt: number } =>
+      group === 'pinned' ? { pinnedAt: when } : { archivedAt: when }
+    // Filed a, b, c; by last activity b, c, a; by creation c, a, b; by name c, b, a.
+    const chats = [
+      titled('a', 'Cherry', 2, 1, at(30)),
+      titled('b', 'Banana', 1, 3, at(20)),
+      titled('c', 'Apple', 3, 2, at(10))
+    ]
+    expect(sorted(chats, {}, group)).toEqual(['a', 'b', 'c'])
+    expect(sorted(chats, { [group]: 'used' }, group)).toEqual(['b', 'c', 'a'])
+    expect(sorted(chats, { [group]: 'created' }, group)).toEqual(['c', 'a', 'b'])
+    expect(sorted(chats, { [group]: 'name' }, group)).toEqual(['c', 'b', 'a'])
+  })
+
+  it('leaves the order of the projects as it is', () => {
+    const projects = ['p1', 'p2'].map((id) => ({ id, name: id, instructions: '', createdAt: 0 }))
+    const chats = [
+      titled('one', 'Zulu', 9, 1, { projectId: 'p1' }),
+      titled('two', 'Alpha', 1, 2, { projectId: 'p2' })
+    ]
+    for (const key of ['used', 'created', 'name'] as const) {
+      const all = sidebarGroups(chats, projects, { p1: key, p2: key })
+      expect(all.projects.map((group) => group.id)).toEqual(['p2', 'p1'])
+    }
+  })
+
+  it.each<[string, string[]]>([
+    ['pinned', ['filed', 'used', 'created', 'name']],
+    ['archived', ['filed', 'used', 'created', 'name']],
+    ['chats', ['used', 'created', 'name']],
+    ['p1', ['used', 'created', 'name']]
+  ])('offers %s the sorts %o, the first as its default', (id, keys) => {
+    expect(sortKeysOf(id)).toEqual(keys)
+    expect(sortOf(id, {})).toBe(keys[0])
+  })
+
+  it.each<[string | null, StoredSorts]>([
+    [null, {}],
+    ['{"p1":', {}],
+    ['["name"]', {}],
+    ['"name"', {}],
+    ['{"chats":"date","p1":"name"}', { p1: 'name' }],
+    ['{"pinned":"filed","p1":"created","p2":"used"}', { p1: 'created', p2: 'used' }]
+  ])('reads the stored sorts %s as %o', (raw, expected) => {
+    expect(parseSorts(raw)).toEqual(expected)
   })
 })
