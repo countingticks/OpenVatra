@@ -105,7 +105,12 @@ const transcript = (overrides: Partial<Transcript> = {}): Transcript => ({
   items: [],
   runs: [],
   activeRun: null,
-  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } },
+  context: {
+    rev: 0,
+    used: 0,
+    size: 0,
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+  },
   ...overrides
 })
 
@@ -446,6 +451,7 @@ describe('ChatScreen', () => {
           runs: [running],
           activeRun: running,
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1043,6 +1049,7 @@ describe('ChatScreen', () => {
       open: {
         transcript: transcript({
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1071,6 +1078,7 @@ describe('ChatScreen', () => {
         ]).flat(),
         runs: [run({ state: 'done' })],
         context: {
+          rev: 0,
           used: 3000,
           size: 32768,
           parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1248,6 +1256,7 @@ describe('ChatScreen', () => {
     const withContext = (t: Transcript): Transcript => ({
       ...t,
       context: {
+        rev: 0,
         used: 3000,
         size: 32768,
         parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
@@ -1370,6 +1379,7 @@ describe('ChatScreen', () => {
       open: {
         transcript: transcript({
           context: {
+            rev: 0,
             used: 3174,
             size: 32768,
             parts: { system: 900, messages: 0, messageCount: 2, search: 0, files: 0 }
@@ -1410,6 +1420,7 @@ describe('ChatScreen', () => {
           runs: [running],
           activeRun: running,
           context: {
+            rev: 0,
             used: 20,
             size: 32768,
             parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }

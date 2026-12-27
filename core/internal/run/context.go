@@ -3,6 +3,8 @@ package run
 import (
 	"context"
 	"errors"
+	"hash/fnv"
+	"sync"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
@@ -76,8 +78,25 @@ func (e *Engine) planOf(chatID string) (sentPlan, bool) {
 
 // ContextUse is the size of the chat's next prompt, where its tokens go, and its model's context size.
 type ContextUse struct {
+	Rev        int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
 	Used, Size int
 	Parts      budget.Parts
+}
+
+// contextLock is the lock held while the chat's numbers are read and published. Two chats may share one.
+func (e *Engine) contextLock(chatID string) *sync.Mutex {
+	h := fnv.New32a()
+	h.Write([]byte(chatID))
+	return &e.contextLocks[h.Sum32()%uint32(len(e.contextLocks))]
+}
+
+// nextRev is the time in milliseconds, or one more than the last rev when that is higher, so it also grows over a
+// restart.
+func (e *Engine) nextRev() int64 {
+	e.revMu.Lock()
+	defer e.revMu.Unlock()
+	e.rev = max(e.now().UnixMilli(), e.rev+1)
+	return e.rev
 }
 
 // ContextUse is how many tokens the chat's next prompt is expected to take, and its model's context size.
@@ -85,6 +104,15 @@ type ContextUse struct {
 // While a prompt is answered it is that prompt, as it was planned. Otherwise every input is counted, queued ones
 // included, and the fixed part is estimated: counting it would load the model. A model no longer installed gives size 0.
 func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, error) {
+	lock := e.contextLock(chatID)
+	lock.Lock()
+	defer lock.Unlock()
+	return e.readContext(ctx, chatID)
+}
+
+// readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev.
+func (e *Engine) readContext(ctx context.Context, chatID string) (ContextUse, error) {
+	rev := e.nextRev()
 	var size int
 	chat, _, err := e.c.Views.Chat(ctx, chatID)
 	if err != nil {
@@ -110,7 +138,7 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 		vision = model.Vision
 	}
 	if sent, ok := e.planOf(chatID); ok {
-		return ContextUse{Used: sent.tokens, Size: size, Parts: sent.parts}, nil
+		return ContextUse{Rev: rev, Used: sent.tokens, Size: size, Parts: sent.parts}, nil
 	}
 	fixed, _, _, err := e.fixedOf(ctx, chat, p)
 	if err != nil {
@@ -121,7 +149,7 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 		return ContextUse{}, err
 	}
 	plan := budget.Assemble(in, budget.NewWindow(window))
-	return ContextUse{Used: plan.Tokens, Size: size, Parts: plan.Parts}, nil
+	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size, Parts: plan.Parts}, nil
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
@@ -129,16 +157,17 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 // with no engine lock held.
 // A chat deleted meanwhile publishes nothing.
 func (e *Engine) PublishContext(ctx context.Context, chatID string) {
-	e.ctxMu.Lock()
-	defer e.ctxMu.Unlock()
-	use, err := e.ContextUse(context.WithoutCancel(ctx), chatID)
+	lock := e.contextLock(chatID)
+	lock.Lock()
+	defer lock.Unlock()
+	use, err := e.readContext(context.WithoutCancel(ctx), chatID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			e.log.Warn("chat context", "chat", chatID, "err", err)
 		}
 		return
 	}
-	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size,
+	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Rev: use.Rev, Used: use.Used, Size: use.Size,
 		Parts: event.ChatContextParts{System: use.Parts.System, Messages: use.Parts.Messages,
 			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files}})
 }

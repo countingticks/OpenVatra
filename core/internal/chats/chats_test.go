@@ -863,13 +863,14 @@ func (f *fixture) retainedContext(chatID string) (event.ChatContext, bool) {
 			if err := json.Unmarshal(e.Data, &c); err != nil {
 				f.t.Fatal(err)
 			}
+			c.Rev = 0 // every reading has its own
 			return c, true
 		}
 	}
 	return event.ChatContext{}, false
 }
 
-// wantContext is Service.Context for chatID as the chat.context it publishes.
+// wantContext is Service.Context for chatID as the chat.context it publishes, without its rev.
 func (f *fixture) wantContext(chatID string) event.ChatContext {
 	f.t.Helper()
 	use, err := f.svc.Context(bg, chatID)

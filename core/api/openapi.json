@@ -454,6 +454,10 @@
           "parts": {
             "$ref": "#/components/schemas/ContextParts"
           },
+          "rev": {
+            "description": "grows with every reading of a chat's numbers: of two, the higher is the newer",
+            "type": "integer"
+          },
           "size": {
             "description": "0 when the chat's model is not installed",
             "type": "integer"
@@ -464,6 +468,7 @@
         },
         "required": [
           "chatId",
+          "rev",
           "used",
           "size",
           "parts"
@@ -1567,6 +1572,10 @@
             "$ref": "#/components/schemas/ContextParts",
             "description": "may sum to a little more or less than used: used is the estimate"
           },
+          "rev": {
+            "description": "grows with every reading of a chat's numbers: of two, the higher is the newer",
+            "type": "integer"
+          },
           "size": {
             "description": "0 when the chat's model is not installed",
             "type": "integer"
@@ -1576,6 +1585,7 @@
           }
         },
         "required": [
+          "rev",
           "used",
           "size",
           "parts"

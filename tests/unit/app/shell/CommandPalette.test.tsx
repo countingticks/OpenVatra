@@ -430,6 +430,7 @@ describe('CommandPalette chats', () => {
 
 describe('CommandPalette chat rows', () => {
   const emptyContext = {
+    rev: 0,
     used: 0,
     size: 0,
     parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }

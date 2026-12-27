@@ -55,7 +55,12 @@ const transcript: Transcript = {
   items: [],
   runs: [],
   activeRun: null,
-  context: { used: 0, size: 0, parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 } }
+  context: {
+    rev: 0,
+    used: 0,
+    size: 0,
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+  }
 }
 
 type Rendered = ReturnType<typeof renderWithStore>

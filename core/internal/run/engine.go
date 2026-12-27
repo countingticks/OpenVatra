@@ -152,9 +152,13 @@ type Engine struct {
 	livesMu sync.Mutex
 	lives   map[string]*live // the answer streaming in, per run with a worker
 
-	// ctxMu is held while one chat's context is computed and published, so the last value published read the last
-	// append; taken with no other engine lock held.
-	ctxMu sync.Mutex
+	// contextLocks are the chats' locks, by a hash of the chat id. A chat's is held while its numbers get their rev, are
+	// read and are published, so the highest rev published read the last append. Taken with neither mu nor livesMu held,
+	// and before revMu and plansMu.
+	contextLocks [64]sync.Mutex
+
+	revMu sync.Mutex
+	rev   int64 // the last one given out
 
 	// plansMu is taken last and never held over a call.
 	plansMu sync.Mutex

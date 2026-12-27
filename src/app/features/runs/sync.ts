@@ -20,14 +20,14 @@ export function registerRuns(startListening: AppStartListening): void {
       const event = action.payload
       if (event.type !== 'chat.context') return
       const arg = { id: event.data.chatId }
-      const { used, size, parts } = event.data
+      const { rev, used, size, parts } = event.data
       const transcript = coreApi.endpoints.getTranscript.select(arg)(api.getState())
       if (transcript.status === 'pending') {
         heldContext.set(arg.id, event.data)
       } else if (transcript.status === 'fulfilled' && transcript.data !== undefined) {
         api.dispatch(
           coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
-            draft.context = { used, size, parts }
+            draft.context = { rev, used, size, parts }
           })
         )
       }
@@ -117,10 +117,10 @@ export function registerRuns(startListening: AppStartListening): void {
       if (next !== data) api.dispatch(coreApi.util.updateQueryData('getTranscript', arg, () => next))
       // Core's newest numbers win over the snapshot's, which may be older.
       if (context !== undefined) {
-        const { used, size, parts } = context
+        const { rev, used, size, parts } = context
         api.dispatch(
           coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
-            draft.context = { used, size, parts }
+            draft.context = { rev, used, size, parts }
           })
         )
       }

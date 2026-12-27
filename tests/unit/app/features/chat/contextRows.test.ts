@@ -3,6 +3,7 @@ import type { ContextUse } from '@app/core/generated'
 import { contextRows, withLive } from '@app/features/chat/contextRows'
 
 const use = (used: number, size: number, parts: Partial<ContextUse['parts']> = {}): ContextUse => ({
+  rev: 0,
   used,
   size,
   parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0, ...parts }

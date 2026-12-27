@@ -180,6 +180,25 @@ type fixture struct {
 
 	// deltaTimer is the engine's DeltaTimer; nil = the real one.
 	deltaTimer func(time.Duration, func()) func() bool
+
+	hookMu    sync.Mutex
+	modelHook func() // runs once, inside the engine's next Model; see onModel
+}
+
+// onModel makes the engine's next Model call run hook before it answers.
+func (f *fixture) onModel(hook func()) {
+	f.hookMu.Lock()
+	defer f.hookMu.Unlock()
+	f.modelHook = hook
+}
+
+// takeModelHook is the hook onModel set, once; nil = none.
+func (f *fixture) takeModelHook() func() {
+	f.hookMu.Lock()
+	defer f.hookMu.Unlock()
+	hook := f.modelHook
+	f.modelHook = nil
+	return hook
 }
 
 // readLog is a Log that records the after of each Read.
@@ -435,6 +454,9 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 		Writer: f.writer,
 		Chat:   f.model,
 		Model: func(_ context.Context, id string) (provider.Model, error) {
+			if hook := f.takeModelHook(); hook != nil {
+				hook()
+			}
 			if err := f.modelErrs[id]; err != nil {
 				return provider.Model{}, err
 			}
@@ -1801,7 +1823,7 @@ func (f *fixture) retainedContext(chatID string) (event.ChatContext, bool) {
 	return event.ChatContext{}, false
 }
 
-// contextOf is ContextUse for chatID as the chat.context it publishes.
+// contextOf is ContextUse for chatID as the chat.context it publishes, without its rev.
 func (f *fixture) contextOf(chatID string) event.ChatContext {
 	f.t.Helper()
 	use, err := f.eng.ContextUse(bg, chatID)
@@ -1813,10 +1835,11 @@ func (f *fixture) contextOf(chatID string) event.ChatContext {
 		Search: use.Parts.Search, Files: use.Parts.Files}}
 }
 
-// checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it.
+// checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it, without its rev.
 func (f *fixture) checkContext(chatID string) event.ChatContext {
 	f.t.Helper()
 	got, ok := f.retainedContext(chatID)
+	got.Rev = 0 // every reading has its own
 	if want := f.contextOf(chatID); !ok || got != want {
 		f.t.Fatalf("retained %+v (%v), want %+v", got, ok, want)
 	}
@@ -2167,6 +2190,91 @@ func TestChatContext(t *testing.T) {
 		f.finished(ref.RunID)
 		wg.Wait()
 		f.checkContext(ref.ChatID)
+	})
+
+	t.Run("readings and publishes at once all have their own rev, and the highest published is retained", func(t *testing.T) {
+		f := newFixture(t)
+		chatID := f.newChat()
+		read := make([]int64, 20)
+		var wg sync.WaitGroup
+		for i := range read {
+			wg.Go(func() {
+				use, err := f.eng.ContextUse(bg, chatID)
+				if err != nil {
+					t.Error(err)
+				}
+				read[i] = use.Rev
+			})
+			wg.Go(func() { f.eng.PublishContext(bg, chatID) })
+		}
+		wg.Wait()
+		var published []int64
+		for range 20 {
+			published = append(published, decodeAs[event.ChatContext](t, f.waitFor("chat.context", "")).Rev)
+		}
+		all := slices.Concat(read, published)
+		slices.Sort(all)
+		if n := len(slices.Compact(all)); n != 40 {
+			t.Fatalf("%d different revs, want 40", n)
+		}
+		if got, ok := f.retainedContext(chatID); !ok || got.Rev != slices.Max(published) {
+			t.Fatalf("retained %+v (%v), want the rev %d", got, ok, slices.Max(published))
+		}
+	})
+
+	t.Run("a publish that reads slowly doesn't replace a later one", func(t *testing.T) {
+		f := newFixture(t)
+		chatID := f.newChat()
+		entered, gate := make(chan struct{}), make(chan struct{})
+		f.onModel(func() {
+			close(entered)
+			<-gate
+		})
+		var wg sync.WaitGroup
+		wg.Go(func() { f.eng.PublishContext(bg, chatID) })
+		<-entered
+		f.appendAnswer(chatID, "new", "ok", event.MessageStats{}, nil)
+		started := make(chan struct{})
+		wg.Go(func() {
+			close(started)
+			f.eng.PublishContext(bg, chatID)
+		})
+		<-started
+		close(gate)
+		wg.Wait()
+		first := decodeAs[event.ChatContext](t, f.waitFor("chat.context", ""))
+		second := decodeAs[event.ChatContext](t, f.waitFor("chat.context", ""))
+		if first.Rev >= second.Rev {
+			t.Fatalf("published the revs %d, then %d; want the lower first", first.Rev, second.Rev)
+		}
+		if got, _ := f.retainedContext(chatID); got != second || got.Parts.MessageCount != 2 {
+			t.Fatalf("retained %+v, want the second one, %+v, with the new input and its answer", got, second)
+		}
+	})
+
+	t.Run("a rev grows over a restart and while the clock stands still", func(t *testing.T) {
+		f := newFixture(t)
+		chatID := f.newChat()
+		rev := func() int64 {
+			t.Helper()
+			use, err := f.eng.ContextUse(bg, chatID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return use.Rev
+		}
+		first, second := rev(), rev()
+		if second <= first {
+			t.Fatalf("revs %d, then %d with the clock standing still", first, second)
+		}
+		f.eng.Close()
+		f.clockMu.Lock()
+		f.ticks += time.Second
+		f.clockMu.Unlock()
+		f.newEngine()
+		if after := rev(); after <= second {
+			t.Fatalf("rev %d after a restart, %d before it", after, second)
+		}
 	})
 }
 
