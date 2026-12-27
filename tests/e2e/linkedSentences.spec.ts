@@ -251,7 +251,7 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
 
   // The title the model gave it.
   const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(linked).toHaveCount(0)
   await mainWindow.getByRole('list', { name: 'Chats' }).getByTitle(title, { exact: true }).click()
   await expect(linked).toHaveText(copied)

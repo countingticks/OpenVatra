@@ -11,7 +11,6 @@ import {
   selectCanGoForward,
   selectRoute,
   settingsOpened,
-  tabSelected,
   temporaryChatStarted,
   wentBack,
   wentForward
@@ -83,8 +82,8 @@ function openTemporary(store: AppStore): void {
 
 /** Goes everywhere Back and Forward lead and returns those places. */
 function reachable(store: AppStore): Route[] {
-  const { back, forward, tabRoutes } = store.getState().ui
-  return [...back, ...forward, tabRoutes.chat]
+  const { back, forward, route } = store.getState().ui
+  return [...back, ...forward, route]
 }
 
 const save = (store: AppStore): Promise<unknown> =>
@@ -134,19 +133,7 @@ describe('leaving a temporary chat', () => {
     expect(reachable(store)).not.toContainEqual(temporary)
   })
 
-  it('from another tab deletes it', async () => {
-    const { store, deleted } = await start()
-    openTemporary(store)
-    store.dispatch(tabSelected('code'))
-
-    store.dispatch(navigated(chat('b')))
-
-    await vi.waitFor(() => expect(deleted()).toEqual(['/api/chats/t']))
-  })
-
   it.each<[string, UnknownAction]>([
-    ['the Code tab', tabSelected('code')],
-    ['the Automations tab', tabSelected('automations')],
     ['Settings', settingsOpened()],
     ['Ctrl+K', paletteToggled()]
   ])("isn't what %s does", async (_place, action) => {
@@ -157,22 +144,6 @@ describe('leaving a temporary chat', () => {
     await settle()
 
     expect(deleted()).toEqual([])
-    store.dispatch(tabSelected('chat'))
-    await settle()
-    expect(selectRoute(store.getState())).toEqual(temporary)
-    expect(deleted()).toEqual([])
-  })
-
-  it('keeps it when its first message was sent and Back leads there from another tab', async () => {
-    const { store, deleted } = await start()
-    store.dispatch(navigated({ tab: 'chat', temporary: true }))
-    store.dispatch(tabSelected('code'))
-    store.dispatch(temporaryChatStarted('t'))
-    expect(selectRoute(store.getState())).toEqual({ tab: 'code' })
-
-    store.dispatch(wentBack())
-    await settle()
-
     expect(selectRoute(store.getState())).toEqual(temporary)
     expect(deleted()).toEqual([])
   })
@@ -212,16 +183,14 @@ describe('keeping a temporary chat', () => {
     expect(selectRoute(store.getState())).toEqual(chat('t'))
   })
 
-  it("core's event keeps it too, in the history and without showing the Chat tab", async () => {
+  it("core's event keeps it too, on the chat and in the history", async () => {
     const { store, http, deleted } = await start()
     openTemporary(store)
-    store.dispatch(tabSelected('code'))
 
     http.push({ data: event('chat.temporary', 5, { temporary: false }) })
 
-    await vi.waitFor(() => expect(store.getState().ui.tabRoutes.chat).toEqual(chat('t')))
-    expect(selectRoute(store.getState())).toEqual({ tab: 'code' })
-    expect(store.getState().ui.back).toEqual([{ tab: 'chat' }, chat('a'), chat('t')])
+    await vi.waitFor(() => expect(selectRoute(store.getState())).toEqual(chat('t')))
+    expect(store.getState().ui.back).toEqual([{ tab: 'chat' }, chat('a')])
     store.dispatch(navigated(chat('b')))
     await settle()
     expect(deleted()).toEqual([])

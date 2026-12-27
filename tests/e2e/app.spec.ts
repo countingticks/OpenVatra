@@ -25,21 +25,18 @@ test('opens the main window titled OpenVatra, on the Chat tab', async () => {
   await expect(mainWindow).toHaveTitle('OpenVatra')
   await expect(mainWindow.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await expect(
-    mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Chat' })
+    mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' })
   ).toHaveAttribute('aria-current', 'page')
 })
 
-test('switches tabs with Ctrl+number in the real window', async () => {
+test('Ctrl+K opens the palette in the real window, Esc closes it', async () => {
   // Runs in Electron, where a menu or the OS could swallow the keys before the page sees them.
-  await mainWindow.keyboard.press('Control+2')
-  await expect(
-    mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Code' })
-  ).toHaveAttribute('aria-current', 'page')
+  await mainWindow.keyboard.press('Control+k')
+  const palette = mainWindow.getByRole('dialog', { name: 'Command palette' })
+  await expect(palette).toBeVisible()
 
-  await mainWindow.keyboard.press('Control+1')
-  await expect(
-    mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Chat' })
-  ).toHaveAttribute('aria-current', 'page')
+  await mainWindow.keyboard.press('Escape')
+  await expect(palette).toBeHidden()
 })
 
 test('shows exactly one window', async () => {

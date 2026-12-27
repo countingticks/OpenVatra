@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Plus, Search } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
   useListChatsQuery,
@@ -30,12 +30,9 @@ import { Hint } from '@app/ui/Hint'
 import { sidebarIconButton } from '@app/ui/sidebarStyles'
 import { useLocalDay } from './useLocalDay'
 
-const searchDelayMs = 200
 // A group draws this many trees, and this many more per "Show more": thousands of rows with a menu each freeze the window.
 const shownAtFirst = 100
 const shownPerPress = 200
-// A search draws this many of core's hits: a row with its menu is too dear for all 500. Slice 3 removes this search.
-const hitsShown = 50
 const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
@@ -48,15 +45,8 @@ function loadFolded(raw: string | null): ChatGroupId[] {
   return chatGroupIds.filter((id) => id !== 'archived' && ids.includes(id))
 }
 
-/**
- * The sidebar's projects and its other chats, newest first (kept current by registerProjects and registerChatList), or
- * the hits of a search.
- */
+/** The sidebar's projects and its other chats, newest first (kept current by registerProjects and registerChatList). */
 export function ChatList(): React.JSX.Element {
-  const [searching, setSearching] = useState(false)
-  const [typed, setTyped] = useState('')
-  // The query core is asked: the typed text, once typing paused.
-  const [query, setQuery] = useState('')
   const { storage } = usePlatform()
   const [folded, setFolded] = useState(() => loadFolded(storage.get(foldedKey)))
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
@@ -72,16 +62,13 @@ export function ChatList(): React.JSX.Element {
   const listId = useId()
   // Both sections: a chat can move from one to the other.
   const sections = useRef<HTMLDivElement>(null)
-  const searchButton = useRef<HTMLButtonElement>(null)
-  const field = useRef<HTMLInputElement>(null)
-  const q = query.trim()
+  const newChatButton = useRef<HTMLButtonElement>(null)
   const all = useListChatsQuery({})
-  const hits = useListChatsQuery({ q }, { skip: q === '' })
-  const { data, isError } = q === '' ? all : hits
+  const { data, isError } = all
   const route = useAppSelector(selectRoute)
   const dispatch = useAppDispatch()
-  const openChat = route.tab === 'chat' ? route.chatId : undefined
-  const inProject = route.tab === 'chat' && !route.chatId ? route : undefined
+  const openChat = route.chatId
+  const inProject = !route.chatId ? route : undefined
   const projects = useListProjectsQuery()
   // The rows wait for both lists, so no chat is drawn in a date group first and then moves under its project. Without
   // the projects, every chat stands in its group.
@@ -89,29 +76,6 @@ export function ChatList(): React.JSX.Element {
   const sidebar = answered
     ? groupSidebar(all.data?.chats ?? [], projects.data?.projects ?? [], now)
     : undefined
-
-  // Core's search doesn't look at the names of projects, so the chats of those that match are added after its hits.
-  const projectName = (chat: ChatItem): string | undefined =>
-    projects.data?.projects.find((project) => project.id === chat.projectId)?.name
-  const typedName = q.toLowerCase()
-  const coreHits = data?.chats.slice(0, hitsShown) ?? []
-  const found =
-    q === '' || data === undefined
-      ? []
-      : [
-          // Events don't reach the cached hits: the full list says what a chat is now.
-          ...coreHits.map((hit) => ({
-            chat: all.data?.chats.find((item) => item.id === hit.id) ?? hit,
-            snippet: hit.snippet
-          })),
-          ...(all.data?.chats ?? [])
-            .filter(
-              (chat) =>
-                projectName(chat)?.toLowerCase().includes(typedName) &&
-                !coreHits.some((hit) => hit.id === chat.id)
-            )
-            .map((chat) => ({ chat, snippet: undefined }))
-        ]
 
   // The row a request may move to another group, and which rows take the focus in its place: those after it, then
   // those before it from the nearest.
@@ -182,24 +146,8 @@ export function ChatList(): React.JSX.Element {
     const heir = moved.heirs
       .map((id) => rows.find((row) => row.dataset.chatRow === id))
       .find((row) => row !== undefined)
-    ;(heir ?? searchButton.current)?.focus({ preventScroll: true })
+    ;(heir ?? newChatButton.current)?.focus({ preventScroll: true })
   })
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(typed), searchDelayMs)
-    return () => clearTimeout(timer)
-  }, [typed])
-
-  useEffect(() => {
-    if (searching) field.current?.focus()
-  }, [searching])
-
-  function toggleSearch(): void {
-    setSearching(!searching)
-    setTyped('')
-    setQuery('')
-    searchButton.current?.focus()
-  }
 
   function showMore(group: ChatGroup): void {
     const limit = limits[group.id] ?? shownAtFirst
@@ -258,85 +206,37 @@ export function ChatList(): React.JSX.Element {
 
   return (
     <div ref={sections}>
-      {!searching && (
-        <ProjectSection
-          projects={sidebar?.projects}
-          failed={projects.data === undefined && projects.isError && !isCoreUnavailable(projects.error)}
-          page={inProject?.newChat ? undefined : inProject?.projectId}
-          held={inProject?.projectId ?? all.data?.chats.find((chat) => chat.id === openChat)?.projectId}
-          openChat={openChat}
-          open={openProjects}
-          onToggle={toggleProject}
-          renderNode={renderNode}
-        />
-      )}
+      <ProjectSection
+        projects={sidebar?.projects}
+        failed={projects.data === undefined && projects.isError && !isCoreUnavailable(projects.error)}
+        page={inProject?.newChat ? undefined : inProject?.projectId}
+        held={inProject?.projectId ?? all.data?.chats.find((chat) => chat.id === openChat)?.projectId}
+        openChat={openChat}
+        open={openProjects}
+        onToggle={toggleProject}
+        renderNode={renderNode}
+      />
       <section aria-labelledby="chats-heading" className="flex flex-col">
         <div className="flex items-center justify-between pt-[18px] pr-0.5 pb-1.5 pl-2.5">
           <h2 id="chats-heading" className="text-xs font-medium text-muted-foreground">
             Chats
           </h2>
-          <div className="flex items-center gap-0.5">
-            <Hint label="Search chats" side="bottom">
-              <button
-                ref={searchButton}
-                type="button"
-                aria-label="Search chats"
-                aria-expanded={searching}
-                onClick={toggleSearch}
-                className={sidebarIconButton}
-              >
-                <Search aria-hidden className="size-3.5" />
-              </button>
-            </Hint>
-            <Hint label="New chat" side="bottom">
-              <button
-                type="button"
-                aria-label="New chat"
-                onClick={() => dispatch(navigated({ tab: 'chat' }))}
-                className={sidebarIconButton}
-              >
-                <Plus aria-hidden className="size-3.5" />
-              </button>
-            </Hint>
-          </div>
+          <Hint label="New chat" side="bottom">
+            <button
+              ref={newChatButton}
+              type="button"
+              aria-label="New chat"
+              onClick={() => dispatch(navigated({ tab: 'chat' }))}
+              className={sidebarIconButton}
+            >
+              <Plus aria-hidden className="size-3.5" />
+            </button>
+          </Hint>
         </div>
-        {searching && (
-          <input
-            ref={field}
-            type="text"
-            aria-label="Search chats"
-            placeholder="Search chats"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              event.stopPropagation()
-              toggleSearch()
-            }}
-            className="mx-2 mb-1.5 rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground ring-1 ring-sidebar-border outline-none"
-          />
-        )}
         {isError ? (
           <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
-        ) : data === undefined ? null : (q === '' ? data.chats : found).length === 0 ? (
-          <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
-            {q === '' ? 'No chats yet' : 'No chats found'}
-          </p>
-        ) : q !== '' ? (
-          <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">
-            {found.map(({ chat, snippet }) => (
-              <ChatRow
-                key={chat.id}
-                chat={chat}
-                current={chat.id === openChat}
-                snippet={snippet}
-                project={projectName(chat)}
-                onUnfold={unfold}
-                onNewProject={newProject}
-              />
-            ))}
-          </ul>
+        ) : data === undefined ? null : data.chats.length === 0 ? (
+          <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">No chats yet</p>
         ) : sidebar === undefined || sidebar.groups.length === 0 ? null : ( // Loading, or every chat is in a project.
           <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">
             {sidebar.groups.map((group) => {

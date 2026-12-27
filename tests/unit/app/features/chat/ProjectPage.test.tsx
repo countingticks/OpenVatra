@@ -483,7 +483,7 @@ describe('ProjectPage: new chat', () => {
     expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
   })
 
-  it('leaves the project with Ctrl+N and the + beside Chats', async () => {
+  it('leaves the project with the + beside Chats and stays in it with Ctrl+N', async () => {
     const rendered = show([taxes], [], 'chat/project/p1/new')
     await within(main()).findByRole('button', { name: 'Project Taxes 2026' })
 
@@ -499,6 +499,7 @@ describe('ProjectPage: new chat', () => {
     })
     fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
 
-    expect(path(rendered)).toBe('chat')
+    expect(path(rendered)).toBe('chat/project/p1/new')
+    expect(within(main()).getByRole('button', { name: 'Project Taxes 2026' })).toBeInTheDocument()
   })
 })

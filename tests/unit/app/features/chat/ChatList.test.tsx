@@ -200,19 +200,21 @@ describe('ChatList', () => {
     const { store } = show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
+    )
 
     expect(routePath(selectRoute(store.getState()))).toBe('chat')
     expect(screen.getByPlaceholderText('Ask anything…')).toBeInTheDocument()
   })
 
-  it('hints Search chats and New chat without a native title', async () => {
+  it('hints New chat without a native title', async () => {
     show([chat('c1', 'Trip to Cluj')], { lastRoute: 'chat/c1' })
     await screen.findByRole('list', { name: 'Chats' })
-    const search = screen.getByRole('button', { name: 'Search chats' })
-    const create = screen.getByRole('button', { name: 'New chat' })
+    const create = within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', {
+      name: 'New chat'
+    })
 
-    expect(search).not.toHaveAttribute('title')
     expect(create).not.toHaveAttribute('title')
     expect(await showHint(create)).toHaveTextContent('New chat')
   })
@@ -530,26 +532,6 @@ describe('date groups', () => {
       expect(screen.queryByText('No chats yet')).not.toBeInTheDocument()
     })
   })
-
-  it('shows search hits with no group headers', async () => {
-    const rendered = showDated()
-    await screen.findByRole('list', { name: 'Chats' })
-    rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
-      body: {
-        seq: 1,
-        chats: new URL(request.url).searchParams.has('q') ? [dated[2]] : dated
-      }
-    }))
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    vi.setSystemTime(now)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), { target: { value: 'anc' } })
-    act(() => vi.advanceTimersByTime(200))
-
-    await vi.waitFor(() => expect(rowNames()).toEqual(['Ancient']))
-    expect(screen.queryByRole('button', { name: 'Older' })).not.toBeInTheDocument()
-  })
 })
 
 describe('chat actions', () => {
@@ -753,7 +735,8 @@ describe('chat actions', () => {
       fireEvent.contextMenu(row(title))
       fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: item }))
     }
-    const searchButton = (): HTMLElement => screen.getByRole('button', { name: 'Search chats' })
+    const besideChats = (): HTMLElement =>
+      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
 
     async function moveRow(
       chats: ChatItem[],
@@ -802,10 +785,10 @@ describe('chat actions', () => {
       await waitFor(() => expect(row('Second')).toHaveFocus())
     })
 
-    it('goes to Search chats when no other row is drawn', async () => {
+    it('goes to the + beside Chats when no other row is drawn', async () => {
       await moveRow([three[0]!], 'First', 'Archive')
 
-      await waitFor(() => expect(searchButton()).toHaveFocus())
+      await waitFor(() => expect(besideChats()).toHaveFocus())
     })
 
     it('stays in the message box', async () => {
@@ -910,182 +893,6 @@ describe('chat actions', () => {
         `Are you sure you want to delete “${long.slice(0, 60)}…”? This can't be undone.`
       )
     ).toBeInTheDocument()
-  })
-
-  describe('search', () => {
-    const hit = (id: string, title: string, snippet: ChatItem['snippet']): ChatItem =>
-      chat(id, title, { snippet })
-
-    function showSearch(): ReturnType<typeof renderWithStore> {
-      const rendered = show([chat('c2', 'Rust lifetimes, again'), chat('c1', 'Trip to Cluj')])
-      rendered.coreHttp.respond('GET', '/api/chats', (request) => {
-        const q = new URL(request.url).searchParams.get('q')
-        if (q === null) return { body: { seq: 1, chats: [chat('c2', 'Rust lifetimes, again')] } }
-        if (q === 'quant') {
-          return {
-            body: {
-              seq: 1,
-              chats: [
-                hit('c1', 'Models', [
-                  { text: 'GGUF ', match: false },
-                  { text: 'quant', match: true },
-                  { text: 'ization', match: false }
-                ]),
-                {
-                  ...hit('c3', 'Escapes', [{ text: 'use <b>x</b> here', match: false }]),
-                  branchedFrom: { chatId: 'c1', title: 'Models' }
-                }
-              ]
-            }
-          }
-        }
-        return { body: { seq: 1, chats: [] } }
-      })
-      return rendered
-    }
-
-    const searches = (rendered: ReturnType<typeof renderWithStore>): (string | null)[] =>
-      rendered.coreHttp.requests
-        .map((request) => new URL(request.url))
-        .filter((url) => url.pathname === '/api/chats')
-        .map((url) => url.searchParams.get('q'))
-    const field = (): HTMLElement => screen.getByRole('textbox', { name: 'Search chats' })
-    const typeQuery = (text: string): void => {
-      fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
-      fireEvent.change(field(), { target: { value: text } })
-    }
-
-    afterEach(() => {
-      vi.useRealTimers()
-    })
-
-    it('asks core once, 200 ms after typing, and marks the match in each hit', async () => {
-      const rendered = showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('qua')
-      fireEvent.change(field(), { target: { value: 'quant' } })
-      act(() => vi.advanceTimersByTime(199))
-      expect(searches(rendered)).not.toContain('quant')
-      act(() => vi.advanceTimersByTime(1))
-
-      // vi.waitFor, not findBy: Testing Library's async helpers wait on a timer that is faked here.
-      await vi.waitFor(() => expect(screen.getByText('quant', { selector: 'mark' })).toBeInTheDocument())
-      expect(searches(rendered).filter((q) => q === 'quant')).toHaveLength(1)
-      expect(searches(rendered)).not.toContain('qua')
-    })
-
-    it('shows markup in a snippet as typed text', async () => {
-      showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('quant')
-      act(() => vi.advanceTimersByTime(200))
-
-      await vi.waitFor(() => expect(screen.getByText('use <b>x</b> here')).toBeInTheDocument())
-    })
-
-    it('says so when nothing matches, and shows the full list again once cleared', async () => {
-      const rendered = showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('zzz')
-      act(() => vi.advanceTimersByTime(200))
-      await vi.waitFor(() => expect(screen.getByText('No chats found')).toBeInTheDocument())
-
-      const before = searches(rendered).length
-      fireEvent.change(field(), { target: { value: '' } })
-      act(() => vi.advanceTimersByTime(200))
-      await vi.waitFor(() => expect(rowNames()).toEqual(['Rust lifetimes, again']))
-      expect(searches(rendered).slice(before)).not.toContain('')
-    })
-
-    it('lists a hit that is a branch as a top-level row', async () => {
-      showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('quant')
-      act(() => vi.advanceTimersByTime(200))
-
-      await vi.waitFor(() => expect(rowNames()).toEqual(['Models', 'Escapes']))
-      expect(screen.queryByRole('list', { name: /^Branches of/ })).not.toBeInTheDocument()
-    })
-
-    it('a search hit offers Branch too', async () => {
-      showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('quant')
-      act(() => vi.advanceTimersByTime(200))
-      await vi.waitFor(() => expect(rowNames()).toEqual(['Models', 'Escapes']))
-      vi.useRealTimers()
-
-      expect(itemNames(await openActions('Models'))).toContain('Branch')
-    })
-
-    it('shows what a hit is now: Archived in its name, and Unpin after a pin', async () => {
-      const models = chat('c1', 'Models', { updatedAt: 1 })
-      const old = chat('c2', 'Old notes', { archivedAt: 1 })
-      const rendered = show([models, old])
-      rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
-        body: {
-          seq: 1,
-          chats: new URL(request.url).searchParams.has('q')
-            ? [
-                { ...models, snippet: [{ text: 'about quantization', match: false }] },
-                { ...old, snippet: [{ text: 'more of it', match: false }] }
-              ]
-            : [models, old]
-        }
-      }))
-      await screen.findByRole('list', { name: 'Chats' })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      typeQuery('quant')
-      act(() => vi.advanceTimersByTime(200))
-      await vi.waitFor(() => expect(rowNames()).toEqual(['Models', 'Old notes']))
-      vi.useRealTimers()
-      expect(row('Old notes')).toHaveAccessibleName('Old notes Archived more of it')
-      expect(row('Models')).not.toHaveAccessibleName(/Archived/)
-
-      await push(rendered, filing('chat.pinned', 2, { pinned: true }))
-
-      // The stream is read and the store tells React on a later frame, so the menu may open before the pin is in it.
-      const menu = await openActions('Models')
-      await waitFor(() => expect(itemNames(menu)).toContain('Unpin'))
-      expect(screen.getByText('about quantization')).toBeInTheDocument()
-    })
-
-    it('draws the first 50 of the hits core gives', async () => {
-      const many = Array.from({ length: 60 }, (_, i) => chat(`h${i}`, `Hit ${i}`))
-      const rendered = show([])
-      rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
-        body: { seq: 1, chats: new URL(request.url).searchParams.has('q') ? many : [] }
-      }))
-      await screen.findByText('No chats yet')
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-      typeQuery('hit')
-      act(() => vi.advanceTimersByTime(200))
-
-      await vi.waitFor(() => expect(rowNames()).toEqual(many.slice(0, 50).map((item) => item.title)))
-    })
-
-    it('closes with Esc and returns focus to the search button', async () => {
-      showSearch()
-      await screen.findByRole('list', { name: 'Chats' })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
-      expect(field()).toHaveFocus()
-      fireEvent.keyDown(field(), { key: 'Escape' })
-
-      expect(screen.queryByRole('textbox', { name: 'Search chats' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Search chats' })).toHaveFocus()
-    })
   })
 })
 
@@ -1338,74 +1145,5 @@ describe('Move to project', () => {
     expect(within(today).getByTitle('Branch two')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Branches of First' })).not.toBeInTheDocument()
     await waitFor(() => expect(anyRow('Branch one')).toHaveFocus())
-  })
-})
-
-describe('search and projects', () => {
-  const taxes: ProjectItem = { id: 'p1', name: 'Taxes 2026', instructions: '', createdAt: 1 }
-  const records = chat('c1', 'Which records', { projectId: 'p1' })
-  const deduction = chat('c2', 'Standard deduction', { projectId: 'p1', archivedAt: 5 })
-  const trip = chat('c3', 'Trip to Cluj')
-
-  async function searchFor(text: string, hits: ChatItem[]): Promise<void> {
-    const rendered = show([records, deduction, trip])
-    rendered.coreHttp.answer('/api/projects', { seq: 1, projects: [taxes] })
-    rendered.coreHttp.respond('GET', '/api/chats', (call) => ({
-      body: {
-        seq: 1,
-        chats: new URL(call.url).searchParams.has('q') ? hits : [records, deduction, trip]
-      }
-    }))
-    await screen.findByRole('list', { name: 'Chats' })
-    fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), { target: { value: text } })
-  }
-  const hitTitles = (): string[] =>
-    within(chatList())
-      .getAllByRole('button', { name: (_, element) => element.hasAttribute('title') })
-      .map((button) => button.getAttribute('title') ?? '')
-
-  it("has the project's name on a line of its own above the snippet, and Archived by the title", async () => {
-    await searchFor('forms', [{ ...deduction, snippet: [{ text: 'the forms', match: false }] }])
-
-    await waitFor(() => expect(hitTitles()).toEqual(['Standard deduction']))
-    expect(row('Standard deduction')).toHaveAccessibleName('Standard deduction Archived Taxes 2026 the forms')
-  })
-
-  it("has a hit's project and snippet whole in titles, the snippet's parts joined", async () => {
-    await searchFor('forms', [
-      {
-        ...deduction,
-        snippet: [
-          { text: 'all the ', match: false },
-          { text: 'forms', match: true },
-          { text: ' we filed', match: false }
-        ]
-      }
-    ])
-
-    await waitFor(() => expect(hitTitles()).toEqual(['Standard deduction']))
-    const hit = within(row('Standard deduction'))
-    expect(hit.getByTitle('Taxes 2026')).toHaveTextContent('Taxes 2026')
-    expect(hit.getByTitle('all the forms we filed')).toHaveTextContent('all the forms we filed')
-  })
-
-  it("adds the chats of a project whose name matches, after core's hits and in any case", async () => {
-    await searchFor('tAXES', [trip])
-
-    await waitFor(() => expect(hitTitles()).toEqual(['Trip to Cluj', 'Which records', 'Standard deduction']))
-  })
-
-  it('finds them by the name alone', async () => {
-    await searchFor('2026', [])
-
-    await waitFor(() => expect(hitTitles()).toEqual(['Which records', 'Standard deduction']))
-    expect(screen.queryByText('No chats found')).not.toBeInTheDocument()
-  })
-
-  it('lists no chat twice', async () => {
-    await searchFor('taxes', [records])
-
-    await waitFor(() => expect(hitTitles()).toEqual(['Which records', 'Standard deduction']))
   })
 })

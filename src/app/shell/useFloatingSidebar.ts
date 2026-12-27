@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarToggled } from '@app/store/uiSlice'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
-import { sidebarId } from './tabs'
+import { sidebarId } from './shortcuts'
 
 export type SidebarState = 'closed' | 'floating' | 'leaving' | 'pinning' | 'open'
 
@@ -23,7 +23,7 @@ const panelEdge = 232
 
 type Phase = 'closed' | 'floating' | 'leaving'
 
-/** A menu, dialog or the search/rename field in the panel keeps it up: closing under them would lose their state. */
+/** A menu, dialog or the rename field in the panel keeps it up: closing under them would lose their state. */
 function panelInUse(): boolean {
   if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return true
   const active = document.activeElement

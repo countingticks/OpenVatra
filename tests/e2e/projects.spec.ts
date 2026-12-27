@@ -122,7 +122,12 @@ async function newChat(title: string): Promise<string> {
   const before = new Set(
     (await core<{ chats: { id: string }[] }>('GET', '/api/chats')).chats.map(({ id }) => id)
   )
-  await mainWindow.getByRole('button', { name: 'New chat' }).first().click()
+  // The + beside Chats: a chat in no project, whatever is open.
+  await mainWindow
+    .locator('#sidebar')
+    .getByRole('region', { name: 'Chats' })
+    .getByRole('button', { name: 'New chat' })
+    .click()
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await message.fill(title)
   await message.press('Enter')
@@ -639,7 +644,7 @@ test('a file is still being read after a visit to a chat', async () => {
   await addFiles([await onDisk('scan.pdf', minimalPdf(['Short'])), await onDisk('next.txt', 'The next one.')])
   await expect(fileRows()).toHaveText(['scan.pdfPage 0 of 1', 'next.txtReading…'])
 
-  await mainWindow.locator('#sidebar').getByRole('button', { name: 'New chat', exact: true }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await projectRow('Scans').click()
   await expect(fileRows()).toHaveText(['scan.pdfPage 0 of 1', 'next.txtReading…'])

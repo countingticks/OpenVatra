@@ -134,7 +134,7 @@ export function registerChatList(startListening: AppStartListening): void {
       // The open chat was deleted (here or elsewhere): its screen has nothing left to show.
       if (event.type === 'chat.deleted') {
         const route = selectRoute(api.getState())
-        if (route.tab === 'chat' && route.chatId && route.chatId === chatId) {
+        if (route.chatId && route.chatId === chatId) {
           api.dispatch(routeReplaced({ tab: 'chat' }))
         }
       }
@@ -158,16 +158,15 @@ export function registerChatList(startListening: AppStartListening): void {
     effect: async (_action, api) => {
       temporary.clear()
       api.dispatch(historyCleared())
-      const route = api.getState().ui.tabRoutes.chat
-      if (route.tab !== 'chat' || !route.chatId) return
-      const { chatId } = route
+      const { chatId } = selectRoute(api.getState())
+      if (!chatId) return
       const { error } = await api.dispatch(
         coreApi.endpoints.getChat.initiate({ id: chatId }, { forceRefetch: true, subscribe: false })
       )
       if (error === undefined || !('status' in error) || error.status !== 404) return
       api.dispatch(chatForgotten(chatId))
       const shown = selectRoute(api.getState())
-      if (shown.tab === 'chat' && shown.chatId === chatId) api.dispatch(routeReplaced({ tab: 'chat' }))
+      if (shown.chatId === chatId) api.dispatch(routeReplaced({ tab: 'chat' }))
     }
   })
 

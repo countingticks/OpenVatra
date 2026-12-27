@@ -215,7 +215,7 @@ test('a chat keeps its model-made title across a restart and opens from the side
   await app.close()
   await launch()
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
     'Ask anything…'
@@ -412,7 +412,7 @@ test('Thinking off in the model menu reaches the model server with the next mess
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
     'Ask anything…'
@@ -451,7 +451,7 @@ test('an attached text file reaches the model inside the message', async () => {
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
     'Ask anything…'
@@ -483,7 +483,7 @@ test('an attached PDF reaches the model as its text, read in a worker', async ()
   }
   mainWindow.on('console', collect)
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
     'Ask anything…'
@@ -521,7 +521,7 @@ test('a scanned PDF reaches the model as text', async () => {
   }
   mainWindow.on('console', collect)
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(box).toHaveAttribute('placeholder', 'Ask anything…')
   await mainWindow.locator('input[type="file"]').setInputFiles({
     name: 'scan.pdf',
@@ -549,7 +549,7 @@ test('a Russian scan reaches the model in Russian', async () => {
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const picture = await readFile(join(__dirname, '../../core/internal/ocr/testdata/rus.jpg'))
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(box).toHaveAttribute('placeholder', 'Ask anything…')
   await mainWindow.locator('input[type="file"]').setInputFiles({
     name: 'russian.pdf',
@@ -574,7 +574,7 @@ test('an attached picture reaches the model as an image part, scaled and re-enco
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
     'placeholder',
     'Ask anything…'
@@ -607,7 +607,7 @@ test('Branch on the first answer opens a new chat with only the first turn, and 
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
   const heading = mainWindow.getByRole('heading', { level: 1 })
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await box.fill('first')
   await box.press('Enter')
   await expect(copies).toHaveCount(1, { timeout: 20_000 })
@@ -648,7 +648,7 @@ test('Branch from the sidebar opens a branch of the whole chat, nested under its
   const copies = conversation.getByRole('button', { name: 'Copy answer' })
   const heading = mainWindow.getByRole('heading', { level: 1 })
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await box.fill('first')
   await box.press('Enter')
   await expect(copies).toHaveCount(1, { timeout: 20_000 })
@@ -683,7 +683,7 @@ test('a pinned chat stays pinned after a restart, and leaves the archive from it
     await mainWindow.getByRole('menuitem', { name: item, exact: true }).click()
   }
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   const box = mainWindow.getByRole('textbox', { name: 'Message' })
   await box.fill('keep this')
   await box.press('Enter')
@@ -741,7 +741,7 @@ test("a search set up in Settings reaches the provider with its key, the page te
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toHaveCount(0)
 
-  await mainWindow.getByRole('button', { name: 'New chat' }).click()
+  await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
   await mainWindow.getByRole('button', { name: 'Add files and tools' }).click()
   // On for a first chat; check() only clicks when an earlier chat left it off.
   await mainWindow.getByRole('menuitemcheckbox', { name: 'Web search' }).check()

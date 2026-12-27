@@ -198,10 +198,12 @@ describe('offer to resume with the welcome page', () => {
     expect(await within(await dialog()).findByText('Faster engine')).toBeVisible()
   })
 
-  it('offers it when the Chat tab is not open', async () => {
-    start([paused('qwen3-8b')], { models: [], saved: { lastRoute: 'code' } })
+  it("leaves out the page's download on a project's page too", async () => {
+    start([paused('qwen3-8b')], { models: [], saved: { lastRoute: 'chat/project/p1' } })
 
-    expect(await within(await dialog()).findByText('Qwen3 8B')).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Resume Qwen3 8B' })).toBeVisible()
+    await settled()
+    noDialog()
   })
 })
 

@@ -30,7 +30,7 @@ export function useChatOptions(
   modelPicked(id: string): void
 } {
   const saved = chatId !== undefined && chatId !== ''
-  const temporary = useAppSelector(({ ui: { route } }) => route.tab === 'chat' && route.temporary === true)
+  const temporary = useAppSelector(({ ui: { route } }) => route.temporary === true)
   const storage = useComposerStorage(temporary)
   const { currentData: chat } = useGetChatQuery({ id: chatId ?? '' }, { skip: !saved })
   const { data: config } = useGetConfigChatQuery()

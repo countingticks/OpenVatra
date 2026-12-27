@@ -6,7 +6,6 @@ import {
   initialUiState,
   navigated,
   routeReplaced,
-  selectActiveTab,
   selectCanGoBack,
   selectCanGoForward,
   selectRoute,
@@ -20,7 +19,6 @@ import {
   paletteToggled,
   sidebarToggled,
   sidebarYieldsSet,
-  tabSelected,
   temporaryChatStarted,
   uiSlice,
   wentBack,
@@ -28,14 +26,9 @@ import {
   type UiState
 } from '@app/store/uiSlice'
 import type { Route } from '@app/store/route'
-import type { TabId } from '@shared/settings'
 
 // A reducer is a pure function (state, action) → next state, so it's tested by calling it directly.
 const reduce = uiSlice.reducer
-
-/** The state after visiting these tabs in order, starting from Chat. */
-const visit = (...ids: TabId[]): UiState =>
-  ids.reduce((state, id) => reduce(state, tabSelected(id)), initialUiState)
 
 /** The state after navigating to these routes in order, starting from Chat. */
 const go = (...routes: Route[]): UiState =>
@@ -51,7 +44,6 @@ describe('ui slice', () => {
       sidebarYields: false,
       back: [],
       forward: [],
-      tabRoutes: { chat: { tab: 'chat' }, code: { tab: 'code' }, automations: { tab: 'automations' } },
       settingsOpen: false,
       settingsSection: 'general',
       modelsPage: { page: 'list' },
@@ -60,14 +52,14 @@ describe('ui slice', () => {
     })
   })
 
-  it('opens and closes the Settings dialog without changing the open tab', () => {
-    const open = reduce(visit('code'), settingsOpened())
-    expect(open).toMatchObject({ settingsOpen: true, route: { tab: 'code' } })
+  it('opens and closes the Settings dialog without changing what is open', () => {
+    const open = reduce(go(chat('a')), settingsOpened())
+    expect(open).toMatchObject({ settingsOpen: true, route: chat('a') })
     expect(reduce(open, settingsClosed()).settingsOpen).toBe(false)
   })
 
   it('toggles and closes the command palette without touching the route or history', () => {
-    const start = visit('code')
+    const start = go(chat('a'))
     const open = reduce(start, paletteToggled())
     expect(open.paletteOpen).toBe(true)
     expect(reduce(open, paletteToggled()).paletteOpen).toBe(false)
@@ -150,10 +142,6 @@ describe('ui slice', () => {
     })
   })
 
-  it('switches to the selected tab', () => {
-    expect(reduce(initialUiState, tabSelected('automations')).route).toEqual({ tab: 'automations' })
-  })
-
   it('closes the sidebar, then opens it again', () => {
     const closed = reduce(initialUiState, sidebarToggled())
     expect(closed.sidebarOpen).toBe(false)
@@ -172,14 +160,13 @@ describe('ui slice', () => {
 
   it('never changes the state it was given', () => {
     const before = structuredClone(initialUiState)
-    reduce(initialUiState, tabSelected('code'))
+    reduce(initialUiState, navigated(chat('a')))
     expect(initialUiState).toEqual(before)
   })
 
   it('reads its values from the whole app state', () => {
-    const route: Route = { tab: 'automations', triggerId: 't' }
+    const route = chat('a')
     const state = { ui: { ...initialUiState, route, sidebarOpen: false } }
-    expect(selectActiveTab(state)).toBe('automations')
     expect(selectRoute(state)).toBe(route)
     expect(selectSidebarOpen(state)).toBe(false)
   })
@@ -187,50 +174,40 @@ describe('ui slice', () => {
 
 describe('back and forward', () => {
   it('remembers where you came from', () => {
-    const state = visit('code', 'automations')
+    const state = go(chat('a'), chat('b'))
 
-    expect(state.back).toEqual([{ tab: 'chat' }, { tab: 'code' }])
+    expect(state.back).toEqual([{ tab: 'chat' }, chat('a')])
     expect(selectCanGoBack({ ui: state })).toBe(true)
     expect(selectCanGoForward({ ui: state })).toBe(false)
   })
 
   it('goes back one step at a time, and forward again', () => {
-    let state = visit('code', 'automations')
+    let state = go(chat('a'), chat('b'))
 
     state = reduce(state, wentBack())
-    expect(state.route).toEqual({ tab: 'code' })
+    expect(state.route).toEqual(chat('a'))
     state = reduce(state, wentBack())
     expect(state.route).toEqual({ tab: 'chat' })
 
     state = reduce(state, wentForward())
-    expect(state.route).toEqual({ tab: 'code' })
+    expect(state.route).toEqual(chat('a'))
     state = reduce(state, wentForward())
-    expect(state.route).toEqual({ tab: 'automations' })
+    expect(state.route).toEqual(chat('b'))
   })
 
-  it('forgets the forward path when you choose a new tab after going back, as a browser does', () => {
-    let state = visit('code', 'automations')
+  it('forgets the forward path when you move on after going back, as a browser does', () => {
+    let state = go(chat('a'), chat('b'))
     state = reduce(state, wentBack())
 
-    state = reduce(state, tabSelected('automations'))
+    state = reduce(state, navigated(chat('b')))
 
     expect(state.forward).toEqual([])
-    expect(state.back).toEqual([{ tab: 'chat' }, { tab: 'code' }])
+    expect(state.back).toEqual([{ tab: 'chat' }, chat('a')])
   })
 
   it('does nothing when there is nowhere to go', () => {
     expect(reduce(initialUiState, wentBack())).toEqual(initialUiState)
     expect(reduce(initialUiState, wentForward())).toEqual(initialUiState)
-  })
-
-  it('does not record selecting the tab that is already open', () => {
-    expect(visit('chat').back).toEqual([])
-  })
-
-  it(`keeps at most ${historyLimit} steps`, () => {
-    const many = Array.from({ length: historyLimit + 10 }, (_, i): TabId => (i % 2 ? 'chat' : 'code'))
-
-    expect(visit(...many).back).toHaveLength(historyLimit)
   })
 
   it('records a move to a chat id, and clears forward', () => {
@@ -251,29 +228,7 @@ describe('back and forward', () => {
     expect(reduce(state, navigated(chat('a')))).toBe(state)
   })
 
-  it("returns to a tab's last route when it is selected again", () => {
-    const state = reduce(reduce(go(chat('a')), tabSelected('code')), tabSelected('chat'))
-
-    expect(state.route).toEqual(chat('a'))
-  })
-
-  it('does nothing when the open tab is selected while it shows an id', () => {
-    const state = go(chat('a'))
-
-    expect(reduce(state, tabSelected('chat'))).toBe(state)
-  })
-
-  it("updates the tab's remembered route on Back and Forward", () => {
-    let state = reduce(go(chat('a'), chat('b')), wentBack())
-    state = reduce(reduce(state, tabSelected('code')), tabSelected('chat'))
-    expect(state.route).toEqual(chat('a'))
-
-    state = reduce(reduce(go(chat('a'), chat('b')), wentBack()), wentForward())
-    state = reduce(reduce(state, tabSelected('code')), tabSelected('chat'))
-    expect(state.route).toEqual(chat('b'))
-  })
-
-  it(`keeps at most ${historyLimit} steps when navigating`, () => {
+  it(`keeps at most ${historyLimit} steps`, () => {
     const many = Array.from({ length: historyLimit + 10 }, (_, i) => chat(String(i)))
 
     expect(go(...many).back).toHaveLength(historyLimit)
@@ -307,12 +262,10 @@ describe('back and forward', () => {
       expect(reduce(back, chatForgotten('t')).forward).toEqual([chat('b')])
     })
 
-    it('leaves a new chat in the Chat tab when it was the one open there', () => {
-      const state = reduce(reduce(go(temporary), tabSelected('code')), chatForgotten('t'))
+    it('takes a chat that was left out of Back', () => {
+      const state = reduce(go(temporary, chat('a')), chatForgotten('t'))
 
-      expect(state.route).toEqual({ tab: 'code' })
-      expect(state.tabRoutes.chat).toEqual({ tab: 'chat' })
-      expect(state.back).toEqual([{ tab: 'chat' }])
+      expect(state).toMatchObject({ route: chat('a'), back: [{ tab: 'chat' }], forward: [] })
     })
 
     it('changes nothing for a chat that was never open', () => {
@@ -324,14 +277,12 @@ describe('back and forward', () => {
 
   it('gives a new temporary chat its id, and makes it ordinary, wherever it stands', () => {
     const empty: Route = { tab: 'chat', temporary: true }
-    const started = reduce(reduce(go(empty), tabSelected('code')), temporaryChatStarted('t'))
+    const started = reduce(go(empty, chat('a')), temporaryChatStarted('t'))
     const temporary: Route = { ...empty, chatId: 't' }
-    expect(started).toMatchObject({ route: { tab: 'code' }, back: [{ tab: 'chat' }, temporary] })
-    expect(started.tabRoutes.chat).toEqual(temporary)
+    expect(started).toMatchObject({ route: chat('a'), back: [{ tab: 'chat' }, temporary], forward: [] })
 
     const kept = reduce(started, chatKept('t'))
-    expect(kept).toMatchObject({ route: { tab: 'code' }, back: [{ tab: 'chat' }, chat('t')] })
-    expect(kept.tabRoutes.chat).toStrictEqual(chat('t'))
+    expect(kept).toMatchObject({ route: chat('a'), back: [{ tab: 'chat' }, chat('t')], forward: [] })
   })
 
   it('replaces a new chat with its id without a Back entry', () => {
@@ -339,6 +290,5 @@ describe('back and forward', () => {
 
     expect(selectRoute({ ui: state })).toEqual(chat('c1'))
     expect(selectCanGoBack({ ui: state })).toBe(false)
-    expect(state.tabRoutes.chat).toEqual(chat('c1'))
   })
 })

@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { Shell } from '@app/shell/Shell'
-import { selectActiveTab } from '@app/store/uiSlice'
+import { selectRoute } from '@app/store/uiSlice'
 import { renderWithStore } from '../../renderWithStore'
 
 const panel = (): HTMLElement => document.getElementById('sidebar') as HTMLElement
@@ -62,13 +62,12 @@ describe('collapsible sidebar', () => {
     expect(panel()).toHaveAttribute('data-state', 'open')
   })
 
-  it('keeps the tabs: closing the sidebar does not change the open tab', () => {
-    const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+  it('keeps what is open: closing the sidebar does not change the route', () => {
+    const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
     pressCtrlB()
 
-    expect(selectActiveTab(store.getState())).toBe('code')
-    expect(screen.getByRole('heading', { level: 1, name: 'Code' })).toBeInTheDocument()
+    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
   })
 
   describe('focus', () => {
@@ -81,10 +80,10 @@ describe('collapsible sidebar', () => {
       expect(toggle()).toHaveFocus()
     })
 
-    it('moves to the toggle when Ctrl+B hides the tab that had it', () => {
+    it('moves to the toggle when Ctrl+B hides the row that had it', () => {
       renderWithStore(<Shell />)
       const nav = screen.getByRole('navigation', { name: 'Main' })
-      within(nav).getByRole('button', { name: 'Code' }).focus()
+      within(nav).getByRole('button', { name: 'New chat' }).focus()
 
       pressCtrlB()
 

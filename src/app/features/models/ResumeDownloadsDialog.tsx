@@ -25,10 +25,7 @@ export function ResumeDownloadsDialog(): React.JSX.Element | null {
   const { catalog, downloads } = useSetup()
   const showWelcome = useShowWelcome()
   // The page replaces a new chat and a project's page; a saved chat is read without it.
-  const pageRoute = useAppSelector((state) => {
-    const route = selectRoute(state)
-    return route.tab === 'chat' && !route.chatId
-  })
+  const pageRoute = useAppSelector((state) => !selectRoute(state).chatId)
   const decided = useRef(false)
   const [offered, setOffered] = useState<DownloadItem[]>([])
   const [resumeDownload] = useResumeDownloadMutation()

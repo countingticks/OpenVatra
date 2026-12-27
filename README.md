@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/screenshots/chat.png" alt="The OpenVatra Chat tab" width="900" />
+  <img src=".github/assets/screenshots/chat.png" alt="The OpenVatra chat window" width="900" />
 </p>
 
 ## Overview

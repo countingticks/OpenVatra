@@ -1,7 +1,6 @@
 // The key presses in a web page that aren't the page's: what a browser does with them, and the app's own shortcuts.
 import type { Input } from 'electron'
 import type { AppShortcut } from '../../shared/browser'
-import { tabIds } from '../../shared/settings'
 
 export type PageKey = { page: 'back' | 'forward' | 'reload' } | { app: AppShortcut } | null
 
@@ -15,7 +14,6 @@ const pageKeys = new Map<string, 'back' | 'forward' | 'reload'>([
 /** The shortcuts the app listens for (src/app/shell, features/panel, features/chat). */
 const appKeys = new Set([
   ...['k', 'n', ',', 'w', 'q', 'b', 'f', 'l'].map((key) => `ctrl+${key}`),
-  ...tabIds.map((_id, index) => `ctrl+${index + 1}`),
   'ctrl+shift+b',
   ...['f', 'e', 'v', 'g', 'h'].map((key) => `alt+${key}`)
 ])

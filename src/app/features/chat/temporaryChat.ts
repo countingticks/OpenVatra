@@ -1,5 +1,5 @@
-// Deletes a temporary chat when it is left: when the Chat tab stops being on it. Another tab, Settings, a hidden window
-// and the tray leave the Chat tab where it is, so an answer goes on there.
+// Deletes a temporary chat when it is left: when the window's route stops being on it. Settings, Ctrl+K, a hidden window
+// and the tray leave the route where it is, so an answer goes on there.
 import { connectionChanged } from '@app/core/connectionSlice'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
@@ -10,16 +10,8 @@ import { chatForgotten, chatKept, routeReplaced } from '@app/store/uiSlice'
 import { chatIdOf } from '@app/features/runs'
 import { endTemporary, takeNewChat, type TemporaryStorage } from './composerStorage'
 
-type ChatRoute = Extract<Route, { tab: 'chat' }>
-
-/** Where the Chat tab is, whichever tab is shown. */
-function chatRoute(state: RootState): ChatRoute {
-  const route = state.ui.tabRoutes.chat
-  return route.tab === 'chat' ? route : { tab: 'chat' }
-}
-
 /** Whether going from one place to the other leaves a temporary chat, or a new one that has no message yet. */
-function leaves(from: ChatRoute, to: ChatRoute): boolean {
+function leaves(from: Route, to: Route): boolean {
   if (!from.temporary) return false
   // The same chat without `temporary` is one that was kept.
   return from.chatId ? to.chatId !== from.chatId : !to.temporary
@@ -65,9 +57,9 @@ export function registerTemporaryChat(startListening: AppStartListening): void {
 
   startListening({
     predicate: (_action, now, before) =>
-      now.ui.tabRoutes.chat !== before.ui.tabRoutes.chat && leaves(chatRoute(before), chatRoute(now)),
+      now.ui.route !== before.ui.route && leaves(before.ui.route, now.ui.route),
     effect: (_action, api) => {
-      const { chatId } = chatRoute(api.getOriginalState())
+      const { chatId } = api.getOriginalState().ui.route
       const box = endTemporary(api.extra.platform.storage)
       if (chatId) api.dispatch(chatForgotten(chatId))
       const save = chatId ? saving.get(chatId) : undefined
@@ -77,7 +69,7 @@ export function registerTemporaryChat(startListening: AppStartListening): void {
   })
 
   function keep(chatId: string, state: RootState, dispatch: AppDispatch, storage: PlatformStorage): void {
-    const route = chatRoute(state)
+    const { route } = state.ui
     // Before the route changes, so that the message box finds its content where it looks for it next.
     if (route.temporary && route.chatId === chatId) endTemporary(storage)?.keep(chatId)
     dispatch(chatKept(chatId))

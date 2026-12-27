@@ -7,12 +7,7 @@ const shapes: Route[] = [
   { tab: 'chat', projectId: 'p' },
   { tab: 'chat', projectId: 'p', newChat: true },
   { tab: 'chat', temporary: true },
-  { tab: 'chat', chatId: 'a', temporary: true },
-  { tab: 'code' },
-  { tab: 'code', project: 'p' },
-  { tab: 'code', project: 'p', runId: 'r' },
-  { tab: 'automations' },
-  { tab: 'automations', triggerId: 't' }
+  { tab: 'chat', chatId: 'a', temporary: true }
 ]
 
 describe('routes', () => {
@@ -27,7 +22,7 @@ describe('routes', () => {
     expect(parseRoute(path)).toEqual(route)
   })
 
-  it('gives exactly { tab } for a bare tab, with no undefined keys', () => {
+  it('gives exactly { tab } for a bare chat, with no undefined keys', () => {
     const route = parseRoute('chat')
     expect(route).toStrictEqual({ tab: 'chat' })
   })
@@ -46,16 +41,12 @@ describe('routes', () => {
     'chat/project/p/new/x',
     'chat/temporary/',
     'chat/temporary/a/b',
-    'code//x',
-    'code/a/b/c',
-    'automations/a/b',
+    'code',
+    'code/p/r',
+    'automations/t',
     'chat/%E0%A4%A'
   ])('rejects %j', (path) => {
     expect(parseRoute(path)).toBeNull()
-  })
-
-  it('writes a code route with a run but no project as code', () => {
-    expect(routePath({ tab: 'code', runId: 'r' })).toBe('code')
   })
 
   it('writes the paths of a project', () => {
@@ -79,6 +70,6 @@ describe('routes', () => {
   it('compares routes by path', () => {
     expect(sameRoute({ tab: 'chat', chatId: 'a' }, { tab: 'chat', chatId: 'a' })).toBe(true)
     expect(sameRoute({ tab: 'chat', chatId: 'a' }, { tab: 'chat', chatId: 'b' })).toBe(false)
-    expect(sameRoute({ tab: 'chat' }, { tab: 'code' })).toBe(false)
+    expect(sameRoute({ tab: 'chat' }, { tab: 'chat', temporary: true })).toBe(false)
   })
 })

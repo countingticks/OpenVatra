@@ -83,8 +83,8 @@ describe('CommandPalette', () => {
   })
 
   it('runs the first match on Enter', async () => {
-    const { store } = show({ lastRoute: 'code' })
-    await screen.findByRole('button', { name: 'Chat' })
+    const { store } = show({ lastRoute: 'chat/c1' })
+    await screen.findByRole('button', { name: 'Search' })
     press('k')
     await screen.findByRole('dialog', { name: 'Command palette' })
 
@@ -548,17 +548,6 @@ describe('CommandPalette chat rows', () => {
     fireEvent.click(option(/^big/))
 
     expect(await screen.findByRole('button', { name: /^Model: big, / })).toBeInTheDocument()
-  })
-
-  it('has no chat rows on the Code tab', async () => {
-    showChat({ lastRoute: 'code' })
-    await screen.findByRole('button', { name: 'Chat' })
-    press('k')
-    await screen.findByRole('dialog', { name: 'Command palette' })
-
-    expect(within(palette()).queryByRole('option', { name: /^Find in chat/ })).not.toBeInTheDocument()
-    expect(within(palette()).queryByRole('option', { name: /^Compact now/ })).not.toBeInTheDocument()
-    expect(within(palette()).queryByRole('group', { name: 'Models' })).not.toBeInTheDocument()
   })
 })
 

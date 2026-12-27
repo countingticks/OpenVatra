@@ -7,6 +7,7 @@ import { selectSidebarOpen } from '@app/store/uiSlice'
 import type { Settings } from '../../../../src/shared/settings'
 import { endFakeFrames } from '../../endFakeFrames'
 import { renderWithStore } from '../../renderWithStore'
+import { coreWrites } from '../../fakeCoreHttp'
 import { FloatingPanelProvider, useFloatingPanel, type FloatingPanel } from '@app/ui/floatingPanel'
 
 const panel = (): HTMLElement => document.getElementById('sidebar') as HTMLElement
@@ -212,7 +213,7 @@ describe('floating sidebar', () => {
       show()
       float()
       within(screen.getByRole('navigation', { name: 'Main' }))
-        .getByRole('button', { name: 'Code' })
+        .getByRole('button', { name: 'Search' })
         .focus()
 
       moveTo(400)
@@ -237,21 +238,29 @@ describe('floating sidebar', () => {
   })
 
   describe('while the panel is in use', () => {
-    it('stays with the chats search focused, until the next move outside', () => {
+    it('stays with the rename field focused, until the next move outside', async () => {
+      const { coreHttp } = show()
+      coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: { seq: 1, chat: aChat } }))
+      await screen.findByRole('button', { name: 'Actions for A chat' })
       fakeTimers()
-      show()
       float()
-      fireEvent.click(screen.getByRole('button', { name: 'Search chats' }))
-      const field = screen.getByRole('textbox', { name: 'Search chats' })
-      field.focus()
-      expect(field).toHaveFocus()
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for A chat' }))
+      await vi.waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+      await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Chat title' })).toHaveFocus())
+      const field = screen.getByRole('textbox', { name: 'Chat title' })
 
       moveTo(400)
       advance(220)
-      fireEvent.keyDown(window, { key: 'Escape' })
       expectState('floating', false)
 
-      field.blur()
+      fireEvent.change(field, { target: { value: 'Renamed' } })
+      act(() => field.blur())
+      await vi.waitFor(() =>
+        expect(coreWrites(coreHttp)).toEqual([
+          { method: 'PATCH', path: '/api/chats/c1', body: { title: 'Renamed' } }
+        ])
+      )
       moveTo(410)
       advance(220)
       expectState('leaving', true)

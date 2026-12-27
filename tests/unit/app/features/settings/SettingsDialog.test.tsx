@@ -26,15 +26,16 @@ async function openSettings(): Promise<HTMLElement> {
 
 describe('Settings dialog', () => {
   describe('opening and closing', () => {
-    it('opens from the gear at the bottom of the sidebar, over the current tab', async () => {
-      renderWithStore(<Shell />, { lastRoute: 'code' })
+    it('opens from the gear at the bottom of the sidebar, over the page', async () => {
+      renderWithStore(<Shell />)
       expect(gear()).toHaveAttribute('aria-haspopup', 'dialog')
+      const greeting = await screen.findByRole('heading', { level: 1 })
 
       await openSettings()
 
-      // The tab stays open underneath, but a modal dialog hides it from screen readers while it's open.
-      expect(screen.getByRole('heading', { level: 1, name: 'Code', hidden: true })).toBeInTheDocument()
-      expect(screen.queryByRole('heading', { level: 1, name: 'Code' })).not.toBeInTheDocument()
+      // The page stays underneath, but a modal dialog hides it from screen readers while it's open.
+      expect(screen.getByRole('heading', { level: 1, hidden: true })).toBe(greeting)
+      expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
     })
 
     it('opens with Ctrl+,', async () => {

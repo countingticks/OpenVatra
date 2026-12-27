@@ -23,7 +23,6 @@ import {
   navigated,
   routeReplaced,
   sidebarToggled,
-  tabSelected,
   uiSlice,
   wentBack,
   wentForward
@@ -58,7 +57,7 @@ export type AppStartListening = TypedStartListening<RootState, AppDispatch, AppE
 export interface AppStoreOptions {
   /** The host: where changes are saved, and where pushes from main and core arrive. */
   platform: Platform
-  /** The settings read at startup, so the app reopens as it was left (tab, sidebar) and Settings shows them. */
+  /** The settings read at startup, so the app reopens as it was left (route, sidebar) and Settings shows them. */
   initialSettings?: Settings
 }
 
@@ -76,16 +75,16 @@ export function createAppStore({ platform, initialSettings }: AppStoreOptions): 
 
   listener.startListening({
     // Every move changes the route, and the app should reopen on it.
-    matcher: isAnyOf(navigated, routeReplaced, tabSelected, wentBack, wentForward, chatKept),
+    matcher: isAnyOf(navigated, routeReplaced, wentBack, wentForward, chatKept),
     effect: async (_action, api) => {
       const lastRoute = routePath(savedRoute(api.getState().ui.route))
-      // Selecting the open tab, or Back with no history, changes nothing, so there's nothing to save.
+      // Opening what is open, or Back with no history, changes nothing, so there's nothing to save.
       if (routePath(savedRoute(api.getOriginalState().ui.route)) === lastRoute) return
       try {
         await save({ lastRoute }, api.dispatch)
       } catch (error) {
-        // The tab still switches; only remembering it for next launch failed.
-        console.error('Could not save the last open tab', error)
+        // The move still happens; only remembering it for next launch failed.
+        console.error('Could not save the last route', error)
       }
     }
   })
@@ -126,7 +125,6 @@ export function createAppStore({ platform, initialSettings }: AppStoreOptions): 
       ui: {
         ...initialUiState,
         route,
-        tabRoutes: { ...initialUiState.tabRoutes, [route.tab]: route },
         sidebarOpen: startup.sidebarOpen
       },
       settings: startup

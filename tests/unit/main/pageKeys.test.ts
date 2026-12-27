@@ -25,7 +25,7 @@ const pageCases: { key: string; held: Modifier[]; page: string }[] = [
 ]
 
 const appCases: { key: string; held: Modifier[] }[] = [
-  ...['k', 'n', ',', 'w', 'q', 'b', 'f', 'l', '1', '2', '3'].map((key) => ({
+  ...['k', 'n', ',', 'w', 'q', 'b', 'f', 'l'].map((key) => ({
     key,
     held: ['control' as const]
   })),
@@ -74,7 +74,7 @@ describe('pageKey', () => {
     { name: 'Ctrl+C', key: 'c', held: ['control'] },
     { name: 'Ctrl+V', key: 'v', held: ['control'] },
     { name: 'Ctrl+A', key: 'a', held: ['control'] },
-    { name: 'Ctrl+4', key: '4', held: ['control'] },
+    { name: 'Ctrl+1', key: '1', held: ['control'] },
     { name: 'Escape', key: 'Escape', held: [] },
     { name: 'Tab', key: 'Tab', held: [] }
   ])('$name is left to the page', ({ key, held }) => {

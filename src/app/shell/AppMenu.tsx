@@ -4,8 +4,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -13,22 +11,20 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
+import { openNewChat } from '@app/features/chat'
 import { useAltMenu, type MenuName } from './useAltMenu'
 import { Hint } from '@app/ui/Hint'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
-  selectActiveTab,
   selectCanGoBack,
   selectCanGoForward,
   navigated,
   sidebarToggled,
   settingsOpened,
-  tabSelected,
   wentBack,
   wentForward
 } from '@app/store/uiSlice'
-import { tabs } from './tabs'
 import type { EditCommand } from '@shared/ipc'
 
 const allMenus: readonly MenuName[] = ['File', 'Edit', 'View', 'Go', 'Help']
@@ -64,7 +60,6 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
   const platform = usePlatform()
   // The Edit commands go to the window, so a host without one has no Edit menu.
   const menus = platform.window ? allMenus : allMenus.filter((name) => name !== 'Edit')
-  const activeTab = useAppSelector(selectActiveTab)
   const canGoBack = useAppSelector(selectCanGoBack)
   const canGoForward = useAppSelector(selectCanGoForward)
   const [open, setOpen] = useState(false)
@@ -144,7 +139,7 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
             <DropdownMenuSubContent data-app-menu aria-label={name} className="min-w-56">
               {name === 'File' && (
                 <>
-                  <DropdownMenuItem onClick={() => dispatch(navigated({ tab: 'chat' }))}>
+                  <DropdownMenuItem onClick={() => dispatch(openNewChat())}>
                     New chat <DropdownMenuShortcut>Ctrl+N</DropdownMenuShortcut>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => dispatch(navigated({ tab: 'chat', temporary: true }))}>
@@ -177,24 +172,9 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
                   )
                 )}
               {name === 'View' && (
-                <>
-                  <DropdownMenuItem onClick={() => dispatch(sidebarToggled())}>
-                    Toggle sidebar <DropdownMenuShortcut>Ctrl+B</DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuRadioGroup value={activeTab}>
-                    {tabs.map((tab) => (
-                      <DropdownMenuRadioItem
-                        key={tab.id}
-                        value={tab.id}
-                        onClick={() => dispatch(tabSelected(tab.id))}
-                      >
-                        {tab.label}{' '}
-                        <DropdownMenuShortcut>{tab.shortcut.replace('Control', 'Ctrl')}</DropdownMenuShortcut>
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </>
+                <DropdownMenuItem onClick={() => dispatch(sidebarToggled())}>
+                  Toggle sidebar <DropdownMenuShortcut>Ctrl+B</DropdownMenuShortcut>
+                </DropdownMenuItem>
               )}
               {name === 'Go' && (
                 <>

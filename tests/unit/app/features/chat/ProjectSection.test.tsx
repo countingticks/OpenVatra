@@ -241,18 +241,6 @@ describe('ProjectSection', () => {
     expect(within(screen.getByRole('list', { name: 'Pinned' })).getByTitle('Chat 1')).toBeInTheDocument()
   })
 
-  it('is hidden while searching', async () => {
-    show([project('p1', 'Taxes')])
-    await projectList()
-    const search = screen.getByRole('button', { name: 'Search chats' })
-
-    fireEvent.click(search)
-    expect(screen.queryByRole('region', { name: 'Projects' })).not.toBeInTheDocument()
-
-    fireEvent.click(search)
-    expect(await projectList()).toBeInTheDocument()
-  })
-
   it('says that the projects could not be loaded, and shows every chat in its group', async () => {
     show(null, [chat('c1', 'Standard deduction', { projectId: 'p1' })])
 

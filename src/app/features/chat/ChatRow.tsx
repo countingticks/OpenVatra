@@ -16,8 +16,7 @@ import {
   useBranchChatMutation,
   useDeleteChatMutation,
   useUpdateChatMutation,
-  type ChatItem,
-  type SnippetPart
+  type ChatItem
 } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -41,31 +40,26 @@ import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { DeleteChatDialog } from './DeleteChatDialog'
 import { MoveToProject } from './MoveToProject'
-import { Snippet } from './Snippet'
 
 interface ChatRowProps {
   chat: ChatItem
   current: boolean
-  /** Where a search matched this chat's messages. */
-  snippet?: SnippetPart[]
-  /** The name of a search hit's project, on a line of its own. */
-  project?: string
   /** The rows of the chats branched from this one, listed under its row. */
   branches?: React.ReactNode
-  /** How far a branch is indented (0 = a top-level chat); undefined for a search hit, which has no gutter. */
-  depth?: number
+  /** How far a branch is indented (0 = a top-level chat). */
+  depth: number
   /** Whether the branches are listed; undefined when this chat has none (no chevron). */
   expanded?: boolean
-  onToggleBranches?(): void
+  onToggleBranches(): void
   /**
    * The chat's id before a request that may move or remove its row; null when the request failed. `alone`: the chats
    * branched from it stay where they are.
    */
-  onMove?(id: string | null, alone?: boolean): void
+  onMove(id: string | null, alone?: boolean): void
   /** The chat goes into this project, which the sidebar unfolds. */
-  onUnfold?(projectId: string): void
+  onUnfold(projectId: string): void
   /** Opens New project for this chat; the row does the move once the dialog has closed. */
-  onNewProject?(chat: ChatItem): void
+  onNewProject(chat: ChatItem): void
 }
 
 /** A change that moves the chat to another group, and what the log says when core refuses it. */
@@ -88,8 +82,6 @@ interface Action {
 export function ChatRow({
   chat,
   current,
-  snippet,
-  project,
   branches,
   depth,
   expanded,
@@ -116,7 +108,7 @@ export function ChatRow({
   const refocusRow = useRef(false)
   const state = chat.activeRun?.state
   // The text starts 24px in, plus 12px per branch level: the chevron sits in that gutter.
-  const gutter = depth === undefined ? undefined : 24 + 12 * depth
+  const gutter = 24 + 12 * depth
   const title = saving !== null && saving.over === chat.title ? saving.title : chat.title
 
   useEffect(() => {
@@ -154,12 +146,12 @@ export function ChatRow({
   }
 
   function file({ body, failure }: Filing): void {
-    onMove?.(chat.id, 'projectId' in body)
-    if ('projectId' in body && body.projectId !== '') onUnfold?.(body.projectId)
+    onMove(chat.id, 'projectId' in body)
+    if ('projectId' in body && body.projectId !== '') onUnfold(body.projectId)
     updateChat({ id: chat.id, body })
       .unwrap()
       .catch((error: unknown) => {
-        onMove?.(null)
+        onMove(null)
         console.error(failure, error)
       })
   }
@@ -215,7 +207,7 @@ export function ChatRow({
     if (open || next === null) return
     setNext(null)
     if (next === 'rename') setEditing(true)
-    else if (next === 'newProject') onNewProject?.(chat)
+    else if (next === 'newProject') onNewProject(chat)
     else file(next)
   }
 
@@ -248,45 +240,17 @@ export function ChatRow({
               type="button"
               data-chat-row={chat.id}
               title={title}
-              style={gutter === undefined ? undefined : { paddingLeft: gutter }}
+              style={{ paddingLeft: gutter }}
               aria-current={current ? 'page' : undefined}
               onClick={() => dispatch(navigated({ tab: 'chat', chatId: chat.id }))}
               className={cn(
                 'flex w-full items-center gap-2 rounded-sm py-1.5 pr-8 text-left text-[13px] focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
-                gutter === undefined && 'pl-2.5',
                 current
                   ? sidebarCurrent
                   : 'text-muted-foreground group-hover:bg-sidebar-accent/60 group-hover:text-sidebar-foreground'
               )}
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex items-baseline gap-2">
-                  <span className="min-w-0 fade-cut">{title}</span>
-                  {/* A search hit says it is from the archive; its group says so for the other rows. On the title's
-                      line, so the snippet keeps its width. */}
-                  {gutter === undefined && archived && (
-                    <>
-                      {' '}
-                      <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
-                    </>
-                  )}
-                </span>{' '}
-                {project !== undefined && (
-                  <>
-                    <span title={project} className="fade-cut text-xs text-muted-foreground">
-                      {project}
-                    </span>{' '}
-                  </>
-                )}
-                {snippet && snippet.length > 0 && (
-                  <span
-                    title={snippet.map((part) => part.text).join('')}
-                    className="fade-cut text-xs text-muted-foreground"
-                  >
-                    <Snippet parts={snippet} />
-                  </span>
-                )}
-              </span>
+              <span className="min-w-0 flex-1 fade-cut">{title}</span>
               {/* Keeps "answering" and "cut off" a separate word in the button's name. */}{' '}
               {(state === 'queued' || state === 'running') && (
                 <span className="grid size-3 shrink-0 place-items-center">
@@ -302,7 +266,7 @@ export function ChatRow({
               )}
             </button>
           )}
-          {!editing && gutter !== undefined && expanded !== undefined && (
+          {!editing && expanded !== undefined && (
             <button
               type="button"
               aria-label={`Branches of ${title}`}
@@ -393,11 +357,11 @@ export function ChatRow({
         onConfirm={() => {
           setConfirmingDelete(false)
           // Its branches stay, so they can take its place.
-          onMove?.(chat.id, true)
+          onMove(chat.id, true)
           deleteChat({ id: chat.id })
             .unwrap()
             .catch((error: unknown) => {
-              onMove?.(null)
+              onMove(null)
               console.error('Could not delete the chat', error)
             })
         }}

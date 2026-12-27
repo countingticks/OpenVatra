@@ -77,7 +77,7 @@ describe('app menu', () => {
     })
 
     it('New chat opens a new chat', async () => {
-      const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+      const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
 
       fireEvent.click(item(await openSubmenu('File'), /New chat/))
 
@@ -85,7 +85,7 @@ describe('app menu', () => {
     })
 
     it('New temporary chat, after New chat, opens a temporary one', async () => {
-      const { store } = renderWithStore(<Shell />, { lastRoute: 'code' })
+      const { store } = renderWithStore(<Shell />, { lastRoute: 'chat/c1' })
       const file = await openSubmenu('File')
       const items = within(file)
         .getAllByRole('menuitem')
@@ -128,17 +128,17 @@ describe('app menu', () => {
   })
 
   describe('View', () => {
-    it('switches tabs, with the open one marked', async () => {
+    it('holds only Toggle sidebar', async () => {
       renderWithStore(<Shell />)
       const view = await openSubmenu('View')
 
-      expect(within(view).getByRole('menuitemradio', { name: /Chat/ })).toHaveAttribute(
-        'aria-checked',
-        'true'
-      )
-      fireEvent.click(within(view).getByRole('menuitemradio', { name: /Code/ }))
-
-      expect(await screen.findByRole('heading', { level: 1, name: 'Code' })).toBeInTheDocument()
+      expect(
+        within(view)
+          .getAllByRole('menuitem')
+          .map((entry) => entry.textContent)
+      ).toEqual(['Toggle sidebar Ctrl+B'])
+      expect(within(view).queryByRole('menuitemradio')).not.toBeInTheDocument()
+      expect(within(view).queryByRole('separator')).not.toBeInTheDocument()
     })
 
     it('toggles the sidebar', async () => {

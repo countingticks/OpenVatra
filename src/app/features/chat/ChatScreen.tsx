@@ -123,15 +123,14 @@ const noChatModel = 'No chat model is installed.'
 const noModelError = (): Error => Object.assign(new Error(noChatModel), { data: { message: noChatModel } })
 
 /**
- * The Chat tab: one chat's transcript and its message box, or a project's page. While no chat model is installed the
+ * The page: one chat's transcript and its message box, or a project's page. While no chat model is installed the
  * welcome page replaces a new chat and a project's page; a saved chat can be read.
  */
 export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX.Element {
   const dispatch = useAppDispatch()
   const route = useAppSelector(selectRoute)
-  const projectId =
-    route.tab === 'chat' && !route.chatId && !route.newChat ? route.projectId || undefined : undefined
-  const saved = route.tab === 'chat' && !!route.chatId
+  const projectId = !route.chatId && !route.newChat ? route.projectId || undefined : undefined
+  const saved = !!route.chatId
   const { shown, finished } = useHeldWelcome(showWelcome && !saved)
   // The chat that takes the page's place fades its greeting and message box in; one that was there from the start doesn't.
   const [wasShown, setWasShown] = useState(shown)
@@ -167,11 +166,10 @@ function ChatView({
   const dispatch = useAppDispatch()
   const route = useAppSelector(selectRoute)
   const scroller = useRef<HTMLDivElement>(null)
-  const chatId = route.tab === 'chat' && route.chatId ? route.chatId : undefined
+  const chatId = route.chatId || undefined
   // The project a new chat will be in.
-  const newIn =
-    route.tab === 'chat' && !route.chatId && route.newChat ? route.projectId || undefined : undefined
-  const temporary = route.tab === 'chat' && route.temporary === true
+  const newIn = !route.chatId && route.newChat ? route.projectId || undefined : undefined
+  const temporary = route.temporary === true
   const projects = useListProjectsQuery()
   const showFile = useShowFile(chatId)
   const showPage = useShowPage(chatId)

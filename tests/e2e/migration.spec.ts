@@ -3,6 +3,9 @@ import { join } from 'path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { appArgs, createUserDataDir, removeUserDataDir } from './testProfile'
 
+// This runs inside the app's page, where the preload put the API on `window`.
+type PageWithApi = { api: { core: { getState(): Promise<{ status: string }> } } }
+
 // A settings file from before `lastTab` became `lastRoute` (schema version 7), left on the Code tab.
 test.describe('a version-7 settings file', () => {
   let app: ElectronApplication
@@ -21,17 +24,28 @@ test.describe('a version-7 settings file', () => {
     await removeUserDataDir(userDataDir)
   })
 
-  test('opens on its last tab and saves lastRoute from then on', async () => {
-    const heading = mainWindow.getByRole('heading', { level: 1, name: 'Code' })
-    await expect(heading).toBeVisible()
+  test('left on Code, it opens on Chat and saves lastRoute from then on', async () => {
+    const nav = mainWindow.getByRole('navigation', { name: 'Main' })
+    await expect(nav.getByRole('button', { name: 'New chat' })).toHaveAttribute('aria-current', 'page')
 
-    // A freshly launched window has no keyboard focus yet; click into the page so the shortcut reaches it.
-    await heading.click()
-    await mainWindow.keyboard.press('Control+3')
+    // Making a project is a move, which is what saves the route.
+    await expect
+      .poll(
+        () =>
+          mainWindow.evaluate(
+            async () => (await (window as unknown as PageWithApi).api.core.getState()).status
+          ),
+        { timeout: 20_000 }
+      )
+      .toBe('ready')
+    await nav.getByRole('button', { name: 'New project' }).click()
+    const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Kitchen')
+    await dialog.getByRole('button', { name: 'Create' }).click()
 
     await expect
       .poll(async () => JSON.parse(await readFile(join(userDataDir, 'settings.json'), 'utf8')) as unknown)
-      .toMatchObject({ schemaVersion: 10, lastRoute: 'automations' })
+      .toMatchObject({ schemaVersion: 10, lastRoute: expect.stringMatching(/^chat\/project\//) })
     expect(await readFile(join(userDataDir, 'settings.json'), 'utf8')).not.toContain('lastTab')
   })
 })
@@ -63,7 +77,7 @@ test.describe('a version-1 settings file', () => {
     await expect(
       mainWindow
         .getByRole('navigation', { name: 'Main', includeHidden: true })
-        .getByRole('button', { name: 'Chat', includeHidden: true })
+        .getByRole('button', { name: 'New chat', includeHidden: true })
     ).toHaveAttribute('aria-current', 'page')
   })
 
