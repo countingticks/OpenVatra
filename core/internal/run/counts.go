@@ -365,7 +365,7 @@ func (e *Engine) kept(ctx context.Context, chatID string, p planned) (keptCounts
 	if !e.counting() || p.file.ModTime == 0 {
 		return c, nil
 	}
-	texts, images, request := p.plan.Texts(), p.plan.Images(), requestKey(p.variant, p.request)
+	texts, images, request := slices.Concat(p.plan.Texts(), p.files), p.plan.Images(), requestKey(p.variant, p.request)
 	keys := []store.CountKey{request}
 	for _, t := range texts {
 		keys = append(keys, textKey(t))
@@ -488,8 +488,10 @@ func (e *Engine) countChats(done chan struct{}) {
 }
 
 // countChat counts what isn't kept yet of the chat's prompt, keeps it and publishes the chat's numbers once when there
-// was something. For a model that isn't loaded that is the texts alone, all in one call. It holds no lock over a call to
-// the counter. An error ends only the step it is in.
+// was something.
+//
+// A count can change the prompt it was made for: a file is then whole, or searched. That prompt is counted too, but no
+// third one.
 func (e *Engine) countChat(ctx context.Context, chatID string) {
 	model := ""
 	gone := false // the chat was deleted meanwhile
@@ -500,32 +502,60 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 			e.log.Warn("context not counted", "chat", chatID, "model", model, "err", err)
 		}
 	}
-	chat, _, err := e.c.Views.Chat(ctx, chatID)
-	if err != nil {
-		failed(err)
+	over := func() bool { return gone || ctx.Err() != nil }
+	// next is the prompt the chat's numbers stand for now.
+	next := func() (planned, bool) {
+		chat, _, err := e.c.Views.Chat(ctx, chatID)
+		if err != nil {
+			failed(err)
+			return planned{}, false
+		}
+		model = chat.Model
+		p, _, err := e.promptOf(ctx, chat)
+		if err != nil {
+			failed(err)
+			return planned{}, false
+		}
+		model = p.request.Model
+		return p, true
+	}
+
+	p, ok := next()
+	if !ok {
 		return
 	}
-	model = chat.Model
-	p, _, err := e.promptOf(ctx, chat)
-	if err != nil {
-		failed(err)
-		return
+	fresh := e.countPrompt(ctx, chatID, p, failed, over)
+	if fresh && len(p.files) > 0 && !over() {
+		again, ok := next()
+		if ok && requestKey(again.variant, again.request) != requestKey(p.variant, p.request) {
+			e.countPrompt(ctx, chatID, again, failed, over)
+		}
 	}
-	model = p.request.Model
+	if fresh && !over() {
+		if err := e.publishContext(ctx, chatID, false); err != nil {
+			failed(err)
+		}
+	}
+}
+
+// countPrompt counts what isn't kept yet of p and keeps it; it reports whether there was something. For a model that isn't
+// loaded that is the texts alone, all in one call. It holds no lock over a call to the counter. An error goes to failed and
+// ends only the step it is in; over reports that nothing is left to do.
+func (e *Engine) countPrompt(ctx context.Context, chatID string, p planned, failed func(error), over func() bool) (fresh bool) {
+	model := p.request.Model
 	c, err := e.kept(ctx, chatID, p)
 	if err != nil {
 		failed(err)
-		return
+		return false
 	}
 	if !c.missing {
-		return
+		return false
 	}
 	ready := e.c.Counter.Ready(model)
 	if !ready {
 		e.refresher.setReady(chatID, false)
 	}
 
-	fresh := false
 	keep := func(counts map[store.CountKey]int) {
 		if len(counts) == 0 {
 			return
@@ -536,7 +566,6 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		}
 		fresh = true
 	}
-	over := func() bool { return gone || ctx.Err() != nil }
 	asked := map[string]bool{}
 	count := func(texts []string) {
 		texts = slices.DeleteFunc(texts, func(t string) bool {
@@ -577,13 +606,13 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		keep(counts)
 	}
 
-	texts := p.plan.Texts()
+	texts := slices.Concat(p.plan.Texts(), p.files)
 	if !ready && !c.request { // the request can't be counted now, so the messages' texts are needed too
 		texts = append(texts, p.plan.MessageTexts()...)
 	}
 	count(texts)
 	if over() {
-		return
+		return fresh
 	}
 	// A request is kept without its system text, so without that one's count there is no total.
 	system, whole := c.Texts[systemText(p.request)]
@@ -599,7 +628,7 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		count(p.plan.MessageTexts())
 	}
 	if over() {
-		return
+		return fresh
 	}
 	images := slices.DeleteFunc(p.plan.Images(), func(img budget.Image) bool { _, ok := c.Images[img.ID]; return ok })
 	if err := e.countImages(ctx, p, images, func(img budget.Image, tokens int) {
@@ -607,11 +636,7 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 	}); err != nil {
 		failed(err)
 	}
-	if fresh && !over() {
-		if err := e.publishContext(ctx, chatID, false); err != nil {
-			failed(err)
-		}
-	}
+	return fresh
 }
 
 // countImages counts each image as what it adds to a prompt of one word, and gives each count to keep at once. An image

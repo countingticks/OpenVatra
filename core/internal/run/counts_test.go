@@ -1028,3 +1028,71 @@ func TestACountThatFailsBeforeAnAnswer(t *testing.T) {
 		}
 	})
 }
+
+func TestACountThatMakesAFileWhole(t *testing.T) {
+	// withFile is a chat of one turn with a file of size tokens by the estimate that counts 2,500, its numbers read once.
+	withFile := func(t *testing.T, size int, setup func(f *fixture), turns ...providertest.Turn) (f *fixture, chatID, text string) {
+		t.Helper()
+		f, _, _ = newCountsFixture(t)
+		text = long("notes", size*7/2)
+		f.files = &fakeFiles{texts: map[string]string{"f1": text}}
+		f.counter.rule = func(s string) int {
+			if s == budget.FileBlock("f1.txt", text) {
+				return 2500
+			}
+			return 0
+		}
+		if setup != nil {
+			setup(f)
+		}
+		f.useManualTimers(turns...)
+		chatID = f.written("a question", event.Attachment{ID: "f1", Kind: "text", Name: "f1.txt"})
+		if got := f.contextOf(chatID); !slices.Contains(got.Estimated, "used") || got.Parts.Files >= 2500 {
+			t.Fatalf("first %+v, want an estimate with the file searched", got)
+		}
+		f.idle()
+		return f, chatID, text
+	}
+
+	t.Run("one publish with the file whole, as the next send has it", func(t *testing.T) {
+		f, chatID, text := withFile(t, 4000, nil, answer("more"))
+		published := f.published()
+		if len(published) != 1 || len(published[0].Estimated) != 0 || published[0].Parts.Files != 2500 {
+			t.Fatalf("published %+v, want one without estimates and 2500 for the file", published)
+		}
+		f.say(chatID, "and now?")
+		next := f.model.Requests()[0]
+		next.Messages = next.Messages[:len(next.Messages)-1] // all but the new message
+		if want := f.counter.requestTokens(next); published[0].Used != want || !strings.Contains(next.Messages[1].Parts[0].Text, text) {
+			t.Fatalf("used %d, the next prompt starts with %d: %.80q", published[0].Used, want, next.Messages[1].Parts[0].Text)
+		}
+	})
+
+	t.Run("without the model the file is exact and the total an estimate", func(t *testing.T) {
+		f, chatID, _ := withFile(t, 4000, (*fixture).unload)
+		published := f.published()
+		if want := []string{"used", "messages"}; len(published) != 1 || published[0].Parts.Files != 2500 ||
+			!slices.Equal(published[0].Estimated, want) {
+			t.Fatalf("published %+v, want one with 2500 for the file and the estimates %q", published, want)
+		}
+		before := f.counter.batchesAsked()
+		if got := f.contextOf(chatID); got.Used != published[0].Used || got.Parts != published[0].Parts {
+			t.Fatalf("context %+v, want what was published, %+v", got, published[0])
+		}
+		f.idle()
+		if n := f.counter.batchesAsked() - before; n != 0 {
+			t.Fatalf("texts were counted %d times more", n)
+		}
+		f.wantPublished()
+	})
+
+	t.Run("a file far over Room is never asked for, and the rest is exact", func(t *testing.T) {
+		f, chatID, text := withFile(t, 13_000, nil) // Room is 6,144
+		if got := f.contextOf(chatID); len(got.Estimated) != 0 {
+			t.Fatalf("estimated %q, want nothing", got.Estimated)
+		}
+		if texts, _ := f.counter.asks(); slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, text) }) {
+			t.Fatal("the file's text was counted")
+		}
+	})
+}
