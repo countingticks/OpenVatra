@@ -19,7 +19,7 @@ It is built from these parts; only core and llama-server listen, both on `127.0.
 | Search providers         | Web search in chats: DuckDuckGo by default; Brave, Serper (Google) and Tavily with a key; a SearXNG the user runs                                                         |
 
 **Status:** early development; the shell, Chat and model management work (see README); Code and Automations are
-placeholders.
+planned, nothing of them is in the app yet.
 Core keeps running when the window closes or the shell restarts; Quit stops it.
 Settings: `%APPDATA%\OpenVatra\settings.json` (validated, typed IPC); log: `%APPDATA%\OpenVatra\logs\main.log`.
 Model settings live in core (`openvatra.db`), as the sections `engine.llamaserver` and `provider.llamacpp`, each
