@@ -3357,6 +3357,7 @@ describe('ChatScreen in a project', () => {
       showIn()
       const button = await ready()
       await open(button)
+      expect(screen.getByRole('menu', { name: 'Project' })).toBeInTheDocument()
 
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
 
