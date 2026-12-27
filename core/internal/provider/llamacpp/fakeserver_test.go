@@ -149,6 +149,22 @@ func TestFakeServerStreamsAnswers(t *testing.T) {
 		}
 	})
 
+	t.Run("timings_per_token numbers the thinking and the reply in one count, only when asked", func(t *testing.T) {
+		base := startFake(t, "--reasoning", "x y", "--reply", "a b")
+		for body, want := range map[string][]int{
+			`{"messages":[],"timings_per_token":true}`: {1, 2, 3, 4},
+			`{"messages":[]}`:                          {0, 0, 0, 0},
+		} {
+			var got []int
+			if _, err := readFakeBody(context.Background(), t, base, body, func(d provider.Delta) { got = append(got, d.Tokens) }); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s: tokens %v, want %v", body, got, want)
+			}
+		}
+	})
+
 	t.Run("max_tokens caps the reply's words, not the reasoning's", func(t *testing.T) {
 		base := startFake(t, "--reasoning", "x y z", "--reply", "a b c d")
 		var reasoning, text []string
