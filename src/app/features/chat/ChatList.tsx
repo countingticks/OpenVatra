@@ -76,7 +76,7 @@ export function ChatList(): React.JSX.Element {
   )
   const chats = all.data?.chats ?? []
   const listed = projects.data?.projects ?? []
-  const groups = sidebarGroups(chats, listed)
+  const groups = sidebarGroups(chats, listed, {})
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
   // The project of what is open, which is always drawn.
   const held = openChat ? chats.find((chat) => chat.id === openChat)?.projectId : route.projectId
