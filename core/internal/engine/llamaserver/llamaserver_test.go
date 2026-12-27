@@ -20,23 +20,29 @@ import (
 	"github.com/countingticks/openvatra/core/internal/seam"
 )
 
-var fakeServer string
+// The stand-ins for llama-server and llama-tokenize.
+var fakeServer, fakeTokenize string
 
-// TestMain compiles the fake server once; every test then runs it as if it were llama-server.
+// TestMain compiles both once; every test then runs them as if they were the real ones.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "fake-server")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fakeServer = filepath.Join(dir, "fake-server")
-	if runtime.GOOS == "windows" {
-		fakeServer += ".exe"
+	build := func(name, source string) string {
+		path := filepath.Join(dir, name)
+		if runtime.GOOS == "windows" {
+			path += ".exe"
+		}
+		if out, err := exec.Command("go", "build", "-o", path, "../../../testdata/"+source).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "building %s: %v\n%s", source, err, out)
+			os.Exit(1)
+		}
+		return path
 	}
-	if out, err := exec.Command("go", "build", "-o", fakeServer, "../../../testdata/fake-server").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "building fake server: %v\n%s", err, out)
-		os.Exit(1)
-	}
+	fakeServer = build("fake-server", "fake-server")
+	fakeTokenize = build("llama-tokenize", "fake-tokenize") // the name the Tokenizer starts
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

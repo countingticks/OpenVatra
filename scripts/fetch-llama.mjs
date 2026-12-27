@@ -42,7 +42,8 @@ try {
 } finally {
   rmSync(zipPath, { force: true })
 }
-if (!existsSync(join(binDir, 'llama-server.exe'))) throw new Error('llama-server.exe missing from the zip')
+for (const exe of ['llama-server.exe', 'llama-tokenize.exe'])
+  if (!existsSync(join(binDir, exe))) throw new Error(`${exe} missing from the zip`)
 // Written last: a half-finished run leaves no .tag, so the next run starts over.
 writeFileSync(tagFile, tag)
 console.log(`llama.cpp ${tag} ready in resources/llama/bin`)
