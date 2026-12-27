@@ -331,8 +331,9 @@ test('a chat is moved into a project, answered with its instructions, and goes w
   await newProject('Flow')
   await openPage('Flow')
 
-  await chats().getByTitle('Move me').hover()
-  await rowActions('Move me').click()
+  // It isn't open, so it has no … button.
+  await expect(rowActions('Move me')).toHaveCount(0)
+  await chats().getByTitle('Move me').click({ button: 'right' })
   await mainWindow.getByRole('menuitem', { name: 'Move to project' }).click()
   await mainWindow.getByRole('menuitemradio', { name: 'Flow', exact: true }).click()
   await expect(chatsOf('Flow').getByTitle('Move me')).toBeVisible()
@@ -514,7 +515,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     if ((await archived.getAttribute('aria-expanded')) !== 'true') await archived.click()
     const last = mainWindow.locator('#sidebar [data-chat-row]').last()
     await last.scrollIntoViewIfNeeded()
-    await last.hover()
+    await last.click()
     await rowActions((await last.getAttribute('title'))!).click()
     await mainWindow.getByRole('menuitem', { name: 'Move to project' }).click()
     const create = mainWindow.getByRole('menuitem', { name: 'New project…' })

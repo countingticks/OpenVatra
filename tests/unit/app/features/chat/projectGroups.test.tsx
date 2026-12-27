@@ -163,7 +163,8 @@ describe('project groups', () => {
     rendered.coreHttp.respond('PATCH', '/api/chats/c1', () => ({
       body: { seq: 1, chat: chat('c1', 'Chat 1') }
     }))
-    const actions = within(list).getByRole('button', { name: 'Actions for Chat 1' })
+    fireEvent.click(within(list).getByTitle('Chat 1'))
+    const actions = await within(list).findByRole('button', { name: 'Actions for Chat 1' })
     actions.focus()
     fireEvent.click(actions)
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Pin' }))

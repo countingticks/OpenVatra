@@ -242,6 +242,8 @@ describe('floating sidebar', () => {
     it('stays with the rename field focused, until the next move outside', async () => {
       const { coreHttp } = show()
       coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: { seq: 1, chat: aChat } }))
+      // Its … button is there once it is open.
+      fireEvent.click(await screen.findByTitle('A chat'))
       await screen.findByRole('button', { name: 'Actions for A chat' })
       fakeTimers()
       float()
@@ -269,6 +271,8 @@ describe('floating sidebar', () => {
 
     it('stays with a chat menu open, until the next move outside', async () => {
       show()
+      // Its … button is there once it is open.
+      fireEvent.click(await screen.findByTitle('A chat'))
       await screen.findByRole('button', { name: 'Actions for A chat' })
       fakeTimers()
       float()

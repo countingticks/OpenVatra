@@ -248,7 +248,7 @@ test('Copy puts the answer on the clipboard, and deleting the open chat opens a 
     'placeholder',
     'Ask anything…'
   )
-  await expect(chats.getByRole('button', { name: `Actions for ${title}` })).toHaveCount(0)
+  await expect(chats.getByTitle(title, { exact: true })).toHaveCount(0)
   await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeFocused()
 })
 
