@@ -53,7 +53,7 @@ export function GroupHeading({
 
   if (editing && project) {
     return (
-      <div className="mb-0.5 flex h-7">
+      <div data-slide={`heading ${id}`} className="mb-0.5 flex h-7">
         <ProjectNameField
           project={project}
           onDone={(viaKey) => {
@@ -129,6 +129,7 @@ export function GroupHeading({
     <div
       ref={heading}
       data-heading={id}
+      data-slide={`heading ${id}`}
       className={cn(
         'mb-0.5 flex h-7 items-center rounded-sm pr-1',
         page && 'bg-sidebar-accent text-sidebar-accent-foreground'

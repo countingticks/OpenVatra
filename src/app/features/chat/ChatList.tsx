@@ -1,5 +1,4 @@
-import { Fragment, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
   useListChatsQuery,
@@ -8,28 +7,24 @@ import {
   type ChatItem,
   type ProjectItem
 } from '@app/core/generated'
-import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import { navigated, selectRoute } from '@app/store/uiSlice'
+import { useAppSelector } from '@app/store/hooks'
+import { selectRoute } from '@app/store/uiSlice'
 import { usePlatform } from '@app/platform/usePlatform'
 import {
-  hidesAnswer,
   holdsChat,
-  maxBranchDepth,
   parseIds,
   parseSorts,
   sidebarGroups,
   sortKeysOf,
   sortOf,
-  type ChatNode,
   type SidebarGroup,
   type SortKey,
   type StoredSorts
 } from './chatGroups'
-import { ChatRow } from './ChatRow'
+import { ChatGroup, type GroupActions } from './ChatGroup'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
-import { GroupHeading } from './GroupHeading'
 import { NewProjectDialog } from './NewProjectDialog'
-import { ShowMore } from './ShowMore'
+import { useFoldSlide } from './useFoldSlide'
 
 // How many trees a group draws at first, and how many more per "Show more". Without projects every chat that isn't
 // filed stands in Chats, which then starts with more.
@@ -49,7 +44,9 @@ const openProjectsKey = 'chat.projects.open'
 const goneGroups = ['today', 'week', 'older', 'archived']
 // The groups that are there whatever the projects are.
 const fixedGroups = ['pinned', 'chats', 'archived']
-const messageClass = 'px-2.5 py-1.5 text-[13px] text-muted-foreground'
+const noChats: ChatItem[] = []
+const noProjects: ProjectItem[] = []
+const noIds: string[] = []
 
 /** The sidebar's groups of chats (kept current by registerProjects and registerChatList). */
 export function ChatList(): React.JSX.Element {
@@ -70,12 +67,11 @@ export function ChatList(): React.JSX.Element {
   // answer in another chat takes nothing away from under the hands.
   const [inUse, setInUse] = useState<string | null>(null)
   const [updateChat] = useUpdateChatMutation()
-  const listId = useId()
   const nav = useRef<HTMLElement>(null)
+  const slide = useFoldSlide(nav)
   const all = useListChatsQuery({})
   const projects = useListProjectsQuery()
   const route = useAppSelector(selectRoute)
-  const dispatch = useAppDispatch()
   const openChat = route.chatId
 
   // Nothing is drawn until both lists are here or have failed, so that no chat is drawn in Chats first and then moves
@@ -83,9 +79,9 @@ export function ChatList(): React.JSX.Element {
   const settled = [all, projects].every(
     (list) => list.data !== undefined || (list.isError && !isCoreUnavailable(list.error))
   )
-  const chats = all.data?.chats ?? []
-  const listed = projects.data?.projects ?? []
-  const groups = sidebarGroups(chats, listed, sorts)
+  const chats = all.data?.chats ?? noChats
+  const listed = projects.data?.projects ?? noProjects
+  const groups = useMemo(() => sidebarGroups(chats, listed, sorts), [chats, listed, sorts])
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
   const inOrder = [groups.pinned, ...groups.projects, groups.chats, groups.archived].filter((group) => {
     if (group.project || group.families.length > 0) return true
@@ -96,7 +92,7 @@ export function ChatList(): React.JSX.Element {
   let drawn = 0
   const shownGroups = inOrder.filter((group) => {
     if (!drawAll && drawn >= drawnFirst) return false
-    drawn += 1 + Math.min(group.families.length, limitOf(group))
+    drawn += 1 + (foldedNow(group) ? 0 : Math.min(group.families.length, limitOf(group)))
     return true
   })
 
@@ -138,10 +134,8 @@ export function ChatList(): React.JSX.Element {
     return group === groups.chats && listed.length === 0 ? looseShownAtFirst : shownAtFirst
   }
 
-  // A folded group keeps only the path from a source to the open chat; an open one its first trees, and the open
-  // chat's further down.
   function limitOf(group: SidebarGroup): number {
-    return foldedNow(group) ? 0 : (limits[group.id] ?? firstOf(group))
+    return limits[group.id] ?? firstOf(group)
   }
 
   // Only the focus going elsewhere ends the use: a window that loses the focus gets none of these.
@@ -258,141 +252,97 @@ export function ChatList(): React.JSX.Element {
     const next = group.families.find(
       (node, i) => i >= limit && !holdsChat(node, openChat) && node.chat.id !== inUse
     )
-    flushSync(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
+    slide(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
     list?.querySelector<HTMLElement>(`[data-chat-row="${next?.chat.id}"]`)?.focus()
   }
 
   function showFewer(id: string, button: HTMLElement): void {
     const item = button.closest('[data-group]')
-    flushSync(() => setLimits({ ...limits, [id]: undefined }))
+    slide(() => setLimits({ ...limits, [id]: undefined }))
     item?.querySelector<HTMLElement>('[data-more]')?.focus()
   }
 
   function toggleGroup(id: string): void {
-    setLimits({ ...limits, [id]: undefined })
-    if (id === 'archived') {
-      setArchivedOpen(!archivedOpen)
-      storage.set(archivedOpenKey, archivedOpen ? null : 'true')
-      return
-    }
-    storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
+    slide(() => {
+      setLimits({ ...limits, [id]: undefined })
+      if (id === 'archived') {
+        setArchivedOpen(!archivedOpen)
+        storage.set(archivedOpenKey, archivedOpen ? null : 'true')
+        return
+      }
+      storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
+    })
   }
 
   function toggleBranches(id: string): void {
     const next = collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id]
-    setCollapsed(next)
+    slide(() => setCollapsed(next))
     const known = new Set(all.data?.chats.map((c) => c.id))
     const kept = next.filter((c) => known.has(c))
     storage.set(collapsedKey, kept.length === 0 ? null : JSON.stringify(kept))
   }
 
-  // pathOnly: show only the branches that lead to the open chat (a folded group, or under a collapsed chat).
-  function renderNode(node: ChatNode, depth: number, pathOnly: boolean): React.JSX.Element {
-    const { chat } = node
-    const isCollapsed = collapsed.includes(chat.id)
-    const only = pathOnly || isCollapsed
-    const shown = only ? node.branches.filter((branch) => holdsChat(branch, openChat)) : node.branches
-    return (
-      <ChatRow
-        key={chat.id}
-        chat={chat}
-        current={chat.id === openChat}
-        depth={Math.min(depth, maxBranchDepth)}
-        expanded={node.branches.length > 0 ? !isCollapsed : undefined}
-        onToggleBranches={() => toggleBranches(chat.id)}
-        onMove={move}
-        onUnfold={unfold}
-        onNewProject={newProject}
-        onInUse={depth === 0 ? () => setInUse(chat.id) : undefined}
-        branches={
-          shown.length > 0 ? shown.map((branch) => renderNode(branch, depth + 1, pathOnly)) : undefined
-        }
-      />
-    )
-  }
-
-  function renderGroup(group: SidebarGroup): React.JSX.Element {
-    const { project } = group
-    const isFolded = foldedNow(group)
-    const limit = limitOf(group)
-    const rows = group.families.filter(
-      (node, i) => i < limit || holdsChat(node, openChat) || (!isFolded && node.chat.id === inUse)
-    )
-    const hasMore = !isFolded && rows.length < group.families.length
-    const hasFewer =
-      !isFolded && !hasMore && limits[group.id] !== undefined && group.families.length > firstOf(group)
-    const innerId = `${listId}-${group.id}`
-    const filed = group === groups.pinned || group === groups.archived
-    return (
-      <li
-        data-group={group.id}
-        onFocusCapture={({ target }) => {
-          // On something of the group's own. A row names its tree itself.
-          if (target.closest('[data-heading], [data-more]')) setInUse(null)
-        }}
-      >
-        <GroupHeading
-          group={group}
-          folded={isFolded}
-          answering={isFolded && hidesAnswer(group, openChat)}
-          page={project !== undefined && project.id === page}
-          controls={rows.length > 0 ? innerId : undefined}
-          sort={sortOf(group.id, sorts)}
-          onSort={(key) => sortGroup(group.id, key)}
-          onToggle={group.families.length > 0 ? () => toggleGroup(group.id) : undefined}
-          onNewChat={
-            filed
-              ? undefined
-              : () =>
-                  dispatch(
-                    navigated(
-                      project ? { tab: 'chat', projectId: project.id, newChat: true } : { tab: 'chat' }
-                    )
-                  )
-          }
-          onDelete={project ? () => askDelete(project) : undefined}
-        />
-        {group === groups.chats && group.families.length === 0 && (
-          <p className={messageClass}>
-            {all.data === undefined ? "Chats couldn't be loaded" : 'No chats yet'}
-          </p>
-        )}
-        {rows.length > 0 && (
-          <ul id={innerId} aria-label={group.label} className="flex flex-col gap-0.5">
-            {rows.map((node) => renderNode(node, 0, isFolded))}
-            {hasMore && (
-              <ShowMore
-                key="more"
-                label={`Show more chats of ${group.label}`}
-                onPress={(button) => showMore(group, limit, button)}
-              >
-                Show more
-              </ShowMore>
-            )}
-            {hasFewer && (
-              <ShowMore key="more" onPress={(button) => showFewer(group.id, button)}>
-                Show fewer
-              </ShowMore>
-            )}
-          </ul>
-        )}
-      </li>
-    )
-  }
+  const latest = useRef<GroupActions>(null)
+  useLayoutEffect(() => {
+    latest.current = {
+      toggle: toggleGroup,
+      toggleBranches,
+      sort: sortGroup,
+      showMore,
+      showFewer,
+      askDelete,
+      move,
+      unfold,
+      newProject,
+      use: (tree) => setInUse(tree)
+    }
+  })
+  const [actions] = useState<GroupActions>(() => ({
+    toggle: (...args) => latest.current?.toggle(...args),
+    toggleBranches: (...args) => latest.current?.toggleBranches(...args),
+    sort: (...args) => latest.current?.sort(...args),
+    showMore: (...args) => latest.current?.showMore(...args),
+    showFewer: (...args) => latest.current?.showFewer(...args),
+    askDelete: (...args) => latest.current?.askDelete(...args),
+    move: (...args) => latest.current?.move(...args),
+    unfold: (...args) => latest.current?.unfold(...args),
+    newProject: (...args) => latest.current?.newProject(...args),
+    use: (...args) => latest.current?.use(...args)
+  }))
 
   return (
     <>
-      <nav ref={nav} aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav ref={nav} aria-label="Chats" className="relative min-h-0 flex-1 overflow-y-auto pb-2">
         {settled && (
           <ul className="flex flex-col gap-2">
             {shownGroups.map((group) => (
               <Fragment key={group.id}>
                 {group === groups.chats && projects.data === undefined && (
                   <li>
-                    <p className={messageClass}>Projects couldn&apos;t be loaded</p>
+                    <p data-slide="projects" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                      Projects couldn&apos;t be loaded
+                    </p>
                   </li>
                 )}
-                {renderGroup(group)}
+                <ChatGroup
+                  group={group}
+                  folded={foldedNow(group)}
+                  collapsed={group.families.some(({ branches }) => branches.length > 0) ? collapsed : noIds}
+                  sort={sortOf(group.id, sorts)}
+                  first={firstOf(group)}
+                  limit={limitOf(group)}
+                  openChat={group.families.some((node) => holdsChat(node, openChat)) ? openChat : undefined}
+                  inUse={group.families.some(({ chat }) => chat.id === inUse) ? inUse : null}
+                  page={group.project !== undefined && group.id === page}
+                  message={
+                    group !== groups.chats || group.families.length > 0
+                      ? undefined
+                      : all.data === undefined
+                        ? "Chats couldn't be loaded"
+                        : 'No chats yet'
+                  }
+                  on={actions}
+                />
               </Fragment>
             ))}
           </ul>

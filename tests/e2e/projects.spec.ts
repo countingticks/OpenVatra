@@ -520,7 +520,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
         `names ${scroll.scrollHeight} in ${scroll.clientHeight}`
     )
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
-    expect(scroll.clientHeight).toBeLessThanOrEqual(148)
+    expect(scroll.clientHeight).toBeLessThanOrEqual(178)
     await mainWindow.keyboard.press('Escape')
     await mainWindow.keyboard.press('Escape')
     await expect(mainWindow.getByRole('menu')).toHaveCount(0)
@@ -835,6 +835,37 @@ test('with many projects the list scrolls, and what is opened or answered in is 
     clientHeight: list.clientHeight
   }))
   expect(scrollHeight).toBeGreaterThan(clientHeight)
+
+  // A fold slides what is in view, and nothing else.
+  const slides = (): Promise<{ seen: number; unseen: number; reachable: number }> =>
+    projects().evaluate((list) => {
+      const view = list.getBoundingClientRect()
+      const boxes = list
+        .getAnimations({ subtree: true })
+        .filter(({ effect }) => effect?.getTiming().duration === 160)
+        .map(({ effect }) => (effect as KeyframeEffect).target!)
+        .filter((element) => element.matches('[data-slide]') || element.closest('[inert]'))
+      const near = boxes.filter((element) => {
+        const { top, bottom } = element.getBoundingClientRect()
+        return bottom > view.top - view.height && top < view.bottom + view.height
+      })
+      return {
+        seen: near.length,
+        unseen: boxes.length - near.length,
+        reachable: list.querySelectorAll('[inert] [data-chat-row]').length
+      }
+    })
+  await chats().scrollIntoViewIfNeeded()
+  const fold = projects().getByRole('button', { name: 'Chats', exact: true })
+  for (const expanded of ['false', 'true']) {
+    // In one step with the click: the slide is over in 160 ms.
+    const [, during] = await Promise.all([fold.evaluate((button: HTMLElement) => button.click()), slides()])
+    expect(during.seen).toBeGreaterThan(0)
+    expect(during.unseen).toBe(0)
+    expect(during.reachable).toBe(0)
+    await expect(fold).toHaveAttribute('aria-expanded', expanded)
+    await expect(projects().locator('[inert]')).toHaveCount(0)
+  }
 
   // Another chat, then this one from the command palette while the list is at its top.
   await mainNav().getByRole('button', { name: 'New chat' }).click()

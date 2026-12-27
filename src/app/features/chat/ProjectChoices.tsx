@@ -31,26 +31,23 @@ export function ProjectChoices({
         onValueChange={(value: string) => {
           if (value !== checked) onChoose(value)
         }}
+        className="flex max-h-[178px] flex-col gap-0.5 overflow-y-auto"
       >
-        <RadioItem value="" closeOnClick>
+        <RadioItem ref={checked === '' ? scrollToIt : undefined} value="" closeOnClick className="shrink-0">
           No project
         </RadioItem>
-        {ordered.length > 0 && (
-          <div className="mt-0.5 flex max-h-[148px] flex-col gap-0.5 overflow-y-auto">
-            {ordered.map((project) => (
-              <RadioItem
-                key={project.id}
-                ref={project.id === checked ? scrollToIt : undefined}
-                value={project.id}
-                closeOnClick
-                title={project.name}
-                className="shrink-0"
-              >
-                <span className="min-w-0 fade-cut">{project.name}</span>
-              </RadioItem>
-            ))}
-          </div>
-        )}
+        {ordered.map((project) => (
+          <RadioItem
+            key={project.id}
+            ref={project.id === checked ? scrollToIt : undefined}
+            value={project.id}
+            closeOnClick
+            title={project.name}
+            className="shrink-0"
+          >
+            <span className="min-w-0 fade-cut">{project.name}</span>
+          </RadioItem>
+        ))}
       </RadioGroup>
       <Separator />
       <Item onClick={onNew}>
