@@ -123,7 +123,6 @@ test.describe('in Settings', () => {
       broken: await height(item({ hasText: /^broken/ })),
       huge: await height(item({ has: named('huge') }))
     }
-    console.log('prompt rows', JSON.stringify(heights))
     const near = (found: number, wanted: number): void =>
       expect(Math.abs(found - wanted)).toBeLessThanOrEqual(0.5)
     near(heights.long, heights.folder)

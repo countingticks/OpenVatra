@@ -621,123 +621,123 @@ describe('deleting from the editor', () => {
     type('Text', 'other')
     expect(screen.queryByText(message)).not.toBeInTheDocument()
   })
+})
 
-  describe('the name field', () => {
-    const changeAt = (value: string, caret: number): void => {
-      fireEvent.change(field('Name'), {
-        target: { value, selectionStart: caret, selectionEnd: caret }
-      })
-    }
-    const openNew = async (): Promise<ReturnType<typeof show>> => {
-      const shown = await show([])
-      press('New prompt')
-      return shown
-    }
-
-    it.each([
-      ['prompts', false, 'Small letters, digits and hyphens. Typed as /my-weekly-plan'],
-      ['personas', true, 'Small letters, digits and hyphens']
-    ])('writes a valid name while it is typed, for %s', async (_name, persona, note) => {
-      await show([], { section: 'prompts', page: { page: 'new', persona } })
-
-      type('Name', 'My Weekly Plan')
-
-      expect(field('Name')).toHaveValue('my-weekly-plan')
-      expect(field('Name')).toHaveAccessibleDescription(note)
+describe('the name field', () => {
+  const changeAt = (value: string, caret: number): void => {
+    fireEvent.change(field('Name'), {
+      target: { value, selectionStart: caret, selectionEnd: caret }
     })
+  }
+  const openNew = async (): Promise<ReturnType<typeof show>> => {
+    const shown = await show([])
+    press('New prompt')
+    return shown
+  }
 
-    it('keeps the caret in its place', async () => {
-      await openNew()
+  it.each([
+    ['prompts', false, 'Small letters, digits and hyphens. Typed as /my-weekly-plan'],
+    ['personas', true, 'Small letters, digits and hyphens']
+  ])('writes a valid name while it is typed, for %s', async (_name, persona, note) => {
+    await show([], { section: 'prompts', page: { page: 'new', persona } })
 
-      changeAt('my plan', 3)
-      expect(field('Name')).toHaveValue('my-plan')
-      expect(field('Name').selectionStart).toBe(3)
+    type('Name', 'My Weekly Plan')
 
-      changeAt('my-', 3)
-      changeAt('my- ', 4)
-      expect(field('Name')).toHaveValue('my-')
-      expect(field('Name').selectionStart).toBe(3)
-    })
+    expect(field('Name')).toHaveValue('my-weekly-plan')
+    expect(field('Name')).toHaveAccessibleDescription(note)
+  })
 
-    it('leaves the text alone while an input method composes', async () => {
-      await openNew()
+  it('keeps the caret in its place', async () => {
+    await openNew()
 
-      fireEvent.compositionStart(field('Name'))
-      type('Name', 'My P')
-      expect(field('Name')).toHaveValue('My P')
-      fireEvent.compositionEnd(field('Name'))
+    changeAt('my plan', 3)
+    expect(field('Name')).toHaveValue('my-plan')
+    expect(field('Name').selectionStart).toBe(3)
 
-      expect(field('Name')).toHaveValue('my-p')
-    })
+    changeAt('my-', 3)
+    changeAt('my- ', 4)
+    expect(field('Name')).toHaveValue('my-')
+    expect(field('Name').selectionStart).toBe(3)
+  })
 
-    it('drops the hyphens at the end when the field is left, not when the window is', async () => {
-      await openNew()
-      type('Name', 'my-')
+  it('leaves the text alone while an input method composes', async () => {
+    await openNew()
 
-      act(() => field('Name').focus())
-      fireEvent.blur(field('Name'))
-      expect(field('Name')).toHaveValue('my-')
+    fireEvent.compositionStart(field('Name'))
+    type('Name', 'My P')
+    expect(field('Name')).toHaveValue('My P')
+    fireEvent.compositionEnd(field('Name'))
 
-      act(() => field('Description').focus())
-      expect(field('Name')).toHaveValue('my')
-    })
+    expect(field('Name')).toHaveValue('my-p')
+  })
 
-    it('saves the name without the hyphens at its end, and shows the one that was refused', async () => {
-      const { coreHttp } = await openNew()
-      const message = 'There is already a prompt or persona with this name.'
-      coreHttp.respond('POST', '/api/prompts', () => ({
-        status: 409,
-        body: { error: 'prompt_exists', message }
-      }))
-      act(() => field('Name').focus())
-      type('Name', 'summary-')
-      type('Text', 'x')
+  it('drops the hyphens at the end when the field is left, not when the window is', async () => {
+    await openNew()
+    type('Name', 'my-')
 
-      fireEvent.keyDown(field('Name'), { key: 's', ctrlKey: true })
+    act(() => field('Name').focus())
+    fireEvent.blur(field('Name'))
+    expect(field('Name')).toHaveValue('my-')
 
-      expect(await screen.findByText(message)).toBeInTheDocument()
-      expect(coreWrites(coreHttp)).toMatchObject([{ method: 'POST', body: { name: 'summary' } }])
-      expect(field('Name')).toHaveValue('summary')
-    })
+    act(() => field('Description').focus())
+    expect(field('Name')).toHaveValue('my')
+  })
 
-    it("keeps no draft once a name that is the file's again is left", async () => {
-      await show([prompt('summary')])
-      fireEvent.click(await screen.findByRole('button', { name: /^summary/ }))
-      act(() => field('Name').focus())
-      type('Name', 'summary-')
-      expect(button('Save')).toBeEnabled()
+  it('saves the name without the hyphens at its end, and shows the one that was refused', async () => {
+    const { coreHttp } = await openNew()
+    const message = 'There is already a prompt or persona with this name.'
+    coreHttp.respond('POST', '/api/prompts', () => ({
+      status: 409,
+      body: { error: 'prompt_exists', message }
+    }))
+    act(() => field('Name').focus())
+    type('Name', 'summary-')
+    type('Text', 'x')
 
-      act(() => field('Description').focus())
+    fireEvent.keyDown(field('Name'), { key: 's', ctrlKey: true })
 
-      expect(button('Save')).toBeDisabled()
-      press('Back to Prompts')
-      expect(row('summary')).not.toHaveTextContent('Not saved yet')
-    })
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(coreWrites(coreHttp)).toMatchObject([{ method: 'POST', body: { name: 'summary' } }])
+    expect(field('Name')).toHaveValue('summary')
+  })
 
-    it('has Save off for a name of hyphens alone', async () => {
-      await openNew()
-      type('Name', '-')
-      type('Text', 'x')
+  it("keeps no draft once a name that is the file's again is left", async () => {
+    await show([prompt('summary')])
+    fireEvent.click(await screen.findByRole('button', { name: /^summary/ }))
+    act(() => field('Name').focus())
+    type('Name', 'summary-')
+    expect(button('Save')).toBeEnabled()
 
-      expect(button('Save')).toBeDisabled()
-    })
+    act(() => field('Description').focus())
 
-    it('keeps the error when a name that needs no correction is left', async () => {
-      const { coreHttp } = await openNew()
-      const message = 'There is already a prompt or persona with this name.'
-      coreHttp.respond('POST', '/api/prompts', () => ({
-        status: 409,
-        body: { error: 'prompt_exists', message }
-      }))
-      type('Name', 'summary')
-      type('Text', 'x')
-      press('Save')
-      await screen.findByText(message)
-      expect(field('Name')).toHaveFocus()
+    expect(button('Save')).toBeDisabled()
+    press('Back to Prompts')
+    expect(row('summary')).not.toHaveTextContent('Not saved yet')
+  })
 
-      act(() => field('Description').focus())
+  it('has Save off for a name of hyphens alone', async () => {
+    await openNew()
+    type('Name', '-')
+    type('Text', 'x')
 
-      expect(screen.getByRole('alert')).toHaveTextContent(message)
-    })
+    expect(button('Save')).toBeDisabled()
+  })
+
+  it('keeps the error when a name that needs no correction is left', async () => {
+    const { coreHttp } = await openNew()
+    const message = 'There is already a prompt or persona with this name.'
+    coreHttp.respond('POST', '/api/prompts', () => ({
+      status: 409,
+      body: { error: 'prompt_exists', message }
+    }))
+    type('Name', 'summary')
+    type('Text', 'x')
+    press('Save')
+    await screen.findByText(message)
+    expect(field('Name')).toHaveFocus()
+
+    act(() => field('Description').focus())
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
   })
 })
