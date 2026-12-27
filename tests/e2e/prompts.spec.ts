@@ -407,6 +407,71 @@ test.describe('in the message box', () => {
     await expect(editor).toHaveCount(0)
   })
 
+  test('a sent name shows the text of its moment', async () => {
+    await box().pressSequentially('read /sixty')
+    await expect(option('sixty')).toBeVisible()
+    await box().press('Enter')
+    await expect(box()).toHaveValue('read /sixty ')
+    await box().press('Enter')
+    await expect(page.getByRole('button', { name: 'Copy answer' })).toHaveCount(2, { timeout: 20_000 })
+
+    await writeFile(join(folder(), 'sixty.md'), '---\ndescription: x\n---\nAnother text\n')
+    await rm(join(folder(), 'sixty.md'))
+
+    const name = page.getByRole('button', { name: "/sixty, show the prompt's text" }).last()
+    const dialog = page.getByRole('dialog', { name: '/sixty' })
+    const text = dialog.getByText('line 60')
+    for (const size of sizes) {
+      await resize(size)
+      await name.click()
+      await expect(text).toHaveText(sixty.join('\n'), { useInnerText: true })
+      await expect(text).toBeFocused()
+      const box = (): Promise<Record<string, number>> =>
+        dialog.evaluate((e) => {
+          const r = e.getBoundingClientRect()
+          return {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            windowWidth: innerWidth,
+            windowHeight: innerHeight
+          }
+        })
+      // Polled: it grows into place.
+      let last = ''
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await box())
+          const still = now === last
+          last = now
+          return still
+        })
+        .toBe(true)
+      const found = await box()
+      console.log('sent name pop-up', size.width, size.height, JSON.stringify(found))
+      expect(found.left).toBeGreaterThanOrEqual(0)
+      expect(found.top).toBeGreaterThanOrEqual(0)
+      expect(found.right).toBeLessThanOrEqual(found.windowWidth)
+      expect(found.bottom).toBeLessThanOrEqual(found.windowHeight)
+      expect(found.height).toBeLessThanOrEqual(360.5)
+      expect(found.width).toBeLessThanOrEqual(found.windowWidth - 24)
+
+      await page.keyboard.press('End')
+      await expect
+        .poll(() => text.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop))
+        .toBeLessThan(1)
+      expect(await text.evaluate((e) => e.scrollTop)).toBeGreaterThan(0)
+
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(name).toBeFocused()
+    }
+    await resize(sizes[0])
+  })
+
   const row = (): Locator => page.getByRole('button', { name: /^Persona: / })
   const modelButton = (): Locator => page.getByRole('button', { name: /^Model: / })
   const modelMenu = (): Locator => page.getByRole('dialog', { name: 'Models service' })
