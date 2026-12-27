@@ -44,7 +44,9 @@ type Config struct {
 	Counter      provider.Counter // nil = estimate the fixed part
 	Instructions func() string    // the user's global instructions; nil = none
 	// Persona is a persona's text; ok false = there is none. nil = no personas.
-	Persona   func(name string) (text string, ok bool)
+	Persona func(name string) (text string, ok bool)
+	// Prompt is a saved prompt's text; ok false = there is none. nil = no prompts.
+	Prompt    func(name string) (text string, ok bool)
 	Now       func() time.Time // nil = time.Now
 	Logger    *slog.Logger     // nil = discard
 	Files     Files            // nil = no attachments: a send with any is ErrBadInput
@@ -84,7 +86,9 @@ type Spec struct {
 	Quotes []event.Quote
 	// Attachments are attachment ids, at most 10, each once; the text may be blank when there are any.
 	Attachments []string
-	RequestID   string
+	// Prompts are the names of the saved prompts Text names, in the order of their first use; nil = none.
+	Prompts   []string
+	RequestID string
 	// Replace true: retract the chat's last turn and send its inputs again; Text, when set, replaces the last of them.
 	Replace bool
 	// ReplaceFrom (a run id): retract that run and every later one, then send Text as a new run. Needs Text (or attachments) and
@@ -113,6 +117,7 @@ var (
 	ErrCompactPending   = errors.New("compact already pending")
 	ErrBadFocus         = errors.New("bad focus")
 	ErrNoVision         = errors.New("model can't see images")
+	ErrPromptNotFound   = errors.New("prompt not found") // without the name: names aren't logged
 )
 
 // MaxAttachments is how many files a message can have.

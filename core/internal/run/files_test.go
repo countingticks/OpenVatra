@@ -518,6 +518,32 @@ func TestProjectFiles(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, text string
+		block      bool
+	}{
+		{"a name among words picks passages by the text as typed", "/ask Thanks a lot, bye", false},
+		{"a name alone picks passages by the prompt's text", "/ask", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			_, project := f.useProject(map[string]string{"law": law, "tax": manual(3, nil)}, []string{"tax", "law"}, answer("a1"))
+			f.prompts = map[string]string{"ask": boilerQuestion}
+			ref := f.start(Spec{Model: "m1", Text: tc.text, ProjectID: project, RequestID: "r1", Prompts: []string{"ask"}})
+			if fin := f.finished(ref.RunID); fin.State != "done" {
+				t.Fatalf("finished %+v", fin)
+			}
+			got := f.lastSent(0)
+			typed := "user:" + budget.PromptBlock([]event.UsedPrompt{{Name: "ask", Text: boilerQuestion}}) + "\n\n" + tc.text
+			if tc.block && got != typed+"\n\n"+lawBlock {
+				t.Fatalf("sent %q, want the law passage", got)
+			}
+			if !tc.block && (!strings.HasPrefix(got, typed) || strings.Contains(got, "[law.txt]")) {
+				t.Fatalf("sent %q, want no passage of law", got)
+			}
+		})
+	}
+
 	t.Run("every message queues what misses vectors and waits for none", func(t *testing.T) {
 		f := newFixture(t)
 		f.index = &fakeIndex{pending: true, release: make(chan struct{})}

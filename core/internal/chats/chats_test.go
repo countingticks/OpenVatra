@@ -1436,7 +1436,9 @@ func messageViews(msgs []store.MessageRow, runs []store.RunRow) []string {
 func TestBranchCopiesEachRunUpToTheAnswerAndLeavesTheSource(t *testing.T) {
 	f := newFixture(t, installed)
 	src := f.seedChat("Trip")
-	f.seedRun(src, "m1", runDone, seedInput(src, "one", event.Quote{Text: "q", Reply: "r"}), seedAnswer(src, "a1", false))
+	first := seedInput(src, "one", event.Quote{Text: "q", Reply: "r"})
+	first.Prompts = []event.UsedPrompt{{Name: "summary", Text: "Sum up."}}
+	f.seedRun(src, "m1", runDone, first, seedAnswer(src, "a1", false))
 	_, seqs := f.seedRun(src, "m2", runDone, seedInput(src, "two"), seedAnswer(src, "a2", false))
 	f.seedRun(src, "m1", runDone, seedInput(src, "three"), seedAnswer(src, "a3", false))
 	srcMsgs, srcRuns := f.transcript(src)

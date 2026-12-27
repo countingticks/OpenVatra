@@ -255,7 +255,7 @@ func sentUser(m budget.Message) bool {
 	return m.Role == "user" && !m.Retracted && !m.Failed
 }
 
-// ownWords is a user message's quotes, replies and typed text, joined by spaces.
+// ownWords is a user message's quotes, replies and what the user said (InputWords), joined by spaces.
 func ownWords(parts []event.MessagePart) string {
 	var words []string
 	for _, q := range event.QuotesOf(parts) {
@@ -264,7 +264,7 @@ func ownWords(parts []event.MessagePart) string {
 			words = append(words, q.Reply)
 		}
 	}
-	if t := textOf(parts); t != "" {
+	if t := event.InputWords(parts); t != "" {
 		words = append(words, t)
 	}
 	return strings.Join(words, " ")

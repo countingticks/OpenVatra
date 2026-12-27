@@ -48,6 +48,8 @@ func (e *Engine) CheckSpec(s Spec) (Spec, error) {
 		bad = bad || s.ChatID == "" || s.Replace
 	}
 	bad = bad || (s.Search != "" && s.Search != "always") || (s.ProjectID != "" && s.ChatID != "")
+	// Prompts are named by the text, so they need one.
+	bad = bad || (len(s.Prompts) > 0 && (strings.TrimSpace(s.Text) == "" || !uniqueNames(s.Prompts)))
 	if s.RequestID == "" || bad || (s.ChatID == "" && s.Model == "") {
 		return Spec{}, ErrBadInput
 	}
@@ -84,13 +86,45 @@ func (e *Engine) start(ctx context.Context, s Spec) (ref Ref, appended bool, err
 		}
 		return Ref{RunID: ref.RunID, ChatID: ref.ChatID, Seq: row.LastSeq}, false, nil
 	}
-	ref, err = e.appendSendLocked(ctx, s)
+	used, err := e.readPrompts(s.Prompts)
+	if err != nil {
+		return Ref{}, false, err
+	}
+	ref, err = e.appendSendLocked(ctx, s, used)
 	return ref, err == nil, err
 }
 
-// appendSendLocked appends s as a new chat, a new run, a replacement or an input to the active run. The caller
-// holds mu.
-func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
+// readPrompts is the named prompts as they are now, or ErrPromptNotFound.
+func (e *Engine) readPrompts(names []string) ([]event.UsedPrompt, error) {
+	var used []event.UsedPrompt
+	for _, name := range names {
+		if e.c.Prompt == nil {
+			return nil, ErrPromptNotFound
+		}
+		text, ok := e.c.Prompt(name)
+		if !ok {
+			return nil, ErrPromptNotFound
+		}
+		used = append(used, event.UsedPrompt{Name: name, Text: text})
+	}
+	return used, nil
+}
+
+// uniqueNames is true when no name is empty or given twice.
+func uniqueNames(names []string) bool {
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		if n == "" || seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return true
+}
+
+// appendSendLocked appends s as a new chat, a new run, a replacement or an input to the active run; used is s's
+// prompts as read. The caller holds mu.
+func (e *Engine) appendSendLocked(ctx context.Context, s Spec, used []event.UsedPrompt) (Ref, error) {
 	var err error
 	chatID, model := s.ChatID, s.Model
 	var sent []event.Attachment
@@ -123,10 +157,10 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 			head = append([]event.Payload{event.ChatArchived{}}, head...)
 		}
 		if s.Replace {
-			return e.replaceLocked(ctx, chat, s, model, head)
+			return e.replaceLocked(ctx, chat, s, used, model, head)
 		}
 		if s.ReplaceFrom != "" {
-			return e.replaceFromLocked(ctx, chat, s, model, head)
+			return e.replaceFromLocked(ctx, chat, s, used, model, head)
 		}
 		if sent, err = e.checkFiles(ctx, chatID, s.Attachments); err != nil {
 			return Ref{}, err
@@ -140,7 +174,7 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 			return Ref{}, err
 		}
 		if chat.ActiveRun != "" {
-			return e.sendLocked(ctx, chat, s, sent, head)
+			return e.sendLocked(ctx, chat, s, used, sent, head)
 		}
 	}
 
@@ -150,7 +184,7 @@ func (e *Engine) appendSendLocked(ctx context.Context, s Spec) (Ref, error) {
 		store.Batch{Stream: "run:" + runID, Payloads: []event.Payload{
 			event.RunQueued{ChatID: chatID, Profile: s.Profile, Model: model, Origin: "user", RequestID: s.RequestID},
 			event.InputReceived{ChatID: chatID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID,
-				Search: s.Search}}})
+				Search: s.Search, Prompts: used}}})
 	if err != nil {
 		return Ref{}, err
 	}
@@ -246,8 +280,8 @@ func (e *Engine) Compact(ctx context.Context, chatID, focus string) (Ref, error)
 // replaceLocked retracts the chat's last turn and starts a run on model with that turn's inputs, the last one replaced
 // by s.Text when set (regenerate, retry and edit). head (leaving the archive,
 // a model change) is appended before the retraction. The caller holds mu.
-func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, model string,
-	head []event.Payload) (Ref, error) {
+func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, used []event.UsedPrompt,
+	model string, head []event.Payload) (Ref, error) {
 	sent, err := e.checkFiles(ctx, chat.ID, s.Attachments)
 	if err != nil {
 		return Ref{}, err
@@ -258,7 +292,7 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 		inputs = slices.Clone(inputs)
 		last := len(inputs) - 1
 		if s.Text != "" {
-			inputs[last] = userInput{Text: s.Text, Quotes: s.Quotes, Attachments: sent, Search: s.Search}
+			inputs[last] = userInput{Text: s.Text, Quotes: s.Quotes, Prompts: used, Attachments: sent, Search: s.Search}
 		} else if s.Search != "" {
 			inputs[last].Search = s.Search
 		}
@@ -286,7 +320,7 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 			req = fmt.Sprintf("%s:%d", s.RequestID, i+1)
 		}
 		payloads = append(payloads, event.InputReceived{ChatID: chat.ID, Text: in.Text, Quotes: in.Quotes,
-			Attachments: in.Attachments, RequestID: req, Search: in.Search})
+			Attachments: in.Attachments, RequestID: req, Search: in.Search, Prompts: in.Prompts})
 	}
 	events, err := e.appendBatches(ctx, store.Batch{Stream: "chat:" + chat.ID, Payloads: append(head, retracted...)},
 		store.Batch{Stream: "run:" + runID, Payloads: payloads})
@@ -301,8 +335,8 @@ func (e *Engine) replaceLocked(ctx context.Context, chat store.ChatRow, s Spec, 
 
 // replaceFromLocked retracts s.ReplaceFrom and every later run, then sends s.Text alone as a new run on model. head
 // (leaving the archive, a model change) is appended before the retraction. The caller holds mu.
-func (e *Engine) replaceFromLocked(ctx context.Context, chat store.ChatRow, s Spec, model string,
-	head []event.Payload) (Ref, error) {
+func (e *Engine) replaceFromLocked(ctx context.Context, chat store.ChatRow, s Spec, used []event.UsedPrompt,
+	model string, head []event.Payload) (Ref, error) {
 	sent, err := e.checkFiles(ctx, chat.ID, s.Attachments)
 	if err != nil {
 		return Ref{}, err
@@ -319,7 +353,7 @@ func (e *Engine) replaceFromLocked(ctx context.Context, chat store.ChatRow, s Sp
 		store.Batch{Stream: "run:" + runID, Payloads: []event.Payload{
 			event.RunQueued{ChatID: chat.ID, Profile: s.Profile, Model: model, Origin: "user", RequestID: s.RequestID},
 			event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent, RequestID: s.RequestID,
-				Search: s.Search}}})
+				Search: s.Search, Prompts: used}}})
 	if err != nil {
 		return Ref{}, err
 	}
@@ -373,6 +407,7 @@ func (e *Engine) rewind(ctx context.Context, chatID, runID string) (Rewound, err
 type userInput struct {
 	Text        string
 	Quotes      []event.Quote
+	Prompts     []event.UsedPrompt // the copies kept with it, so a resend doesn't read them again
 	Attachments []event.Attachment
 	Search      string
 }
@@ -442,7 +477,7 @@ func (e *Engine) retractFrom(ctx context.Context, chat store.ChatRow, runID stri
 		if err := json.Unmarshal(m.Parts, &parts); err != nil {
 			return retraction{}, nil, fmt.Errorf("message %d: %w", m.Seq, err)
 		}
-		inputs = append(inputs, userInput{Text: textOf(parts), Quotes: event.QuotesOf(parts),
+		inputs = append(inputs, userInput{Text: textOf(parts), Quotes: event.QuotesOf(parts), Prompts: event.PromptsOf(parts),
 			Attachments: event.AttachmentsOf(parts), Search: asked[m.Seq]})
 	}
 	if len(inputs) == 0 {
@@ -543,10 +578,10 @@ func (e *Engine) claimFiles(ctx context.Context, runID, chatID string, ids []str
 // sendLocked adds an input to the chat's active run; a cut-off run is resumed by it. head (leaving the archive,
 // a model change) is appended on the chat's stream in the same transaction; the run keeps its own model. The caller
 // holds mu.
-func (e *Engine) sendLocked(ctx context.Context, chat store.ChatRow, s Spec, sent []event.Attachment,
-	head []event.Payload) (Ref, error) {
+func (e *Engine) sendLocked(ctx context.Context, chat store.ChatRow, s Spec, used []event.UsedPrompt,
+	sent []event.Attachment, head []event.Payload) (Ref, error) {
 	payloads := []event.Payload{event.InputReceived{ChatID: chat.ID, Text: s.Text, Quotes: s.Quotes, Attachments: sent,
-		RequestID: s.RequestID, Search: s.Search}}
+		RequestID: s.RequestID, Search: s.Search, Prompts: used}}
 	resume := chat.ActiveState == string(Interrupted)
 	if resume {
 		payloads = append(payloads, event.RunResumed{ChatID: chat.ID})

@@ -515,6 +515,29 @@ func TestPersonaTextIsAUsablePersonasText(t *testing.T) {
 	}
 }
 
+func TestPromptTextIsAUsablePromptsText(t *testing.T) {
+	f := newFixture(t)
+	f.put("guide.md", "---\npersona: true\n---\nYou are a guide.")
+	f.put("tidy.md", "Tidy this up.")
+	f.put("broken.md", "---\ndescription: empty\n---\n")
+	f.put("compact.md", "Compact this.")
+	for name, tc := range map[string]struct {
+		want string
+		ok   bool
+	}{
+		"tidy":    {"Tidy this up.", true},
+		"nobody":  {},
+		"guide":   {}, // a persona, not a prompt
+		"broken":  {}, // no text under the frontmatter
+		"compact": {}, // a command's name
+		`..\tidy`: {},
+	} {
+		if got, ok := f.s.PromptText(name); got != tc.want || ok != tc.ok {
+			t.Errorf("PromptText(%q) = %q, %v; want %q, %v", name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 func TestARenamedPersonaIsToldOnce(t *testing.T) {
 	f := newFixture(t)
 	f.put("guide.md", "---\npersona: true\n---\nYou are a guide.")
