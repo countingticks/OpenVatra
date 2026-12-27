@@ -180,7 +180,7 @@ test('llama-server gets ngram-mod by default and not with Faster answers off', a
   expect((await tinyLines()).at(-1)).not.toContain('--spec-type')
 })
 
-test("an unloaded model's new context size reaches the open chat without a message", async () => {
+test('a new context size reaches the open chat without a message', async () => {
   const meter = mainWindow.getByRole('button', { name: /^Context: / })
   await expect(meter).toHaveAccessibleName(/ of 4,096 tokens used/)
 
@@ -191,11 +191,12 @@ test("an unloaded model's new context size reaches the open chat without a messa
   const size = dialog.getByLabel('Context size in tokens')
   await size.fill('8192')
   await size.press('Enter')
-  // A loaded model keeps the size it was loaded with.
-  await dialog.getByRole('button', { name: 'Unload' }).click()
+  await size.blur()
+  await dialog.getByRole('button', { name: 'Back to Models' }).click()
   await mainWindow.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 
+  // The model is still loaded with the old size: the next message reloads it.
   await expect(meter).toHaveAccessibleName(/ of 8,192 tokens used/)
 
   await mainWindow.getByRole('textbox', { name: 'Message' }).fill('hi once more')
