@@ -110,6 +110,10 @@ type Plan struct {
 	Blocks  Blocks           // Send: the blocks in the last message
 	CutAt   int64            // Prune: stub tool messages up to this seq; Compact: first kept message's seq
 	Err     error            // Refuse: ErrContextTooSmall or ErrMessageTooLong
+	// Prompt is what the numbers stand for, system first; set for every verdict. For Send it is Request.Messages.
+	Prompt []provider.Message
+
+	pieces pieces // what Measure counts
 }
 
 // WithCounts is p with its blocks' tokens counted instead of estimated.
@@ -309,6 +313,7 @@ func Assemble(in Input, w Window) Plan {
 	costOf := map[int]int{}  // position in in.Messages → cost, 0 when not sent
 	filesCost, searchCost := 0, 0
 	var blocks Blocks
+	made := pieces{fixed: in.Fixed, system: system, fixedCost: fixedCost, summaryCost: summaryCost}
 	for i, m := range in.Messages {
 		text, ok := sentText(m, window[i])
 		if !ok {
@@ -338,13 +343,17 @@ func Assemble(in Input, w Window) Plan {
 		index[m.Seq] = len(sent)
 		costOf[i] = c
 		sent = append(sent, sentMsg{m.Seq, m.Role, text, images, c})
+		piece := msgPiece{text: text, cost: c, images: images}
 		if m.Role == "user" {
 			if len(m.Files) > 0 {
-				filesCost += EstimateTokens(fileBlocks(m))
+				piece.files = fileBlocks(m)
+				filesCost += EstimateTokens(piece.files)
 			}
 			filesCost += ImageTokens * len(images)
 		}
+		made.msgs = append(made.msgs, piece)
 	}
+	made.search = blocks.Search
 
 	tokens := fixedCost + summaryCost
 	for _, s := range sent {
@@ -354,6 +363,7 @@ func Assemble(in Input, w Window) Plan {
 		answer := slices.IndexFunc(in.Messages, func(m Message) bool { return m.Seq == in.Known.Seq })
 		if at, ok := index[in.Known.Seq]; ok && sameFiles(in.Messages[:answer], in.Known) {
 			tokens = in.Known.PromptTokens
+			made.known, made.knownUsed, made.knownAt = tokens, true, at
 			for _, s := range sent[at:] {
 				tokens += s.cost
 			}
@@ -362,6 +372,7 @@ func Assemble(in Input, w Window) Plan {
 
 	plan := Plan{Tokens: tokens, Parts: Parts{System: fixedCost, MessageCount: len(sent), Search: searchCost, Files: filesCost}}
 	plan.Parts.Messages = max(0, tokens-plan.Parts.System-plan.Parts.Search-plan.Parts.Files)
+	plan.Prompt, plan.pieces = prompt(system, sent), made
 	if fixedCost > w.Room/2 {
 		plan.Verdict, plan.Err = Refuse, ErrContextTooSmall
 		return plan
@@ -410,18 +421,16 @@ func Assemble(in Input, w Window) Plan {
 		// Written again from its parts: the blocks go between the input and the web results.
 		text, _ := sentText(last, window[n-1])
 		sent[len(sent)-1].text = joinBlocks(text, fromFiles, fromProject, recalled, in.Search)
+		made.msgs[len(sent)-1].text = sent[len(sent)-1].text
+		made.passages, made.project, made.recall = fromFiles, fromProject, recalled
 	}
 
 	send := func() Plan {
 		plan.Files = wholeFiles(in.Messages)
 		addPassages()
-		msgs := make([]provider.Message, 0, len(sent)+1)
-		msgs = append(msgs, provider.TextMessage("system", system))
-		for _, s := range sent {
-			msgs = append(msgs, s.message())
-		}
 		plan.Verdict, plan.Blocks = Send, blocks
-		plan.Request = provider.Request{Model: in.Model, CacheKey: in.CacheKey, Private: in.Private, Messages: msgs}
+		plan.Prompt, plan.pieces = prompt(system, sent), made
+		plan.Request = provider.Request{Model: in.Model, CacheKey: in.CacheKey, Private: in.Private, Messages: plan.Prompt}
 		return plan
 	}
 	if tokens <= w.Trigger && !in.Force {
