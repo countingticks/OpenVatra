@@ -180,6 +180,10 @@ func TestCountTexts(t *testing.T) {
 	t.Run("a 500 is an error without the body's text", func(t *testing.T) {
 		f := newCountFixture(t)
 		f.load(t, "a")
+		f.cfg.Tokenize = func(context.Context, string, []string) ([]int, error) {
+			t.Error("Tokenize was asked after the server failed")
+			return nil, nil
+		}
 		f.count = func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
 			if strings.Contains(string(body), "secret") {
@@ -199,6 +203,36 @@ func TestCountTexts(t *testing.T) {
 			t.Errorf("CountRequest = %d, %v; want only the status", n, err)
 		}
 	})
+}
+
+func TestCountTextsOfAModelThatIsNotLoaded(t *testing.T) {
+	f := newCountFixture(t)
+	var asked []string
+	f.cfg.Tokenize = func(ctx context.Context, model string, texts []string) ([]int, error) {
+		if end, ok := ctx.Deadline(); !ok || time.Until(end) > tokenizeTimeout {
+			t.Errorf("a deadline %v, want one within %v", end, tokenizeTimeout)
+		}
+		asked = append(asked, model+": "+strings.Join(texts, "|"))
+		return []int{7, provider.Uncounted}, nil
+	}
+	got, err := f.CountTexts(context.Background(), "a", []string{"one", "two"})
+	if err != nil || !slices.Equal(got, []int{7, provider.Uncounted}) {
+		t.Fatalf("CountTexts = %v, %v; want Tokenize's answer", got, err)
+	}
+	if n, err := f.CountRequest(context.Background(), ask("a")); !errors.Is(err, provider.ErrNotLoaded) {
+		t.Errorf("CountRequest = %d, %v; want ErrNotLoaded", n, err)
+	}
+	if ev := f.ev.get(); len(ev) != 0 {
+		t.Errorf("events = %v, want none: a count loads nothing", ev)
+	}
+
+	f.load(t, "a")
+	if got, err := f.CountTexts(context.Background(), "a", []string{"one two three"}); err != nil || !slices.Equal(got, []int{3}) {
+		t.Fatalf("CountTexts = %v, %v; want the server's 3", got, err)
+	}
+	if !slices.Equal(asked, []string{"a: one|two"}) {
+		t.Errorf("Tokenize was asked for %q, want only while the model wasn't loaded", asked)
+	}
 }
 
 func TestACountDuringAnAnswer(t *testing.T) {

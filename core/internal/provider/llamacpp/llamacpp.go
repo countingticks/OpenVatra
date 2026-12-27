@@ -66,6 +66,8 @@ type Config struct {
 	// resolved engine path). A change reloads the model on its next request. Read before the slot lock, so it may do
 	// cheap I/O. nil means a loaded model never reloads for its settings.
 	Key func(id string, embedding bool) string
+	// Tokenize counts texts for a model that isn't loaded; -1 = that one can't be. nil = none can.
+	Tokenize func(ctx context.Context, model string, texts []string) ([]int, error)
 	// CacheDir is the folder for saved prompt caches; "" = none are kept.
 	CacheDir string
 	// CacheLimit is their size limit in bytes, 0 = off; nil = 0. Read on every save and restore, so a change counts at

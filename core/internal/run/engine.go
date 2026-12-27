@@ -170,8 +170,9 @@ type Engine struct {
 
 	links linkQueue
 
-	counts countQueue
-	memory memoryCounts // the temporary chats'
+	counts     countQueue
+	memory     memoryCounts // the temporary chats'
+	unanswered unansweredTexts
 
 	refresher refresher
 }
@@ -290,6 +291,7 @@ func (e *Engine) DeleteChat(ctx context.Context, chatID string) error {
 		e.refresher.forget(chatID)
 		e.counts.remove(chatID)
 		e.memory.drop(chatID)
+		e.unanswered.drop(chatID)
 	}
 	lock.Unlock()
 	unmark()

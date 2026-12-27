@@ -401,33 +401,40 @@ func (g *ggufReader) readTable(count uint64, h *header) error {
 	return nil
 }
 
+// start reads what comes before the first key: how many tensors and keys the file has.
+func (g *ggufReader) start() (tensors, keys uint64, err error) {
+	var magic [4]byte
+	if err := g.read(magic[:]); err != nil || string(magic[:]) != "GGUF" {
+		return 0, 0, errors.New("not a GGUF file")
+	}
+	version, err := g.u32()
+	if err != nil {
+		return 0, 0, err
+	}
+	if version != 2 && version != 3 {
+		return 0, 0, fmt.Errorf("unsupported GGUF version %d", version)
+	}
+	if tensors, err = g.u64(); err != nil {
+		return 0, 0, err
+	}
+	if keys, err = g.u64(); err != nil {
+		return 0, 0, err
+	}
+	if keys > maxKeyCount {
+		return 0, 0, fmt.Errorf("header claims %d keys", keys)
+	}
+	return tensors, keys, nil
+}
+
 // parseHeader is readHeader; requireArch is false for the later parts of a split model, which may carry no
 // general.architecture.
 func parseHeader(r io.Reader, requireArch bool) (header, error) {
 	g := &ggufReader{r: bufio.NewReaderSize(r, 1<<16)}
 	h := header{pooling: map[string]int64{}, ints: map[string]int64{}, thinking: Thinking{Mode: ThinkingNone, Efforts: []string{}}}
 
-	var magic [4]byte
-	if err := g.read(magic[:]); err != nil || string(magic[:]) != "GGUF" {
-		return h, errors.New("not a GGUF file")
-	}
-	version, err := g.u32()
+	tensorCount, count, err := g.start()
 	if err != nil {
 		return h, err
-	}
-	if version != 2 && version != 3 {
-		return h, fmt.Errorf("unsupported GGUF version %d", version)
-	}
-	tensorCount, err := g.u64()
-	if err != nil {
-		return h, err
-	}
-	count, err := g.u64()
-	if err != nil {
-		return h, err
-	}
-	if count > maxKeyCount {
-		return h, fmt.Errorf("header claims %d keys", count)
 	}
 
 	for i := uint64(0); i < count; i++ {

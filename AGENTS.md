@@ -101,7 +101,7 @@ core/internal/   engine/ and provider/ are seams with one package per implementa
                  another app's export
 core/cmd/        searcheval, linkseval, ocreval: dev tools behind `npm run eval:search`, `eval:links` and `eval:ocr`;
                  not bundled, CI runs only their tests
-core/testdata/   fake-server: a stand-in llama-server the Go tests build
+core/testdata/   fake-server and fake-tokenize: stand-ins for llama-server and llama-tokenize the Go tests build
 tests/unit/      Vitest + Testing Library in jsdom (config: vitest.config.mts, setup: tests/setup.ts);
                  query by role or label, the way a user finds things — not by class names;
                  tests/unit/app/ mirrors src/app
@@ -159,6 +159,9 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   fixed arguments; it gets pages that core drew anew, through stdin, and nothing is written to disk or logged.
 - Core starts Windows PowerShell only as the fallback of that (`core/internal/ocr`), from the system folder, with its own
   fixed script; page images go through stdin and are never written to disk or logged.
+- Core starts the bundled `llama-tokenize.exe` only to count tokens (`core/internal/engine/llamaserver`), by its full
+  path, with its own fixed arguments (`--offline` among them) and no environment but `SystemRoot`; the text goes through
+  stdin, and nothing is written to disk or logged.
 - A model's llama-server arguments can't carry a flag that reads or writes a file, serves files, downloads or opens a
   network address (`config.ReservedFlags`, the same list as `src/shared/args.ts`); a pin bump updates the committed
   `--help` the list is tested against.

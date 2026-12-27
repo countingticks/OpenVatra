@@ -7,8 +7,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/countingticks/openvatra/core/internal/chats"
@@ -251,6 +253,48 @@ func variantOf(c llamacpp.Resolved, m models.Model, release string) string {
 			strconv.FormatInt(unixNano(m.MMProjModTime), 10))
 	}
 	return strings.Join(fields, "\x00")
+}
+
+// tokenizeFunc counts texts for a model that isn't loaded: it finds the model's file and its separator, kept per path,
+// size and time as it takes the whole vocabulary to read, and asks count.
+func tokenizeFunc(list func() ([]models.Model, error), separator func(path string) (string, error),
+	count func(ctx context.Context, path, separator string, texts []string) ([]int, error),
+) func(ctx context.Context, model string, texts []string) ([]int, error) {
+	type kept struct {
+		size      int64
+		time      time.Time
+		separator string
+	}
+	var mu sync.Mutex
+	files := map[string]kept{} // by path
+	separatorOf := func(m models.Model) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if k, ok := files[m.Path]; ok && k.size == m.SizeBytes && k.time.Equal(m.ModTime) {
+			return k.separator, nil
+		}
+		text, err := separator(m.Path)
+		if err != nil {
+			return "", err
+		}
+		files[m.Path] = kept{m.SizeBytes, m.ModTime, text}
+		return text, nil
+	}
+	return func(ctx context.Context, model string, texts []string) ([]int, error) {
+		found, err := list()
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(found, func(m models.Model) bool { return m.ID == model })
+		if i < 0 {
+			return nil, provider.ErrUnknownModel
+		}
+		text, err := separatorOf(found[i])
+		if err != nil {
+			return nil, err
+		}
+		return count(ctx, found[i].Path, text, texts)
+	}
 }
 
 // planFunc builds the provider's planner: look the model up on disk and say what to start for it, at the size and
