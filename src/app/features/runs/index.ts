@@ -22,6 +22,17 @@ export {
 export { FileChip } from './FileChip'
 export { FindBar, type FindBarHandle } from './FindBar'
 export { selectSched } from './liveSlice'
+export { SlashMenu, type SlashRow } from './SlashMenu'
+export {
+  commandNames,
+  commandReason,
+  matchCommands,
+  slashOptionId,
+  slashQuery,
+  type CommandName,
+  type SlashCommand
+} from './slashCommands'
+export { fillPrompt, matchPrompts, promptQuery } from './slashPrompts'
 export { Transcript } from './Transcript'
 export { registerRuns } from './sync'
 export { useLiveAnswer } from './useLiveAnswer'

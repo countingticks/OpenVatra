@@ -2,9 +2,6 @@ import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { ArrowUp, Paperclip, Plus, Square } from 'lucide-react'
 import type { Attachment, PromptItem, Quote } from '@app/core/generated'
 import { QuoteCard } from './QuoteCard'
-import { SlashMenu, type SlashRow } from './SlashMenu'
-import { commandReason, matchCommands, slashOptionId, slashQuery, type SlashCommand } from './slashCommands'
-import { fillPrompt, matchPrompts, promptQuery } from './slashPrompts'
 import { findNames } from '@app/lib/promptNames'
 import { Hint } from '@app/ui/Hint'
 import { MarkedField } from '@app/ui/MarkedField'
@@ -15,7 +12,19 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
-import { FileChip } from '@app/features/runs'
+import {
+  commandReason,
+  FileChip,
+  fillPrompt,
+  matchCommands,
+  matchPrompts,
+  promptQuery,
+  SlashMenu,
+  slashOptionId,
+  slashQuery,
+  type SlashCommand,
+  type SlashRow
+} from '@app/features/runs'
 import { useComposerFiles } from './useComposerFiles'
 import { composerReducer, sendErrorMessage, type ComposerEvent, type ComposerState } from './composerMachine'
 import { draftKey, isLeft, quotesKey, sameBox, useComposerStorage, type Box } from './composerStorage'

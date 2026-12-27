@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PromptItem } from '@app/core/generated'
-import { fillPrompt, matchPrompts, promptQuery } from '@app/features/chat/slashPrompts'
+import { fillPrompt, matchPrompts, promptQuery } from '@app/features/runs/slashPrompts'
 
 const prompt = (name: string): PromptItem => ({
   name,
