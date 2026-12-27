@@ -107,13 +107,33 @@ func (e *Engine) ContextUse(ctx context.Context, chatID string) (ContextUse, err
 	lock := e.contextLock(chatID)
 	lock.Lock()
 	defer lock.Unlock()
-	return e.readContext(ctx, chatID)
+	return e.readContext(ctx, chatID, true)
 }
 
-// readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev.
-func (e *Engine) readContext(ctx context.Context, chatID string) (ContextUse, error) {
+// modelSize is what a chat's numbers take from its model.
+type modelSize struct {
+	context int // 0 = the model is unknown or refused
+	vision  bool
+}
+
+func (e *Engine) modelSize(ctx context.Context, id string) (modelSize, error) {
+	model, err := e.c.Model(ctx, id)
+	var refused *provider.RefusedError
+	switch {
+	case errors.Is(err, provider.ErrUnknownModel), errors.As(err, &refused):
+		return modelSize{}, nil // an unknown model sees nothing
+	case err != nil:
+		return modelSize{}, err
+	case model.Context == 0:
+		return modelSize{context: defaultContextSize, vision: model.Vision}, nil
+	}
+	return modelSize{context: model.Context, vision: model.Vision}, nil
+}
+
+// readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev. recent:
+// the chat becomes the most recent of those a change publishes again (see refresher.note).
+func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (use ContextUse, err error) {
 	rev := e.nextRev()
-	var size int
 	chat, _, err := e.c.Views.Chat(ctx, chatID)
 	if err != nil {
 		return ContextUse{}, err
@@ -122,34 +142,32 @@ func (e *Engine) readContext(ctx context.Context, chatID string) (ContextUse, er
 	if !ok {
 		p, _ = e.c.Profiles.Get(DefaultProfile)
 	}
-	window := defaultContextSize
-	vision := false // an unknown model sees nothing
-	model, err := e.c.Model(ctx, chat.Model)
-	var refused *provider.RefusedError
-	switch {
-	case errors.Is(err, provider.ErrUnknownModel), errors.As(err, &refused):
-	case err != nil:
+	size, err := e.modelSize(ctx, chat.Model)
+	if err != nil {
 		return ContextUse{}, err
-	default:
-		if model.Context != 0 {
-			window = model.Context
-		}
-		size = window
-		vision = model.Vision
 	}
+	defer func() {
+		if err == nil {
+			e.refresher.note(shownChat{id: chatID, model: chat.Model, size: size}, recent)
+		}
+	}()
 	if sent, ok := e.planOf(chatID); ok {
-		return ContextUse{Rev: rev, Used: sent.tokens, Size: size, Parts: sent.parts}, nil
+		return ContextUse{Rev: rev, Used: sent.tokens, Size: size.context, Parts: sent.parts}, nil
 	}
 	fixed, _, _, err := e.fixedOf(ctx, chat, p)
 	if err != nil {
 		return ContextUse{}, err
 	}
-	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, fixed, vision)
+	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, fixed, size.vision)
 	if err != nil {
 		return ContextUse{}, err
 	}
+	window := size.context
+	if window == 0 {
+		window = defaultContextSize
+	}
 	plan := budget.Assemble(in, budget.NewWindow(window))
-	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size, Parts: plan.Parts}, nil
+	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size.context, Parts: plan.Parts}, nil
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
@@ -157,17 +175,23 @@ func (e *Engine) readContext(ctx context.Context, chatID string) (ContextUse, er
 // with no engine lock held.
 // A chat deleted meanwhile publishes nothing.
 func (e *Engine) PublishContext(ctx context.Context, chatID string) {
+	err := e.publishContext(context.WithoutCancel(ctx), chatID, true)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		e.log.Warn("chat context", "chat", chatID, "err", err)
+	}
+}
+
+// publishContext reads and publishes the chat's numbers under its contextLock; recent as in readContext.
+func (e *Engine) publishContext(ctx context.Context, chatID string, recent bool) error {
 	lock := e.contextLock(chatID)
 	lock.Lock()
 	defer lock.Unlock()
-	use, err := e.readContext(context.WithoutCancel(ctx), chatID)
+	use, err := e.readContext(ctx, chatID, recent)
 	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			e.log.Warn("chat context", "chat", chatID, "err", err)
-		}
-		return
+		return err
 	}
 	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Rev: use.Rev, Used: use.Used, Size: use.Size,
 		Parts: event.ChatContextParts{System: use.Parts.System, Messages: use.Parts.Messages,
 			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files}})
+	return nil
 }

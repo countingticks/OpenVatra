@@ -53,8 +53,8 @@ type Config struct {
 	Index     FileIndex        // nil = files are searched by keywords only
 	IndexWait time.Duration    // the most an answer waits for the index; 0 = 30 s
 	Links     Linker           // nil = answers aren't matched with their files and web pages
-	// DeltaTimer arms the delayed flush of a run's waiting answer text; tests pass a manual one.
-	// nil = time.AfterFunc(d, f).Stop.
+	// DeltaTimer arms the delayed flush of a run's waiting answer text, and the refresh of the shown chats' numbers
+	// after a change; tests pass a manual one. nil = time.AfterFunc(d, f).Stop.
 	DeltaTimer func(d time.Duration, f func()) (stop func() bool)
 }
 
@@ -154,7 +154,7 @@ type Engine struct {
 
 	// contextLocks are the chats' locks, by a hash of the chat id. A chat's is held while its numbers get their rev, are
 	// read and are published, so the highest rev published read the last append. Taken with neither mu nor livesMu held,
-	// and before revMu and plansMu.
+	// and before revMu, plansMu and refresher.mu.
 	contextLocks [64]sync.Mutex
 
 	revMu sync.Mutex
@@ -165,6 +165,8 @@ type Engine struct {
 	plans   map[string]sentPlan // the prompt being answered, by chat id: a chat has at most one active run
 
 	links linkQueue
+
+	refresher refresher
 }
 
 type worker struct {
@@ -189,6 +191,9 @@ type worker struct {
 
 // New returns an engine; call Recover once before serving.
 func New(c Config) *Engine {
+	if c.DeltaTimer == nil {
+		c.DeltaTimer = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+	}
 	e := &Engine{c: c, log: c.Logger, now: c.Now, workers: map[string]*worker{}, deleting: map[string]bool{},
 		lives: map[string]*live{}, plans: map[string]sentPlan{}}
 	e.links.ctx, e.links.cancel = context.WithCancel(context.Background())
@@ -269,7 +274,14 @@ func (e *Engine) DeleteChat(ctx context.Context, chatID string) error {
 		}
 	}
 	// An interrupted run has no worker; it goes with the chat, with no run.finished first.
+	// Under the chat's lock: numbers read before the delete aren't published after it, where nothing would remove them.
+	lock := e.contextLock(chatID)
+	lock.Lock()
 	err = e.c.Writer.DeleteChat(ctx, chatID)
+	if err == nil {
+		e.refresher.forget(chatID)
+	}
+	lock.Unlock()
 	unmark()
 	if err == nil {
 		e.log.Info("chat deleted", "chat", chatID)
@@ -378,7 +390,8 @@ func (e *Engine) Partials(f event.Filter) []event.Event {
 }
 
 // Close cancels every worker's step without writing events and waits for the workers to exit; their runs stay
-// open for the next core's Recover. Answers not matched with their files yet stay without links.
+// open for the next core's Recover. Answers not matched with their files yet stay without links. It also ends the
+// refresh of the shown chats' numbers.
 func (e *Engine) Close() {
 	e.mu.Lock()
 	e.closed = true
@@ -391,6 +404,7 @@ func (e *Engine) Close() {
 		done = append(done, linking)
 	}
 	e.mu.Unlock()
+	e.refresher.close()
 	for _, d := range done {
 		<-d
 	}
@@ -404,12 +418,8 @@ func (e *Engine) startLocked(runID string) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	timer := e.c.DeltaTimer
-	if timer == nil {
-		timer = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
-	}
 	w := &worker{runID: runID, ctx: ctx, cancel: cancel, done: make(chan struct{}),
-		live: &live{stream: "run:" + runID, log: e.c.Log, timer: timer}}
+		live: &live{stream: "run:" + runID, log: e.c.Log, timer: e.c.DeltaTimer}}
 	e.workers[runID] = w
 	e.livesMu.Lock()
 	e.lives[runID] = w.live

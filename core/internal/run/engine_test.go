@@ -181,6 +181,8 @@ type fixture struct {
 	// deltaTimer is the engine's DeltaTimer; nil = the real one.
 	deltaTimer func(time.Duration, func()) func() bool
 
+	views Views // the engine's Views; nil = f.store
+
 	hookMu    sync.Mutex
 	modelHook func() // runs once, inside the engine's next Model; see onModel
 }
@@ -448,9 +450,13 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 	if log == nil {
 		log = f.store.Log()
 	}
+	var views Views = f.store
+	if f.views != nil {
+		views = f.views
+	}
 	f.eng = New(Config{
 		Log:    log,
-		Views:  f.store,
+		Views:  views,
 		Writer: f.writer,
 		Chat:   f.model,
 		Model: func(_ context.Context, id string) (provider.Model, error) {
