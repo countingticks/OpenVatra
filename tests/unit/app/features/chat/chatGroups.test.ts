@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, ProjectItem } from '@app/core/generated'
 import {
-  groupSidebar,
   hidesAnswer,
-  nextLocalMidnight,
   orderProjects,
   sidebarGroups,
-  type ChatGroup,
   type ChatNode,
   type SidebarGroup
 } from '@app/features/chat/chatGroups'
@@ -32,39 +29,11 @@ const chat = (
 
 const now = at(2026, 10, 18, 15, 30)
 
-/** The groups of chats when there are no projects. */
-const groupChats = (chats: ChatItem[], time: number): ChatGroup[] => groupSidebar(chats, [], time).groups
-
 /** The sidebar's groups that have chats, in the sidebar's order. */
 const filled = (chats: ChatItem[], projects: ProjectItem[] = []): SidebarGroup[] => {
   const all = sidebarGroups(chats, projects)
   return [all.pinned, ...all.projects, all.chats, all.archived].filter((group) => group.families.length > 0)
 }
-
-const idsOf = (updatedAt: number): string | undefined => groupChats([chat('c', updatedAt)], now)[0]?.id
-
-describe('the groups', () => {
-  it.each([
-    ['00:00 today', at(2026, 10, 18), 'today'],
-    ['23:59 yesterday', at(2026, 10, 17, 23, 59), 'week'],
-    ['00:00 seven days ago', at(2026, 10, 11), 'week'],
-    ['a minute before that', at(2026, 10, 10, 23, 59), 'older'],
-    ['after now', now + 3_600_000, 'today']
-  ])('puts a chat from %s in %s', (_name, updatedAt, group) => {
-    expect(idsOf(updatedAt)).toBe(group)
-  })
-
-  it('leaves out empty groups and keeps the input order inside a group', () => {
-    const groups = groupChats(
-      [chat('a', at(2026, 10, 18, 9)), chat('b', 2), chat('c', at(2026, 10, 18, 8)), chat('d', 1)],
-      now
-    )
-    expect(groups.map((g) => [g.id, g.label, g.families.map((f) => f.chat.id)])).toEqual([
-      ['today', 'Today', ['a', 'c']],
-      ['older', 'Older', ['b', 'd']]
-    ])
-  })
-})
 
 describe('the trees', () => {
   const today = at(2026, 10, 18, 9)
@@ -364,16 +333,5 @@ describe('hidesAnswer', () => {
     ['an interrupted chat', [chat('a', 1, undefined, interrupted)], undefined, false]
   ])('is right for %s', (_name, chats, open, hidden) => {
     expect(hidesAnswer(sidebarGroups(chats, []).chats, open)).toBe(hidden)
-  })
-})
-
-describe('nextLocalMidnight', () => {
-  it('is a second later at 23:59:59', () => {
-    const t = at(2026, 10, 18, 23, 59, 59)
-    expect(nextLocalMidnight(t)).toBe(t + 1000)
-  })
-
-  it('is a day later at 00:00:00', () => {
-    expect(nextLocalMidnight(at(2026, 10, 18))).toBe(at(2026, 10, 19))
   })
 })

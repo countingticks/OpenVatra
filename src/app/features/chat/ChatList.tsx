@@ -1,88 +1,92 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Plus } from 'lucide-react'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
   useListChatsQuery,
   useListProjectsQuery,
   useUpdateChatMutation,
-  type ChatItem
+  type ChatItem,
+  type ProjectItem
 } from '@app/core/generated'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { navigated, selectRoute } from '@app/store/uiSlice'
 import { usePlatform } from '@app/platform/usePlatform'
-import { ChatGroupHeader } from './ChatGroupHeader'
 import {
-  chatGroupIds,
-  groupSidebar,
+  hidesAnswer,
   holdsChat,
   maxBranchDepth,
   parseIds,
-  type ChatGroup,
-  type ChatGroupId,
-  type ChatNode
+  sidebarGroups,
+  type ChatNode,
+  type SidebarGroup
 } from './chatGroups'
 import { ChatRow } from './ChatRow'
+import { DeleteProjectDialog } from './DeleteProjectDialog'
+import { GroupHeading } from './GroupHeading'
 import { NewProjectDialog } from './NewProjectDialog'
-import { ProjectSection } from './ProjectSection'
 import { ShowMore } from './ShowMore'
-import { Hint } from '@app/ui/Hint'
-import { sidebarIconButton } from '@app/ui/sidebarStyles'
-import { useLocalDay } from './useLocalDay'
 
-// A group draws this many trees, and this many more per "Show more": thousands of rows with a menu each freeze the window.
-const shownAtFirst = 100
-const shownPerPress = 200
+// How many trees a group draws at first, and how many more per "Show more". Without projects every chat that isn't
+// filed stands in Chats, which then starts with more.
+const shownAtFirst = 5
+const looseShownAtFirst = 15
+const shownPerPress = 10
+const projectsShownAtFirst = 5
 const foldedKey = 'chat.groups.folded'
 // Archived is folded until opened, so its fold can't live in the list of folded groups: none stored would mean open.
 const archivedOpenKey = 'chat.groups.archivedOpen'
 const collapsedKey = 'chat.branches.collapsed'
-// Projects are folded until opened, so the open ones are stored: none stored means all folded.
+// Which projects were open when they started folded: no longer read.
 const openProjectsKey = 'chat.projects.open'
+// Folds that are stored but stand for nothing in the list of folded groups any more.
+const goneGroups = ['today', 'week', 'older', 'archived']
+const messageClass = 'px-2.5 py-1.5 text-[13px] text-muted-foreground'
 
-function loadFolded(raw: string | null): ChatGroupId[] {
-  const ids = parseIds(raw)
-  return chatGroupIds.filter((id) => id !== 'archived' && ids.includes(id))
-}
-
-/** The sidebar's projects and its other chats, newest first (kept current by registerProjects and registerChatList). */
+/** The sidebar's groups of chats (kept current by registerProjects and registerChatList). */
 export function ChatList(): React.JSX.Element {
   const { storage } = usePlatform()
-  const [folded, setFolded] = useState(() => loadFolded(storage.get(foldedKey)))
+  const [folded, setFolded] = useState(() => parseIds(storage.get(foldedKey)))
   const [archivedOpen, setArchivedOpen] = useState(() => storage.get(archivedOpenKey) === 'true')
   const [collapsed, setCollapsed] = useState(() => parseIds(storage.get(collapsedKey)))
-  const [openProjects, setOpenProjects] = useState(() => parseIds(storage.get(openProjectsKey)))
   // How many trees the groups that drew more than the first ones show. Not stored.
-  const [limits, setLimits] = useState<Partial<Record<ChatGroupId, number>>>({})
+  const [limits, setLimits] = useState<Partial<Record<string, number>>>({})
+  const [allProjects, setAllProjects] = useState(false)
   // The chat New project… was chosen for; kept while the dialog closes.
   const [newProjectFor, setNewProjectFor] = useState<ChatItem | null>(null)
   const [naming, setNaming] = useState(false)
+  // The project Delete was chosen for, and the headings that take the focus in its place; kept while the dialog closes.
+  const [deleting, setDeleting] = useState<{ project: ProjectItem; heirs: string[] } | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const [updateChat] = useUpdateChatMutation()
-  const now = useLocalDay()
   const listId = useId()
-  // Both sections: a chat can move from one to the other.
-  const sections = useRef<HTMLDivElement>(null)
-  const newChatButton = useRef<HTMLButtonElement>(null)
+  const nav = useRef<HTMLElement>(null)
   const all = useListChatsQuery({})
-  const { data, isError } = all
+  const projects = useListProjectsQuery()
   const route = useAppSelector(selectRoute)
   const dispatch = useAppDispatch()
   const openChat = route.chatId
-  const inProject = !route.chatId ? route : undefined
-  const projects = useListProjectsQuery()
-  // The rows wait for both lists, so no chat is drawn in a date group first and then moves under its project. Without
-  // the projects, every chat stands in its group.
-  const answered = [all, projects].every((list) => list.data !== undefined || !list.isFetching)
-  const sidebar = answered
-    ? groupSidebar(all.data?.chats ?? [], projects.data?.projects ?? [], now)
-    : undefined
+
+  // Nothing is drawn until both lists are here or have failed, so that no chat is drawn in Chats first and then moves
+  // under its project. Before core is there, nothing has failed yet.
+  const settled = [all, projects].every(
+    (list) => list.data !== undefined || (list.isError && !isCoreUnavailable(list.error))
+  )
+  const chats = all.data?.chats ?? []
+  const listed = projects.data?.projects ?? []
+  const groups = sidebarGroups(chats, listed)
+  const page = !route.chatId && !route.newChat ? route.projectId : undefined
+  // The project of what is open, which is always drawn.
+  const held = openChat ? chats.find((chat) => chat.id === openChat)?.projectId : route.projectId
+  const fewProjects = groups.projects.filter((group, i) => i < projectsShownAtFirst || group.id === held)
+  const hiddenProjects = groups.projects.length - fewProjects.length
+  const shownProjects = allProjects ? groups.projects : fewProjects
 
   // The row a request may move to another group, and which rows take the focus in its place: those after it, then
   // those before it from the nearest.
   const moving = useRef<{ row: HTMLElement; heirs: string[] } | null>(null)
 
   const drawnRows = (): HTMLElement[] =>
-    Array.from(sections.current?.querySelectorAll<HTMLElement>('[data-chat-row]') ?? [])
+    Array.from(nav.current?.querySelectorAll<HTMLElement>('[data-chat-row]') ?? [])
 
   function move(id: string | null, alone = false): void {
     const rows = drawnRows()
@@ -101,21 +105,19 @@ export function ChatList(): React.JSX.Element {
     }
   }
 
-  function storeOpenProjects(ids: string[]): void {
-    setOpenProjects(ids)
-    storage.set(openProjectsKey, ids.length === 0 ? null : JSON.stringify(ids))
+  function storeFolded(ids: string[]): void {
+    // Without the list of projects, an id it doesn't know may still be a project's.
+    const known = projects.data && new Set(listed.map((project) => project.id))
+    const kept = ids.filter(
+      (id) => !goneGroups.includes(id) && (!known || id === 'pinned' || id === 'chats' || known.has(id))
+    )
+    setFolded(kept)
+    storage.set(foldedKey, kept.length === 0 ? null : JSON.stringify(kept))
+    storage.set(openProjectsKey, null)
   }
 
   function unfold(projectId: string): void {
-    if (!openProjects.includes(projectId)) storeOpenProjects([...openProjects, projectId])
-  }
-
-  function toggleProject(projectId: string): void {
-    const next = openProjects.includes(projectId)
-      ? openProjects.filter((id) => id !== projectId)
-      : [...openProjects, projectId]
-    const known = new Set(projects.data?.projects.map((project) => project.id))
-    storeOpenProjects(next.filter((id) => known.has(id)))
+    if (folded.includes(projectId)) storeFolded(folded.filter((id) => id !== projectId))
   }
 
   function newProject(chat: ChatItem): void {
@@ -146,30 +148,49 @@ export function ChatList(): React.JSX.Element {
     const heir = moved.heirs
       .map((id) => rows.find((row) => row.dataset.chatRow === id))
       .find((row) => row !== undefined)
-    ;(heir ?? newChatButton.current)?.focus({ preventScroll: true })
+    ;(heir ?? nav.current?.querySelector('button'))?.focus({ preventScroll: true })
   })
 
-  function showMore(group: ChatGroup): void {
-    const limit = limits[group.id] ?? shownAtFirst
+  function askDelete(project: ProjectItem): void {
+    const ids = shownProjects.map((group) => group.id)
+    const index = ids.indexOf(project.id)
+    setDeleting({ project, heirs: [...ids.slice(index + 1), ...ids.slice(0, index).reverse()] })
+    setConfirming(true)
+  }
+
+  function headingAfterDelete(): HTMLElement | null {
+    if (deleting === null || nav.current === null) return null
+    for (const id of [...deleting.heirs, 'chats']) {
+      const button = nav.current.querySelector<HTMLElement>(`[data-heading="${id}"] button`)
+      if (button) return button
+    }
+    const gone = `[data-group="${deleting.project.id}"]`
+    return Array.from(nav.current.querySelectorAll('button')).find((button) => !button.closest(gone)) ?? null
+  }
+
+  // Both take the focus from the pressed button's place in the page: the button may be gone once the rows are drawn.
+  function showMore(group: SidebarGroup, limit: number, button: HTMLElement): void {
+    const list = button.closest('nav')
     // The open chat's tree may be drawn already.
     const next = group.families.find((node, i) => i >= limit && !holdsChat(node, openChat))
     flushSync(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
-    // The button that had the focus may be gone: it goes to the first of the new rows.
-    drawnRows()
-      .find((row) => row.dataset.chatRow === next?.chat.id)
-      ?.focus()
+    list?.querySelector<HTMLElement>(`[data-chat-row="${next?.chat.id}"]`)?.focus()
   }
 
-  function toggleGroup(id: ChatGroupId): void {
+  function showFewer(id: string, button: HTMLElement): void {
+    const item = button.closest('[data-group]')
+    flushSync(() => setLimits({ ...limits, [id]: undefined }))
+    item?.querySelector<HTMLElement>('[data-more]')?.focus()
+  }
+
+  function toggleGroup(id: string): void {
     setLimits({ ...limits, [id]: undefined })
     if (id === 'archived') {
       setArchivedOpen(!archivedOpen)
       storage.set(archivedOpenKey, archivedOpen ? null : 'true')
       return
     }
-    const next = chatGroupIds.filter((g) => (g === id ? !folded.includes(g) : folded.includes(g)))
-    setFolded(next)
-    storage.set(foldedKey, next.length === 0 ? null : JSON.stringify(next))
+    storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
   }
 
   function toggleBranches(id: string): void {
@@ -204,75 +225,104 @@ export function ChatList(): React.JSX.Element {
     )
   }
 
-  return (
-    <div ref={sections}>
-      <ProjectSection
-        projects={sidebar?.projects}
-        failed={projects.data === undefined && projects.isError && !isCoreUnavailable(projects.error)}
-        page={inProject?.newChat ? undefined : inProject?.projectId}
-        held={inProject?.projectId ?? all.data?.chats.find((chat) => chat.id === openChat)?.projectId}
-        openChat={openChat}
-        open={openProjects}
-        onToggle={toggleProject}
-        renderNode={renderNode}
-      />
-      <section aria-labelledby="chats-heading" className="flex flex-col">
-        <div className="flex items-center justify-between pt-[18px] pr-0.5 pb-1.5 pl-2.5">
-          <h2 id="chats-heading" className="text-xs font-medium text-muted-foreground">
-            Chats
-          </h2>
-          <Hint label="New chat" side="bottom">
-            <button
-              ref={newChatButton}
-              type="button"
-              aria-label="New chat"
-              onClick={() => dispatch(navigated({ tab: 'chat' }))}
-              className={sidebarIconButton}
-            >
-              <Plus aria-hidden className="size-3.5" />
-            </button>
-          </Hint>
-        </div>
-        {isError ? (
-          <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">Chats couldn&apos;t be loaded</p>
-        ) : data === undefined ? null : data.chats.length === 0 ? (
-          <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">No chats yet</p>
-        ) : sidebar === undefined || sidebar.groups.length === 0 ? null : ( // Loading, or every chat is in a project.
-          <ul aria-labelledby="chats-heading" className="flex flex-col gap-0.5">
-            {sidebar.groups.map((group) => {
-              const isFolded = group.id === 'archived' ? !archivedOpen : folded.includes(group.id)
-              // A folded group keeps only the path from a source to the open chat; an open one its first trees, and
-              // the open chat's further down.
-              const limit = isFolded ? 0 : (limits[group.id] ?? shownAtFirst)
-              const rows = group.families.filter((node, i) => i < limit || holdsChat(node, openChat))
-              const innerId = `${listId}-${group.id}`
-              return (
-                <li key={group.id}>
-                  <ChatGroupHeader
-                    label={group.label}
-                    folded={isFolded}
-                    controls={rows.length > 0 ? innerId : undefined}
-                    onToggle={() => toggleGroup(group.id)}
-                  />
-                  {rows.length > 0 && (
-                    <ul id={innerId} aria-label={group.label} className="flex flex-col gap-0.5">
-                      {rows.map((node) => renderNode(node, 0, isFolded))}
-                      {!isFolded && rows.length < group.families.length && (
-                        <ShowMore key="more" onPress={() => showMore(group)} />
-                      )}
-                    </ul>
-                  )}
-                </li>
-              )
-            })}
+  function renderGroup(group: SidebarGroup): React.JSX.Element {
+    const { project } = group
+    const isFolded = group === groups.archived ? !archivedOpen : folded.includes(group.id)
+    const first = group === groups.chats && listed.length === 0 ? looseShownAtFirst : shownAtFirst
+    // A folded group keeps only the path from a source to the open chat; an open one its first trees, and the open
+    // chat's further down.
+    const limit = isFolded ? 0 : (limits[group.id] ?? first)
+    const rows = group.families.filter((node, i) => i < limit || holdsChat(node, openChat))
+    const hasMore = !isFolded && rows.length < group.families.length
+    const hasFewer = !isFolded && !hasMore && limits[group.id] !== undefined && group.families.length > first
+    const innerId = `${listId}-${group.id}`
+    const filed = group === groups.pinned || group === groups.archived
+    return (
+      <li key={group.id} data-group={group.id}>
+        <GroupHeading
+          group={group}
+          folded={isFolded}
+          answering={isFolded && hidesAnswer(group, openChat)}
+          page={project !== undefined && project.id === page}
+          controls={rows.length > 0 ? innerId : undefined}
+          onToggle={group.families.length > 0 ? () => toggleGroup(group.id) : undefined}
+          onNewChat={
+            filed
+              ? undefined
+              : () =>
+                  dispatch(
+                    navigated(
+                      project ? { tab: 'chat', projectId: project.id, newChat: true } : { tab: 'chat' }
+                    )
+                  )
+          }
+          onDelete={project ? () => askDelete(project) : undefined}
+        />
+        {group === groups.chats && group.families.length === 0 && (
+          <p className={messageClass}>
+            {all.data === undefined ? "Chats couldn't be loaded" : 'No chats yet'}
+          </p>
+        )}
+        {rows.length > 0 && (
+          <ul id={innerId} aria-label={group.label} className="flex flex-col gap-0.5">
+            {rows.map((node) => renderNode(node, 0, isFolded))}
+            {hasMore && (
+              <ShowMore
+                key="more"
+                label={`Show more chats of ${group.label}`}
+                onPress={(button) => showMore(group, limit, button)}
+              >
+                Show more
+              </ShowMore>
+            )}
+            {hasFewer && (
+              <ShowMore key="more" onPress={(button) => showFewer(group.id, button)}>
+                Show fewer
+              </ShowMore>
+            )}
           </ul>
         )}
-      </section>
+      </li>
+    )
+  }
+
+  const hiddenLabel = `Show ${hiddenProjects} more ${hiddenProjects === 1 ? 'project' : 'projects'}`
+  return (
+    <>
+      <nav ref={nav} aria-label="Chats">
+        {settled && (
+          <ul className="flex flex-col gap-2">
+            {groups.pinned.families.length > 0 && renderGroup(groups.pinned)}
+            {projects.data === undefined && (
+              <li key="failed">
+                <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                  Projects couldn&apos;t be loaded
+                </p>
+              </li>
+            )}
+            {shownProjects.map(renderGroup)}
+            {hiddenProjects > 0 && (
+              <ShowMore key="projects" onPress={() => setAllProjects(!allProjects)}>
+                {allProjects ? 'Show fewer projects' : hiddenLabel}
+              </ShowMore>
+            )}
+            {(groups.chats.families.length > 0 || listed.length === 0 || all.data === undefined) &&
+              renderGroup(groups.chats)}
+            {groups.archived.families.length > 0 && renderGroup(groups.archived)}
+          </ul>
+        )}
+      </nav>
       <NewProjectDialog
         open={naming}
         onOpenChange={setNaming}
         onCreated={(project) => moveToNewProject(project.id)}
       />
-    </div>
+      <DeleteProjectDialog
+        project={deleting?.project ?? null}
+        open={confirming}
+        onOpenChange={setConfirming}
+        focusAfterDelete={headingAfterDelete}
+      />
+    </>
   )
 }

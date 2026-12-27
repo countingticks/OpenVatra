@@ -55,33 +55,35 @@ test("a cut name fades, a whole one doesn't", async () => {
       timeout: 20_000
     })
     .toBe('ready')
-  const projects = mainWindow.getByRole('region', { name: 'Projects' })
-  const row = (name: string): Locator => projects.getByRole('button', { name, exact: true })
-  for (const name of [longName, 'Kitchen']) {
-    await projects.getByRole('button', { name: 'New project' }).click()
+  const sidebar = mainWindow.getByRole('navigation', { name: 'Chats' })
+  // A project without chats: its name in the heading is text.
+  const name = (of: string): Locator => sidebar.getByTitle(of, { exact: true })
+  for (const project of [longName, 'Kitchen']) {
+    await mainWindow
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('button', { name: 'New project' })
+      .click()
     const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
-    await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(project)
     await dialog.getByRole('button', { name: 'Create' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(row(name)).toHaveAttribute('aria-current', 'page')
+    await expect(name(project)).toHaveAttribute('aria-current', 'page')
   }
 
   // The mask comes a frame after the layout.
-  const fade = (name: string): Promise<{ cut: boolean; mask: boolean }> =>
-    row(name)
-      .getByText(name, { exact: true })
-      .evaluate((element) => ({
-        cut: element.scrollWidth > element.clientWidth,
-        mask: getComputedStyle(element).maskImage !== 'none'
-      }))
+  const fade = (of: string): Promise<{ cut: boolean; mask: boolean }> =>
+    name(of).evaluate((element) => ({
+      cut: element.scrollWidth > element.clientWidth,
+      mask: getComputedStyle(element).maskImage !== 'none'
+    }))
   const fades = async (): Promise<void> => {
     await expect.poll(() => fade(longName)).toEqual({ cut: true, mask: true })
     await expect.poll(() => fade('Kitchen')).toEqual({ cut: false, mask: false })
   }
 
   await fades()
-  // The row's fill stays whole.
-  await expect(row(longName)).toHaveCSS('mask-image', 'none')
+  // The heading's fill stays whole.
+  await expect(sidebar.getByRole('heading', { name: longName })).toHaveCSS('mask-image', 'none')
 
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })

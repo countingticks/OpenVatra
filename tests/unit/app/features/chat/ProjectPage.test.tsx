@@ -67,6 +67,7 @@ function show(
 }
 
 const main = (): HTMLElement => screen.getByRole('main')
+const sidebarNav = (): HTMLElement => screen.getByRole('navigation', { name: 'Chats' })
 const heading = (name: string): Promise<HTMLElement> =>
   within(main()).findByRole('heading', { level: 1, name })
 const chatsOnPage = (): string[] =>
@@ -327,7 +328,7 @@ describe('ProjectPage: rename', () => {
 
   it('keeps the field with a message on Enter with a name in use, in any case, and drops it on leaving', async () => {
     const rendered = show([taxes, project('p2', 'Kitchen')])
-    await within(screen.getByRole('region', { name: 'Projects' })).findByTitle('Kitchen')
+    await within(sidebarNav()).findByTitle('Kitchen')
     const field = await startRename()
 
     fireEvent.change(field, { target: { value: 'kITCHEN' } })
@@ -427,9 +428,8 @@ describe('ProjectPage: instructions', () => {
     fireEvent.focus(field)
     fireEvent.change(field, { target: { value: 'half typed' } })
 
-    fireEvent.click(
-      within(screen.getByRole('region', { name: 'Projects' })).getByRole('button', { name: 'Kitchen' })
-    )
+    fireEvent.contextMenu(within(sidebarNav()).getByTitle('Kitchen'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Project settings' }))
 
     await heading('Kitchen')
     expect(await box()).toHaveValue('About food')
@@ -484,12 +484,11 @@ describe('ProjectPage: new chat', () => {
   })
 
   it('leaves the project with the + beside Chats and stays in it with Ctrl+N', async () => {
-    const rendered = show([taxes], [], 'chat/project/p1/new')
+    const outside = chat('c9', 'Outside', { projectId: undefined })
+    const rendered = show([taxes], [outside], 'chat/project/p1/new')
     await within(main()).findByRole('button', { name: 'Project: Taxes 2026' })
 
-    fireEvent.click(
-      within(screen.getByRole('region', { name: 'Chats' })).getByRole('button', { name: 'New chat' })
-    )
+    fireEvent.click(await within(sidebarNav()).findByRole('button', { name: 'New chat' }))
 
     expect(path(rendered)).toBe('chat')
     expect(within(main()).queryByRole('button', { name: /^Project / })).not.toBeInTheDocument()
