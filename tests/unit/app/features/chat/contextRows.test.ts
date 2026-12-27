@@ -83,6 +83,18 @@ describe('withLive', () => {
     expect(withLive(context, live).estimated).toEqual(['used', 'system', 'messages'])
   })
 
+  it.each([
+    ['an exact context stays exact', []],
+    ['an estimated context stays estimated', ['used', 'system']]
+  ])("adds the server's own count of the answer: %s", (_case, estimated) => {
+    const context = { ...use(100, 1000, { messages: 60 }), estimated }
+
+    expect(withLive(context, { ...live, tokens: { answer: 20, thinking: 5 } })).toEqual({
+      ...use(125, 1000, { messages: 85 }),
+      estimated
+    })
+  })
+
   it('returns the context unchanged for an empty answer', () => {
     const context = use(100, 1000)
 

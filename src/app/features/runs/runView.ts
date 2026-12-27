@@ -78,6 +78,8 @@ export interface LiveAnswer {
   reasoning: string
   n: number
   reasoningAt: number | null
+  /** The model server's own count of the text and the reasoning so far; absent = core didn't say. */
+  tokens?: { answer: number; thinking: number }
   /** Prompt reading, from prompt.progress; `since` is Date.now() at the run's first one. */
   progress?: { processed: number; total: number; since: number }
   /** The search stage in progress, from search.progress. */

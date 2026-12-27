@@ -2,7 +2,7 @@
 import { createSlice, type WithSlice } from '@reduxjs/toolkit'
 import { connectionChanged } from '@app/core/connectionSlice'
 import { coreEvent, liveDeltas } from '@app/core/events'
-import type { SchedState } from '@app/core/generated'
+import type { MessagePartial, SchedState } from '@app/core/generated'
 import type { RootState } from '@app/store/store'
 import { runIdOf, type LiveAnswer } from './runView'
 
@@ -16,6 +16,15 @@ export interface LiveState {
 }
 
 const initialState: LiveState = { runs: {}, compacting: {}, sched: null, indexing: {} }
+
+/** The tokens a delta or a partial carries; undefined = neither field, so there is no count. */
+const tokensOf = ({
+  answerTokens,
+  thinkingTokens
+}: Pick<MessagePartial, 'answerTokens' | 'thinkingTokens'>): LiveAnswer['tokens'] =>
+  answerTokens === undefined && thinkingTokens === undefined
+    ? undefined
+    : { answer: answerTokens ?? 0, thinking: thinkingTokens ?? 0 }
 
 export const liveSlice = createSlice({
   name: 'live',
@@ -35,6 +44,7 @@ export const liveSlice = createSlice({
           entry.reasoningAt ??= Date.now()
         }
         entry.n = event.data.n
+        entry.tokens = tokensOf(event.data)
         state.runs[runId] = entry
         delete state.compacting[runId]
       }
@@ -100,6 +110,7 @@ export const liveSlice = createSlice({
             reasoning,
             n,
             reasoningAt,
+            tokens: tokensOf(event.data),
             ...(entry?.search ? { search: entry.search } : {}),
             ...(entry?.searched ? { searched: entry.searched } : {})
           }
