@@ -301,7 +301,7 @@ test('a chat is moved into a project, answered with its instructions, and goes w
     .toBe(true)
 
   await mainWindow.getByRole('main').getByRole('button', { name: 'New chat', exact: true }).click()
-  await expect(mainWindow.getByRole('button', { name: 'Project Flow' })).toBeVisible()
+  await expect(mainWindow.getByRole('button', { name: 'Project: Flow' })).toBeVisible()
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await expect(message).toBeFocused()
   await message.fill('Question in Flow')
@@ -311,6 +311,19 @@ test('a chat is moved into a project, answered with its instructions, and goes w
       (await requests()).some((line) => line.includes('Question in Flow') && line.includes(instructions))
     )
     .toBe(true)
+
+  // The picker under the message box moves an open chat in and out.
+  await chats().getByTitle('Stays outside').click()
+  const pick = async (from: string, to: string): Promise<void> => {
+    await mainWindow.getByRole('button', { name: `Project: ${from}`, exact: true }).click()
+    await mainWindow.getByRole('menuitemradio', { name: to, exact: true }).click()
+    await expect(mainWindow.getByRole('button', { name: `Project: ${to}`, exact: true })).toBeVisible()
+  }
+  await pick('No project', 'Flow')
+  await expect(projects().getByTitle('Stays outside')).toBeVisible()
+  await expect(chats().getByTitle('Stays outside')).toHaveCount(0)
+  await pick('Flow', 'No project')
+  await expect(chats().getByTitle('Stays outside')).toBeVisible()
 
   await projectRow('Flow').hover()
   await rowActions('Flow').click()
@@ -351,8 +364,8 @@ async function insideWindow(target: Locator): Promise<Box> {
   return found
 }
 
-/** It takes a click at its middle, and the title bar's drag region doesn't have it. */
-async function clickable(target: Locator): Promise<void> {
+/** It takes a click at its middle, and the title bar's drag region doesn't have it: 'none' is below that region. */
+async function clickable(target: Locator, region = 'no-drag'): Promise<void> {
   const found = await target.evaluate((element) => {
     const { x, y, width, height } = element.getBoundingClientRect()
     const hit = document.elementFromPoint(x + width / 2, y + height / 2)
@@ -361,7 +374,7 @@ async function clickable(target: Locator): Promise<void> {
       region: getComputedStyle(element).getPropertyValue('-webkit-app-region')
     }
   })
-  expect(found).toEqual({ hit: true, region: 'no-drag' })
+  expect(found).toEqual({ hit: true, region })
 }
 
 /** All of the message is drawn: nothing cuts it or lies over its corners. */
@@ -402,8 +415,6 @@ async function toggled(open: boolean, id: 'sidebar' | 'panel'): Promise<void> {
 async function header(label: string, archived: boolean): Promise<void> {
   const main = mainWindow.getByRole('main')
   const parts: [string, Locator][] = [
-    ['crumb', main.getByRole('button', { name: /^Project / })],
-    ['slash', main.getByText('/', { exact: true })],
     ['title', main.getByRole('heading', { level: 1 })],
     ...(archived
       ? ([
@@ -413,10 +424,7 @@ async function header(label: string, archived: boolean): Promise<void> {
       : [])
   ]
   const boxes: [string, Box][] = []
-  // Only a row without room for a name one could read leaves the project out, and then all of it.
-  const named = await parts[0][1].isVisible()
-  for (const [name, target] of named ? parts : parts.slice(2)) boxes.push([name, rounded(await box(target))])
-  if (named) expect(boxes[0][1].width).toBeGreaterThanOrEqual(60)
+  for (const [name, target] of parts) boxes.push([name, rounded(await box(target))])
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   const panelOpen = (await panel.count()) > 0
   const end = panelOpen ? (await box(panel)).x : (await inner()).width - titleBarButtons
@@ -478,8 +486,9 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await core('PATCH', `/api/chats/${chatId}`, { projectId: long.id })
     await projectRow(longName).click()
     await mainWindow.getByRole('main').getByTitle(`${longTitle} ${at}`).click()
-    const crumb = mainWindow.getByRole('button', { name: `Project ${longName}` })
-    await expect(crumb).toBeVisible()
+    const picker = mainWindow.getByRole('button', { name: `Project: ${longName}` })
+    await expect(picker).toBeVisible()
+    const model = mainWindow.getByRole('button', { name: /^Model: / })
     for (const isArchived of [false, true]) {
       await core('PATCH', `/api/chats/${chatId}`, { archived: isArchived })
       await expect(mainWindow.getByRole('button', { name: 'Unarchive' })).toHaveCount(isArchived ? 1 : 0)
@@ -494,24 +503,22 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
             `${at} ${isArchived ? 'archived' : 'open'} sidebar=${sidebarIs} panel=${panelIs}`,
             isArchived
           )
-          // At the smallest window the open panel leaves an archived chat's title no room for its project.
-          const tight = isArchived && panelIs && size === windowMinSize
-          await expect(crumb).toBeVisible({ visible: !tight })
-          if (!tight) await clickable(crumb)
+          const [pickerBox, modelBox] = [await insideWindow(picker), await insideWindow(model)]
+          expect(right(pickerBox)).toBeLessThanOrEqual(modelBox.x)
+          await clickable(picker, 'none')
+          const cut = await picker
+            .getByText(longName, { exact: true })
+            .evaluate((element) => element.scrollWidth - element.clientWidth)
+          expect(cut).toBeGreaterThan(0)
+          console.log(
+            `${at} picker ${JSON.stringify(rounded(pickerBox))}, model ${JSON.stringify(rounded(modelBox))}`
+          )
           if (isArchived) await clickable(mainWindow.getByRole('button', { name: 'Unarchive' }))
         }
       }
     }
     await toggled(false, 'panel')
     await toggled(true, 'sidebar')
-    // A short name stays whole beside the long title of an archived chat.
-    await core('PATCH', `/api/projects/${long.id}`, { name: 'Taxes 2026 b' })
-    const short = mainWindow.getByRole('button', { name: 'Project Taxes 2026 b' })
-    await expect(short).toBeVisible()
-    const shortName = short.getByText('Taxes 2026 b', { exact: true })
-    expect(await shortName.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
-    await core('PATCH', `/api/projects/${long.id}`, { name: longName })
-
     // 3 and 4. The page's … and name field, and the message in both places.
     await projectRow(longName).click()
     const main = mainWindow.getByRole('main')
@@ -629,7 +636,7 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await expect(panel).toHaveCount(0)
   await expect(linked).toBeFocused()
 
-  await mainWindow.getByRole('button', { name: 'Project Lighthouse' }).click()
+  await projectRow('Lighthouse').click()
   await opener('tower.txt').hover()
   await files().getByRole('button', { name: 'Remove tower.txt' }).click()
   await expect(fileRows()).toHaveText(['paper.pdf'])

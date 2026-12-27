@@ -2854,7 +2854,7 @@ describe('ChatScreen with a temporary chat', () => {
 
       go(store, { tab: 'chat', projectId: 'p1', newChat: true })
 
-      await screen.findByRole('button', { name: 'Project Taxes' })
+      await screen.findByRole('button', { name: 'Project: Taxes' })
       expect(toggle()).not.toBeInTheDocument()
     })
 
@@ -2983,9 +2983,12 @@ describe('ChatScreen in a project', () => {
     }
     return rendered
   }
+  /** The picker, once it names this project. */
   const crumb = (name: string): Promise<HTMLElement> =>
-    screen.findByRole('button', { name: `Project ${name}` })
-  const anyCrumb = (): HTMLElement | null => screen.queryByRole('button', { name: /^Project / })
+    screen.findByRole('button', { name: `Project: ${name}` })
+  /** The picker, when it names a project. */
+  const anyCrumb = (): HTMLElement | null =>
+    screen.queryByRole('button', { name: /^Project: (?!No project$)/ })
   const go = (rendered: ReturnType<typeof show>, projectId?: string): void => {
     act(() => {
       rendered.store.dispatch(
@@ -2999,7 +3002,6 @@ describe('ChatScreen in a project', () => {
     await crumb('Taxes')
     await screen.findByRole('button', { name: /^Model: tiny,/ })
     expect(screen.queryByRole('heading', { level: 1, name: 'Quantization formats' })).toBeNull()
-    expect(screen.queryByText('/')).not.toBeInTheDocument()
 
     await type('hi')
     enter()
@@ -3057,17 +3059,14 @@ describe('ChatScreen in a project', () => {
     expect(selectCanGoBack(store.getState())).toBe(true)
   })
 
-  it("names a chat's project before its title, and the name opens its page", async () => {
-    const { store } = showIn({ open: { chat: inProject('p1') } })
+  it("keeps the project's name out of the title row, which has the title", async () => {
+    showIn({ open: { chat: inProject('p1') } })
 
-    const button = await crumb('Taxes')
-    expect(button).toHaveTextContent('Taxes')
-    expect(screen.getByRole('heading', { level: 1, name: 'Quantization formats' })).toBeInTheDocument()
-    expect(screen.getByText('/')).toBeInTheDocument()
-
-    fireEvent.click(button)
-
-    expect(selectRoute(store.getState())).toEqual({ tab: 'chat', projectId: 'p1' })
+    await crumb('Taxes')
+    const title = await screen.findByRole('heading', { level: 1, name: 'Quantization formats' })
+    const header = title.parentElement!
+    expect(within(header).queryByRole('button', { name: /Taxes/ })).not.toBeInTheDocument()
+    expect(within(header).queryByText('Taxes')).not.toBeInTheDocument()
   })
 
   it('changes the name when the open chat is moved', async () => {
@@ -3077,7 +3076,7 @@ describe('ChatScreen in a project', () => {
     await push(event('chat.project', 1, { projectId: 'p2' }, 'chat:c1'))
 
     expect(await crumb('Kitchen')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Project Taxes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Project: Taxes' })).not.toBeInTheDocument()
 
     await push(event('chat.project', 2, { projectId: '' }, 'chat:c1'))
 

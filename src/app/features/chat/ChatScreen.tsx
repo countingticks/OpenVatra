@@ -551,7 +551,6 @@ function ChatView({
           key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}
           title={chatId === undefined ? null : (chat?.chat.title ?? '')}
-          project={project}
           temporary={
             temporary && chatId !== undefined
               ? { chatId, onSaved: () => composer.current?.focus() }
