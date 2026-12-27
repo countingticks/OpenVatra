@@ -314,6 +314,155 @@ func TestCountsHoldWithoutTheModel(t *testing.T) {
 	}
 }
 
+// unload makes the model one that isn't loaded, whose texts can be counted.
+func (f *fixture) unload() {
+	f.counter.setReady(false)
+	f.counter.offline = true
+}
+
+func TestAnUnloadedModelsTextsAreCounted(t *testing.T) {
+	const notes = "the attached notes"
+	block := budget.FileBlock("f1.txt", notes)
+	// chat is one never answered by the model it has, which isn't loaded, with a file; its numbers were read once.
+	chat := func(t *testing.T, setup func(c *counter)) (*fixture, *manualTimers, string, *lockedBuffer) {
+		t.Helper()
+		f, _, log := newCountsFixture(t)
+		f.files = &fakeFiles{texts: map[string]string{"f1": notes}}
+		f.unload()
+		if setup != nil {
+			setup(f.counter)
+		}
+		m := f.useManualTimers()
+		chatID := f.written("a question", event.Attachment{ID: "f1", Kind: "text", Name: "f1.txt"})
+		if got, want := f.contextOf(chatID).Estimated, []string{"used", "system", "messages", "files"}; !slices.Equal(got, want) {
+			t.Fatalf("estimated %q, want %q", got, want)
+		}
+		f.idle()
+		return f, m, chatID, log
+	}
+	// again reads the chat again, which asks for nothing and publishes nothing.
+	again := func(t *testing.T, f *fixture, chatID string) {
+		t.Helper()
+		f.published()
+		before := f.counter.batchesAsked()
+		for range 3 {
+			f.contextOf(chatID)
+			f.idle()
+		}
+		if n := f.counter.batchesAsked() - before; n != 0 {
+			t.Fatalf("texts were counted %d times more", n)
+		}
+		f.wantPublished()
+	}
+
+	t.Run("never answered by this model", func(t *testing.T) {
+		f, _, chatID, log := chat(t, nil)
+		got := f.contextWhere(chatID, func(event.ChatContext) bool { return true })
+		if want := []string{"used", "messages"}; !slices.Equal(got.Estimated, want) {
+			t.Fatalf("estimated %q, want %q", got.Estimated, want)
+		}
+		if got.Parts.System != f.tokens(systemPrompt()) || got.Parts.Files != f.tokens(block) {
+			t.Errorf("parts %+v, want the counts of the system text and the file", got.Parts)
+		}
+		texts, _ := f.counter.asks()
+		if n := f.counter.batchesAsked(); n != 1 || len(texts) != 4 {
+			t.Fatalf("counted %q in %d calls, want the system text, the file and two messages in one", texts, n)
+		}
+		want := 3 * perMessageTokens
+		for _, text := range texts {
+			if text != block { // it is in its message too
+				want += f.tokens(text)
+			}
+		}
+		if got.Used != want {
+			t.Errorf("used %d, want %d", got.Used, want)
+		}
+		again(t, f, chatID)
+		if s := log.String(); strings.Contains(s, "level=WARN") {
+			t.Errorf("logged %q, want no warning", s)
+		}
+	})
+
+	t.Run("answered by it, with new instructions", func(t *testing.T) {
+		f, _, _ := newCountsFixture(t)
+		chatID := f.written("hi")
+		f.contextOf(chatID)
+		before := f.exact(chatID, 2)
+		f.idle()
+		f.counter.forget()
+		f.unload()
+		f.instructions = "Prefer simple words."
+		f.contextOf(chatID)
+		if got := f.exact(chatID, 2); got.Parts.Messages != before.Parts.Messages || got.Parts.System <= before.Parts.System {
+			t.Fatalf("parts %+v, want the messages of %+v beside a larger system part", got.Parts, before.Parts)
+		}
+		if texts, _ := f.counter.asks(); len(texts) != 1 || !strings.Contains(texts[0], "simple words") {
+			t.Fatalf("counted %q, want the new system text alone", texts)
+		}
+		again(t, f, chatID)
+	})
+
+	t.Run("a text that can't be counted stays an estimate", func(t *testing.T) {
+		f, _, chatID, _ := chat(t, func(c *counter) { c.uncountable = block })
+		got := f.contextWhere(chatID, func(event.ChatContext) bool { return true })
+		if want := []string{"used", "messages", "files"}; !slices.Equal(got.Estimated, want) {
+			t.Fatalf("estimated %q, want %q", got.Estimated, want)
+		}
+		if got.Parts.System != f.tokens(systemPrompt()) || got.Parts.Files != budget.EstimateTokens(block) {
+			t.Errorf("parts %+v, want the system text's count and the file's estimate", got.Parts)
+		}
+		again(t, f, chatID)
+	})
+
+	for name, fault := range map[string]error{"failing": errors.New("no such tool"), "late": context.DeadlineExceeded} {
+		t.Run(name+": the estimates stay, until the model is loaded", func(t *testing.T) {
+			f, m, chatID, log := chat(t, func(c *counter) { c.err = fault })
+			if n := f.counter.batchesAsked(); n != 1 {
+				t.Fatalf("asked %d times, want once", n)
+			}
+			f.wantPublished()
+			again(t, f, chatID)
+			if got, want := f.contextOf(chatID).Estimated, []string{"used", "system", "messages", "files"}; !slices.Equal(got, want) {
+				t.Fatalf("estimated %q, want %q", got, want)
+			}
+			f.idle()
+			if s := log.String(); strings.Count(s, "level=WARN") != 1 || strings.Contains(s, "a question") {
+				t.Fatalf("logged %q, want one warning without the text", s)
+			}
+
+			f.counter.err = nil
+			f.counter.setReady(true)
+			f.eng.ModelsChanged()
+			m.fire()
+			f.exact(chatID, 2)
+		})
+	}
+
+	t.Run("a deleted chat leaves nothing in memory", func(t *testing.T) {
+		f, _, chatID, _ := chat(t, func(c *counter) { c.uncounted = true })
+		if err := f.eng.DeleteChat(bg, chatID); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(f.eng.unanswered.chats); n != 0 {
+			t.Fatalf("%d chats are still in memory", n)
+		}
+	})
+}
+
+func TestARunDoesNotWaitForAnUnloadedCount(t *testing.T) {
+	f, _, _ := newCountsFixture(t)
+	f.unload()
+	f.counter.onTexts = func(ctx context.Context) error { // it ends with the engine
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.useManualTimers(answer("done"))
+	ref := f.send("hi", "r1")
+	if fin := f.finished(ref.RunID); fin.State != "done" {
+		t.Fatalf("finished %+v", fin)
+	}
+}
+
 func TestOnlyWhatChangedIsCounted(t *testing.T) {
 	// counted is a chat whose numbers are exact, with nothing asked for yet.
 	counted := func(t *testing.T) (*fixture, *manualTimers, string, event.ChatContext) {
@@ -581,7 +730,7 @@ func TestASendWithEverythingKeptCountsNothing(t *testing.T) {
 			f.settled(ref.ChatID, 2)
 			f.idle()
 			f.counter.forget()
-			f.counter.setReady(false) // so the background asks for nothing, and whatever is asked is the run's
+			f.eng.counts.close() // so the background asks for nothing, and whatever is asked is the run's
 
 			release := f.model.holdCall(tc.call)
 			second := f.start(Spec{ChatID: ref.ChatID, Text: "again", RequestID: "r2"})

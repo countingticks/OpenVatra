@@ -1232,6 +1232,45 @@ func TestModelKeyFuncIncludesTheEnginePath(t *testing.T) {
 	}
 }
 
+func TestTokenizeFunc(t *testing.T) {
+	list := []models.Model{{ID: "a", Path: "a.gguf", SizeBytes: 10, ModTime: time.Unix(1, 0)}, {ID: "bad", Path: "bad.gguf"}}
+	var read, counted []string
+	count := tokenizeFunc(func() ([]models.Model, error) { return list, nil },
+		func(path string) (string, error) {
+			read = append(read, path)
+			if path == "bad.gguf" {
+				return "", errors.New("not a GGUF file")
+			}
+			return "<end>", nil
+		},
+		func(_ context.Context, path, separator string, texts []string) ([]int, error) {
+			counted = append(counted, path+" "+separator)
+			return make([]int, len(texts)), nil
+		})
+	ask := func(model string) error {
+		_, err := count(t.Context(), model, []string{"text"})
+		return err
+	}
+	for range 2 {
+		if err := ask("a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(read, []string{"a.gguf"}) || !slices.Equal(counted, []string{"a.gguf <end>", "a.gguf <end>"}) {
+		t.Fatalf("read %q and counted %q, want one read for two counts", read, counted)
+	}
+	list[0].ModTime = time.Unix(2, 0)
+	if err := ask("a"); err != nil || len(read) != 2 {
+		t.Fatalf("%v, read %q; want it read again for a changed file", err, read)
+	}
+	if err := ask("gone"); !errors.Is(err, provider.ErrUnknownModel) {
+		t.Errorf("an unknown model: %v, want ErrUnknownModel", err)
+	}
+	if err := ask("bad"); err == nil || len(counted) != 3 {
+		t.Errorf("no separator: %v, counted %q; want an error and no count", err, counted)
+	}
+}
+
 func TestFallbackReason(t *testing.T) {
 	pinned := llamaserver.Build{Path: "pinned.exe", Kind: "cuda", Tag: "b2"}
 	older := llamaserver.Build{Path: "older.exe", Kind: "cuda", Tag: "b1", Older: true}

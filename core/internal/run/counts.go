@@ -124,6 +124,62 @@ func (m *memoryCounts) drop(chatID string) {
 	delete(m.chats, chatID)
 }
 
+// unansweredTexts are the chats' texts that an unloaded model was asked for without an answer: they can't be counted, or
+// the asking failed. Asking starts a program, so it isn't done again at every read of the chat. Only the loaded model,
+// another file of it or another start of core gets such a text counted.
+type unansweredTexts struct {
+	mu    sync.Mutex // a leaf
+	chats map[string]unanswered
+}
+
+// unanswered are one chat's, for the model file its numbers stand for.
+type unanswered struct {
+	file store.TokenFile
+	keys map[store.CountKey]bool
+}
+
+func (u *unansweredTexts) add(chatID string, f store.TokenFile, texts []string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.chats == nil {
+		u.chats = map[string]unanswered{}
+	}
+	chat, ok := u.chats[chatID]
+	if !ok || chat.file != f {
+		chat = unanswered{f, map[store.CountKey]bool{}}
+		u.chats[chatID] = chat
+	}
+	for _, t := range texts {
+		chat.keys[textKey(t)] = true
+	}
+}
+
+func (u *unansweredTexts) has(chatID string, f store.TokenFile, text string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	chat := u.chats[chatID]
+	return chat.file == f && chat.keys[textKey(text)]
+}
+
+func (u *unansweredTexts) drop(chatID string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.chats, chatID)
+}
+
+// noteUnanswered adds texts to the chat's unanswered ones. store.ErrNotFound when the chat is gone.
+func (e *Engine) noteUnanswered(ctx context.Context, chatID string, f store.TokenFile, texts []string) error {
+	// Under the chat's lock, so nothing stays in memory of a chat that is deleted meanwhile.
+	lock := e.contextLock(chatID)
+	lock.Lock()
+	defer lock.Unlock()
+	if _, _, err := e.c.Views.Chat(ctx, chatID); err != nil {
+		return err
+	}
+	e.unanswered.add(chatID, f, texts)
+	return nil
+}
+
 // loadCounts is what was kept of keys.
 func (e *Engine) loadCounts(ctx context.Context, chatID string, f store.TokenFile, keys []store.CountKey) (map[store.CountKey]int, error) {
 	if counts, ok := e.memory.get(chatID, f, keys); ok {
@@ -179,6 +235,10 @@ func (e *Engine) countTexts(ctx context.Context, w *worker, st State, f store.To
 	missing := slices.DeleteFunc(slices.Clone(texts), func(t string) bool { _, ok := counts[t]; return ok })
 	if len(missing) == 0 {
 		return counts, nil
+	}
+	// It was loaded for the run. If it went since, the run doesn't wait for a count without it.
+	if !e.c.Counter.Ready(st.Model) {
+		return nil, provider.ErrNotLoaded
 	}
 	found, err := e.c.Counter.CountTexts(ctx, st.Model, missing)
 	if err != nil {
@@ -335,7 +395,8 @@ func (e *Engine) countChats(done chan struct{}) {
 }
 
 // countChat counts what isn't kept yet of the chat's prompt, keeps it and publishes the chat's numbers once when there
-// was something. It holds no lock over a call to the counter. An error ends only the step it is in.
+// was something. For a model that isn't loaded that is the texts alone, all in one call. It holds no lock over a call to
+// the counter. An error ends only the step it is in.
 func (e *Engine) countChat(ctx context.Context, chatID string) {
 	model := ""
 	gone := false // the chat was deleted meanwhile
@@ -352,13 +413,6 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		return
 	}
 	model = chat.Model
-	if sent, ok := e.planOf(chatID); ok {
-		model = sent.request.Model
-	}
-	if !e.c.Counter.Ready(model) { // before the plan, which reads the whole chat
-		e.refresher.setReady(chatID, false)
-		return
-	}
 	p, _, err := e.promptOf(ctx, chat)
 	if err != nil {
 		failed(err)
@@ -373,6 +427,10 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 	if !c.missing {
 		return
 	}
+	ready := e.c.Counter.Ready(model)
+	if !ready {
+		e.refresher.setReady(chatID, false)
+	}
 
 	fresh := false
 	keep := func(counts map[store.CountKey]int) {
@@ -386,26 +444,51 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 		fresh = true
 	}
 	over := func() bool { return gone || ctx.Err() != nil }
+	asked := map[string]bool{}
 	count := func(texts []string) {
-		texts = slices.DeleteFunc(texts, func(t string) bool { _, ok := c.Texts[t]; return ok })
+		texts = slices.DeleteFunc(texts, func(t string) bool {
+			_, counted := c.Texts[t]
+			skip := counted || asked[t] || !ready && e.unanswered.has(chatID, p.file, t)
+			asked[t] = true
+			return skip
+		})
 		if len(texts) == 0 {
 			return
 		}
 		found, err := e.c.Counter.CountTexts(ctx, model, texts)
 		if err != nil {
 			failed(err)
+			// ErrNotLoaded: nothing was started, so asking again costs nothing.
+			if !ready && !over() && !errors.Is(err, provider.ErrNotLoaded) {
+				if err := e.noteUnanswered(ctx, chatID, p.file, texts); err != nil {
+					failed(err)
+				}
+			}
 			return
 		}
 		counts := map[store.CountKey]int{}
+		var without []string
 		for i, t := range texts {
-			if found[i] != provider.Uncounted {
-				c.Texts[t], counts[textKey(t)] = found[i], found[i]
+			if found[i] == provider.Uncounted {
+				without = append(without, t)
+				continue
+			}
+			c.Texts[t], counts[textKey(t)] = found[i], found[i]
+		}
+		if !ready && len(without) > 0 {
+			if err := e.noteUnanswered(ctx, chatID, p.file, without); err != nil {
+				failed(err)
+				return
 			}
 		}
 		keep(counts)
 	}
 
-	count(p.plan.Texts())
+	texts := p.plan.Texts()
+	if !ready && !c.request { // the request can't be counted now, so the messages' texts are needed too
+		texts = append(texts, p.plan.MessageTexts()...)
+	}
+	count(texts)
 	if over() {
 		return
 	}
@@ -419,7 +502,7 @@ func (e *Engine) countChat(ctx context.Context, chatID string) {
 			failed(err)
 		}
 	}
-	if !whole && !over() {
+	if !whole && !c.request && !over() {
 		count(p.plan.MessageTexts())
 	}
 	if over() {

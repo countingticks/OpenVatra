@@ -427,6 +427,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 			emb.Update(c, found)
 			return toProviderModels(planned(), found, hardware.Get(), needs, mixedKV(), lc.LoadedSpec, pinned), nil
 		},
+		// The bundled tool whichever build answers: the tokenizer is in the model file.
+		Tokenize: tokenizeFunc(func() ([]models.Model, error) { return models.Discover(resolve().ModelsDir) },
+			models.Separator, llamaserver.NewTokenizer(*llamaDir, logger).Count),
 		CacheDir: *cacheDir,
 		CacheLimit: func() int64 {
 			c := resolve()

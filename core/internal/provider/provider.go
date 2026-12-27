@@ -95,7 +95,8 @@ type Embedder interface {
 type Counter interface {
 	// Ready reports whether CountRequest could answer now. In memory, for any goroutine.
 	Ready(model string) bool
-	// CountTexts counts texts one by one, without template markers; Uncounted = that one can't be counted.
+	// CountTexts counts texts one by one, without template markers; Uncounted = that one can't be counted. For a model
+	// that isn't Ready it may start a program, which takes about a second.
 	CountTexts(ctx context.Context, model string, texts []string) ([]int, error)
 	// CountRequest counts the prompt req makes, template and images included. A last message of the assistant's is
 	// counted as it stands, without the opening of the next answer.

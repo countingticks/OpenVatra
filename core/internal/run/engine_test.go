@@ -85,6 +85,12 @@ type counter struct {
 	onBlock func(ctx context.Context) error
 	// uncounted: no text can be counted, as provider.Uncounted says.
 	uncounted bool
+	// offline: texts are counted while the model isn't ready too, as with llamacpp's Config.Tokenize.
+	offline     bool
+	uncountable string // a text that can't be counted; "" = none
+	batches     int    // how many calls of CountTexts it took on
+	// onTexts runs in every CountTexts after its texts are recorded; its error is the count's. nil = nothing.
+	onTexts func(ctx context.Context) error
 
 	requests []provider.Request // each request CountRequest was asked for
 	unready  bool               // what Ready denies; set with setReady
@@ -107,6 +113,15 @@ func (c *counter) setReady(ready bool) {
 }
 
 func (c *counter) CountTexts(ctx context.Context, _ string, texts []string) ([]int, error) {
+	c.mu.Lock()
+	refused := c.unready && !c.offline
+	if !refused {
+		c.batches++
+	}
+	c.mu.Unlock()
+	if refused {
+		return nil, provider.ErrNotLoaded
+	}
 	counts := make([]int, len(texts))
 	for i, text := range texts {
 		if text == "" {
@@ -118,12 +133,21 @@ func (c *counter) CountTexts(ctx context.Context, _ string, texts []string) ([]i
 		}
 		counts[i] = n
 	}
+	if c.onTexts != nil {
+		if err := c.onTexts(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return counts, nil
 }
 
-// CountRequest answers with requestTokens.
+// CountRequest answers with requestTokens while the model is ready.
 func (c *counter) CountRequest(ctx context.Context, req provider.Request) (int, error) {
 	c.mu.Lock()
+	if c.unready {
+		c.mu.Unlock()
+		return 0, provider.ErrNotLoaded
+	}
 	c.requests = append(c.requests, req)
 	hook := c.onRequest
 	c.mu.Unlock()
@@ -172,7 +196,7 @@ func (c *counter) asks() ([]string, []provider.Request) {
 func (c *counter) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.texts, c.requests = nil, nil
+	c.texts, c.requests, c.batches = nil, nil, 0
 }
 
 func (c *counter) count(ctx context.Context, text string) (int, error) {
@@ -184,10 +208,17 @@ func (c *counter) count(ctx context.Context, text string) (int, error) {
 			return 0, err
 		}
 	}
-	if c.uncounted {
+	if c.uncounted || c.uncountable != "" && text == c.uncountable {
 		return provider.Uncounted, nil
 	}
 	return budget.EstimateTokens(text) + c.extra, nil
+}
+
+// batchesAsked is how many calls of CountTexts were for texts.
+func (c *counter) batchesAsked() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.batches
 }
 
 func (c *counter) record(text string) error {

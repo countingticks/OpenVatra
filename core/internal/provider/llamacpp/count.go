@@ -15,6 +15,9 @@ var _ provider.Counter = (*Provider)(nil)
 // countTimeout bounds one count by the server. Measured: 200 ms for 140,000 tokens.
 const countTimeout = 2 * time.Second
 
+// tokenizeTimeout bounds one call of Config.Tokenize. Measured: about 1 s for 1 MB of text.
+const tokenizeTimeout = 10 * time.Second
+
 // Ready reports whether the chat slot serves model as the next prompt would find it.
 func (p *Provider) Ready(model string) bool {
 	_, ok := p.counting(model)
@@ -46,11 +49,17 @@ func (p *Provider) counting(model string) (baseURL string, ok bool) {
 	return s.cur.inst.BaseURL(), true
 }
 
-// CountTexts counts each text with the loaded model's tokenizer. One failing fails them all.
+// CountTexts counts each text with the model's tokenizer: by its server when it is loaded, else by Config.Tokenize, which
+// never follows a server that failed. One failing fails them all.
 func (p *Provider) CountTexts(ctx context.Context, model string, texts []string) ([]int, error) {
 	base, ok := p.counting(model)
 	if !ok {
-		return nil, provider.ErrNotLoaded
+		if p.cfg.Tokenize == nil {
+			return nil, provider.ErrNotLoaded
+		}
+		ctx, cancel := context.WithTimeout(ctx, tokenizeTimeout)
+		defer cancel()
+		return p.cfg.Tokenize(ctx, model, texts)
 	}
 	counts := make([]int, len(texts))
 	for i, text := range texts {
