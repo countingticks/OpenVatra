@@ -1078,6 +1078,8 @@ export type Quote = {
 }
 export type MessageStats = {
   answerTokens: number
+  /** searchTokens, recallTokens, fileTokens and projectTokens are the model's own counts; missing when they are estimates */
+  blocksCounted?: boolean
   /** prompt tokens the model server reused instead of reading them again */
   cachedPromptTokens?: number
   /** the answer ended because the model's context was full, thinking included */
@@ -1085,18 +1087,18 @@ export type MessageStats = {
   contextSize: number
   durationMs: number
   exact: boolean
-  /** estimated tokens of the attached files' passages in this answer's prompt */
+  /** tokens of the attached files' passages in this answer's prompt, see blocksCounted */
   fileTokens?: number
   firstTokenMs: number
   /** the model repeated itself; the repeats were cut and it was asked once more to go on */
   looped?: boolean
-  /** estimated tokens of the project's files' passages in this answer's prompt */
+  /** tokens of the project's files' passages in this answer's prompt, see blocksCounted */
   projectTokens?: number
   promptTokens: number
   reasoningMs: number
-  /** estimated tokens of the earlier messages recalled into this answer's prompt */
+  /** tokens of the earlier messages recalled into this answer's prompt, see blocksCounted */
   recallTokens?: number
-  /** estimated tokens of the web results in this answer's prompt */
+  /** tokens of the web results in this answer's prompt, see blocksCounted */
   searchTokens?: number
   /** ids of the attached files searched for this answer, not sent whole */
   searchedFiles?: string[]

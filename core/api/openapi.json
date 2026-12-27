@@ -2895,6 +2895,10 @@
           "answerTokens": {
             "type": "integer"
           },
+          "blocksCounted": {
+            "description": "searchTokens, recallTokens, fileTokens and projectTokens are the model's own counts; missing when they are estimates",
+            "type": "boolean"
+          },
           "cachedPromptTokens": {
             "description": "prompt tokens the model server reused instead of reading them again",
             "type": "integer"
@@ -2913,7 +2917,7 @@
             "type": "boolean"
           },
           "fileTokens": {
-            "description": "estimated tokens of the attached files' passages in this answer's prompt",
+            "description": "tokens of the attached files' passages in this answer's prompt, see blocksCounted",
             "type": "integer"
           },
           "firstTokenMs": {
@@ -2924,7 +2928,7 @@
             "type": "boolean"
           },
           "projectTokens": {
-            "description": "estimated tokens of the project's files' passages in this answer's prompt",
+            "description": "tokens of the project's files' passages in this answer's prompt, see blocksCounted",
             "type": "integer"
           },
           "promptTokens": {
@@ -2934,11 +2938,11 @@
             "type": "integer"
           },
           "recallTokens": {
-            "description": "estimated tokens of the earlier messages recalled into this answer's prompt",
+            "description": "tokens of the earlier messages recalled into this answer's prompt, see blocksCounted",
             "type": "integer"
           },
           "searchTokens": {
-            "description": "estimated tokens of the web results in this answer's prompt",
+            "description": "tokens of the web results in this answer's prompt, see blocksCounted",
             "type": "integer"
           },
           "searchedFiles": {

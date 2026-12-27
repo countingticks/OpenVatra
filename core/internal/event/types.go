@@ -446,11 +446,12 @@ type MessageStats struct {
 	ReasoningMs     int64    `json:"reasoningMs"`
 	DurationMs      int64    `json:"durationMs"`
 	ContextSize     int      `json:"contextSize"`
-	SearchTokens    int      `json:"searchTokens,omitempty" doc:"estimated tokens of the web results in this answer's prompt"`
-	RecallTokens    int      `json:"recallTokens,omitempty" doc:"estimated tokens of the earlier messages recalled into this answer's prompt"`
-	FileTokens      int      `json:"fileTokens,omitempty" doc:"estimated tokens of the attached files' passages in this answer's prompt"`
+	SearchTokens    int      `json:"searchTokens,omitempty" doc:"tokens of the web results in this answer's prompt, see blocksCounted"`
+	RecallTokens    int      `json:"recallTokens,omitempty" doc:"tokens of the earlier messages recalled into this answer's prompt, see blocksCounted"`
+	FileTokens      int      `json:"fileTokens,omitempty" doc:"tokens of the attached files' passages in this answer's prompt, see blocksCounted"`
 	SearchedFiles   []string `json:"searchedFiles,omitempty" doc:"ids of the attached files searched for this answer, not sent whole"`
-	ProjectTokens   int      `json:"projectTokens,omitempty" doc:"estimated tokens of the project's files' passages in this answer's prompt"`
+	ProjectTokens   int      `json:"projectTokens,omitempty" doc:"tokens of the project's files' passages in this answer's prompt, see blocksCounted"`
+	BlocksCounted   bool     `json:"blocksCounted,omitempty" doc:"searchTokens, recallTokens, fileTokens and projectTokens are the model's own counts; missing when they are estimates"`
 	Looped          bool     `json:"looped,omitempty" doc:"the model repeated itself; the repeats were cut and it was asked once more to go on"`
 	Truncated       bool     `json:"truncated,omitempty" doc:"the answer reached the longest length the chat allows, thinking included"`
 	ContextFull     bool     `json:"contextFull,omitempty" doc:"the answer ended because the model's context was full, thinking included"`

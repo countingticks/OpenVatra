@@ -159,13 +159,17 @@ func (e *Engine) summary(row store.MessageRow) (budget.Summary, error) {
 }
 
 // known is the exact prompt size an answer reports, if it does, less its web results, recalled, file passages and
-// project's passages blocks, which the next prompt doesn't send.
+// project's passages blocks, which the next prompt doesn't send. An answer whose blocks were only estimated has none:
+// an estimate taken from an exact count leaves neither.
 func known(m store.MessageRow) (budget.Known, bool) {
 	var s event.MessageStats
 	if len(m.Stats) == 0 || json.Unmarshal(m.Stats, &s) != nil || !s.Exact {
 		return budget.Known{}, false
 	}
 	sent := s.SearchTokens + s.RecallTokens + s.FileTokens + s.ProjectTokens
+	if sent != 0 && !s.BlocksCounted {
+		return budget.Known{}, false
+	}
 	return budget.Known{PromptTokens: max(s.PromptTokens-sent, 0), Seq: m.Seq, Searched: s.SearchedFiles}, true
 }
 

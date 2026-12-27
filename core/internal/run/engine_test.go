@@ -74,26 +74,38 @@ func (g *gated) holdCall(n int) func() {
 	return func() { close(ch) }
 }
 
-// counter is a fake provider.Counter: it records each text it counts and answers with the estimate, or err.
+// counter is a fake provider.Counter: it records each text it counts and answers with the estimate plus extra, or err.
 type counter struct {
 	mu    sync.Mutex
 	texts []string
 	err   error
+	extra int
 	// onFirst runs inside the first count, as the load that counting causes would; nil = nothing.
 	onFirst func()
+	// onBlock runs in every count of a text that is not a system prompt; its error is the count's. nil = nothing.
+	onBlock func(ctx context.Context) error
 }
 
-func (c *counter) Count(_ context.Context, _ string, text string) (int, error) {
+func (c *counter) Count(ctx context.Context, _ string, text string) (int, error) {
+	if err := c.record(text); err != nil {
+		return 0, err
+	}
+	if c.onBlock != nil && !strings.HasPrefix(text, "You are a helpful assistant") {
+		if err := c.onBlock(ctx); err != nil {
+			return 0, err
+		}
+	}
+	return budget.EstimateTokens(text) + c.extra, nil
+}
+
+func (c *counter) record(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.texts = append(c.texts, text)
 	if len(c.texts) == 1 && c.onFirst != nil {
 		c.onFirst()
 	}
-	if c.err != nil {
-		return 0, c.err
-	}
-	return budget.EstimateTokens(text), nil
+	return c.err
 }
 
 func (c *counter) calls() int {
@@ -1385,7 +1397,7 @@ func TestContextUse(t *testing.T) {
 	t.Run("an answer's web results are not counted in the next prompt's known size", func(t *testing.T) {
 		f := newFixture(t)
 		chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
-		stats := event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, Exact: true}
+		stats := event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, Exact: true, BlocksCounted: true}
 		for _, e := range []struct {
 			stream string
 			ps     []event.Payload
@@ -1417,11 +1429,13 @@ func TestContextUse(t *testing.T) {
 		known int
 	}{
 		{"an answer's web results and recalled messages are not counted in the next prompt's known size",
-			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true}, 3500},
+			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, Exact: true, BlocksCounted: true}, 3500},
 		{"an answer's file passages are not counted in the next prompt's known size either",
-			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, FileTokens: 500, Exact: true}, 3000},
+			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, RecallTokens: 300, FileTokens: 500, Exact: true, BlocksCounted: true}, 3000},
 		{"nor are the passages of the project's files",
-			event.MessageStats{PromptTokens: 5000, FileTokens: 500, ProjectTokens: 700, Exact: true}, 3800},
+			event.MessageStats{PromptTokens: 5000, FileTokens: 500, ProjectTokens: 700, Exact: true, BlocksCounted: true}, 3800},
+		{"an answer whose blocks were only estimated gives no known size: the texts are estimated",
+			event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, Exact: true}, estimateOf(systemPrompt(), "hi")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -1451,6 +1465,52 @@ func TestContextUse(t *testing.T) {
 			}
 		})
 	}
+
+	// An answer whose count can't be used, after one whose count can.
+	usable := event.MessageStats{PromptTokens: 3000, Exact: true, BlocksCounted: true}
+	uncounted := event.MessageStats{PromptTokens: 5000, SearchTokens: 1200, Exact: true}
+
+	t.Run("an uncounted block falls back to the answer before it", func(t *testing.T) {
+		f := newFixture(t)
+		chatID := f.newChat()
+		f.appendAnswer(chatID, "q1", "a1", usable, nil)
+		f.appendAnswer(chatID, "q2", "a2", uncounted, nil)
+		if got, want := f.contextOf(chatID).Used, 3000+estimateOf("a1", "q2", "a2"); got != want {
+			t.Fatalf("used %d, want %d", got, want)
+		}
+	})
+
+	t.Run("it falls back to no answer whose searched file is whole now", func(t *testing.T) {
+		f := newFixture(t)
+		f.useFiles(map[string]string{"f1": longManual()})
+		chatID := f.newChat()
+		searched := usable
+		searched.SearchedFiles = []string{"f1"}
+		f.appendAnswer(chatID, "q1", "a1", searched, []event.Attachment{{ID: "f1", Kind: "text", Name: "f1.txt"}})
+		f.appendAnswer(chatID, "q2", "a2", uncounted, nil)
+		if got, want := f.contextOf(chatID).Used, 3000+estimateOf("a1", "q2", "a2"); got != want {
+			t.Fatalf("used %d while the file is searched, want %d", got, want)
+		}
+		f.size = 32_768
+		want := estimateOf(systemPrompt(), budget.FileBlock("f1.txt", longManual())+"\n\nq1", "a1", "q2", "a2")
+		if got := f.contextOf(chatID).Used; got != want {
+			t.Fatalf("used %d with the file whole, want %d", got, want)
+		}
+	})
+
+	t.Run("it falls back to no answer from before the summary", func(t *testing.T) {
+		f := newFixture(t)
+		chatID := f.newChat()
+		f.appendAnswer(chatID, "q0", "a0", usable, nil)
+		kept := f.appendAnswer(chatID, "q1", "a1", usable, nil)
+		f.appendAnswer(chatID, "q2", "a2", uncounted, nil,
+			event.CompactionCompleted{ChatID: chatID, Summary: "SUMMARY", FirstKeptSeq: kept})
+		want := estimateOf(systemPrompt(), "q1", "a1", "q2", "a2") +
+			budget.EstimateTokens("\n\nSummary of the earlier conversation:\nSUMMARY")
+		if got := f.contextOf(chatID).Used; got != want {
+			t.Fatalf("used %d, want %d", got, want)
+		}
+	})
 
 	const projectText = "We are planning a trip."
 	kinds := []string{"global", "project", "file", "persona", "chat"}
@@ -1548,6 +1608,70 @@ func TestContextUse(t *testing.T) {
 			t.Fatalf("use %+v, err %v", use, err)
 		}
 	})
+}
+
+// systemPrompt is the chat profile's prompt on the clock's day, without instructions.
+func systemPrompt() string {
+	p, _ := profile.Builtin().Get("chat")
+	return p.SystemPrompt(clock)
+}
+
+// estimateOf is the estimated size of the messages texts.
+func estimateOf(texts ...string) int {
+	n := 0
+	for _, text := range texts {
+		n += budget.EstimateTokens(text) + perMessageTokens
+	}
+	return n
+}
+
+// newChat is an empty chat on model m1, written by hand.
+func (f *fixture) newChat() string {
+	f.t.Helper()
+	chatID := store.NewID()
+	if _, err := f.store.Log().Append(bg, "chat:"+chatID, event.ChatCreated{Model: "m1", Profile: "chat"}); err != nil {
+		f.t.Fatal(err)
+	}
+	return chatID
+}
+
+// appendAnswer writes a finished run of m1 by hand: text with files answered with reply, and between before the two.
+// It returns the input's seq.
+func (f *fixture) appendAnswer(chatID, text, reply string, stats event.MessageStats, files []event.Attachment,
+	between ...event.Payload) int64 {
+	f.t.Helper()
+	req := store.NewID()
+	payloads := []event.Payload{
+		event.RunQueued{ChatID: chatID, Profile: "chat", Model: "m1", Origin: "user", RequestID: req},
+		event.InputReceived{ChatID: chatID, Text: text, Attachments: files, RequestID: req},
+		event.RunStarted{ChatID: chatID}}
+	payloads = append(payloads, between...)
+	payloads = append(payloads,
+		event.MessageCompleted{ChatID: chatID, Parts: []event.MessagePart{{Kind: "text", Text: reply}}, Model: "m1", Stats: stats},
+		event.RunFinished{ChatID: chatID, State: "done"})
+	events, err := f.store.Log().Append(bg, "run:"+store.NewID(), payloads...)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return events[1].Seq
+}
+
+// exactly is a scripted answer with text whose server counted a prompt of promptTokens.
+func exactly(text string, promptTokens int) providertest.Turn {
+	return providertest.Turn{Text: []string{text}, Usage: provider.Usage{PromptTokens: promptTokens, AnswerTokens: 1, Exact: true}}
+}
+
+// wantUsedWithout checks that chatID's next prompt is an exact one of 5,000 tokens without block, as f.counter counts
+// it, and with the answer "ok".
+func (f *fixture) wantUsedWithout(chatID, block string) {
+	f.t.Helper()
+	if block == "" || !f.lastStats().BlocksCounted {
+		f.t.Fatalf("block %q, stats %+v", block, f.lastStats())
+	}
+	want := 5000 - (budget.EstimateTokens(block) + f.counter.extra) + estimateOf("ok")
+	if got := f.contextOf(chatID).Used; got != want {
+		f.t.Fatalf("used %d, want %d", got, want)
+	}
 }
 
 // retainedContext is the bus's retained chat.context for chatID, as a client subscribing now would get it.
@@ -5160,6 +5284,14 @@ func TestRecall(t *testing.T) {
 		if n := f.storedAnswers()[5].Stats.RecallTokens; n != 0 {
 			t.Fatalf("recallTokens %d, want 0", n)
 		}
+	})
+
+	t.Run("the recalled block leaves the count by its own tokens", func(t *testing.T) {
+		f, chatID := summarised(t, "", exactly("ok", 5000))
+		f.counter.extra = 7
+		f.size = 16_384 // 5,000 tokens stay under the trigger
+		f.say(chatID, question)
+		f.wantUsedWithout(chatID, block)
 	})
 
 	t.Run("an attachment's text is not recalled", func(t *testing.T) {

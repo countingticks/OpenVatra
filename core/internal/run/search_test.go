@@ -1,12 +1,15 @@
 package run
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/countingticks/openvatra/core/internal/budget"
 	"github.com/countingticks/openvatra/core/internal/event"
@@ -461,7 +464,7 @@ func TestSearchStep(t *testing.T) {
 		f.wantLinkedPart(true)
 	})
 
-	t.Run("the answer's searchTokens is the block's estimate", func(t *testing.T) {
+	t.Run("the answer's searchTokens is the block's count", func(t *testing.T) {
 		f := newFixture(t)
 		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}, answer(`["a"]`), answer("ok"))
 		f.searchSend("hello")
@@ -469,6 +472,78 @@ func TestSearchStep(t *testing.T) {
 		got := f.storedAnswers()[0].Stats.SearchTokens
 		if want := budget.EstimateTokens(block); got != want || got == 0 {
 			t.Errorf("searchTokens = %d, want %d", got, want)
+		}
+	})
+
+	t.Run("the web results leave the count by their own tokens", func(t *testing.T) {
+		f := newFixture(t)
+		f.counter.extra = 7
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}, answer(`["a"]`), exactly("ok", 5000))
+		ref, _ := f.searchSend("hello")
+		f.wantUsedWithout(ref.ChatID, strings.TrimPrefix(f.lastSent(1), "user:hello\n\n"))
+	})
+
+	for name, tc := range map[string]struct {
+		timeout time.Duration
+		onBlock func(ctx context.Context) error
+	}{
+		"the count fails": {time.Minute, func(context.Context) error { return errors.New("tokenize answered 500") }},
+		"the count is too slow": {20 * time.Millisecond, func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}},
+	} {
+		t.Run(name+": the answer goes on with the block's estimate", func(t *testing.T) {
+			f := newFixture(t)
+			setBlocksTimeout(t, tc.timeout)
+			var log lockedBuffer
+			f.logger = slog.New(slog.NewTextHandler(&log, nil))
+			f.counter.extra, f.counter.onBlock = 7, tc.onBlock
+			f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": hits("private", 2)}}, answer(`["a"]`), answer("ok"))
+			_, fin := f.searchSend("hello")
+			if fin.State != "done" || len(f.model.Requests()) != 2 {
+				t.Fatalf("finished %+v after %d requests", fin, len(f.model.Requests()))
+			}
+			block := strings.TrimPrefix(f.lastSent(1), "user:hello\n\n")
+			stats := f.lastStats()
+			if want := budget.EstimateTokens(block); stats.BlocksCounted || stats.SearchTokens != want || want == 0 {
+				t.Errorf("stats %+v, want %d search tokens, not counted", stats, want)
+			}
+			f.eng.Close() // the log is read once nothing writes to it
+			logged := log.String()
+			if strings.Count(logged, "level=WARN") != 1 || strings.Count(logged, "blocks not counted") != 1 ||
+				strings.Contains(logged, "private") || strings.Contains(logged, "snippet") {
+				t.Errorf("log:\n%s", logged)
+			}
+		})
+	}
+
+	t.Run("a stop while the block is counted ends the run without a warning", func(t *testing.T) {
+		f := newFixture(t)
+		setBlocksTimeout(t, time.Minute)
+		var log lockedBuffer
+		f.logger = slog.New(slog.NewTextHandler(&log, nil))
+		counting := make(chan struct{}, 1)
+		f.counter.onBlock = func(ctx context.Context) error {
+			counting <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": hits("q", 2)}}, answer(`["a"]`), answer("ok"))
+		ref := f.start(Spec{Model: "m1", Text: "hello", RequestID: "r1", Options: searchOn()})
+		select {
+		case <-counting:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the block was not counted")
+		}
+		if err := f.eng.Stop(bg, ref.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.runState(ref.RunID); s != "stopped" || len(f.model.Requests()) != 1 || len(f.storedAnswers()) != 0 {
+			t.Errorf("state %s, %d requests, %d answers", s, len(f.model.Requests()), len(f.storedAnswers()))
+		}
+		if logged := log.String(); strings.Contains(logged, "level=WARN") {
+			t.Errorf("log:\n%s", logged)
 		}
 	})
 
@@ -632,6 +707,14 @@ func TestSearchStep(t *testing.T) {
 			t.Errorf("search.completed = %+v, searched %q, second input %d", done, fs.asked(), second.Seq)
 		}
 	})
+}
+
+// setBlocksTimeout sets blocksTimeout for the test. Call it after newFixture, so it is restored once the engine closed.
+func setBlocksTimeout(t *testing.T, d time.Duration) {
+	t.Helper()
+	before := blocksTimeout
+	blocksTimeout = d
+	t.Cleanup(func() { blocksTimeout = before })
 }
 
 // untilReading waits for runID's search to reach the "reading" stage.

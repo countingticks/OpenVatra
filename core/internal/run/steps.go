@@ -202,6 +202,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		started    time.Time
 		overflowed bool // the provider refused this step's prompt once
 		compacted  bool // compacted since the last plan that was sent
+		counted    bool // the plan's blocks hold the model's own counts
 	)
 	for {
 		plan = budget.Assemble(in, win)
@@ -233,6 +234,13 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 			return st, stepOutcome{end: true, err: errContextExceeded}
 		}
 
+		var blocks budget.BlockTokens
+		if blocks, counted = e.countBlocks(w, lease, st, plan.Blocks); counted {
+			plan = plan.WithCounts(blocks)
+		}
+		if w.ctx.Err() != nil { // stopped or closed while counting
+			return st, stepOutcome{end: true}
+		}
 		applyOptions(&plan.Request, w.options, model.Thinking, model.Sampling)
 		started = time.Now()
 		res, err = e.complete(w, lease.Context(), plan.Request, st.ChatID)
@@ -257,16 +265,20 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		}
 	}
 	elapsed := time.Since(started)
+	answerStats := func(usage provider.Usage, parts []event.MessagePart) event.MessageStats {
+		s := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
+		s.SearchTokens, s.RecallTokens, s.Looped = plan.Parts.Search, plan.Parts.Recall, looped
+		s.FileTokens, s.SearchedFiles, s.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
+		s.BlocksCounted = counted
+		return s
+	}
 
 	if w.ctx.Err() != nil || err != nil {
 		// Waiting text goes out before the partial answer and run.finished, also when no partial is stored.
 		w.live.flush()
 		var partial *partialAnswer
 		if parts := w.live.parts(); textOf(parts) != "" {
-			stats := statsOf(res.Usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
-			stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
-			stats.FileTokens, stats.SearchedFiles, stats.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
-			partial = &partialAnswer{parts: withSearch(parts), stats: stats, files: plan.Files, pages: found.pages}
+			partial = &partialAnswer{parts: withSearch(parts), stats: answerStats(res.Usage, parts), files: plan.Files, pages: found.pages}
 		}
 		if w.ctx.Err() != nil {
 			err = nil
@@ -279,9 +291,7 @@ func (e *Engine) ask(w *worker, st State, p profile.Profile) (State, stepOutcome
 		// The answer is the cut text plus what the second call added; its counts cover the second call only.
 		parts, usage = w.live.parts(), provider.Usage{FirstTokenMs: usage.FirstTokenMs}
 	}
-	stats := statsOf(usage, plan.Tokens, parts, elapsed, contextSize, w.live.reasoningMs())
-	stats.SearchTokens, stats.RecallTokens, stats.Looped = plan.Parts.Search, plan.Parts.Recall, looped
-	stats.FileTokens, stats.SearchedFiles, stats.ProjectTokens = plan.Parts.Passages, searchedFiles, plan.Parts.Project
+	stats := answerStats(usage, parts)
 	if res.Stop == provider.StopLength {
 		// Without a limit of the chat's own (MaxOut), only the end of the context stops an answer this way.
 		if plan.Request.MaxOut > 0 {
@@ -694,6 +704,40 @@ func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, system strin
 	}
 	w.fixedTokens = n
 	return true
+}
+
+// blocksTimeout bounds counting all of a prompt's blocks; a var so tests can shorten it.
+var blocksTimeout = 300 * time.Millisecond
+
+// countBlocks counts the texts that leave the prompt with the answer. False means they keep their estimates, all of
+// them: there is no counter, or it failed or was too slow. A prompt without blocks holds no estimate of one: true.
+func (e *Engine) countBlocks(w *worker, lease sched.Lease, st State, b budget.Blocks) (budget.BlockTokens, bool) {
+	var counts budget.BlockTokens
+	if b == (budget.Blocks{}) {
+		return counts, true
+	}
+	if e.c.Counter == nil {
+		return counts, false
+	}
+	ctx, cancel := context.WithTimeout(lease.Context(), blocksTimeout)
+	defer cancel()
+	for _, block := range []struct {
+		text   string
+		tokens *int
+	}{{b.Search, &counts.Search}, {b.Files, &counts.Files}, {b.Project, &counts.Project}, {b.Recall, &counts.Recall}} {
+		if block.text == "" {
+			continue
+		}
+		n, err := e.c.Counter.Count(ctx, st.Model, block.text)
+		if err != nil {
+			if w.ctx.Err() == nil {
+				e.log.Warn("blocks not counted", "run", st.ID, "chat", st.ChatID, "err", err)
+			}
+			return budget.BlockTokens{}, false
+		}
+		*block.tokens = n
+	}
+	return counts, true
 }
 
 // appendCompleted stores the answer and empties the live buffer in one step under the live lock, so Partials never
