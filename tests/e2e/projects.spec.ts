@@ -461,13 +461,14 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
       Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
     )
     const [menuBox, createBox] = [await insideWindow(submenu), await insideWindow(create)]
-    const names = mainWindow.getByRole('menuitemradio').first().locator('..')
+    const names = mainWindow.getByRole('menuitemradio').nth(1).locator('..')
     const scroll = await names.evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }))
     console.log(
       `${at} submenu ${JSON.stringify(rounded(menuBox))}, New project… ${JSON.stringify(rounded(createBox))}, ` +
         `names ${scroll.scrollHeight} in ${scroll.clientHeight}`
     )
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
+    expect(scroll.clientHeight).toBeLessThanOrEqual(148)
     await mainWindow.keyboard.press('Escape')
     await mainWindow.keyboard.press('Escape')
     await expect(mainWindow.getByRole('menu')).toHaveCount(0)

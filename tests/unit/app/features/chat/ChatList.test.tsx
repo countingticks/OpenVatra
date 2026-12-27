@@ -1007,6 +1007,22 @@ describe('Move to project', () => {
     expect(screen.getByRole('menuitemradio', { name: 'No project' })).toHaveAttribute('aria-checked', 'true')
   })
 
+  it('scrolls the checked project into view; only the projects are in the box that scrolls', async () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    showProjects()
+
+    await openMove('Records')
+
+    const checked = screen.getByRole('menuitemradio', { name: 'Taxes' })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(scrollIntoView.mock.contexts).toContain(checked)
+    const scrolls = checked.parentElement!
+    expect(scrolls).toContainElement(screen.getByRole('menuitemradio', { name: 'Kitchen' }))
+    expect(scrolls).not.toContainElement(screen.getByRole('menuitemradio', { name: 'No project' }))
+    expect(scrolls).not.toContainElement(screen.getByRole('menuitem', { name: 'New project…' }))
+  })
+
   it('works by the keyboard: Right opens the submenu, Left closes it', async () => {
     const rendered = showProjects()
     await screen.findByRole('button', { name: 'Actions for First' })
