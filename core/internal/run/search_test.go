@@ -475,6 +475,23 @@ func TestSearchStep(t *testing.T) {
 		}
 	})
 
+	t.Run("a long message is answered with a shorter block", func(t *testing.T) {
+		f := newFixture(t)
+		res := hits("q", 1)
+		pages := map[string]web.Page{res[0].URL: {Title: "page", Text: strings.Repeat("word ", 4000)}}
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": res}, pages: pages}, answer(`["a"]`), answer("ok"))
+		text := long("m", 5000*7/2)
+		if _, fin := f.searchSend(text); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		win := budget.NewWindow(contextSize)
+		room := win.Room - estimateOf(systemPrompt(), text)
+		block := strings.TrimPrefix(f.lastSent(1), "user:"+text+"\n\n")
+		if n := budget.EstimateTokens(block); room >= win.SearchCap || n > room || n < room-10 || !strings.HasPrefix(block, "Web results") {
+			t.Fatalf("a block of %d tokens, want nearly the %d that are left", n, room)
+		}
+	})
+
 	t.Run("the web results leave the count by their own tokens", func(t *testing.T) {
 		f := newFixture(t)
 		f.counter.extra = 7

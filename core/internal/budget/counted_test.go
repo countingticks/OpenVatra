@@ -95,6 +95,50 @@ func TestAssembleByCounts(t *testing.T) {
 	})
 }
 
+func TestTheTurnBeforeTheLast(t *testing.T) {
+	w := NewWindow(8192) // Room 6,144
+	for _, c := range []struct {
+		name  string
+		in    Input
+		cutAt int64 // 0 = sent
+	}{
+		{"two turns over Room: the first is summarised", Input{Messages: chat(2, 1600)}, 3},
+		{"the turn kept is sent with the summary", Input{Messages: chat(2, 1600)[2:], Summary: &Summary{Text: words(500), FirstKeptSeq: 3, Seq: 9}}, 0},
+		{"two turns between the trigger and Room are sent", Input{Messages: chat(2, 1300)}, 0},
+		{"they are summarised once the server refused them", Input{Messages: chat(2, 1300), Force: true}, 3},
+		{"one turn is sent whatever the server said", Input{Messages: chat(1, 1300), Force: true}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.in.Fixed = "S"
+			want := Send
+			if c.cutAt != 0 {
+				want = Compact
+			}
+			if p := Assemble(c.in, w); p.Verdict != want || p.CutAt != c.cutAt {
+				t.Fatalf("verdict %d cut at %d, want %d at %d", p.Verdict, p.CutAt, want, c.cutAt)
+			}
+		})
+	}
+}
+
+func TestSearchRoom(t *testing.T) {
+	w := NewWindow(8192)
+	in := Input{Fixed: "S", Messages: []Message{msg(1, "user", words(5500))}}
+	if got := in.SearchRoom(w); got != 627 { // Room less 9 and 5,508
+		t.Errorf("room for the results is %d, want 627", got)
+	}
+	if got := (Input{Fixed: "S", Messages: []Message{msg(1, "user", "q")}}).SearchRoom(w); got != w.SearchCap {
+		t.Errorf("room beside a short message is %d, want SearchCap, %d", got, w.SearchCap)
+	}
+	if got := (Input{Fixed: "S", Messages: []Message{msg(1, "user", words(7000))}}).SearchRoom(w); got != 0 {
+		t.Errorf("room beside a message over Room is %d, want 0", got)
+	}
+	in.Search = words(900)
+	if p := Assemble(in, w); p.Verdict != Send {
+		t.Errorf("verdict %d, err %v: the results must not make the message too long", p.Verdict, p.Err)
+	}
+}
+
 func TestMarkSearchedByCounts(t *testing.T) {
 	w := NewWindow(8192) // whole files may take 3,072
 	a, b := file("a", 2500), file("b", 1000)

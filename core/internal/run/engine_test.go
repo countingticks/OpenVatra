@@ -2912,6 +2912,42 @@ func TestCompaction(t *testing.T) {
 		f.checkLog("overflow_retry")
 	})
 
+	t.Run("the second of two turns refused by the server is answered after the first is summarised", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), overflow, answer("SUM"), answer("a2"))
+		f.size = 2048
+		first, _ := f.say("", q(1))
+		if _, fin := f.say(first.ChatID, q(2)); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.storedOf("compaction.completed")); n != 1 || len(f.compactions()) != 1 {
+			t.Fatalf("%d summaries, want one", n)
+		}
+		if got := f.prompt(3); !slices.Equal(got, []string{"user:" + q(2)}) {
+			t.Fatalf("retry prompt has %d messages, want the second input alone", len(got))
+		}
+	})
+
+	t.Run("two turns that count over Room are summarised before the model is asked", func(t *testing.T) {
+		f := newFixture(t, answer("PIECE"), answer("SUM"), answer("a2"))
+		f.counter.rule = func(s string) int {
+			if s == q(1) || s == q(2) {
+				return 3500 // Room is 6,144
+			}
+			return 0
+		}
+		chatID := f.newChat()
+		f.appendAnswer(chatID, q(1), "a1", event.MessageStats{}, nil)
+		if _, fin := f.say(chatID, q(2)); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.storedOf("compaction.completed")); n != 1 || !f.model.Requests()[0].NoThinking {
+			t.Fatalf("%d summaries, want one before the answer", n)
+		}
+		if got := f.prompt(len(f.model.Requests()) - 1); !slices.Equal(got, []string{"user:" + q(2)}) {
+			t.Fatalf("the answer's prompt has %d messages, want the second input alone", len(got))
+		}
+	})
+
 	t.Run("a second overflow fails context_exceeded", func(t *testing.T) {
 		f, ref := shortChat(t, overflow, answer("SUM"), overflow)
 		fin := f.finished(ref.RunID)

@@ -307,6 +307,7 @@ func Assemble(in Input, w Window) Plan {
 	index := map[int64]int{} // seq → position in sent
 	costOf := map[int]int{}  // position in in.Messages → size, 0 when not sent
 	filesCost, searchCost := 0, 0
+	resultsMore := 0 // what the web results add to the last message's size
 	var blocks Blocks
 	// Estimates, whatever is counted: Measure puts the counts in their place.
 	guess := in
@@ -319,11 +320,13 @@ func Assemble(in Input, w Window) Plan {
 		}
 		// The block goes last, after the input's text, so the prompt's prefix stays the same as the last turn's.
 		if in.Search != "" && i == len(in.Messages)-1 && m.Role == "user" {
+			before := EstimateTokens(text)
 			if text == "" {
 				text = in.Search
 			} else {
 				text += "\n\n" + in.Search
 			}
+			resultsMore = EstimateTokens(text) - before + in.Counts.more(in.Search)
 			blocks.Search, searchCost = in.Search, in.Counts.text(in.Search).tokens()
 		}
 		var images []Image
@@ -380,7 +383,8 @@ func Assemble(in Input, w Window) Plan {
 		plan.Verdict, plan.Err = Refuse, ErrContextTooSmall
 		return plan
 	}
-	if n := len(in.Messages); n > 0 && in.Messages[n-1].Role == "user" && costOf[n-1] > w.Room-fixedCost {
+	// Without the web results: they were asked for within SearchRoom, and may take a little more by their count.
+	if n := len(in.Messages); n > 0 && in.Messages[n-1].Role == "user" && costOf[n-1]-resultsMore > w.Room-fixedCost {
 		plan.Verdict, plan.Err = Refuse, ErrMessageTooLong
 		return plan
 	}
@@ -454,7 +458,8 @@ func Assemble(in Input, w Window) Plan {
 		}
 	}
 
-	// Compact: keep the newest turns that fit the target, and at least the last two.
+	// Compact: keep the newest turns that fit the target, and the last two when they fit Room. The summary isn't in it, so
+	// the turns kept beside a new one are never split again.
 	var starts []int // positions in Messages where a turn begins; the first turn also owns leading non-user messages
 	seenUser := false
 	for i, m := range in.Messages {
@@ -475,12 +480,15 @@ func Assemble(in Input, w Window) Plan {
 		for i := starts[t]; i < end; i++ {
 			turn += costOf[i]
 		}
-		if used+turn > w.Target && len(starts)-t > 2 {
+		if n := len(starts) - t; n == 2 && used+turn > w.Room || n > 2 && used+turn > w.Target {
 			break
 		}
 		used += turn
 		kept = t
 		end = starts[t]
+	}
+	if kept == 0 && in.Force {
+		kept = len(starts) - 1 // the provider refused them all together
 	}
 	if kept == 0 {
 		return send()

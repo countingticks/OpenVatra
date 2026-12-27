@@ -122,6 +122,13 @@ func ownCost(in Input) int {
 	return size
 }
 
+// SearchRoom is the most tokens the web results block may take: SearchCap, or what the system prompt and the last message leave of
+// Room when that is less; never below 0.
+func (in Input) SearchRoom(w Window) int {
+	in.Search = ""
+	return max(min(w.SearchCap, w.Room-systemCost(in)-ownCost(in)), 0)
+}
+
 // carriedIDs is the ids of m's searched files, in order.
 func carriedIDs(m Message) []string {
 	var ids []string
