@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ArrowUp, Paperclip, Plus, Square } from 'lucide-react'
 import type { Attachment, PromptItem, Quote } from '@app/core/generated'
 import { QuoteCard } from './QuoteCard'
@@ -12,19 +12,7 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
-import {
-  commandReason,
-  FileChip,
-  fillPrompt,
-  matchCommands,
-  matchPrompts,
-  promptQuery,
-  SlashMenu,
-  slashOptionId,
-  slashQuery,
-  type SlashCommand,
-  type SlashRow
-} from '@app/features/runs'
+import { FileChip, SlashMenu, useSlashMenu, type SlashCommand } from '@app/features/runs'
 import { useComposerFiles } from './useComposerFiles'
 import { composerReducer, sendErrorMessage, type ComposerEvent, type ComposerState } from './composerMachine'
 import { draftKey, isLeft, quotesKey, sameBox, useComposerStorage, type Box } from './composerStorage'
@@ -54,20 +42,6 @@ function parseQuotes(raw: string | null): Quote[] {
 }
 
 const hasText = (text: string): boolean => /\S/.test(text)
-
-const rowKey = (row: SlashRow): string =>
-  row.kind === 'command'
-    ? `command:${row.command.name}`
-    : row.kind === 'prompt'
-      ? `prompt:${row.prompt.name}`
-      : 'new'
-
-/** Puts the caret at `at` and brings it into view: setting the selection doesn't scroll, taking the focus does. */
-function showCaret(el: HTMLTextAreaElement, at: number): void {
-  el.setSelectionRange(at, at)
-  el.blur()
-  el.focus()
-}
 
 const idle: ComposerState = { status: 'idle' }
 
@@ -117,7 +91,7 @@ interface ComposerProps {
   prompts?: readonly PromptItem[]
   /** *New prompt…* was picked. */
   onNewPrompt?(): void
-  /** The draft has just become a `/…`: a moment to read the prompts again. */
+  /** The caret has just come into a `/word`: a moment to read the prompts again. */
   onSlash?(): void
   /** Told when a send starts, its wait for uploads included, and when it ends. */
   onSending?(sending: boolean): void
@@ -162,40 +136,10 @@ export function Composer({
   const composerFiles = useComposerFiles(chatId, storage)
   const { files } = composerFiles
 
-  // The slash menu: open while the draft is a `/name` that a command or a prompt matches. Esc closes it for this
-  // text, any edit reopens it; the active row restarts at the first one whenever the name changes.
-  const menuId = useId()
-  const [closedFor, setClosedFor] = useState<string | null>(null)
-  const [picked, setPicked] = useState<{ query: string; key: string } | null>(null)
-  const asCommand = slashQuery(text)
-  const asPrompt = promptQuery(text)
-  const rows: SlashRow[] = [
-    ...(asCommand === null ? [] : matchCommands(commands, asCommand)).map((command): SlashRow => ({
-      kind: 'command',
-      command
-    })),
-    ...(asPrompt === null ? [] : matchPrompts(prompts ?? [], asPrompt)).map((prompt): SlashRow => ({
-      kind: 'prompt',
-      prompt
-    })),
-    ...(text === '/' && prompts?.length === 0 && onNewPrompt ? [{ kind: 'new' } as const] : [])
-  ]
-  const args = asPrompt?.args ?? null
-  const menuOpen = rows.length > 0 && closedFor !== text
-  const queried = asPrompt?.name ?? ''
-  const at = picked?.query === queried ? rows.findIndex((row) => rowKey(row) === picked.key) : -1
-  const active = Math.max(at, 0)
-  // The active row is remembered by what it is, so that a list read again doesn't move the choice.
-  const activeKey = rows.length > 0 ? rowKey(rows[active]) : null
-  if (activeKey === null ? picked !== null : picked?.query !== queried || picked.key !== activeKey) {
-    setPicked(activeKey === null ? null : { query: queried, key: activeKey })
-  }
-  // A command with its focus: Enter gives the text to the command, so no name in it is a prompt's.
-  const asFocus = menuOpen && asCommand !== null && asCommand.args !== null && rows[0].kind === 'command'
+  const slash = useSlashMenu({ text, field, commands, prompts, onChange: change, onNewPrompt, onSlash })
   const promptNames = prompts?.map((prompt) => prompt.name) ?? []
-  const marks = asFocus ? [] : findNames(text, promptNames)
-  // While an input method composes, a click on a row does nothing, as no key does.
-  const composing = useRef(false)
+  // A command with its focus: Enter gives the text to the command, so no name in it is a prompt's.
+  const marks = slash.command ? [] : findNames(text, promptNames)
 
   const status = (of: Box): ComposerState => (sameBox(current.current.box, of) ? current.current.state : idle)
   /** Moves the send cycle of this box; an event for a chat no longer shown starts from idle there too. */
@@ -210,6 +154,7 @@ export function Composer({
     setShownBox(box)
     setText(storage.get(key) ?? '')
     setQuotes(parseQuotes(storage.get(quotesKey(chatId))))
+    slash.close()
   }
   const shown = sameBox(machine.box, box) ? machine.state : idle
   const isSending = shown.status === 'sending'
@@ -234,9 +179,7 @@ export function Composer({
   }, [chatId, projectId, yieldsAtMount])
 
   function change(next: string): void {
-    if (next.startsWith('/') && !text.startsWith('/')) onSlash?.()
     setText(next)
-    setClosedFor(null)
     storage.set(key, next === '' ? null : next)
     fire(box, { type: 'edited' })
   }
@@ -250,12 +193,6 @@ export function Composer({
     el.setSelectionRange(el.value.length, el.value.length)
   }, [focusEnd])
 
-  // Where a prompt's text put the caret, after the render that shows the text.
-  const [caretAt, setCaretAt] = useState<{ at: number } | null>(null)
-  useEffect(() => {
-    if (caretAt !== null && field.current) showCaret(field.current, caretAt.at)
-  }, [caretAt])
-
   /** Stored lists are written at once, so storage always holds what the shown chat's chips show. */
   const storedQuotes = (forChatId: string | undefined): Quote[] =>
     parseQuotes(storage.get(quotesKey(forChatId)))
@@ -268,6 +205,11 @@ export function Composer({
     if (isShown(forChatId)) setQuotes(next)
   }
 
+  function attachFiles(added: File[]): void {
+    composerFiles.add(added)
+    fire(box, { type: 'edited' })
+  }
+
   useImperativeHandle(ref, () => ({
     fill(forChatId, filled, filledQuotes, filledFiles) {
       if (!isShown(forChatId)) {
@@ -276,6 +218,7 @@ export function Composer({
         composerFiles.fill(forChatId, filledFiles ?? [])
         return
       }
+      slash.close()
       change(filled)
       changeQuotes(forChatId, filledQuotes ?? [])
       composerFiles.fill(forChatId, filledFiles ?? [])
@@ -291,11 +234,6 @@ export function Composer({
     attach: attachFiles,
     focus: () => setFocusEnd((n) => n + 1)
   }))
-
-  function attachFiles(added: File[]): void {
-    composerFiles.add(added)
-    fire(box, { type: 'edited' })
-  }
 
   function removeFile(fileKey: string): void {
     composerFiles.remove(fileKey)
@@ -353,62 +291,8 @@ export function Composer({
     composerFiles.clear(sentChatId)
   }
 
-  /** Replaces the draft with a prompt's text. */
-  function insert(filled: string, caret: number): void {
-    const el = field.current
-    // Through the browser where it can, so that Ctrl+Z gives the draft back; over 200 line breaks that takes seconds.
-    if (el && filled.split('\n').length <= 201) {
-      el.focus()
-      el.select()
-      // The input event it fires goes through `change`.
-      if (document.execCommand?.('insertText', false, filled)) {
-        showCaret(el, caret)
-        return
-      }
-    }
-    change(filled)
-    setCaretAt({ at: caret })
-  }
-
-  function pick(row: SlashRow): void {
-    if (composing.current) return
-    if (row.kind === 'prompt') {
-      const filled = fillPrompt(row.prompt.body, args ?? '')
-      insert(filled.text, filled.caret)
-      // A text that starts with a `/` itself must not open the menu again: the next Enter sends it.
-      setClosedFor(filled.text)
-    } else if (row.kind === 'new') {
-      change('')
-      onNewPrompt?.()
-    } else {
-      const commandArgs = asCommand?.args ?? null
-      if (commandReason(row.command, commandArgs) !== null) return
-      row.command.run(commandArgs?.trim() ?? '')
-      change('')
-    }
-  }
-
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.nativeEvent.isComposing) return
-    if (menuOpen) {
-      // With one row the arrows stay the caret's: the text after a name may have several lines.
-      if (rows.length > 1 && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-        event.preventDefault()
-        const step = event.key === 'ArrowDown' ? 1 : -1
-        setPicked({ query: queried, key: rowKey(rows[(active + step + rows.length) % rows.length]) })
-        return
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault()
-        pick(rows[active])
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setClosedFor(text)
-        return
-      }
-    }
+    if (event.nativeEvent.isComposing || slash.keyDown(event)) return
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       void send()
@@ -421,7 +305,7 @@ export function Composer({
   const sending = shown.status === 'sending'
   return (
     <div className="relative flex flex-col gap-2">
-      {menuOpen && <SlashMenu id={menuId} rows={rows} active={active} args={args} onPick={pick} />}
+      {slash.menu && <SlashMenu {...slash.menu} />}
       <div className="flex flex-col gap-1.5 rounded-[18px] border bg-popover p-2 shadow-[0_1px_2px_rgba(24,24,27,0.06)]">
         {files.length > 0 && (
           <ul aria-label="Attached files" className="flex gap-1.5 overflow-x-auto pb-1">
@@ -503,19 +387,18 @@ export function Composer({
             value={text}
             marks={marks}
             placeholder={chatId === undefined || chatId === '' ? 'Ask anything…' : 'Reply…'}
-            onChange={(event) => change(event.target.value)}
+            {...slash.fieldProps}
+            onChange={(event) => {
+              slash.typed(event.target)
+              change(event.target.value)
+            }}
             onKeyDown={onKeyDown}
-            onCompositionStart={() => (composing.current = true)}
-            onCompositionEnd={() => (composing.current = false)}
             onPaste={(event) => {
               const pasted = Array.from(event.clipboardData.files)
               if (pasted.length === 0) return
               event.preventDefault()
               attachFiles(pasted)
             }}
-            aria-autocomplete="list"
-            aria-controls={menuOpen ? menuId : undefined}
-            aria-activedescendant={menuOpen ? slashOptionId(menuId, active) : undefined}
             // Grows with its text up to 8 lines of 24 px (plus padding), then scrolls. One line is 34 px, as high as the buttons beside it.
             className="block field-sizing-content max-h-[204px] w-full resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
             frameClassName="min-w-0 flex-1"

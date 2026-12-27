@@ -92,9 +92,7 @@ describe('the prompt editor', () => {
     expect(field('Name')).toHaveAccessibleDescription('Small letters, digits and hyphens. Typed as /name')
     expect(field('Description')).toHaveAttribute('placeholder', 'Optional')
     expect(field('Description')).toHaveAttribute('maxlength', '120')
-    expect(field('Text')).toHaveAccessibleDescription(
-      'Put {{text}} where the cursor, or what you type after the name, goes'
-    )
+    expect(field('Text')).not.toHaveAccessibleDescription()
     expect(button('Save')).toBeDisabled()
     expect(button('Back to Prompts')).toBeInTheDocument()
   })

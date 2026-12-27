@@ -170,7 +170,6 @@ test.describe('in the message box', () => {
   /** The title row's height, which the menu stays under. */
   const titleRow = 40
   const sixty = Array.from({ length: 60 }, (_, i) => (i === 29 ? 'here {{text}} now' : `line ${i + 1}`))
-  const filledSixty = sixty.join('\n').replace('{{text}}', '')
   let workDir: string
 
   const box = (): Locator => page.getByRole('textbox', { name: 'Message' })
@@ -324,48 +323,22 @@ test.describe('in the message box', () => {
     await cdp.detach()
   })
 
-  test('picking a prompt puts its text in the box, and Ctrl+Z gives the draft back', async () => {
+  test('picking a prompt puts its name in place of the word, and Ctrl+Z gives the word back', async () => {
+    await box().pressSequentially('read  and stop')
+    for (let i = 0; i < ' and stop'.length; i++) await box().press('ArrowLeft')
     await box().pressSequentially('/sum')
     await expect(option('summary')).toBeVisible()
 
     await box().press('Enter')
 
-    await expect(box()).toHaveValue('Summarise these notes:\n\nThank you.')
+    await expect(box()).toHaveValue('read /summary and stop')
+    expect(await box().evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe('read /summary '.length)
     await expect(menu()).toHaveCount(0)
 
     await box().press('Control+z')
 
-    await expect(box()).toHaveValue('/sum')
+    await expect(box()).toHaveValue('read /sum and stop')
     await expect(option('summary')).toBeVisible()
-    await box().fill('')
-  })
-
-  test('text typed after the name, over two lines, goes where the prompt wants it', async () => {
-    await box().pressSequentially('/summary first line')
-    await box().press('Shift+Enter')
-    await box().pressSequentially('second line')
-    await expect(option('summary')).toBeVisible()
-
-    await box().press('Enter')
-
-    await expect(box()).toHaveValue('Summarise these notes:\nfirst line\nsecond line\nThank you.')
-    await box().fill('')
-  })
-
-  test('the line the caret lands on in a long prompt is in view', async () => {
-    await box().pressSequentially('/sixty')
-    await expect(option('sixty')).toBeVisible()
-
-    await box().press('Enter')
-
-    await expect(box()).toHaveValue(filledSixty)
-    const caret = await box().evaluate((e: HTMLTextAreaElement) => {
-      const line = e.value.slice(0, e.selectionStart).split('\n').length - 1
-      // Lines of 24 px under 5 px of padding.
-      const top = 5 + line * 24
-      return { line: line + 1, inView: top >= e.scrollTop && top + 24 <= e.scrollTop + e.clientHeight }
-    })
-    expect(caret).toEqual({ line: 30, inView: true })
     await box().fill('')
   })
 
@@ -402,19 +375,24 @@ test.describe('in the message box', () => {
     await resize(sizes[0])
   }
 
-  test('the menu fits a new chat and a saved one, and the picked text reaches the model', async () => {
+  test('the menu fits a new chat and a saved one, and the text of a picked prompt reaches the model', async () => {
     await measure()
 
     await box().pressSequentially('/sixty')
     await expect(option('sixty')).toBeVisible()
     await box().press('Enter')
-    await expect(box()).toHaveValue(filledSixty)
+    await expect(box()).toHaveValue('/sixty ')
+    await box().pressSequentially('now')
     await box().press('Enter')
 
     await expect(box()).toHaveAttribute('placeholder', 'Reply…')
+    // The message as typed, under the prompt's text as its file has it.
+    const block = `<prompt name="/sixty">\n${sixty.join('\n')}\n</prompt>`
     await expect
-      .poll(() => readFile(join(workDir, 'requests.jsonl'), 'utf8').catch(() => ''), { timeout: 20_000 })
-      .toContain(JSON.stringify(filledSixty).slice(1, -1))
+      .poll(async () => (await requests()).at(-1)?.messages.at(-1)?.content, { timeout: 20_000 })
+      .toBe(
+        `The message below names saved prompts with a slash. Follow each one where it is named:\n\n${block}\n\n/sixty now`
+      )
     await expect(page.getByRole('button', { name: 'Copy answer' })).toHaveCount(1, { timeout: 20_000 })
 
     await measure()

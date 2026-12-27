@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PromptItem } from '@app/core/generated'
-import { fillPrompt, matchPrompts, promptQuery } from '@app/features/runs/slashPrompts'
+import { matchPrompts, pickName, slashWord, type SlashWord } from '@app/features/runs/slashPrompts'
 
 const prompt = (name: string): PromptItem => ({
   name,
@@ -10,24 +10,29 @@ const prompt = (name: string): PromptItem => ({
   updatedAt: 0
 })
 
-describe('promptQuery', () => {
+/** The word at the caret, which `marked` shows as a `|`. */
+function at(marked: string): { text: string; word: SlashWord | null } {
+  const caret = marked.indexOf('|')
+  const text = marked.replace('|', '')
+  return { text, word: slashWord(text, caret) }
+}
+
+describe('slashWord', () => {
   it.each([
-    ['/', { name: '', args: null }],
-    ['/rezumă', { name: 'rezumă', args: null }],
-    // The same word, typed as `a` with a combining breve.
-    ['/rezuma\u0306', { name: 'rezumă', args: null }],
-    ['/Summary', { name: 'summary', args: null }],
-    ['/explain-c', { name: 'explain-c', args: null }],
-    ['/summary ', { name: 'summary', args: '' }],
-    ['/summary\ntwo\nlines', { name: 'summary', args: 'two\nlines' }],
-    ['/usr', { name: 'usr', args: null }],
-    ['/usr/bin is a path', null],
-    ['//', null],
-    ['hi /c', null],
-    ['summary', null],
-    ['', null]
-  ])('reads %j', (text, query) => {
-    expect(promptQuery(text)).toEqual(query)
+    ['/su|', { start: 0, end: 3, name: 'su' }],
+    ['a /su|', { start: 2, end: 5, name: 'su' }],
+    ['a\n/|', { start: 2, end: 3, name: '' }],
+    ['/su|m b', { start: 0, end: 4, name: 'sum' }],
+    ['/su|.', { start: 0, end: 3, name: 'su' }],
+    ['/REZ|', { start: 0, end: 4, name: 'rez' }],
+    // The same word as "rezumă", typed as `a` with a combining breve.
+    ['/rezuma\u0306|', { start: 0, end: 8, name: 'rezumă' }]
+  ])('finds the word in %j', (marked, word) => {
+    expect(at(marked).word).toEqual(word)
+  })
+
+  it.each(['a/su|', '|/su', '/su |', '/us|r/bin', '1/2|', '//|', '|'])('finds none in %j', (marked) => {
+    expect(at(marked).word).toBeNull()
   })
 })
 
@@ -35,29 +40,28 @@ describe('matchPrompts', () => {
   const prompts = ['weekly-sum', 'summary', 'sum', 'tutor'].map(prompt)
 
   it.each([
-    ['', null, ['weekly-sum', 'summary', 'sum', 'tutor']],
-    ['sum', null, ['summary', 'sum', 'weekly-sum']],
-    ['tu', null, ['tutor']],
-    ['zz', null, []],
-    ['sum', '', ['sum']],
-    ['sum', 'more text', ['sum']],
-    ['su', 'more text', []],
-    ['', 'more text', []]
-  ])('finds %j with the text %j', (name, args, names) => {
-    expect(matchPrompts(prompts, { name, args }).map((found) => found.name)).toEqual(names)
+    ['', ['weekly-sum', 'summary', 'sum', 'tutor']],
+    ['sum', ['summary', 'sum', 'weekly-sum']],
+    ['tu', ['tutor']],
+    ['zz', []]
+  ])('finds %j', (name, names) => {
+    expect(matchPrompts(prompts, name).map((found) => found.name)).toEqual(names)
   })
 })
 
-describe('fillPrompt', () => {
+describe('pickName', () => {
   it.each([
-    ['two placeholders', 'A {{text}} B {{text}} C', ' x ', 'A x B x C', 3],
-    ['two placeholders, nothing typed', 'A {{text}} B {{text}}', '', 'A  B ', 2],
-    ['no placeholder', 'Summarise.', ' the notes ', 'Summarise.\n\nthe notes', 21],
-    ['no placeholder, nothing typed', 'Summarise.', '  ', 'Summarise.', 10],
-    ['one at the start', '{{text}}, please', 'Stop', 'Stop, please', 4],
-    ['one at the end', 'Summarise {{text}}', 'this', 'Summarise this', 14],
-    ['typed text that means something to replace', '<{{text}}>', '$& {{text}}', '<$& {{text}}>', 12]
-  ])('fills a text with %s', (_, body, typed, text, caret) => {
-    expect(fillPrompt(body, typed)).toEqual({ text, caret })
+    ['at the end', 'see /su|', 'see /summary |'],
+    ['before a space', '/su| of this', '/summary |of this'],
+    ['before a full stop', 'see /su|.', 'see /summary|.'],
+    ['before a line break', '/su|\nthis', '/summary |\nthis'],
+    ['from the middle of the word', 'a /s|umm b', 'a /summary |b']
+  ])('puts the name %s', (_, marked, picked) => {
+    const { text, word } = at(marked)
+
+    const { from, to, insert, caret } = pickName(text, word!, 'summary')
+
+    const next = text.slice(0, from) + insert + text.slice(to)
+    expect(`${next.slice(0, caret)}|${next.slice(caret)}`).toBe(picked)
   })
 })

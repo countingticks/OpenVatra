@@ -21,7 +21,7 @@ export function SlashMenu({
   id: string
   rows: SlashRow[]
   active: number
-  /** What follows the name in the draft; null while only the name is typed. */
+  /** What follows a command's name in the draft; null while only the name is typed. */
   args: string | null
   onPick(row: SlashRow): void
 }): React.JSX.Element {
@@ -55,7 +55,7 @@ export function SlashMenu({
         const reason = row.kind === 'command' ? commandReason(row.command, args) : null
         const name =
           row.kind === 'command' ? row.command.name : row.kind === 'prompt' ? row.prompt.name : null
-        const hint = row.kind === 'command' ? row.command.hint : row.kind === 'prompt' ? '[text]' : undefined
+        const hint = row.kind === 'command' ? row.command.hint : undefined
         const description =
           row.kind === 'command'
             ? (reason ?? row.command.description)

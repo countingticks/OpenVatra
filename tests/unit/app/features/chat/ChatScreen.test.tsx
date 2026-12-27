@@ -2418,14 +2418,14 @@ describe('ChatScreen saved prompts', () => {
   it('sends the names of the prompts in a message, once each, and the text as typed', async () => {
     const { coreHttp } = await showWith(saved('summary'))
 
-    await type('read /summary twice, /Summary')
+    await type('read /summary twice, /Summary too')
     enter()
 
     await waitFor(() =>
       expect(runPosts(coreHttp)).toEqual([
         {
           requestId: expect.any(String),
-          text: 'read /summary twice, /Summary',
+          text: 'read /summary twice, /Summary too',
           model: 'tiny',
           prompts: ['summary']
         }
