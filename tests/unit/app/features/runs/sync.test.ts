@@ -45,8 +45,8 @@ interface Connected {
   push(...events: Event[]): void
   /** Pushes a sched.state marker after what came before and waits for it: everything before it has been applied. */
   flush(): Promise<void>
-  /** Holds GET /messages until release() is called. */
-  gate: { release(): void }
+  /** Holds GET /messages until release() is called; hold() holds the ones after it again. */
+  gate: { hold(): void; release(): void }
 }
 
 let marker = 0
@@ -54,12 +54,16 @@ let marker = 0
 async function connect(options: { gated?: boolean } = {}): Promise<Connected> {
   const http = createFakeCoreHttp()
   let release = (): void => {}
-  const opened = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  let opened = Promise.resolve()
+  const hold = (): void => {
+    opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+  }
+  if (options.gated) hold()
   const fetch: typeof globalThis.fetch = async (request, init) => {
     const url = request instanceof Request ? request.url : String(request)
-    if (options.gated && url.endsWith(transcriptPath)) await opened
+    if (url.endsWith(transcriptPath)) await opened
     return http.fetch(request, init)
   }
   vi.stubGlobal('fetch', fetch)
@@ -79,7 +83,7 @@ async function connect(options: { gated?: boolean } = {}): Promise<Connected> {
     push({ type: 'sched.state', stream: 'system', v: 1, time: 0, data: sched } as Event)
     await vi.waitFor(() => expect(selectSched(store.getState())).toEqual(sched))
   }
-  return { store, http, push, flush, gate: { release } }
+  return { store, http, push, flush, gate: { hold, release: () => release() } }
 }
 
 const cachedTranscript = (store: AppStore): Transcript | undefined =>
@@ -272,6 +276,29 @@ describe('registerRuns', () => {
     await vi.waitFor(() => expect(cachedTranscript(store)?.seq).toBe(8))
     expect(cachedTranscript(store)?.items.map((item) => item.text)).toEqual(['new'])
     expect(cachedTranscript(store)?.context.used).toBe(200)
+  })
+
+  it('keeps a cached transcript current when reading it again fails, during that read and after it', async () => {
+    const { store, http, push, flush, gate } = await connect()
+    http.answer(transcriptPath, snapshotWithRev(1, 100))
+    await store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    http.answer(transcriptPath, { error: 'internal', message: 'no' }, { status: 500 })
+    gate.hold()
+    const again = store.dispatch(
+      coreApi.endpoints.getTranscript.initiate({ id: 'c1' }, { forceRefetch: true })
+    )
+
+    push(input(8, 'during'), contextEvent(2, 200))
+    await flush()
+    expect(cachedTranscript(store)?.items).toEqual([])
+    gate.release()
+    expect((await again).isError).toBe(true)
+
+    await vi.waitFor(() => expect(cachedTranscript(store)?.context.used).toBe(200))
+    push(input(9, 'after'), contextEvent(3, 300))
+    await flush()
+    expect(cachedTranscript(store)?.items.map((item) => item.text)).toEqual(['during', 'after'])
+    expect(cachedTranscript(store)?.context.used).toBe(300)
   })
 
   it('ignores a chat.context for a chat with no cached transcript, without asking core', async () => {
