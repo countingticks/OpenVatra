@@ -842,9 +842,8 @@ test('with many projects the list scrolls, and what is opened or answered in is 
       const view = list.getBoundingClientRect()
       const boxes = list
         .getAnimations({ subtree: true })
-        .filter(({ effect }) => effect?.getTiming().duration === 160)
+        .filter(({ id }) => id === 'fold-slide')
         .map(({ effect }) => (effect as KeyframeEffect).target!)
-        .filter((element) => element.matches('[data-slide]') || element.closest('[inert]'))
       const near = boxes.filter((element) => {
         const { top, bottom } = element.getBoundingClientRect()
         return bottom > view.top - view.height && top < view.bottom + view.height
@@ -858,7 +857,7 @@ test('with many projects the list scrolls, and what is opened or answered in is 
   await chats().scrollIntoViewIfNeeded()
   const fold = projects().getByRole('button', { name: 'Chats', exact: true })
   for (const expanded of ['false', 'true']) {
-    // In one step with the click: the slide is over in 160 ms.
+    // In one step with the click: the slide is over in 160 to 300 ms.
     const [, during] = await Promise.all([fold.evaluate((button: HTMLElement) => button.click()), slides()])
     expect(during.seen).toBeGreaterThan(0)
     expect(during.unseen).toBe(0)

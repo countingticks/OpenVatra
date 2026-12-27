@@ -5,8 +5,13 @@ import { useRef, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 
-/** As the chevrons' turn. */
-const timing: KeyframeAnimationOptions = { duration: 160, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
+/** The id of these animations. */
+const slideId = 'fold-slide'
+// Leaves gently and lands softly, without the rush in the middle that a long way makes of a steeper curve.
+const easing = 'cubic-bezier(0.33, 0, 0.3, 1)'
+/** Longer for a longer way, so that a long group doesn't rush by: 160 ms for a row or two, 300 for a full window. */
+const durationOf = (distance: number): number => Math.max(160, Math.min(300, 140 + 0.35 * distance))
+const at = (y: number): string => `translateY(${y}px)`
 // A negative inset clips nothing. Both ends of a clip need the same shape to move.
 const inset = (top: number): string => `inset(${top}px 0px 0px 0px)`
 
@@ -23,12 +28,51 @@ interface Before extends Piece {
   opacity: string
   clip: string
 }
+/** How far from its new place a piece starts and ends. */
+interface Way {
+  from: number
+  to: number
+}
 
 function piecesOf(list: HTMLElement, view: DOMRect): Piece[] {
   return Array.from(list.querySelectorAll<HTMLElement>('[data-slide]'), (element) => {
     const { top, bottom } = element.getBoundingClientRect()
     return { element, key: element.dataset.slide!, top, bottom, seen: bottom > view.top && top < view.bottom }
   })
+}
+
+/**
+ * The ways of the pieces that are there before and after, by key. Those that shift by the same keep together. When none
+ * of them was in view they start just beyond its edge, and when none stays in view they stop there: where they really
+ * were or will be can be thousands of pixels away, and the slide would be over before it is seen.
+ */
+function waysOf(now: Piece[], before: ReadonlyMap<string, Before>, view: DOMRect): Map<string, Way> {
+  const byShift = new Map<number, { piece: Piece; was: Before }[]>()
+  for (const piece of now) {
+    const was = before.get(piece.key)
+    if (!was) continue
+    const shift = Math.round(was.top - piece.top)
+    byShift.set(shift, [...(byShift.get(shift) ?? []), { piece, was }])
+  }
+  const ways = new Map<string, Way>()
+  for (const [shift, moved] of byShift) {
+    const way = { from: shift, to: 0 }
+    const came = moved.filter(({ piece }) => piece.seen)
+    const left = moved.filter(({ was }) => was.seen)
+    if (left.length === 0 && came.length > 0) {
+      way.from =
+        shift > 0
+          ? Math.min(shift, view.bottom - came[0].piece.top)
+          : Math.max(shift, view.top - came.at(-1)!.piece.bottom)
+    } else if (came.length === 0 && left.length > 0) {
+      way.to =
+        shift < 0
+          ? Math.min(0, view.bottom - left[0].piece.top)
+          : Math.max(0, view.top - left.at(-1)!.piece.bottom)
+    }
+    for (const { piece } of moved) ways.set(piece.key, way)
+  }
+  return ways
 }
 
 /** The pieces of `all` that aren't in `others`, as runs that stand together, each with the piece above it. */
@@ -46,28 +90,38 @@ function runsOf<T extends Piece>(all: T[], others: ReadonlyMap<string, Piece>): 
   return runs
 }
 
-/** A picture of a row that is gone, which neither the focus, the mouse nor a screen reader finds. */
-function pictureOf({ element, top }: Piece, view: DOMRect): HTMLElement {
+/** How far a run goes to be out of sight: its height, or what of it is in view. */
+const heightOf = (run: Piece[], view: DOMRect): number =>
+  Math.max(0, Math.min(run.at(-1)!.bottom - run[0].top, view.bottom - run[0].top, view.height))
+
+const box = (top: number, height: number): HTMLElement => {
+  const element = document.createElement('div')
+  element.className = 'absolute inset-x-0 overflow-hidden'
+  element.style.top = `${top}px`
+  element.style.height = `${height}px`
+  return element
+}
+
+/** A picture of a row that is gone. */
+function pictureOf({ element, opacity, clip }: Before, top: number): HTMLElement {
   const picture = element.cloneNode(true) as HTMLElement
   for (const node of [picture, ...picture.querySelectorAll('*')]) {
     for (const name of ['id', 'data-slide', 'data-chat-row', 'data-heading']) node.removeAttribute(name)
   }
-  Object.assign(picture.style, { position: 'absolute', left: '0', right: '0', top: `${top - view.top}px` })
+  const place = { position: 'absolute', left: '0', right: '0', top: `${top}px` }
+  Object.assign(picture.style, place, { opacity, clipPath: clip })
   return picture
-}
-
-/** Takes a picture away, and what held it with the last one. */
-function drop(picture: HTMLElement): void {
-  const frame = picture.parentElement
-  picture.remove()
-  if (frame?.childElementCount === 0) frame.remove()
 }
 
 /** Gives a function that makes a change to `list` and slides from what was in view to what is. */
 export function useFoldSlide(ref: RefObject<HTMLElement | null>): (change: () => void) => void {
   const reduced = useReducedMotion()
-  // What is under way: the pieces of the page, and the pictures of those that are gone.
-  const running = useRef({ animations: [] as Animation[], pictures: new Map<string, HTMLElement>() })
+  // What is under way: the animations, and the pictures of the rows that are gone, in their frame.
+  const running = useRef<{
+    animations: Animation[]
+    frame: HTMLElement | null
+    pictures: Map<string, HTMLElement>
+  }>({ animations: [], frame: null, pictures: new Map() })
 
   return (change) => {
     const list = ref.current
@@ -77,107 +131,121 @@ export function useFoldSlide(ref: RefObject<HTMLElement | null>): (change: () =>
       return
     }
     const view = list.getBoundingClientRect()
-    const { pictures } = running.current
-    const moving = running.current.animations.some(({ playState }) => playState === 'running')
+    const last = running.current
+    const moving = last.animations.some(({ playState }) => playState === 'running')
     const old: Before[] = piecesOf(list, view).map((piece) => {
       const style = moving && piece.seen ? getComputedStyle(piece.element) : null
       return { ...piece, opacity: style?.opacity ?? '1', clip: style?.clipPath ?? 'none' }
     })
     const before = new Map(old.map((piece) => [piece.key, piece]))
     // A row on its way out may come back: from where its picture is.
-    for (const [key, element] of pictures) {
-      const { top, bottom } = element.getBoundingClientRect()
-      const { opacity, clipPath: clip } = getComputedStyle(element)
-      before.set(key, { element, key, top, bottom, seen: true, opacity, clip })
+    if (moving) {
+      for (const [key, element] of last.pictures) {
+        const { top, bottom } = element.getBoundingClientRect()
+        const sheet = element.parentElement!
+        const { opacity } = getComputedStyle(sheet)
+        const hidden = sheet.parentElement!.getBoundingClientRect().top - top
+        before.set(key, { element, key, top, bottom, seen: true, opacity, clip: inset(Math.max(0, hidden)) })
+      }
     }
-    for (const animation of running.current.animations) animation.cancel()
+    for (const animation of last.animations) animation.cancel()
+    last.frame?.remove()
 
     flushSync(change)
 
     const now = piecesOf(list, view)
     const after = new Map(now.map((piece) => [piece.key, piece]))
-    const move = (element: HTMLElement, from: Keyframe, to: Keyframe): Animation =>
-      element.animate([from, to], timing)
-    const animations: Animation[] = []
-    const at = (y: number): string => `translateY(${y}px)`
+    const ways = waysOf(now, before, view)
+    const startOf = (above: Piece | undefined): number => (above && ways.get(above.key)?.from) || 0
+    const slides: { element: Element; from: Keyframe; to: Keyframe }[] = []
+    let longest = 0
 
-    // How far below its place a piece starts that is there before and after. One that was out of view comes from the
-    // edge of the view, not from where it was: that can be thousands of pixels away.
-    const offset = (piece: Piece): number => {
-      const was = before.get(piece.key)!
-      const by = was.top - piece.top
-      return was.seen ? by : Math.max(-view.height, Math.min(view.height, by))
+    // A group that only shifts moves as one: its rows can't come apart by a pixel then.
+    const whole = new Set<Element>()
+    for (const group of list.querySelectorAll('[data-group]')) {
+      const inside = now.filter(({ element }) => group.contains(element))
+      const way = inside[0] && ways.get(inside[0].key)
+      if (!way || (way.from === 0 && way.to === 0)) continue
+      const together = inside.every(({ key }) => {
+        const was = before.get(key)
+        return ways.get(key) === way && was?.opacity === '1' && was.clip === 'none'
+      })
+      if (!together) continue
+      for (const { element } of inside) whole.add(element)
+      if (!inside.some(({ key, seen }) => seen || before.get(key)!.seen)) continue
+      slides.push({ element: group, from: { transform: at(way.from) }, to: { transform: at(way.to) } })
+      longest = Math.max(longest, Math.abs(way.from - way.to))
     }
-    for (const piece of now) {
-      const was = before.get(piece.key)
-      const picture = pictures.get(piece.key)
-      if (picture) drop(picture)
-      if (!was || !(was.seen || piece.seen)) continue
-      const by = offset(piece)
+    for (const { element, key, seen } of now) {
+      const was = before.get(key)
+      const way = ways.get(key)
+      if (!was || !way || whole.has(element) || !(was.seen || seen)) continue
       const clipped = was.clip !== 'none'
-      if (by === 0 && was.opacity === '1' && !clipped) continue
-      const animation = move(
-        piece.element,
-        { transform: at(by), opacity: was.opacity, ...(clipped && { clipPath: was.clip }) },
-        { transform: at(0), opacity: 1, ...(clipped && { clipPath: inset(0) }) }
-      )
-      animations.push(animation)
+      if (way.from === 0 && way.to === 0 && was.opacity === '1' && !clipped) continue
+      slides.push({
+        element,
+        from: { transform: at(way.from), opacity: was.opacity, ...(clipped && { clipPath: was.clip }) },
+        to: { transform: at(way.to), opacity: 1, ...(clipped && { clipPath: inset(0) }) }
+      })
+      longest = Math.max(longest, Math.abs(way.from - way.to))
     }
 
     // A run hides behind the lower edge of the piece above it, which may be moving itself.
     for (const { above, run } of runsOf(now, before)) {
-      const height = Math.min(run.at(-1)!.bottom - run[0].top, view.height)
-      const start = (above ? offset(above) : 0) - height
-      for (const piece of run) {
-        if (!piece.seen) continue
-        const into = piece.top - run[0].top
-        const animation = move(
-          piece.element,
-          { transform: at(start), opacity: 0, clipPath: inset(height - into) },
-          { transform: at(0), opacity: 1, clipPath: inset(-into) }
-        )
-        animations.push(animation)
+      const height = heightOf(run, view)
+      const start = startOf(above) - height
+      longest = Math.max(longest, Math.abs(start))
+      for (const { element, top, seen } of run) {
+        if (!seen) continue
+        const into = top - run[0].top
+        slides.push({
+          element,
+          from: { transform: at(start), opacity: 0, clipPath: inset(height - into) },
+          to: { transform: at(0), opacity: 1, clipPath: inset(-into) }
+        })
       }
     }
 
+    const pictures = new Map<string, HTMLElement>()
     let frame: HTMLElement | null = null
     for (const { above, run } of runsOf(old, after)) {
-      const height = Math.min(run.at(-1)!.bottom - run[0].top, view.height)
-      const end = (above ? -offset(after.get(above.key)!) : 0) - height
-      for (const piece of run) {
-        if (!piece.seen) continue
-        if (!frame) {
-          frame = document.createElement('div')
-          frame.inert = true
-          frame.ariaHidden = 'true'
-          // As large as the view and no larger, so that it adds nothing to scroll.
-          frame.className = 'pointer-events-none absolute inset-x-0 overflow-hidden'
-          frame.style.top = `${list.scrollTop}px`
-          frame.style.height = `${list.clientHeight}px`
-          list.append(frame)
-        }
-        const picture = pictureOf(piece, view)
-        frame.append(picture)
-        pictures.set(piece.key, picture)
-        const into = piece.top - run[0].top
-        const animation = move(
-          picture,
-          {
-            transform: at(0),
-            opacity: piece.opacity,
-            clipPath: piece.clip === 'none' ? inset(-into) : piece.clip
-          },
-          { transform: at(end), opacity: 0, clipPath: inset(height - into) }
-        )
-        const gone = (): void => {
-          drop(picture)
-          if (pictures.get(piece.key) === picture) pictures.delete(piece.key)
-        }
-        animation.onfinish = gone
-        animation.oncancel = gone
+      const height = heightOf(run, view)
+      const seen = run.filter((piece) => piece.seen)
+      if (height === 0 || seen.length === 0) continue
+      if (!frame) {
+        // As large as the view and no larger, so that it adds nothing to scroll. Neither the focus, the mouse nor a
+        // screen reader finds what is in it.
+        frame = box(list.scrollTop, list.clientHeight)
+        frame.classList.add('pointer-events-none')
+        frame.inert = true
+        frame.ariaHidden = 'true'
+        list.append(frame)
       }
+      // The window has its upper edge at the piece above; the sheet with the rows goes up behind that.
+      const window = box(run[0].top - view.top, height)
+      const sheet = box(0, height)
+      window.append(sheet)
+      frame.append(window)
+      for (const piece of seen) {
+        const picture = pictureOf(piece, piece.top - run[0].top)
+        sheet.append(picture)
+        pictures.set(piece.key, picture)
+      }
+      slides.push({
+        element: sheet,
+        from: { transform: at(0), opacity: 1 },
+        to: { transform: at(-height), opacity: 0 }
+      })
+      const along = -startOf(above)
+      if (along !== 0)
+        slides.push({ element: window, from: { transform: at(0) }, to: { transform: at(along) } })
+      longest = Math.max(longest, height, Math.abs(along))
     }
 
-    running.current.animations = animations
+    const timing = { id: slideId, duration: durationOf(longest), easing }
+    const animations = slides.map(({ element, from, to }) => element.animate([from, to], timing))
+    running.current = { animations, frame, pictures }
+    // Also when the next slide cancels them.
+    void Promise.allSettled(animations.map(({ finished }) => finished)).then(() => frame?.remove())
   }
 }
