@@ -25,6 +25,7 @@ type StartRun struct {
 	ReplaceFrom string             `json:"replaceFrom,omitempty" doc:"a run id: retract that run and every later one, then send text as a new run"`
 	Quotes      []event.Quote      `json:"quotes,omitempty" doc:"what the user quoted, each with an optional reply; text may be blank when a quote has a reply"`
 	Attachments []string           `json:"attachments,omitempty" doc:"attachment ids from POST /api/attachments, at most 10"`
+	Prompts     []string           `json:"prompts,omitempty" doc:"the saved prompts the text names, each once, in the order of their first use"`
 	Options     *event.ChatOptions `json:"options,omitempty" doc:"a new chat's answer options; ignored with chatId"`
 	Search      string             `json:"search,omitempty" enum:"always" doc:"always: search the web for this message, whatever the chat's options say; with replace: last, for the turn's last message"`
 	ProjectID   string             `json:"projectId,omitempty" doc:"a new chat's project; not with chatId"`
@@ -145,6 +146,7 @@ type TranscriptItem struct {
 	Text        string              `json:"text,omitempty" doc:"input and summary; compact: its focus"`
 	Quotes      []event.Quote       `json:"quotes,omitempty" doc:"input: its quotes, each with an optional reply"`
 	Attachments []event.Attachment  `json:"attachments,omitempty" doc:"input: its files"`
+	Prompts     []event.UsedPrompt  `json:"prompts,omitempty" doc:"input: the prompts it named, as they were when it was sent"`
 	Parts       []event.MessagePart `json:"parts,omitempty" doc:"answer"`
 	Stats       *event.MessageStats `json:"stats,omitempty" doc:"answer"`
 	Search      *event.WebSearch    `json:"search,omitempty" doc:"answer: the web search it was given"`
@@ -267,13 +269,13 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				}
 				ref, err := svc.Send(ctx, chats.SendInput{RequestID: in.RequestID, ChatID: in.ChatID, Model: in.Model,
 					Text: in.Text, Replace: in.Replace == "last", ReplaceFrom: in.ReplaceFrom, Quotes: in.Quotes, Attachments: in.Attachments, Options: in.Options,
-					Search: in.Search, ProjectID: in.ProjectID, Temporary: in.Temporary})
+					Search: in.Search, ProjectID: in.ProjectID, Temporary: in.Temporary, Prompts: in.Prompts})
 				return RunRef{RunID: ref.RunID, ChatID: ref.ChatID, Seq: ref.Seq}, err
 			}).
 			WithStatus(http.StatusAccepted).
 			WithErrors("invalid_request", "bad_request", "chat_not_found", "run_not_found", "model_not_found",
 				"no_chat_model", "chat_busy", "attachment_not_found", "model_no_vision", "project_not_found",
-				"chat_unavailable"),
+				"chat_unavailable", "prompt_not_found"),
 		JSON(http.MethodGet, "/api/runs/{id}", UI, "getRun", "One run's state",
 			func(ctx context.Context, in RunPath) (RunSnapshot, error) {
 				if err := ready(); err != nil {
@@ -517,6 +519,7 @@ func transcript(msgs []store.MessageRow, runs []store.RunRow, seq int64) (Transc
 		case "user":
 			item.Kind, item.Text, item.Quotes = "input", textOf(parts), event.QuotesOf(parts)
 			item.Attachments = event.AttachmentsOf(parts)
+			item.Prompts = event.PromptsOf(parts)
 		case "summary":
 			var stats summaryStats
 			if err := json.Unmarshal(m.Stats, &stats); err != nil {
