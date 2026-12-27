@@ -11,10 +11,17 @@ export interface RunViewState {
   status: 'idle' | 'loading' | 'ready' | 'notFound' | 'error'
 }
 
-/** A chat's transcript in reading order, kept current by registerRuns; nothing while no chat is open. */
-export function useRunView(chatId: string | undefined): RunViewState {
+/**
+ * A chat's transcript in reading order, kept current by registerRuns; nothing while no chat is open.
+ * fresh: read the transcript again on opening a chat, also when it is cached; the cached one shows meanwhile.
+ */
+export function useRunView(chatId: string | undefined, options: { fresh?: boolean } = {}): RunViewState {
   const skip = chatId === undefined || chatId === ''
-  const { currentData: data, error, isFetching } = useGetTranscriptQuery({ id: chatId ?? '' }, { skip })
+  const {
+    currentData: data,
+    error,
+    isFetching
+  } = useGetTranscriptQuery({ id: chatId ?? '' }, { skip, refetchOnMountOrArgChange: options.fresh === true })
   const compacting = useSelector((state: RootState) => selectCompacting(state, data?.activeRun?.id))
   const view = useMemo(() => (data === undefined ? null : runView(data, compacting)), [data, compacting])
   const context = data?.context ?? null

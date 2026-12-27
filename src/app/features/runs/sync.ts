@@ -11,7 +11,7 @@ export function registerRuns(startListening: AppStartListening): void {
   liveSlice.injectInto(rootReducer)
   // Per chat: the events that arrived while its transcript was loading, in arrival order.
   const held = new Map<string, Event[]>()
-  // Per chat: the newest chat.context that arrived while its transcript was loading (no seq, so only the latest counts).
+  // Per chat: the chat.context with the highest rev that arrived while its transcript was loading.
   const heldContext = new Map<string, ChatContextEvent['data']>()
 
   startListening({
@@ -23,8 +23,11 @@ export function registerRuns(startListening: AppStartListening): void {
       const { rev, used, size, parts } = event.data
       const transcript = coreApi.endpoints.getTranscript.select(arg)(api.getState())
       if (transcript.status === 'pending') {
-        heldContext.set(arg.id, event.data)
+        const before = heldContext.get(arg.id)
+        if (before === undefined || rev > before.rev) heldContext.set(arg.id, event.data)
       } else if (transcript.status === 'fulfilled' && transcript.data !== undefined) {
+        // After a reconnect core sends its last one again, which can be older than the transcript read since.
+        if (rev <= transcript.data.context.rev) return
         api.dispatch(
           coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
             draft.context = { rev, used, size, parts }
@@ -115,8 +118,7 @@ export function registerRuns(startListening: AppStartListening): void {
       // Each is still seq-gated: those the new snapshot already holds change nothing.
       const next = events.reduce(applyRunEvent, data)
       if (next !== data) api.dispatch(coreApi.util.updateQueryData('getTranscript', arg, () => next))
-      // Core's newest numbers win over the snapshot's, which may be older.
-      if (context !== undefined) {
+      if (context !== undefined && context.rev > data.context.rev) {
         const { rev, used, size, parts } = context
         api.dispatch(
           coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
