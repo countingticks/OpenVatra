@@ -9,6 +9,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
+	"github.com/countingticks/openvatra/core/internal/rag"
 )
 
 func msg(seq int64, role, text string) Message {
@@ -649,6 +650,58 @@ func TestAssembleSearch(t *testing.T) {
 			t.Errorf("SearchCap = %d, want 3276", got)
 		}
 	})
+}
+
+func TestPlanBlocks(t *testing.T) {
+	const query = "boiler serial number"
+	passage := func(id string) []rag.Passage {
+		return []rag.Passage{{DocID: id, Name: id + ".txt", Text: "The boiler serial number of " + id, Match: true}}
+	}
+	plan := Assemble(Input{Fixed: "S", Summary: &Summary{Text: "x"}, Search: "Web results of the boiler",
+		Earlier:  []Message{msg(1, "user", "The boiler serial number is KX4471")},
+		Messages: []Message{msg(2, "user", query)}, Passages: passage("own"), Project: passage("law")}, NewWindow(8192))
+
+	t.Run("a plan gives the texts of its blocks in the order files, project, recall, search", func(t *testing.T) {
+		b := plan.Blocks
+		if b.Files == "" || b.Project == "" || b.Recall == "" || b.Search != "Web results of the boiler" {
+			t.Fatalf("blocks = %+v", b)
+		}
+		got := sentTexts(plan)
+		if want := "user:" + strings.Join([]string{query, b.Files, b.Project, b.Recall, b.Search}, "\n\n"); got[len(got)-1] != want {
+			t.Fatalf("sent %q, want %q", got[len(got)-1], want)
+		}
+	})
+
+	estimated := BlockTokens{Search: plan.Parts.Search, Files: plan.Parts.Passages, Project: plan.Parts.Project, Recall: plan.Parts.Recall}
+	for name, more := range map[string]BlockTokens{
+		"none":            {},
+		"search larger":   {Search: 9},
+		"search smaller":  {Search: -3},
+		"files larger":    {Files: 9},
+		"files smaller":   {Files: -3},
+		"project larger":  {Project: 9},
+		"project smaller": {Project: -3},
+		"recall larger":   {Recall: 9},
+		"recall smaller":  {Recall: -3},
+		"all four":        {Search: 5, Files: -4, Project: 7, Recall: -2},
+	} {
+		t.Run("counted instead of estimated: "+name, func(t *testing.T) {
+			counts := BlockTokens{Search: estimated.Search + more.Search, Files: estimated.Files + more.Files,
+				Project: estimated.Project + more.Project, Recall: estimated.Recall + more.Recall}
+			want := plan
+			want.Tokens += more.Search + more.Files + more.Project + more.Recall
+			want.Parts.Search, want.Parts.Passages, want.Parts.Project, want.Parts.Recall = counts.Search, counts.Files, counts.Project, counts.Recall
+			want.Parts.Files += more.Files + more.Project
+			want.Parts.Messages += more.Recall
+			got := plan.WithCounts(counts)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %d %+v, want %d %+v", got.Tokens, got.Parts, want.Tokens, want.Parts)
+			}
+			if p := got.Parts; p.System+p.Messages+p.Search+p.Files != got.Tokens {
+				t.Fatalf("parts %+v don't add up to %d", p, got.Tokens)
+			}
+		})
+	}
 }
 
 func TestAssembleRecall(t *testing.T) {

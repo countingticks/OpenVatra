@@ -14,6 +14,8 @@ import (
 // finishes failed. Partial text is stored first in the last two cases.
 func (e *Engine) exit(w *worker, st State, partial *partialAnswer, err error) {
 	e.mu.Lock()
+	// Under mu, so it can't take the plan of a run that starts right after this one's end.
+	e.dropPlan(st.ChatID)
 	wrote := e.endLocked(w, st, partial, err)
 	e.mu.Unlock()
 	if wrote {

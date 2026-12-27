@@ -94,6 +94,12 @@ type Parts struct {
 	Project       int // the project's passages' block; part of Files, not a part of its own
 }
 
+// Blocks are the texts that leave the prompt with the answer; "" = not in it.
+type Blocks struct{ Search, Files, Project, Recall string }
+
+// BlockTokens is what each of a plan's Blocks costs.
+type BlockTokens struct{ Search, Files, Project, Recall int }
+
 // Plan is the outcome of Assemble.
 type Plan struct {
 	Verdict Verdict
@@ -101,8 +107,19 @@ type Plan struct {
 	Tokens  int              // expected prompt size; set for every verdict
 	Parts   Parts            // where Tokens go; set for every verdict
 	Files   []string         // Send: the ids of the text files the prompt holds, whole or as passages, each once
+	Blocks  Blocks           // Send: the blocks in the last message
 	CutAt   int64            // Prune: stub tool messages up to this seq; Compact: first kept message's seq
 	Err     error            // Refuse: ErrContextTooSmall or ErrMessageTooLong
+}
+
+// WithCounts is p with its blocks' tokens counted instead of estimated.
+func (p Plan) WithCounts(c BlockTokens) Plan {
+	files := c.Files - p.Parts.Passages + c.Project - p.Parts.Project
+	p.Tokens += files + c.Search - p.Parts.Search + c.Recall - p.Parts.Recall
+	p.Parts.Files += files
+	p.Parts.Search, p.Parts.Passages, p.Parts.Project, p.Parts.Recall = c.Search, c.Files, c.Project, c.Recall
+	p.Parts.Messages = max(0, p.Tokens-p.Parts.System-p.Parts.Search-p.Parts.Files)
+	return p
 }
 
 var (
@@ -291,6 +308,7 @@ func Assemble(in Input, w Window) Plan {
 	index := map[int64]int{} // seq → position in sent
 	costOf := map[int]int{}  // position in in.Messages → cost, 0 when not sent
 	filesCost, searchCost := 0, 0
+	var blocks Blocks
 	for i, m := range in.Messages {
 		text, ok := sentText(m, window[i])
 		if !ok {
@@ -303,7 +321,7 @@ func Assemble(in Input, w Window) Plan {
 			} else {
 				text += "\n\n" + in.Search
 			}
-			searchCost = EstimateTokens(in.Search)
+			blocks.Search, searchCost = in.Search, EstimateTokens(in.Search)
 		}
 		var images []Image
 		if window[i] {
@@ -385,6 +403,7 @@ func Assemble(in Input, w Window) Plan {
 			plan.Parts.Messages += plan.Parts.Recall
 			plan.Tokens += plan.Parts.Recall
 		}
+		blocks.Files, blocks.Project, blocks.Recall = fromFiles, fromProject, recalled
 		if fromFiles == "" && fromProject == "" && recalled == "" {
 			return
 		}
@@ -401,7 +420,7 @@ func Assemble(in Input, w Window) Plan {
 		for _, s := range sent {
 			msgs = append(msgs, s.message())
 		}
-		plan.Verdict = Send
+		plan.Verdict, plan.Blocks = Send, blocks
 		plan.Request = provider.Request{Model: in.Model, CacheKey: in.CacheKey, Private: in.Private, Messages: msgs}
 		return plan
 	}

@@ -290,6 +290,14 @@ func TestSearchedFiles(t *testing.T) {
 		f.checkContext(ref.ChatID)
 	})
 
+	t.Run("the file's passages leave the count by their own tokens", func(t *testing.T) {
+		f := newFixture(t)
+		f.counter.extra = 7
+		f.useFiles(map[string]string{"f1": longManual()}, exactly("ok", 5000))
+		ref, _ := f.sayWithFile("", boilerQuestion)
+		f.wantUsedWithout(ref.ChatID, fileBlock(f.lastSent(0)))
+	})
+
 	t.Run("a later message gets only what matches it, here nothing", func(t *testing.T) {
 		f := newFixture(t)
 		f.useFiles(map[string]string{"f1": longManual()}, answer("KX4471"), answer("bye"))
@@ -516,6 +524,14 @@ func TestProjectFiles(t *testing.T) {
 		if got := f.lastStats(); got.ProjectTokens != 0 || got.PromptTokens != known {
 			t.Fatalf("stats %+v, want a prompt of %d tokens and none of the project", got, known)
 		}
+	})
+
+	t.Run("the project's passages leave the count by their own tokens", func(t *testing.T) {
+		f := newFixture(t)
+		f.counter.extra = 7
+		_, project := f.useProject(map[string]string{"law": law}, []string{"law"}, exactly("ok", 5000))
+		ref, _ := f.sayInProject(project, boilerQuestion)
+		f.wantUsedWithout(ref.ChatID, lawBlock)
 	})
 
 	for _, tc := range []struct {

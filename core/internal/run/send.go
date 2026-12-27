@@ -238,7 +238,8 @@ func (e *Engine) Compact(ctx context.Context, chatID, focus string) (Ref, error)
 			}
 		}
 	}
-	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, "")
+	// It only looks for a cut, which neither the fixed part nor vision changes.
+	in, err := e.input(ctx, State{ChatID: chatID, Model: chat.Model}, fixedPart{}, false)
 	if err != nil {
 		return Ref{}, err
 	}
