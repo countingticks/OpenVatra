@@ -196,6 +196,8 @@ type ContextUse struct {
 	Used  int          `json:"used"`
 	Size  int          `json:"size" doc:"0 when the chat's model is not installed"`
 	Parts ContextParts `json:"parts" doc:"may sum to a little more or less than used: used is the estimate"`
+
+	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
 }
 
 // ChatContextBody documents chat.context's data (event.ChatContext) with the transcript's ContextParts schema.
@@ -205,6 +207,8 @@ type ChatContextBody struct {
 	Used   int          `json:"used"`
 	Size   int          `json:"size" doc:"0 when the chat's model is not installed"`
 	Parts  ContextParts `json:"parts"`
+
+	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
 }
 
 type Transcript struct {
@@ -420,7 +424,7 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				out.Context = ContextUse{Rev: use.Rev, Used: use.Used, Size: use.Size, Parts: ContextParts{
 					System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
 					Search: use.Parts.Search, Files: use.Parts.Files,
-				}}
+				}, Estimated: use.Estimated}
 				return out, nil
 			}).
 			WithErrors("chat_not_found", "chat_unavailable"),

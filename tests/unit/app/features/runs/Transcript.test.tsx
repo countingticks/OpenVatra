@@ -56,7 +56,8 @@ function transcript(items: TranscriptItem[], runs: RunSnapshot[] = [run()], acti
       rev: 0,
       used: 0,
       size: 0,
-      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+      estimated: []
     }
   }
 }

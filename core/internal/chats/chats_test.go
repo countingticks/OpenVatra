@@ -882,7 +882,7 @@ func (f *fixture) wantContext(chatID string) event.ChatContext {
 	}
 	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts{
 		System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
-		Search: use.Parts.Search, Files: use.Parts.Files}}
+		Search: use.Parts.Search, Files: use.Parts.Files}, Estimated: use.Estimated}
 }
 
 // publishedContexts is how many chat.context events the fixture's subscription holds right now, read without waiting.
@@ -911,7 +911,7 @@ func TestUpdateToAnotherModelPublishesTheChatsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, ok := f.retainedContext(ref.ChatID)
-	if want := f.wantContext(ref.ChatID); !ok || got != want || got.Size != 16384 {
+	if want := f.wantContext(ref.ChatID); !ok || !reflect.DeepEqual(got, want) || got.Size != 16384 {
 		t.Errorf("retained %+v (%v), want %+v with size 16384", got, ok, want)
 	}
 }
@@ -945,7 +945,7 @@ func TestBranchPublishesTheNewChatsContext(t *testing.T) {
 
 	id := f.branch(src, seqs[1])
 	got, ok := f.retainedContext(id)
-	if want := f.wantContext(id); !ok || got != want {
+	if want := f.wantContext(id); !ok || !reflect.DeepEqual(got, want) {
 		t.Errorf("retained %+v (%v), want %+v", got, ok, want)
 	}
 }

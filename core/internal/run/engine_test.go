@@ -1838,7 +1838,7 @@ func (f *fixture) contextOf(chatID string) event.ChatContext {
 	}
 	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts{
 		System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
-		Search: use.Parts.Search, Files: use.Parts.Files}}
+		Search: use.Parts.Search, Files: use.Parts.Files}, Estimated: use.Estimated}
 }
 
 // checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it, without its rev.
@@ -1846,13 +1846,33 @@ func (f *fixture) checkContext(chatID string) event.ChatContext {
 	f.t.Helper()
 	got, ok := f.retainedContext(chatID)
 	got.Rev = 0 // every reading has its own
-	if want := f.contextOf(chatID); !ok || got != want {
+	if want := f.contextOf(chatID); !ok || !reflect.DeepEqual(got, want) {
 		f.t.Fatalf("retained %+v (%v), want %+v", got, ok, want)
 	}
 	return got
 }
 
 func TestChatContext(t *testing.T) {
+	t.Run("the estimates of a new chat are used, system and messages", func(t *testing.T) {
+		f := newFixture(t, answer("Hello there"))
+		ref, _ := f.say("", "hi")
+		want := []string{"used", "system", "messages"}
+		if got := f.checkContext(ref.ChatID).Estimated; !slices.Equal(got, want) {
+			t.Fatalf("estimated %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a chat with a file also estimates the files", func(t *testing.T) {
+		f := newFixture(t)
+		f.useFiles(map[string]string{"f1": "the attached notes"}, answer("ok"))
+		ref := f.start(Spec{Model: "m1", Text: "hi", Attachments: []string{"f1"}, RequestID: "req-1"})
+		f.finished(ref.RunID)
+		want := []string{"used", "system", "messages", "files"}
+		if got := f.contextOf(ref.ChatID).Estimated; !slices.Equal(got, want) {
+			t.Fatalf("estimated %q, want %q", got, want)
+		}
+	})
+
 	t.Run("an answer leaves ContextUse retained, published after its message.completed", func(t *testing.T) {
 		f := newFixture(t, answer("Hello there"))
 		ref, _ := f.say("", "hi")
@@ -2027,6 +2047,31 @@ func TestChatContext(t *testing.T) {
 		return f, ref, release
 	}
 
+	t.Run("a counted search is no estimate while it is answered", func(t *testing.T) {
+		f, ref, release := heldAnswer(t, answer("ok"))
+		want := []string{"used", "system", "messages"}
+		if got := wantSent(f, ref.ChatID, 1).Estimated; !slices.Equal(got, want) {
+			t.Errorf("estimated %q, want %q", got, want)
+		}
+		release()
+		f.finished(ref.RunID)
+	})
+
+	t.Run("a search the counter failed on is an estimate", func(t *testing.T) {
+		f := newFixture(t)
+		f.counter.onBlock = func(context.Context) error { return errors.New("no tokenizer") }
+		searching(f, answer("ok"))
+		release := f.model.holdCall(2)
+		ref := f.start(Spec{Model: "m1", Text: "hello", RequestID: "r1", Options: searchOn()})
+		untilCall(f, 2)
+		want := []string{"used", "system", "messages", "search"}
+		if got := wantSent(f, ref.ChatID, 1).Estimated; !slices.Equal(got, want) {
+			t.Errorf("estimated %q, want %q", got, want)
+		}
+		release()
+		f.finished(ref.RunID)
+	})
+
 	t.Run("while it is answered, the sent prompt's numbers; then the next prompt's", func(t *testing.T) {
 		f, ref, release := heldAnswer(t, answer("ok"))
 		held := wantSent(f, ref.ChatID, 1)
@@ -2079,7 +2124,7 @@ func TestChatContext(t *testing.T) {
 		releaseSecond := f.model.holdCall(4)
 		before := wantSent(f, ref.ChatID, 1)
 		f.start(Spec{ChatID: ref.ChatID, Text: "two", RequestID: "r2"})
-		if got := wantSent(f, ref.ChatID, 1); got != before {
+		if got := wantSent(f, ref.ChatID, 1); !reflect.DeepEqual(got, before) {
 			t.Fatalf("context %+v with an input queued, %+v before it", got, before)
 		}
 		release()
@@ -2112,7 +2157,7 @@ func TestChatContext(t *testing.T) {
 		if _, err := f.eng.Rewind(bg, ref.ChatID, ref.RunID); !errors.Is(err, ErrChatBusy) {
 			t.Fatalf("Rewind: %v, want ErrChatBusy", err)
 		}
-		if got := wantSent(f, ref.ChatID, 1); got != before {
+		if got := wantSent(f, ref.ChatID, 1); !reflect.DeepEqual(got, before) {
 			t.Fatalf("context %+v after the rewind, %+v before it", got, before)
 		}
 		release()
@@ -2176,7 +2221,7 @@ func TestChatContext(t *testing.T) {
 		want := wantSent(f, ref.ChatID, 1)
 		f.start(Spec{ChatID: ref.ChatID, Model: "m2", Text: "two", RequestID: "r2"})
 		want.Size = 4096
-		if got := wantSent(f, ref.ChatID, 1); got != want {
+		if got := wantSent(f, ref.ChatID, 1); !reflect.DeepEqual(got, want) {
 			t.Fatalf("context %+v, want %+v", got, want)
 		}
 		release()
@@ -2253,7 +2298,7 @@ func TestChatContext(t *testing.T) {
 		if first.Rev >= second.Rev {
 			t.Fatalf("published the revs %d, then %d; want the lower first", first.Rev, second.Rev)
 		}
-		if got, _ := f.retainedContext(chatID); got != second || got.Parts.MessageCount != 2 {
+		if got, _ := f.retainedContext(chatID); !reflect.DeepEqual(got, second) || got.Parts.MessageCount != 2 {
 			t.Fatalf("retained %+v, want the second one, %+v, with the new input and its answer", got, second)
 		}
 	})

@@ -53,14 +53,15 @@ func (e *Engine) fixedOf(ctx context.Context, chat store.ChatRow, p profile.Prof
 // sentPlan is the size of a prompt that is being answered. It ends with the answer, before the chat's context is
 // published again.
 type sentPlan struct {
-	tokens int
-	parts  budget.Parts
+	tokens  int
+	parts   budget.Parts
+	counted bool // its blocks hold the model's own counts
 }
 
-func (e *Engine) setPlan(chatID string, p budget.Plan) {
+func (e *Engine) setPlan(chatID string, p budget.Plan, counted bool) {
 	e.plansMu.Lock()
 	defer e.plansMu.Unlock()
-	e.plans[chatID] = sentPlan{tokens: p.Tokens, parts: p.Parts}
+	e.plans[chatID] = sentPlan{tokens: p.Tokens, parts: p.Parts, counted: counted}
 }
 
 func (e *Engine) dropPlan(chatID string) {
@@ -81,6 +82,26 @@ type ContextUse struct {
 	Rev        int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
 	Used, Size int
 	Parts      budget.Parts
+	Estimated  []string // the numbers that are estimates or hold one (see estimatesOf); never nil
+}
+
+// estimatesOf names, in the contract's order, the numbers above 0 that are estimates or hold one. searchCounted: the
+// web results hold the model's own count. messages is what is left of used, so it is never exact while another is not.
+func estimatesOf(used int, parts budget.Parts, searchCounted bool) []string {
+	search := parts.Search
+	if searchCounted {
+		search = 0
+	}
+	names := []string{}
+	for _, n := range []struct {
+		name   string
+		tokens int
+	}{{"used", used}, {"system", parts.System}, {"messages", parts.Messages}, {"search", search}, {"files", parts.Files}} {
+		if n.tokens > 0 {
+			names = append(names, n.name)
+		}
+	}
+	return names
 }
 
 // contextLock is the lock held while the chat's numbers are read and published. Two chats may share one.
@@ -152,7 +173,8 @@ func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (u
 		}
 	}()
 	if sent, ok := e.planOf(chatID); ok {
-		return ContextUse{Rev: rev, Used: sent.tokens, Size: size.context, Parts: sent.parts}, nil
+		return ContextUse{Rev: rev, Used: sent.tokens, Size: size.context, Parts: sent.parts,
+			Estimated: estimatesOf(sent.tokens, sent.parts, sent.counted)}, nil
 	}
 	fixed, _, _, err := e.fixedOf(ctx, chat, p)
 	if err != nil {
@@ -167,7 +189,8 @@ func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (u
 		window = defaultContextSize
 	}
 	plan := budget.Assemble(in, budget.NewWindow(window))
-	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size.context, Parts: plan.Parts}, nil
+	return ContextUse{Rev: rev, Used: plan.Tokens, Size: size.context, Parts: plan.Parts,
+		Estimated: estimatesOf(plan.Tokens, plan.Parts, false)}, nil
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
@@ -192,6 +215,7 @@ func (e *Engine) publishContext(ctx context.Context, chatID string, recent bool)
 	}
 	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Rev: use.Rev, Used: use.Used, Size: use.Size,
 		Parts: event.ChatContextParts{System: use.Parts.System, Messages: use.Parts.Messages,
-			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files}})
+			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files},
+		Estimated: use.Estimated})
 	return nil
 }

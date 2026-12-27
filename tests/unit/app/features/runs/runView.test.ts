@@ -265,7 +265,8 @@ describe('runView', () => {
         rev: 0,
         used: 0,
         size: 0,
-        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+        estimated: []
       }
     }
 
@@ -291,7 +292,8 @@ describe('runView', () => {
         rev: 0,
         used: 0,
         size: 0,
-        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+        estimated: []
       }
     }
 
@@ -326,7 +328,8 @@ describe('firstInputs', () => {
     rev: 0,
     used: 0,
     size: 0,
-    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+    estimated: []
   }
 
   it('the first input of each run is first; an input queued into a run is not', () => {
@@ -359,7 +362,8 @@ describe('applyRunEvent', () => {
       rev: 0,
       used: 0,
       size: 0,
-      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+      estimated: []
     }
   }
 

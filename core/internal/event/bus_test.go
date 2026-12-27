@@ -272,8 +272,8 @@ func counterValue(t *testing.T, e Event) int {
 func TestBusDropsADeletedChatsRetainedValues(t *testing.T) {
 	b := NewBus(8)
 	b.Publish(
-		ev("chat:c1", ChatContext{ChatID: "c1", Used: 10}),
-		ev("chat:c2", ChatContext{ChatID: "c2", Used: 20}),
+		ev("chat:c1", ChatContext{ChatID: "c1", Used: 10, Estimated: []string{}}),
+		ev("chat:c2", ChatContext{ChatID: "c2", Used: 20, Estimated: []string{"used"}}),
 		ev("chat:c1", gauge{1}),
 	)
 	_, ch, cancel := b.Subscribe(Filter{})
@@ -286,7 +286,7 @@ func TestBusDropsADeletedChatsRetainedValues(t *testing.T) {
 	}
 	retained, _, cancel2 := b.Subscribe(Filter{})
 	cancel2()
-	want := []string{`chat:c2 chat.context {"chatId":"c2","rev":0,"used":20,"size":0,"parts":{"system":0,"messages":0,"messageCount":0,"search":0,"files":0}}`}
+	want := []string{`chat:c2 chat.context {"chatId":"c2","rev":0,"used":20,"size":0,"parts":{"system":0,"messages":0,"messageCount":0,"search":0,"files":0},"estimated":["used"]}`}
 	if got := describeAll(retained); !slices.Equal(got, want) {
 		t.Errorf("retained %v, want %v", got, want)
 	}

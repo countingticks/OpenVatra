@@ -1017,6 +1017,8 @@ export type ContextParts = {
   system: number
 }
 export type ContextUse = {
+  /** the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact */
+  estimated: string[]
   /** may sum to a little more or less than used: used is the estimate */
   parts: ContextParts
   /** grows with every reading of a chat's numbers: of two, the higher is the newer */
@@ -1631,6 +1633,8 @@ export type ProjectDeletedEvent = {
 }
 export type ChatContextBody = {
   chatId: string
+  /** the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact */
+  estimated: string[]
   parts: ContextParts
   /** grows with every reading of a chat's numbers: of two, the higher is the newer */
   rev: number

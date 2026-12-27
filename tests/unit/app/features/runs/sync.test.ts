@@ -18,7 +18,8 @@ const snapshot = (seq: number): Transcript => ({
     rev: 0,
     used: 0,
     size: 0,
-    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+    estimated: []
   }
 })
 
@@ -173,7 +174,7 @@ describe('registerRuns', () => {
     expect(http.requests.some((request) => request.url.includes('/api/chats/c1'))).toBe(false)
   })
 
-  const contextEvent = (rev: number, used: number, chatId = 'c1'): Event =>
+  const contextEvent = (rev: number, used: number, chatId = 'c1', estimated: string[] = []): Event =>
     ({
       type: 'chat.context',
       stream: `chat:${chatId}`,
@@ -184,9 +185,26 @@ describe('registerRuns', () => {
         rev,
         used,
         size: 4096,
-        parts: { system: 1, messages: used - 1, messageCount: 2, search: 0, files: 0 }
+        parts: { system: 1, messages: used - 1, messageCount: 2, search: 0, files: 0 },
+        estimated
       }
     }) as Event
+
+  it.each([
+    ['cached', false],
+    ['held', true]
+  ])('brings the estimated of a newer chat.context, %s', async (_case, held) => {
+    const { store, http, push, flush, gate } = await connect({ gated: held })
+    http.answer(transcriptPath, snapshotWithRev(1, 100))
+    const loading = store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    if (!held) await loading
+
+    push(contextEvent(2, 200, 'c1', ['used', 'messages']))
+    await flush()
+    if (held) gate.release()
+
+    await vi.waitFor(() => expect(cachedTranscript(store)?.context.estimated).toEqual(['used', 'messages']))
+  })
 
   it('replaces the cached context with the numbers of a chat.context', async () => {
     const { store, http, push, flush } = await connect()
@@ -200,7 +218,8 @@ describe('registerRuns', () => {
       rev: 1,
       used: 500,
       size: 4096,
-      parts: { system: 1, messages: 499, messageCount: 2, search: 0, files: 0 }
+      parts: { system: 1, messages: 499, messageCount: 2, search: 0, files: 0 },
+      estimated: []
     })
   })
 

@@ -109,7 +109,8 @@ const transcript = (overrides: Partial<Transcript> = {}): Transcript => ({
     rev: 0,
     used: 0,
     size: 0,
-    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+    parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+    estimated: []
   },
   ...overrides
 })
@@ -519,7 +520,8 @@ describe('ChatScreen', () => {
             rev: 0,
             used: 3174,
             size: 32768,
-            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+            estimated: []
           }
         })
       }
@@ -533,7 +535,7 @@ describe('ChatScreen', () => {
     await waitFor(() => {
       nextFrame()
       expect(
-        screen.getByRole('button', { name: 'Context: 3,184 of 32,768 tokens used. Show details' })
+        screen.getByRole('button', { name: 'Context: about 3,184 of 32,768 tokens used. Show details' })
       ).toBeInTheDocument()
     })
 
@@ -554,7 +556,8 @@ describe('ChatScreen', () => {
           rev: 1,
           used: 3250,
           size: 32768,
-          parts: { system: 0, messages: 3250, messageCount: 2, search: 0, files: 0 }
+          parts: { system: 0, messages: 3250, messageCount: 2, search: 0, files: 0 },
+          estimated: []
         }
       } as Event
     )
@@ -1118,7 +1121,8 @@ describe('ChatScreen', () => {
             rev: 0,
             used: 3174,
             size: 32768,
-            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+            estimated: []
           }
         })
       }
@@ -1147,7 +1151,8 @@ describe('ChatScreen', () => {
           rev: 0,
           used: 3000,
           size: 32768,
-          parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+          parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+          estimated: []
         }
       })
     // The chat has loaded once its context meter is there; the command needs the loaded transcript.
@@ -1325,7 +1330,8 @@ describe('ChatScreen', () => {
         rev: 0,
         used: 3000,
         size: 32768,
-        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+        parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+        estimated: []
       }
     })
 
@@ -1448,7 +1454,8 @@ describe('ChatScreen', () => {
             rev: 0,
             used: 3174,
             size: 32768,
-            parts: { system: 900, messages: 0, messageCount: 2, search: 0, files: 0 }
+            parts: { system: 900, messages: 0, messageCount: 2, search: 0, files: 0 },
+            estimated: []
           }
         })
       }
@@ -1489,7 +1496,8 @@ describe('ChatScreen', () => {
             rev: 0,
             used: 20,
             size: 32768,
-            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 }
+            parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+            estimated: []
           }
         })
       }
@@ -1513,7 +1521,8 @@ describe('ChatScreen', () => {
           rev: 1,
           used: 1000,
           size: 32768,
-          parts: { system: 0, messages: 1000, messageCount: 2, search: 0, files: 0 }
+          parts: { system: 0, messages: 1000, messageCount: 2, search: 0, files: 0 },
+          estimated: []
         }
       } as Event
     )
