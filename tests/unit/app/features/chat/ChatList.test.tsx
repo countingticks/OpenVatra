@@ -154,11 +154,28 @@ describe('ChatList', () => {
       expect(rowNames()).toEqual(['Level 1', 'Level 2'])
     })
 
+    it('stands the chevron behind the title, and only the title opens the chat', async () => {
+      const rendered = show(chain(2), { lastRoute: 'chat/c2' })
+      await screen.findByRole('list', { name: 'Chats' })
+      const route = (): string => routePath(selectRoute(rendered.store.getState()))
+      const title = row('Level 1')
+      const chevron = toggle('Level 1')
+
+      expect(title.compareDocumentPosition(chevron)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(chevron.parentElement!.closest('button')).toBeNull()
+
+      fireEvent.click(chevron)
+      expect(route()).toBe('chat/c2')
+      fireEvent.click(title)
+      expect(route()).toBe('chat/c1')
+    })
+
     it('stops indenting after the third level', async () => {
       show(chain(5))
       await screen.findByRole('list', { name: 'Chats' })
 
-      const padding = (title: string): string => row(title).style.paddingLeft
+      // The row is the box around the title's button.
+      const padding = (title: string): string => row(title).parentElement!.style.paddingLeft
       expect(padding('Level 3')).not.toBe(padding('Level 2'))
       expect(padding('Level 4')).not.toBe(padding('Level 3'))
       expect(padding('Level 5')).toBe(padding('Level 4'))
@@ -188,9 +205,10 @@ describe('ChatList', () => {
     expect(routePath(selectRoute(store.getState()))).toBe('chat/c2')
     expect(row('Rust lifetimes, again')).toHaveAttribute('aria-current', 'page')
     expect(row('Trip to Cluj')).not.toHaveAttribute('aria-current')
-    sidebarCurrent.split(' ').forEach((name) => expect(row('Rust lifetimes, again')).toHaveClass(name))
-    expect(row('Trip to Cluj')).not.toHaveClass('bg-sidebar-accent')
-    expect(row('Trip to Cluj')).not.toHaveClass('font-medium')
+    const box = (title: string): HTMLElement => row(title).parentElement!
+    sidebarCurrent.split(' ').forEach((name) => expect(box('Rust lifetimes, again')).toHaveClass(name))
+    expect(box('Trip to Cluj')).not.toHaveClass('bg-sidebar-accent')
+    expect(box('Trip to Cluj')).not.toHaveClass('font-medium')
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Rust lifetimes, again' })
     ).toBeInTheDocument()

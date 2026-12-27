@@ -107,7 +107,8 @@ export function ChatRow({
   // The rename ended by Enter or Esc rather than by leaving the field: focus goes back to the row.
   const refocusRow = useRef(false)
   const state = chat.activeRun?.state
-  // The text starts 24px in, plus 12px per branch level: the chevron sits in that gutter.
+  const answering = state === 'queued' || state === 'running'
+  // The text starts 24px in, plus 12px per branch level.
   const gutter = 24 + 12 * depth
   const title = saving !== null && saving.over === chat.title ? saving.title : chat.title
 
@@ -232,62 +233,66 @@ export function ChatRow({
                 }
               }}
               onBlur={() => finishRename(true, false)}
-              className="w-full rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground ring-2 ring-sidebar-ring outline-none"
+              style={{ paddingLeft: gutter }}
+              className="w-full rounded-sm bg-background py-1.5 pr-2.5 text-[13px] text-foreground ring-2 ring-sidebar-ring outline-none"
             />
           ) : (
-            <button
-              ref={rowButton}
-              type="button"
-              data-chat-row={chat.id}
-              title={title}
+            // The row is a box around its two buttons: a button can't hold another.
+            <div
               style={{ paddingLeft: gutter }}
-              aria-current={current ? 'page' : undefined}
-              onClick={() => dispatch(navigated({ tab: 'chat', chatId: chat.id }))}
               className={cn(
-                'flex w-full items-center gap-2 rounded-sm py-1.5 pr-8 text-left text-[13px] focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden',
-                current
-                  ? sidebarCurrent
-                  : 'text-muted-foreground group-hover:bg-sidebar-accent/60 group-hover:text-sidebar-foreground'
+                'relative flex w-full items-center gap-2 rounded-sm py-1.5 pr-8 text-[13px] has-[[data-chat-row]:focus-visible]:bg-focus-fill has-[[data-chat-row]:focus-visible]:text-foreground',
+                current ? sidebarCurrent : 'text-sidebar-foreground group-hover:bg-sidebar-accent/60'
               )}
             >
-              <span className="min-w-0 flex-1 fade-cut">{title}</span>
-              {/* Keeps "answering" and "cut off" a separate word in the button's name. */}{' '}
-              {(state === 'queued' || state === 'running') && (
-                <span className="grid size-3 shrink-0 place-items-center">
-                  <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-                  <span className="sr-only">answering</span>
+              <button
+                ref={rowButton}
+                type="button"
+                data-chat-row={chat.id}
+                title={title}
+                aria-current={current ? 'page' : undefined}
+                onClick={() => dispatch(navigated({ tab: 'chat', chatId: chat.id }))}
+                // Its ::after covers the row, so a click anywhere in it opens the chat.
+                className="flex min-w-0 text-left after:absolute after:inset-0 after:rounded-sm focus-visible:outline-hidden"
+              >
+                <span className="min-w-0 fade-cut">{title}</span>
+                {/* Keeps "answering" and "cut off" a separate word in the button's name. */}{' '}
+                {answering && <span className="sr-only">answering</span>}
+                {state === 'interrupted' && <span className="sr-only">cut off</span>}
+              </button>
+              {expanded !== undefined && (
+                <button
+                  type="button"
+                  aria-label={`Branches of ${title}`}
+                  aria-expanded={expanded}
+                  aria-controls={branches ? branchesId : undefined}
+                  onClick={onToggleBranches}
+                  className="relative z-1 -ml-[2px] grid size-4 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
+                >
+                  <ChevronRight
+                    aria-hidden
+                    className={cn('size-3 transition-transform duration-[160ms]', expanded && 'rotate-90')}
+                  />
+                </button>
+              )}
+              {(answering || state === 'interrupted') && (
+                <span aria-hidden className="ml-auto grid size-3 shrink-0 place-items-center">
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      answering ? 'animate-pulse bg-primary' : 'border border-muted-foreground'
+                    )}
+                  />
                 </span>
               )}
-              {state === 'interrupted' && (
-                <span className="grid size-3 shrink-0 place-items-center">
-                  <span aria-hidden className="size-1.5 rounded-full border border-muted-foreground" />
-                  <span className="sr-only">cut off</span>
-                </span>
-              )}
-            </button>
-          )}
-          {!editing && expanded !== undefined && (
-            <button
-              type="button"
-              aria-label={`Branches of ${title}`}
-              aria-expanded={expanded}
-              aria-controls={branches ? branchesId : undefined}
-              onClick={onToggleBranches}
-              style={{ left: gutter - 20 }}
-              className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
-            >
-              <ChevronRight
-                aria-hidden
-                className={cn('size-3 transition-transform duration-[160ms]', expanded && 'rotate-90')}
-              />
-            </button>
+            </div>
           )}
           {!editing && (
             <DropdownMenu onOpenChangeComplete={onMenuClosed}>
               <Hint label="Actions">
                 <DropdownMenuTrigger
                   aria-label={`Actions for ${title}`}
-                  className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:opacity-100"
+                  className="absolute top-1/2 right-1 z-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden data-popup-open:opacity-100"
                 >
                   <MoreHorizontal aria-hidden className="size-4" />
                 </DropdownMenuTrigger>
