@@ -83,7 +83,7 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 	}
 	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given}
 	if e.countFixed(w, lease, st, fixed.system) {
-		// Counting loaded the model, and a load plans for the memory free at that moment: read the size again, so the
+		// The model was just loaded, and a load plans for the memory free at that moment: read the size again, so the
 		// window is the one the server runs with.
 		if model, err = e.c.Model(w.ctx, st.Model); err != nil {
 			return fail(err)
@@ -689,59 +689,61 @@ func (e *Engine) compact(w *worker, lease sched.Lease, st State, in budget.Input
 	return out, nil
 }
 
-// countFixed counts the fixed part once per run. Without a counter, or when counting fails, it stays 0 and the
-// budget estimates it. True means the counter answered in this call, so the model is loaded.
+// countFixed loads the model and counts the fixed part, once per run. Without a counter, or when either fails, the part
+// stays 0 and the budget estimates it. True means this call loaded the model, counted or not.
 func (e *Engine) countFixed(w *worker, lease sched.Lease, st State, system string) bool {
 	if w.counted {
 		return false
 	}
 	w.counted = true
-	if e.c.Counter == nil {
-		return false
-	}
-	n, err := e.c.Counter.Count(lease.Context(), st.Model, system)
-	if err != nil {
+	warn := func(err error) {
 		if w.ctx.Err() == nil {
 			e.log.Warn("fixed part not counted", "run", st.ID, "chat", st.ChatID, "err", err)
 		}
-		return false
 	}
-	w.fixedTokens = n
-	return true
+	if e.c.Load != nil {
+		if err := e.c.Load(lease.Context(), st.Model); err != nil {
+			warn(err) // the answer loads it again and fails on the same error
+			return false
+		}
+	}
+	if e.c.Counter != nil {
+		counts, err := e.c.Counter.CountTexts(lease.Context(), st.Model, []string{system})
+		if err != nil {
+			warn(err)
+		} else if counts[0] != provider.Uncounted {
+			w.fixedTokens = counts[0]
+		}
+	}
+	return e.c.Load != nil
 }
 
 // blocksTimeout bounds counting all of a prompt's blocks; a var so tests can shorten it.
 var blocksTimeout = 300 * time.Millisecond
 
 // countBlocks counts the texts that leave the prompt with the answer. False means they keep their estimates, all of
-// them: there is no counter, or it failed or was too slow. A prompt without blocks holds no estimate of one: true.
+// them: there is no counter, or it failed, was too slow or can't count one. A prompt without blocks holds no estimate
+// of one: true.
 func (e *Engine) countBlocks(w *worker, lease sched.Lease, st State, b budget.Blocks) (budget.BlockTokens, bool) {
-	var counts budget.BlockTokens
 	if b == (budget.Blocks{}) {
-		return counts, true
+		return budget.BlockTokens{}, true
 	}
 	if e.c.Counter == nil {
-		return counts, false
+		return budget.BlockTokens{}, false
 	}
 	ctx, cancel := context.WithTimeout(lease.Context(), blocksTimeout)
 	defer cancel()
-	for _, block := range []struct {
-		text   string
-		tokens *int
-	}{{b.Search, &counts.Search}, {b.Files, &counts.Files}, {b.Project, &counts.Project}, {b.Recall, &counts.Recall}} {
-		if block.text == "" {
-			continue
+	counts, err := e.c.Counter.CountTexts(ctx, st.Model, []string{b.Search, b.Files, b.Project, b.Recall})
+	if err != nil {
+		if w.ctx.Err() == nil {
+			e.log.Warn("blocks not counted", "run", st.ID, "chat", st.ChatID, "err", err)
 		}
-		n, err := e.c.Counter.Count(ctx, st.Model, block.text)
-		if err != nil {
-			if w.ctx.Err() == nil {
-				e.log.Warn("blocks not counted", "run", st.ID, "chat", st.ChatID, "err", err)
-			}
-			return budget.BlockTokens{}, false
-		}
-		*block.tokens = n
+		return budget.BlockTokens{}, false
 	}
-	return counts, true
+	if slices.Contains(counts, provider.Uncounted) {
+		return budget.BlockTokens{}, false
+	}
+	return budget.BlockTokens{Search: counts[0], Files: counts[1], Project: counts[2], Recall: counts[3]}, true
 }
 
 // appendCompleted stores the answer and empties the live buffer in one step under the live lock, so Partials never

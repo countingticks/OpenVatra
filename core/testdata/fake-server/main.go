@@ -1,5 +1,6 @@
 // Command fake-server stands in for llama-server in tests: no model, no GPU.
 // Modeled on llama-swap's cmd/simple-responder, but standard library only.
+// It counts by a rule of its own (promptTokens), so a real count never equals core's estimate by accident.
 package main
 
 import (
@@ -149,10 +150,32 @@ func main() {
 			fail(http.StatusBadRequest, "Invalid action")
 		}
 	})
+	notJSON := func(w http.ResponseWriter) {
+		http.Error(w, `{"error":{"message":"body is not JSON"}}`, http.StatusBadRequest)
+	}
+	// Neither count is in the request log: that is the list of sends.
+	mux.HandleFunc("POST /tokenize", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Content string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			notJSON(w)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"tokens": make([]int, countWords(body.Content))})
+	})
+	mux.HandleFunc("POST /v1/chat/completions/input_tokens", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !json.Valid(body) {
+			notJSON(w)
+			return
+		}
+		fmt.Fprintf(w, `{"input_tokens":%d}`, promptTokens(body))
+	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil || !json.Valid(body) {
-			http.Error(w, `{"error":{"message":"body is not JSON"}}`, http.StatusBadRequest)
+			notJSON(w)
 			return
 		}
 		if *requestLog != "" {
@@ -209,7 +232,7 @@ func main() {
 			return len(ws), true
 		}
 		if opts.ReturnProgress {
-			total := len(body) / 4
+			total := promptTokens(body)
 			for _, processed := range []int{0, total} {
 				if !frame(fmt.Sprintf(`{"choices":[],"prompt_progress":{"total":%d,"cache":0,"processed":%d,"time_ms":0}}`, total, processed)) {
 					return
@@ -225,7 +248,7 @@ func main() {
 		}
 		frame(`{"choices":[{"delta":{},"finish_reason":"stop"}]}`)
 		frame(fmt.Sprintf(`{"choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":%d},"timings":{"predicted_per_second":20}}`,
-			len(body)/4, n))
+			promptTokens(body), n))
 		frame("[DONE]")
 	})
 
@@ -253,6 +276,47 @@ func envOr(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// countWords is the fake's tokenizer: a token is a word.
+func countWords(text string) int { return len(strings.Fields(text)) }
+
+// promptTokens counts the prompt a chat request makes: its messages' words, 10 per message, 100 per image and 3 for the
+// opening of the answer.
+func promptTokens(body []byte) int {
+	var req struct {
+		Messages []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		AddGenerationPrompt *bool `json:"add_generation_prompt"`
+	}
+	json.Unmarshal(body, &req)
+	n := 0
+	if req.AddGenerationPrompt == nil || *req.AddGenerationPrompt {
+		n = 3
+	}
+	for _, m := range req.Messages {
+		n += 10
+		var text string
+		if json.Unmarshal(m.Content, &text) == nil {
+			n += countWords(text)
+			continue
+		}
+		var items []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		json.Unmarshal(m.Content, &items)
+		for _, it := range items {
+			switch it.Type {
+			case "text":
+				n += countWords(it.Text)
+			case "image_url":
+				n += 100
+			}
+		}
+	}
+	return n
 }
 
 // chunks splits text into runs of non-whitespace, each with the whitespace right after it; whitespace before the

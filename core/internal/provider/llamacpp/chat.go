@@ -85,7 +85,7 @@ const dryWindow = 4096
 // Complete streams one answer from llama-server. It holds the chat slot for req.Model until it returns, so the model
 // is never swapped out mid-answer.
 func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func(provider.Delta)) (provider.Result, error) {
-	msgs, err := wireMessages(ctx, req.Messages, p.cfg.Image)
+	body, err := p.promptBody(ctx, req)
 	if err != nil {
 		return provider.Result{}, err
 	}
@@ -105,10 +105,8 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 	defer func() { p.endCall(l, req, s, ok) }()
 	base := l.inst.BaseURL()
 
-	body := map[string]any{
-		"model": req.Model, "messages": msgs, "stream": true,
-		"stream_options": map[string]bool{"include_usage": true}, "return_progress": true,
-	}
+	body["stream"], body["return_progress"] = true, true
+	body["stream_options"] = map[string]bool{"include_usage": true}
 	if req.CacheKey == "" {
 		body["cache_prompt"] = false // one-off calls would push the chats' prompts out of the server's cache
 	}
@@ -119,16 +117,6 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		// llama.cpp ignores these for a model without thinking tags and while thinking is off.
 		body["thinking_budget_tokens"] = *thinkingBudget
 		body["reasoning_budget_message"] = "Answer now."
-	}
-	kwargs := map[string]any{}
-	if req.NoThinking {
-		kwargs["enable_thinking"] = false
-	}
-	if req.Effort != "" {
-		kwargs["reasoning_effort"] = req.Effort
-	}
-	if len(kwargs) > 0 {
-		body["chat_template_kwargs"] = kwargs
 	}
 	if req.Sampling.Temperature != nil {
 		body["temperature"] = *req.Sampling.Temperature
@@ -157,15 +145,6 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		// llama-server constrains the answer's text to the schema; a server that refuses it fails the call.
 		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"schema": req.Schema}}
 	}
-	if len(req.Tools) > 0 {
-		tools := make([]map[string]any, len(req.Tools))
-		for i, t := range req.Tools {
-			tools[i] = map[string]any{"type": "function", "function": map[string]any{
-				"name": t.Name, "description": t.Description, "parameters": t.Parameters,
-			}}
-		}
-		body["tools"] = tools
-	}
 	b, _ := json.Marshal(body)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(b))
 	if err != nil {
@@ -186,6 +165,35 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		p.recordSpeed(l, res.Usage.TokensPerSecond, s.drafts, res.Usage.AnswerTokens)
 	}
 	return res, err
+}
+
+// promptBody is the part of a request that shapes its prompt, the same for an answer and for a count.
+func (p *Provider) promptBody(ctx context.Context, req provider.Request) (map[string]any, error) {
+	msgs, err := wireMessages(ctx, req.Messages, p.cfg.Image)
+	if err != nil {
+		return nil, err
+	}
+	body := map[string]any{"model": req.Model, "messages": msgs}
+	kwargs := map[string]any{}
+	if req.NoThinking {
+		kwargs["enable_thinking"] = false
+	}
+	if req.Effort != "" {
+		kwargs["reasoning_effort"] = req.Effort
+	}
+	if len(kwargs) > 0 {
+		body["chat_template_kwargs"] = kwargs
+	}
+	if len(req.Tools) > 0 {
+		tools := make([]map[string]any, len(req.Tools))
+		for i, t := range req.Tools {
+			tools[i] = map[string]any{"type": "function", "function": map[string]any{
+				"name": t.Name, "description": t.Description, "parameters": t.Parameters,
+			}}
+		}
+		body["tools"] = tools
+	}
+	return body, nil
 }
 
 // wireMessages flattens messages to llama-server's role/content form: a string, or a content array in part order

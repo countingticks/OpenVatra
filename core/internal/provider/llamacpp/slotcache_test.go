@@ -28,7 +28,7 @@ import (
 const answerTokens = 10
 
 // slotServer is a llama-server that saves its slot. It logs "chat <key>" or "chat one-off", "save <key>" and
-// "restore <key>".
+// "restore <key>". It counts too, and logs no count.
 type slotServer struct {
 	ev *eventLog
 
@@ -83,6 +83,9 @@ func keyOf(file string) string {
 func (s *slotServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/slots/0" {
 		s.serveSlot(w, r)
+		return
+	}
+	if serveCount(w, r) {
 		return
 	}
 	var body struct {

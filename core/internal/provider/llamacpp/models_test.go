@@ -9,19 +9,16 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/countingticks/openvatra/core/internal/provider"
 )
 
-// modelServer is a fake llama-server for one model: /tokenize and /v1/embeddings.
+// modelServer is a fake llama-server for one model: /v1/embeddings.
 type modelServer struct {
-	url       string
-	tokens    int         // tokens /tokenize returns
-	failCount atomic.Bool // /tokenize answers 500
-	vectors   int         // vectors /v1/embeddings returns; -1 = one per input
-	status    int         // /v1/embeddings answers with it; 0 = 200
+	url     string
+	vectors int // vectors /v1/embeddings returns; -1 = one per input
+	status  int // /v1/embeddings answers with it; 0 = 200
 }
 
 // newFleet starts one modelServer per id and a provider whose instances answer on them. List reports every id, each
@@ -56,13 +53,6 @@ func newFleet(t *testing.T, sizes map[string]int) (*Provider, map[string]*modelS
 
 func (ms *modelServer) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/tokenize":
-		if ms.failCount.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		toks := make([]int, ms.tokens)
-		_ = json.NewEncoder(w).Encode(map[string]any{"tokens": toks})
 	case "/v1/embeddings":
 		if ms.status != 0 {
 			w.WriteHeader(ms.status)

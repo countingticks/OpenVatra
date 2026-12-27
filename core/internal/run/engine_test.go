@@ -80,13 +80,35 @@ type counter struct {
 	texts []string
 	err   error
 	extra int
-	// onFirst runs inside the first count, as the load that counting causes would; nil = nothing.
-	onFirst func()
 	// onBlock runs in every count of a text that is not a system prompt; its error is the count's. nil = nothing.
 	onBlock func(ctx context.Context) error
+	// uncounted: no text can be counted, as provider.Uncounted says.
+	uncounted bool
 }
 
-func (c *counter) Count(ctx context.Context, _ string, text string) (int, error) {
+func (c *counter) Ready(string) bool { return true }
+
+func (c *counter) CountTexts(ctx context.Context, _ string, texts []string) ([]int, error) {
+	counts := make([]int, len(texts))
+	for i, text := range texts {
+		if text == "" {
+			continue
+		}
+		n, err := c.count(ctx, text)
+		if err != nil {
+			return nil, err
+		}
+		counts[i] = n
+	}
+	return counts, nil
+}
+
+// CountRequest is not asked by the engine.
+func (c *counter) CountRequest(context.Context, provider.Request) (int, error) {
+	return 0, provider.ErrNotLoaded
+}
+
+func (c *counter) count(ctx context.Context, text string) (int, error) {
 	if err := c.record(text); err != nil {
 		return 0, err
 	}
@@ -95,6 +117,9 @@ func (c *counter) Count(ctx context.Context, _ string, text string) (int, error)
 			return 0, err
 		}
 	}
+	if c.uncounted {
+		return provider.Uncounted, nil
+	}
 	return budget.EstimateTokens(text) + c.extra, nil
 }
 
@@ -102,9 +127,6 @@ func (c *counter) record(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.texts = append(c.texts, text)
-	if len(c.texts) == 1 && c.onFirst != nil {
-		c.onFirst()
-	}
 	return c.err
 }
 
@@ -155,7 +177,8 @@ type fixture struct {
 	size         int            // the context size the model reports, read at each call
 	sizes        map[string]int // the models that report another size than size
 	counter      *counter
-	reqN         int // request ids say has used
+	onLoad       func() error // what Config.Load does; nil = nothing
+	reqN         int          // request ids say has used
 	eng          *Engine
 	events       <-chan event.Event
 	seen         []event.Event // every event waitFor has read, in order
@@ -473,9 +496,15 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 			return provider.Model{ID: id, Kind: provider.ModelChat, Context: size, Thinking: f.thinking, Sampling: f.sampling,
 				Vision: f.vision && !f.blind[id]}, nil
 		},
-		Sched:        f.sched,
-		Profiles:     f.profiles,
-		Counter:      f.counter,
+		Sched:    f.sched,
+		Profiles: f.profiles,
+		Counter:  f.counter,
+		Load: func(context.Context, string) error {
+			if f.onLoad == nil {
+				return nil
+			}
+			return f.onLoad()
+		},
 		Instructions: func() string { return f.instructions },
 		Persona: func(name string) (string, bool) {
 			text, ok := f.personas[name]
@@ -1383,23 +1412,30 @@ func TestBudget(t *testing.T) {
 
 func TestRunUsesTheSizeTheModelLoadedWith(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		err  error // the counter's
-		want int
+		name              string
+		loadErr, countErr error
+		want              int
 	}{
-		{"counting loads the model at a smaller size", nil, 4096},
-		{"a failing counter keeps the first lookup's size", errors.New("no tokenizer"), contextSize},
+		{"the model loads at a smaller size", nil, nil, 4096},
+		{"a failing counter changes nothing of it", nil, errors.New("no tokenizer"), 4096},
+		{"a failed load keeps the first lookup's size", errors.New("no memory"), nil, contextSize},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, providertest.Turn{Text: []string{"a"}})
-			f.counter.err = tc.err
-			f.counter.onFirst = func() { f.size = 4096 }
+			f.counter.err = tc.countErr
+			f.onLoad = func() error {
+				f.size = 4096
+				return tc.loadErr
+			}
 			ref := f.send("hi", "req-1")
 			if fin := f.finished(ref.RunID); fin.State != "done" {
 				t.Fatalf("finished %+v", fin)
 			}
 			if got := f.storedAnswers()[0].Stats.ContextSize; got != tc.want {
 				t.Fatalf("stored context size = %d, want %d", got, tc.want)
+			}
+			if tc.loadErr != nil && f.counter.calls() != 0 {
+				t.Fatal("counted with a model that didn't load")
 			}
 		})
 	}
@@ -1908,7 +1944,7 @@ func TestChatContext(t *testing.T) {
 
 	t.Run("the size the model loaded with is published before the answer ends", func(t *testing.T) {
 		f := newFixture(t, answer("ok"))
-		f.counter.onFirst = func() { f.size = 4096 }
+		f.onLoad = func() error { f.size = 4096; return nil }
 		ref, _ := f.say("", "hi")
 		for _, e := range f.seen {
 			if e.Type == "message.completed" && e.Stream == "run:"+ref.RunID {

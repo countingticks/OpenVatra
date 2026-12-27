@@ -199,6 +199,8 @@ func TestACopyHasNothingOfThisPC(t *testing.T) {
 	m, p := fitFixture()
 	must(0, s.SaveHFPick(ctx, pickFixture("p1", time.UnixMilli(1000), "a.gguf")))
 	must(0, s.RecordFitSpeed(ctx, m, p, 20))
+	chatID, _ := newChat(t, s, "hello")
+	must(0, s.PutTokenCounts(ctx, chatID, tokenFile, map[CountKey]int{countKey(CountText, "hello"): 1}))
 	for _, section := range []string{"chat", "provider.llamacpp", "search"} {
 		if _, err := s.writer().Exec(`INSERT INTO config VALUES (?, 1, '{"searxngUrl":"http://me:hunter2@localhost"}')`,
 			section); err != nil {
@@ -208,8 +210,10 @@ func TestACopyHasNothingOfThisPC(t *testing.T) {
 	db, _ := copied(t, s)
 	wantColumn(t, db, "model_fit", []string{"0"}, "SELECT count(*) FROM model_fit")
 	wantColumn(t, db, "hf_picks", []string{"0"}, "SELECT count(*) FROM hf_picks")
+	wantColumn(t, db, "token_counts", []string{"0"}, "SELECT count(*) FROM token_counts")
+	wantColumn(t, db, "chats", []string{chatID}, "SELECT id FROM chats")
 	wantColumn(t, db, "config", []string{"chat", "provider.llamacpp"}, "SELECT section FROM config ORDER BY section")
-	if got := row(t, s, "SELECT (SELECT count(*) FROM model_fit), (SELECT count(*) FROM hf_picks), (SELECT count(*) FROM config)"); !strings.Contains(got, "1 1 3") {
+	if got := row(t, s, "SELECT (SELECT count(*) FROM model_fit), (SELECT count(*) FROM hf_picks), (SELECT count(*) FROM token_counts), (SELECT count(*) FROM config)"); !strings.Contains(got, "1 1 1 3") {
 		t.Errorf("the store's own rows = %s, want them kept", got)
 	}
 }

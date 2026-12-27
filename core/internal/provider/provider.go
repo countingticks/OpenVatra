@@ -87,10 +87,19 @@ type Embedder interface {
 	Embed(ctx context.Context, model string, texts []string) ([][]float32, error)
 }
 
-// Counter is a provider that counts tokens.
+// Counter counts with a model's own tokenizer and template. It never loads a model, keeps one loaded or waits for one.
 type Counter interface {
-	Count(ctx context.Context, model string, text string) (int, error)
+	// Ready reports whether CountRequest could answer now. In memory, for any goroutine.
+	Ready(model string) bool
+	// CountTexts counts texts one by one, without template markers; Uncounted = that one can't be counted.
+	CountTexts(ctx context.Context, model string, texts []string) ([]int, error)
+	// CountRequest counts the prompt req makes, template and images included. A last message of the assistant's is
+	// counted as it stands, without the opening of the next answer.
+	CountRequest(ctx context.Context, req Request) (int, error)
 }
+
+// Uncounted is CountTexts' number for a text that can't be counted.
+const Uncounted = -1
 
 // Resident is a provider that keeps models loaded and can show and change which.
 type Resident interface {
@@ -235,6 +244,8 @@ var (
 	// ErrNoEmbeddingModel means no embedding model has been chosen yet.
 	ErrNoEmbeddingModel = errors.New("no embedding model chosen")
 	ErrContextExceeded  = errors.New("context exceeded")
+	// ErrNotLoaded: the model isn't loaded as its next prompt would find it, so nothing can be counted with it.
+	ErrNotLoaded = errors.New("model not loaded")
 	// ErrEmbedRefused means the embedding server refused the texts, for example because one is too long for it.
 	ErrEmbedRefused = errors.New("embedding refused")
 	// ErrImageGone is what an image reader returns for an image whose file no longer exists.

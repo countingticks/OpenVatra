@@ -878,7 +878,7 @@ func TestVersion6DatabaseWithChatsMigratesTo7AndFindsThemByTitleAndText(t *testi
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	for q, want := range map[string]int{"cluj": 1, "eat": 1, "the bistro": 1, "zebras": 0, "walrus": 0, "penguin": 0} {
@@ -907,7 +907,7 @@ func TestVersion5DatabaseWithOldChatsMigratesAndHasNoChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	for _, table := range viewTables {
@@ -1357,7 +1357,7 @@ func TestMigration0020LeavesEarlierAnswersUnmatched(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	if got := linksOf(t, s, chatID); len(got) != 2 || got[0] != nil || got[1] != nil {
@@ -1453,7 +1453,7 @@ func TestMigration0022LeavesEarlierChatsNeitherPinnedNorArchived(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	c, _, err := s.Chat(ctx, chatID)
@@ -1478,7 +1478,7 @@ func TestMigration0023LeavesEarlierChatsWithoutAProject(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	c, _, err := s.Chat(ctx, chatID)
@@ -1514,7 +1514,7 @@ func TestMigration0024LeavesEarlierChatsListedAndNotTemporary(t *testing.T) {
 
 	s := openPicksStore(t, dir)
 	defer s.Close()
-	if v, _ := s.Version(); v != 24 {
+	if v, _ := s.Version(); v != 25 {
 		t.Fatalf("version = %d", v)
 	}
 	if readChat(t, s, chatID).Temporary {
@@ -1529,6 +1529,29 @@ func TestMigration0024LeavesEarlierChatsListedAndNotTemporary(t *testing.T) {
 	if ids, err := s.TemporaryChats(ctx); err != nil || len(ids) != 0 {
 		t.Errorf("TemporaryChats = %v, %v, want none", ids, err)
 	}
+}
+
+func TestMigration0025AddsAnEmptyTableOfTokenCounts(t *testing.T) {
+	dir := t.TempDir()
+	old, err := open(dir, event.NewBus(16), embeddedUpTo(t, 24), "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatID := NewID()
+	appendTo(t, old, "chat:"+chatID, event.ChatCreated{Model: "m1", Profile: "chat"})
+	old.Close()
+
+	s := openPicksStore(t, dir)
+	defer s.Close()
+	if v, _ := s.Version(); v != 25 {
+		t.Fatalf("version = %d", v)
+	}
+	if n := countRows(t, s); n != 0 {
+		t.Errorf("%d counts, want none", n)
+	}
+	key := countKey(CountText, "hello")
+	must(0, s.PutTokenCounts(ctx, chatID, tokenFile, map[CountKey]int{key: 1}))
+	wantCounts(t, s, chatID, tokenFile, []CountKey{key}, map[CountKey]int{key: 1})
 }
 
 // fillChat gives a new chat a run with quotes and a file, a rewound run and a user's title.

@@ -242,6 +242,89 @@ func TestFakeServerStreamsAnswers(t *testing.T) {
 	})
 }
 
+func TestFakeServerCounts(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "requests.jsonl")
+	base := startFake(t, "--request-log", log, "--reply", "ok")
+	post := func(t *testing.T, path, body string, out any) int {
+		t.Helper()
+		resp, err := http.Post(base+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if out != nil {
+			if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp.StatusCode
+	}
+
+	for _, c := range []struct{ name, text, want string }{
+		{"a token is a word", " one  two\nthree ", "[0,0,0]"},
+		{"an empty text has none", "", "[]"},
+	} {
+		t.Run("tokenize: "+c.name, func(t *testing.T) {
+			var out struct {
+				Tokens json.RawMessage `json:"tokens"`
+			}
+			if status := post(t, "/tokenize", `{"content":`+mustJSON(c.text)+`}`, &out); status != http.StatusOK || string(out.Tokens) != c.want {
+				t.Fatalf("status %d, tokens %s, want %s", status, out.Tokens, c.want)
+			}
+		})
+	}
+
+	const two = `"messages":[{"role":"system","content":"be kind"},{"role":"user","content":"what is this now"}]`
+	const image = `"messages":[{"role":"user","content":[{"type":"text","text":"look here please"},` +
+		`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}]`
+	for _, c := range []struct {
+		name, body string
+		want       int
+	}{
+		{"no messages", `{"messages":[]}`, 3},
+		{"two messages", `{` + two + `}`, 2 + 4 + 20 + 3},
+		{"without the answer's opening", `{` + two + `,"add_generation_prompt":false}`, 2 + 4 + 20},
+		{"an image", `{` + image + `}`, 3 + 100 + 10 + 3},
+	} {
+		t.Run("input_tokens and an answer's prompt_tokens: "+c.name, func(t *testing.T) {
+			var out struct {
+				InputTokens int `json:"input_tokens"`
+			}
+			if status := post(t, "/v1/chat/completions/input_tokens", c.body, &out); status != http.StatusOK || out.InputTokens != c.want {
+				t.Fatalf("status %d, input_tokens %d, want %d", status, out.InputTokens, c.want)
+			}
+			total := 0
+			body := strings.TrimSuffix(c.body, "}") + `,"return_progress":true}`
+			s, err := readFakeBody(context.Background(), t, base, body, func(d provider.Delta) {
+				if d.Progress != nil {
+					total = d.Progress.Total
+				}
+			})
+			if err != nil || s.usage == nil || s.usage.PromptTokens != c.want || total != c.want {
+				t.Fatalf("usage %+v, progress total %d, %v; want %d", s.usage, total, err, c.want)
+			}
+		})
+	}
+
+	t.Run("a body that is not JSON answers 400", func(t *testing.T) {
+		for _, path := range []string{"/tokenize", "/v1/chat/completions/input_tokens"} {
+			if status := post(t, path, "not json", nil); status != http.StatusBadRequest {
+				t.Errorf("%s answered %d", path, status)
+			}
+		}
+	})
+
+	t.Run("only the answers are in the request log", func(t *testing.T) {
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(data), "\n"); n != 4 || strings.Count(string(data), "return_progress") != 4 {
+			t.Fatalf("%d requests logged, want the 4 answers:\n%s", n, data)
+		}
+	})
+}
+
 func TestFakeServerSavesSlots(t *testing.T) {
 	slot := func(t *testing.T, base, action, file string) int {
 		t.Helper()

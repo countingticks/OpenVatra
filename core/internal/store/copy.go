@@ -47,6 +47,7 @@ var notCopied = []string{
 	// What belongs to this PC. The search settings stay on it too, and SearXNG's address may hold a password.
 	`DELETE FROM model_fit`,
 	`DELETE FROM hf_picks`,
+	`DELETE FROM token_counts`, // each goes by its model file's time on this disk
 	`DELETE FROM config WHERE section = 'search'`,
 
 	// The titles' rows are keyed by chats.rowid, which SQLite doesn't promise to keep in a VACUUM.
@@ -55,8 +56,8 @@ var notCopied = []string{
 }
 
 // CopyTo writes a consistent copy of the database to path, which must not exist, without temporary chats, uploads
-// that no message holds, and what belongs to this PC (model_fit, hf_picks, the search settings). Writes go on
-// meanwhile. On an error nothing is left at path.
+// that no message holds, and what belongs to this PC (model_fit, hf_picks, token_counts, the search settings). Writes
+// go on meanwhile. On an error nothing is left at path.
 func (s *Store) CopyTo(ctx context.Context, path string) error {
 	if s.readOnly != nil {
 		return ErrReadOnly // a newer schema: what to leave out isn't known
