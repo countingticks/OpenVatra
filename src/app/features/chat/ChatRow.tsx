@@ -60,6 +60,8 @@ interface ChatRowProps {
   onUnfold(projectId: string): void
   /** Opens New project for this chat; the row does the move once the dialog has closed. */
   onNewProject(chat: ChatItem): void
+  /** The focus is on the row, on a branch under it, or in a menu or dialog of theirs. */
+  onInUse?(): void
 }
 
 /** A change that moves the chat to another group, and what the log says when core refuses it. */
@@ -88,7 +90,8 @@ export function ChatRow({
   onToggleBranches,
   onMove,
   onUnfold,
-  onNewProject
+  onNewProject,
+  onInUse
 }: ChatRowProps): React.JSX.Element {
   const dispatch = useAppDispatch()
   const platform = usePlatform()
@@ -213,7 +216,8 @@ export function ChatRow({
   }
 
   return (
-    <li>
+    // React calls this for the menus and the dialog too, though they are elsewhere in the page.
+    <li onFocus={onInUse}>
       <ContextMenu onOpenChangeComplete={onMenuClosed}>
         <ContextMenuTrigger className="group relative flex">
           {editing ? (

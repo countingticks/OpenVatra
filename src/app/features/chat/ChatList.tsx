@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
@@ -57,6 +57,9 @@ export function ChatList(): React.JSX.Element {
   // The project Delete was chosen for, and the headings that take the focus in its place; kept while the dialog closes.
   const [deleting, setDeleting] = useState<{ project: ProjectItem; heirs: string[] } | null>(null)
   const [confirming, setConfirming] = useState(false)
+  // The group and the tree that have the focus, an open menu, a dialog or a rename field: they stay drawn beyond the
+  // limits, so that an answer in another chat takes nothing away from under the hands.
+  const [inUse, setInUse] = useState<{ group: string; tree: string | null } | null>(null)
   const [updateChat] = useUpdateChatMutation()
   const listId = useId()
   const nav = useRef<HTMLElement>(null)
@@ -77,9 +80,34 @@ export function ChatList(): React.JSX.Element {
   const page = !route.chatId && !route.newChat ? route.projectId : undefined
   // The project of what is open, which is always drawn.
   const held = openChat ? chats.find((chat) => chat.id === openChat)?.projectId : route.projectId
-  const fewProjects = groups.projects.filter((group, i) => i < projectsShownAtFirst || group.id === held)
+  const fewProjects = groups.projects.filter(
+    (group, i) => i < projectsShownAtFirst || group.id === held || group.id === inUse?.group
+  )
   const hiddenProjects = groups.projects.length - fewProjects.length
   const shownProjects = allProjects ? groups.projects : fewProjects
+
+  // Only the focus going elsewhere ends the use: a window that loses the focus gets none of these.
+  useEffect(() => {
+    const onFocusIn = ({ target }: FocusEvent): void => {
+      if (!(target instanceof Element) || nav.current?.contains(target)) return
+      if (!target.closest('[role="menu"], [role="dialog"]')) setInUse(null)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [])
+
+  // The focus is in the group: on its way to a row, which then names its tree, or on something of the group's own
+  // (`noRow`). The object stays
+  // while nothing changes, so that the arrow keys and Tab draw no list twice.
+  function markGroup(group: string, noRow: boolean): void {
+    setInUse((used) =>
+      used?.group === group && (!noRow || used.tree === null) ? used : { group, tree: null }
+    )
+  }
+
+  function markTree(tree: string): void {
+    setInUse((used) => (used === null || used.tree === tree ? used : { ...used, tree }))
+  }
 
   // The row a request may move to another group, and which rows take the focus in its place: those after it, then
   // those before it from the nearest.
@@ -171,8 +199,10 @@ export function ChatList(): React.JSX.Element {
   // Both take the focus from the pressed button's place in the page: the button may be gone once the rows are drawn.
   function showMore(group: SidebarGroup, limit: number, button: HTMLElement): void {
     const list = button.closest('nav')
-    // The open chat's tree may be drawn already.
-    const next = group.families.find((node, i) => i >= limit && !holdsChat(node, openChat))
+    // The open chat's tree and the one in use may be drawn already.
+    const next = group.families.find(
+      (node, i) => i >= limit && !holdsChat(node, openChat) && node.chat.id !== inUse?.tree
+    )
     flushSync(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
     list?.querySelector<HTMLElement>(`[data-chat-row="${next?.chat.id}"]`)?.focus()
   }
@@ -218,6 +248,7 @@ export function ChatList(): React.JSX.Element {
         onMove={move}
         onUnfold={unfold}
         onNewProject={newProject}
+        onInUse={depth === 0 ? () => markTree(chat.id) : undefined}
         branches={
           shown.length > 0 ? shown.map((branch) => renderNode(branch, depth + 1, pathOnly)) : undefined
         }
@@ -232,13 +263,21 @@ export function ChatList(): React.JSX.Element {
     // A folded group keeps only the path from a source to the open chat; an open one its first trees, and the open
     // chat's further down.
     const limit = isFolded ? 0 : (limits[group.id] ?? first)
-    const rows = group.families.filter((node, i) => i < limit || holdsChat(node, openChat))
+    const rows = group.families.filter(
+      (node, i) => i < limit || holdsChat(node, openChat) || (!isFolded && node.chat.id === inUse?.tree)
+    )
     const hasMore = !isFolded && rows.length < group.families.length
     const hasFewer = !isFolded && !hasMore && limits[group.id] !== undefined && group.families.length > first
     const innerId = `${listId}-${group.id}`
     const filed = group === groups.pinned || group === groups.archived
     return (
-      <li key={group.id} data-group={group.id}>
+      <li
+        key={group.id}
+        data-group={group.id}
+        onFocusCapture={({ target }) =>
+          markGroup(group.id, target.closest('[data-heading], [data-more]') !== null)
+        }
+      >
         <GroupHeading
           group={group}
           folded={isFolded}

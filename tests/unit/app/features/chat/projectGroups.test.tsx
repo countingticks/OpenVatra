@@ -216,6 +216,33 @@ describe('project groups', () => {
     expect(within(screen.getByRole('list', { name: 'Pinned' })).getByTitle('Chat 1')).toBeInTheDocument()
   })
 
+  it('keeps the heading being renamed when another project gets a newer chat', async () => {
+    const chats = [chat('c6', 'Sixth one', { projectId: 'p6', updatedAt: -1 })]
+    const rendered = show(projectsOf(6), chats)
+    await settledNav()
+    const trigger = button('Actions for Project 5')
+    trigger.focus()
+    fireEvent.click(trigger)
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }))
+    const field = await within(sidebarNav()).findByRole('textbox', { name: 'Project name' })
+    await waitFor(() => expect(field).toHaveFocus())
+    fireEvent.change(field, { target: { value: 'half typed' } })
+
+    await push(rendered, {
+      type: 'input.received',
+      stream: 'run:r1',
+      seq: 2,
+      v: 1,
+      time: now,
+      data: { chatId: 'c6', requestId: 'q', text: 'Hi' }
+    } as Event)
+    await waitFor(() => expect(headings()[0]).toBe('Project 6'))
+
+    expect(field).toBeInTheDocument()
+    expect(field).toHaveValue('half typed')
+    expect(field).toHaveFocus()
+  })
+
   it('says that the projects could not be loaded, and shows every chat in Chats', async () => {
     show(null, [chat('c1', 'Standard deduction', { projectId: 'p1' })])
 

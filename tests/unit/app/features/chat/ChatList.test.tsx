@@ -356,7 +356,9 @@ describe('long groups', () => {
     await inProject(26)
     press(more()!)
 
+    // A click gives a button the focus, which jsdom's click leaves out.
     const name = within(sidebarNav()).getByRole('button', { name: 'Taxes' })
+    name.focus()
     fireEvent.click(name)
     fireEvent.click(name)
 
@@ -703,6 +705,120 @@ describe('groups', () => {
       expect(headings()).toEqual(['Chats', 'Archived'])
       expect(screen.getByText('No chats yet')).toBeInTheDocument()
     })
+  })
+})
+
+describe('a row in use', () => {
+  const six = Array.from({ length: 6 }, (_, i) =>
+    chat(`c${i + 1}`, `Chat ${i + 1}`, { projectId: 'p1', updatedAt: 100 - i })
+  )
+  // Hidden too: a modal dialog takes the page out of the accessibility tree.
+  const list = (): HTMLElement => screen.getByRole('list', { name: 'Taxes', hidden: true })
+  const titles = (): string[] =>
+    within(list())
+      .getAllByTitle(/^(Chat \d|Renamed)$/)
+      .map((element) => element.title)
+
+  async function onTheFifth(): Promise<ReturnType<typeof renderWithStore>> {
+    const rendered = showWith(six, [projectOf('p1', 'Taxes')])
+    await screen.findByRole('list', { name: 'Taxes' })
+    screen.getByRole('button', { name: 'Actions for Chat 5' }).focus()
+    return rendered
+  }
+  const open = async (item?: string): Promise<void> => {
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Chat 5' }))
+    const menu = await screen.findByRole('menu')
+    if (item) fireEvent.click(within(menu).getByRole('menuitem', { name: item }))
+  }
+  /** The sixth becomes the newest, which puts the fifth beyond the limit. */
+  async function sixthFirst(rendered: ReturnType<typeof renderWithStore>): Promise<void> {
+    await push(rendered, {
+      ...event('input.received', 2, { chatId: 'c6', requestId: 'q', text: 'Hi' }),
+      time: 200
+    } as Event)
+    await waitFor(() => expect(titles()[0]).toBe('Chat 6'))
+  }
+
+  it('keeps the field of a chat being renamed, and lets the row go once another has the focus', async () => {
+    const rendered = await onTheFifth()
+    const renamed = { ...six[4]!, title: 'Renamed' }
+    rendered.coreHttp.respond('PATCH', '/api/chats/c5', () => {
+      // The list core gives from now on: the sixth first, the fifth with its new title.
+      const newest = { ...six[5]!, updatedAt: 200 }
+      rendered.coreHttp.answer('/api/chats', {
+        seq: 3,
+        chats: [newest, ...six.slice(0, 4), renamed]
+      })
+      return { body: { seq: 3, chat: renamed } }
+    })
+    await open('Rename')
+    const field = await screen.findByRole('textbox', { name: 'Chat title' })
+    await waitFor(() => expect(field).toHaveFocus())
+    fireEvent.change(field, { target: { value: 'Renamed' } })
+
+    await sixthFirst(rendered)
+
+    expect(field).toBeInTheDocument()
+    expect(field).toHaveValue('Renamed')
+    expect(field).toHaveFocus()
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() =>
+      expect(coreWrites(rendered.coreHttp)).toEqual([
+        { method: 'PATCH', path: '/api/chats/c5', body: { title: 'Renamed' } }
+      ])
+    )
+    await waitFor(() => expect(within(list()).getByRole('button', { name: 'Renamed' })).toHaveFocus())
+    expect(titles()).toHaveLength(6)
+
+    within(list()).getByRole('button', { name: 'Chat 1' }).focus()
+
+    await waitFor(() => expect(titles()).toHaveLength(5))
+    expect(titles()).not.toContain('Renamed')
+  })
+
+  it('keeps the row of an open … menu', async () => {
+    const rendered = await onTheFifth()
+    await open()
+
+    await sixthFirst(rendered)
+
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(titles()).toContain('Chat 5')
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Chat 5' })).toHaveFocus())
+    act(() => within(list()).getByRole('button', { name: 'Chat 1' }).focus())
+    expect(titles()).toHaveLength(5)
+  })
+
+  it('keeps the row of an open delete dialog', async () => {
+    const rendered = await onTheFifth()
+    await open('Delete')
+    const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+
+    await sixthFirst(rendered)
+
+    expect(screen.getByRole('dialog', { name: 'Delete chat' })).toBeInTheDocument()
+    expect(titles()).toContain('Chat 5')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    act(() => within(list()).getByRole('button', { name: 'Chat 1' }).focus())
+    expect(titles()).toHaveLength(5)
+  })
+
+  it('lets the row go when the focus goes outside, not when it only leaves', async () => {
+    const rendered = await onTheFifth()
+    await sixthFirst(rendered)
+    expect(titles()).toContain('Chat 5')
+
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(titles()).toContain('Chat 5')
+
+    act(() => screen.getByRole('button', { name: 'Settings' }).focus())
+    expect(titles()).toHaveLength(5)
+    expect(titles()).not.toContain('Chat 5')
   })
 })
 
