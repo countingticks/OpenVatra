@@ -394,6 +394,17 @@ describe('Composer slash commands', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
+  it("the Send button gives a command's focus to the command, as Enter does", () => {
+    const { onSend, run } = showCommands()
+    type('/compact dates')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send (Enter)' }))
+
+    expect(run).toHaveBeenCalledExactlyOnceWith('dates')
+    expect(box()).toHaveValue('')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
   it('shows no hint while only the name is typed', () => {
     showCommands()
 

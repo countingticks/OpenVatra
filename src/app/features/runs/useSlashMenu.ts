@@ -43,6 +43,8 @@ export interface SlashMenuState {
   menu: React.ComponentProps<typeof SlashMenu> | null
   /** The menu shows a command with its focus: Enter gives it the text. */
   command: boolean
+  /** What Enter does then, for a *Send* button; false when no command has the text. */
+  runCommand(): boolean
   /** Called by the box on each change by hand, before its own state changes: only that opens the menu. */
   typed(field: HTMLTextAreaElement): void
   /** True when the menu took the key. */
@@ -169,9 +171,15 @@ export function useSlashMenu({
     return true
   }
 
+  function runCommand(): boolean {
+    if (command) pick(rows[active])
+    return command
+  }
+
   return {
     menu: rows.length === 0 ? null : { id, rows, active, args: command ? args : null, onPick: pick },
     command,
+    runCommand,
     typed,
     keyDown,
     close,

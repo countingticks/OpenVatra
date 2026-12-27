@@ -425,7 +425,9 @@ export function Composer({
                   aria-label={blocked ? 'Send' : 'Send (Enter)'}
                   aria-disabled={blocked ? true : undefined}
                   disabled={sending}
-                  onClick={() => void send()}
+                  onClick={() => {
+                    if (!slash.runCommand()) void send()
+                  }}
                   className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:opacity-50 aria-disabled:opacity-50"
                 >
                   <ArrowUp aria-hidden className="size-5" strokeWidth={2.4} />
