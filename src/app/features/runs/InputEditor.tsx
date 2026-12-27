@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Attachment, Quote } from '@app/core/generated'
+import { findNames } from '@app/lib/promptNames'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
+import { MarkedField } from '@app/ui/MarkedField'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
 
@@ -12,6 +14,7 @@ export function InputEditor({
   quotes,
   attachments,
   after,
+  promptNames = [],
   onSend,
   onCancel
 }: {
@@ -20,6 +23,9 @@ export function InputEditor({
   attachments: Attachment[]
   /** Messages that sending removes (messagesAfter); 0 shows no hint. */
   after: number
+  /** The saved prompts a name counts for now, whatever the message was sent with. */
+  promptNames?: readonly string[]
+  /** Rejects with an `Error` whose message can be shown. */
   onSend(text: string, quotes: Quote[], attachments: string[]): Promise<void>
   onCancel(): void
 }): React.JSX.Element {
@@ -27,6 +33,8 @@ export function InputEditor({
   const [kept, setKept] = useState(quotes)
   const [files, setFiles] = useState(attachments)
   const [pending, setPending] = useState(false)
+  /** Why it wasn't sent, until the text changes or it is sent again. */
+  const [problem, setProblem] = useState<string | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -41,12 +49,16 @@ export function InputEditor({
   function send(): void {
     if (pending || !sendable) return
     setPending(true)
+    setProblem(null)
     // On failure the editor stays open with its text; the caller has logged the error.
     onSend(
       value,
       kept,
       files.map((file) => file.id)
-    ).catch(() => setPending(false))
+    ).catch((refused: Error) => {
+      setPending(false)
+      setProblem(refused.message)
+    })
   }
 
   return (
@@ -86,13 +98,17 @@ export function InputEditor({
           </Hint>
         </div>
       ))}
-      <textarea
+      <MarkedField
         ref={field}
         aria-label="Edit message"
         value={value}
+        marks={findNames(value, promptNames)}
         disabled={pending}
         rows={Math.min(8, Math.max(2, value.split('\n').length))}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => {
+          setValue(event.target.value)
+          setProblem(null)
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -102,8 +118,14 @@ export function InputEditor({
             send()
           }
         }}
-        className="w-full resize-none rounded-2xl border border-input bg-bubble px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
+        className="block w-full resize-none rounded-[inherit] border border-input bg-transparent px-4 py-2.5 text-[15px] leading-[1.55] outline-none"
+        frameClassName="w-full rounded-2xl bg-bubble"
       />
+      {problem !== null && (
+        <p role="alert" className="text-xs text-destructive">
+          {problem}
+        </p>
+      )}
       {after > 0 && (
         <p className="text-xs text-muted-foreground">
           {after === 1

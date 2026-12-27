@@ -396,6 +396,15 @@ test.describe('in the message box', () => {
     await expect(page.getByRole('button', { name: 'Copy answer' })).toHaveCount(1, { timeout: 20_000 })
 
     await measure()
+
+    // The editor of the sent message marks the name, its layer in place too.
+    await page.getByRole('button', { name: 'Edit message' }).click()
+    const editor = page.getByRole('textbox', { name: 'Edit message' })
+    await expect(editor).toHaveValue('/sixty now')
+    await expect(layerOf(editor).locator('span')).toHaveText(['/sixty'])
+    expect(await placing(layerOf(editor))).toEqual(await placing(editor))
+    await editor.press('Escape')
+    await expect(editor).toHaveCount(0)
   })
 
   const row = (): Locator => page.getByRole('button', { name: /^Persona: / })

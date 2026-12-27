@@ -2408,11 +2408,10 @@ describe('ChatScreen saved prompts', () => {
     await waitFor(() => expect(marked()).toEqual([`/${prompts[0].name}`]))
     return rendered
   }
-  /** The names marked in the box, as the layer behind it draws them. */
-  const marked = (): (string | null)[] =>
-    [...message().parentElement!.querySelectorAll('[aria-hidden="true"] > span')].map(
-      (span) => span.textContent
-    )
+  /** The names marked in a text box, as the layer behind it draws them. */
+  const markedIn = (field: HTMLElement): (string | null)[] =>
+    [...field.parentElement!.querySelectorAll('[aria-hidden="true"] > span')].map((span) => span.textContent)
+  const marked = (): (string | null)[] => markedIn(message())
   const gone = { error: 'prompt_not_found', message: "A prompt named in this message isn't there any more." }
 
   it('sends the names of the prompts in a message, once each, and the text as typed', async () => {
@@ -2473,6 +2472,57 @@ describe('ChatScreen saved prompts', () => {
     expect(runPosts(coreHttp)[0]).toMatchObject({ prompts: ['summary'] })
     expect(runPosts(coreHttp)[1]).toMatchObject({ text: 'read /summary twice' })
     expect(runPosts(coreHttp)[1]).not.toHaveProperty('prompts')
+  })
+
+  /** Opens a chat with one message and its editor, with these prompts read. */
+  async function editWith(
+    ...prompts: PromptItem[]
+  ): Promise<ReturnType<typeof show> & { editor: HTMLElement }> {
+    const rendered = show({
+      open: { transcript: transcript({ items: [input(1, 'hi'), answer(2, 'a')], seq: 2, runs: [run()] }) }
+    })
+    rendered.coreHttp.answer('/api/prompts', { prompts })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit message' }))
+    return { ...rendered, editor: screen.getByRole('textbox', { name: 'Edit message' }) }
+  }
+
+  it('sends the prompts an edited message names', async () => {
+    const { coreHttp, editor } = await editWith(saved('summary'))
+    fireEvent.change(editor, { target: { value: '/summary again' } })
+    await waitFor(() => expect(markedIn(editor)).toEqual(['/summary']))
+
+    fireEvent.keyDown(editor, { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(runPosts(coreHttp)).toEqual([
+        {
+          requestId: expect.any(String),
+          chatId: 'c1',
+          text: '/summary again',
+          replaceFrom: 'r1',
+          prompts: ['summary']
+        }
+      ])
+    )
+  })
+
+  it('says in the editor that a prompt of an edited message is gone, and reads the prompts again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { coreHttp, editor } = await editWith(saved('summary'))
+    fireEvent.change(editor, { target: { value: '/summary again' } })
+    await waitFor(() => expect(markedIn(editor)).toEqual(['/summary']))
+    coreHttp.respond('POST', '/api/runs', () => ({ status: 404, body: gone }))
+    coreHttp.answer('/api/prompts', { prompts: [] })
+    const before = listReads(coreHttp)
+
+    fireEvent.keyDown(editor, { key: 'Enter' })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(gone.message)
+    expect(editor).toHaveValue('/summary again')
+    await waitFor(() => expect(markedIn(editor)).toEqual([]))
+    expect(listReads(coreHttp)).toBe(before + 1)
+    expect(error).toHaveBeenCalledWith('Could not send the edited message', expect.anything())
+    error.mockRestore()
   })
 
   it('"New prompt…" opens the editor with Name focused, and closing Settings gives the box the focus', async () => {

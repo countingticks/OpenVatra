@@ -113,6 +113,7 @@ function show(
     reveal?: string | null
     risingAfter?: number | null
     projectFiles?: readonly Attachment[]
+    promptNames?: readonly string[]
     onSearchWeb?: Mock<() => void>
     /** Platform members left out, as on a host without them. */
     omit?: readonly OptionalMember[]
@@ -143,6 +144,7 @@ function show(
       onBranch={onBranch}
       onOpenFile={onOpenFile}
       projectFiles={options.projectFiles}
+      promptNames={options.promptNames}
       header={options.header}
       scroller={options.scroller}
       reveal={options.reveal}
@@ -1072,6 +1074,36 @@ describe('Transcript', () => {
 
       await waitFor(() => expect(editor()).not.toBeDisabled())
       expect(editor()).toHaveValue('B2')
+    })
+
+    it('says why it was refused, until the text changes', async () => {
+      const onEdit = vi
+        .fn<(runId: string, text: string, quotes: Quote[], attachments: string[]) => Promise<void>>()
+        .mockRejectedValue(new Error('No chat model is installed.'))
+      show(two(), { onEdit })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+      fireEvent.change(editor(), { target: { value: 'B2' } })
+
+      fireEvent.keyDown(editor(), { key: 'Enter' })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('No chat model is installed.')
+      expect(editor()).toHaveValue('B2')
+
+      fireEvent.change(editor(), { target: { value: 'B3' } })
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it.each([
+      ['the names it is given', ['summary'], ['/summary']],
+      ['nothing without names', undefined, []]
+    ])('marks %s', (_, promptNames, marks) => {
+      show(two(), { promptNames })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+      fireEvent.change(editor(), { target: { value: 'read /summary and /other' } })
+
+      const spans = editor().parentElement!.querySelectorAll('[aria-hidden="true"] > span')
+      expect([...spans].map((span) => span.textContent)).toEqual(marks)
     })
   })
 

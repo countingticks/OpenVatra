@@ -59,6 +59,7 @@ import { ChatTitle } from './ChatTitle'
 import { ProjectPage } from './ProjectPage'
 import { ProjectPicker } from './ProjectPicker'
 import { Composer, type ComposerHandle } from './Composer'
+import { sendErrorMessage } from './composerMachine'
 import { PersonaGone } from './PersonaGone'
 import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
@@ -269,7 +270,7 @@ function ChatView({
   // Inputs after this seq were sent from this box just now: their bubbles rise in. Only for the chat they were sent in.
   const [sent, setSent] = useState<{ chatId: string | undefined; after: number } | null>(null)
   if (sent !== null && sent.chatId !== chatId) setSent(null)
-  // The chat whose answer was asked again, or message edited, with no model to do it.
+  // The chat whose answer was asked again with no model to do it.
   const [refused, setRefused] = useState<string | null>(null)
   if (refused !== null && (refused !== chatId || !noModel)) setRefused(null)
   const findBar = useRef<FindBarHandle>(null)
@@ -397,11 +398,8 @@ function ChatView({
 
   async function edit(runId: string, text: string, quotes: Quote[], attachments: string[]): Promise<void> {
     if (chatId === undefined) return
-    if (noModel) {
-      setRefused(chatId)
-      // Keeps the editor open with its text.
-      throw noModelError()
-    }
+    // The editor stays open with its text, and shows the message of what is thrown.
+    if (noModel) throw noModelError()
     setSent(null)
     try {
       await startRun({
@@ -411,12 +409,14 @@ function ChatView({
           text,
           replaceFrom: runId,
           ...(quotes.length > 0 ? { quotes } : {}),
-          ...(attachments.length > 0 ? { attachments } : {})
+          ...(attachments.length > 0 ? { attachments } : {}),
+          ...namedPrompts(text)
         }
       }).unwrap()
     } catch (error) {
       console.error('Could not send the edited message', error)
-      throw error
+      readGonePrompt(error)
+      throw new Error(sendErrorMessage(error), { cause: error })
     }
   }
 
@@ -649,6 +649,7 @@ function ChatView({
                 onOpenFile={showFile}
                 onOpenPage={showPage}
                 projectFiles={projectFiles}
+                promptNames={promptNames}
                 header={
                   chat?.chat.branchedFrom ? <BranchedFrom source={chat.chat.branchedFrom} /> : undefined
                 }
