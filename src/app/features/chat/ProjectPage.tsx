@@ -41,7 +41,10 @@ function Instructions({ project }: { project: ProjectItem }): React.JSX.Element 
       <label htmlFor={id} className="sr-only">
         Instructions
       </label>
-      <InstructionsField id={id} value={project.instructions} describedBy={hintId} onCommit={save} />
+      {/* The group takes the bottom border off its last child, which would be the box itself. */}
+      <div>
+        <InstructionsField id={id} value={project.instructions} describedBy={hintId} onCommit={save} />
+      </div>
       {failed && (
         <p role="alert" className="mt-1 text-xs text-destructive select-text">
           Couldn&apos;t save. Try again.
