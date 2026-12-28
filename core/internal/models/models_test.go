@@ -574,3 +574,94 @@ func TestDiscoverPrunesTheInspectCache(t *testing.T) {
 		t.Errorf("file in another root has %d cache entries, want 1", n)
 	}
 }
+
+func TestDiscoverSharesAProjector(t *testing.T) {
+	// model is a header with an architecture and a width; 0 leaves the width out.
+	model := func(arch string, width uint32) []byte {
+		if width == 0 {
+			return buildHeader(3, strKV("general.architecture", arch))
+		}
+		return buildHeader(3, strKV("general.architecture", arch), u32KV(arch+".embedding_length", width))
+	}
+	moe, dense := model("qwen35moe", 2048), model("qwen35", 5120)
+	const own = "qwen3.6-35b-a3b-mmproj.gguf"
+	type files map[string][]byte
+	for _, tt := range []struct {
+		name       string
+		models     files
+		projectors []string
+		want       map[string]string // model id -> projector; a model that isn't here has none
+	}{
+		{
+			"a fine-tune and the model itself, beside models of another size",
+			files{"Qwen3.6-35B-A3B-Uncensored-Q4_K_P": moe, "qwen3.6-35b-a3b-q4_K_M": moe, "Qwen3.6-27B-Fable": dense, "Qwen3.8-27B-Turbo": dense},
+			[]string{own},
+			map[string]string{"Qwen3.6-35B-A3B-Uncensored-Q4_K_P": own, "qwen3.6-35b-a3b-q4_K_M": own},
+		},
+		{
+			"two quantisations, the projector's name has its own",
+			files{"qwen-7b-q4_K_M": dense, "qwen-7b-q8_0": dense},
+			[]string{"mmproj-Qwen-7B-Q8_0.gguf"},
+			map[string]string{"qwen-7b-q4_K_M": "mmproj-Qwen-7B-Q8_0.gguf", "qwen-7b-q8_0": "mmproj-Qwen-7B-Q8_0.gguf"},
+		},
+		{
+			"a model with a projector of its own keeps it",
+			files{"qwen-7b": dense, "qwen-7b-tuned": dense},
+			[]string{"qwen-7b-mmproj.gguf", "qwen-7b-tuned-mmproj.gguf"},
+			map[string]string{"qwen-7b": "qwen-7b-mmproj.gguf", "qwen-7b-tuned": "qwen-7b-tuned-mmproj.gguf"},
+		},
+		{
+			"another width", files{"qwen-7b-a": dense, "qwen-7b-b": model("qwen35", 4096)},
+			[]string{"qwen-7b-mmproj.gguf"}, map[string]string{"qwen-7b-a": "qwen-7b-mmproj.gguf"},
+		},
+		{
+			"another architecture", files{"qwen-7b-a": dense, "qwen-7b-b": model("qwen3", 5120)},
+			[]string{"qwen-7b-mmproj.gguf"}, map[string]string{"qwen-7b-a": "qwen-7b-mmproj.gguf"},
+		},
+		{
+			"a width the files don't say", files{"qwen-7b-a": model("qwen35", 0), "qwen-7b-b": model("qwen35", 0)},
+			[]string{"qwen-7b-mmproj.gguf"}, map[string]string{"qwen-7b-a": "qwen-7b-mmproj.gguf"},
+		},
+		{
+			"a projector's name without a size", files{"qwen-7b": dense, "qwen-coder-7b": dense},
+			[]string{"qwen-mmproj.gguf"}, map[string]string{"qwen-7b": "qwen-mmproj.gguf"},
+		},
+		{
+			"a name that only begins alike", files{"gemma-2b-it": dense, "gemma-2bx": dense},
+			[]string{"gemma-2b-mmproj.gguf"}, map[string]string{"gemma-2b-it": "gemma-2b-mmproj.gguf"},
+		},
+		{
+			"another version of the same size and width", files{"qwen3.6-27b": dense, "qwen3.8-27b": dense},
+			[]string{"qwen3.8-27b-mmproj.gguf"}, map[string]string{"qwen3.8-27b": "qwen3.8-27b-mmproj.gguf"},
+		},
+		{
+			"a projector's file name that starts like no model", files{"qwen-7b-a": dense, "qwen-7b-b": dense},
+			[]string{"mmproj_qwen-7b.gguf"}, nil,
+		},
+		{
+			"a projector without a model's name", files{"qwen-7b-a": dense, "qwen-7b-b": dense},
+			[]string{"mmproj-F16.gguf"}, nil,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for id, data := range tt.models {
+				writeModel(t, root, id+".gguf", data, time.Now())
+			}
+			touch(t, root, tt.projectors...)
+			got, err := Discover(root)
+			if err != nil || len(got) != len(tt.models) {
+				t.Fatalf("got %d models, err %v; want %d", len(got), err, len(tt.models))
+			}
+			for _, m := range got {
+				projector := ""
+				if m.MMProj != "" {
+					projector = filepath.Base(m.MMProj)
+				}
+				if projector != tt.want[m.ID] {
+					t.Errorf("%s has %q, want %q", m.ID, projector, tt.want[m.ID])
+				}
+			}
+		})
+	}
+}

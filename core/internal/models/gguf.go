@@ -767,6 +767,9 @@ type fileInfo struct {
 	nextn      int
 	thinking   Thinking
 	sampling   ModelSampling
+	// arch and width (embedding_length, 0 = unknown) say which projector's output the model can take.
+	arch  string
+	width int64
 }
 
 // classify reads one file's header and returns its kind and shape, or KindUnreadable with the reason.
@@ -786,6 +789,7 @@ func classify(path string, size int64, requireArch bool) fileInfo {
 		kind: h.kind(), shape: h.shape(size), rawExperts: raw, rawInputs: inputs, tableOK: ok, moe: h.ints[h.architecture+".expert_count"] > 0,
 		name: h.name, blocks: h.blocks(), blockCount: blockCount, nextn: nextn,
 		thinking: h.thinking, sampling: h.samplingOf(),
+		arch: h.architecture, width: int64(h.ints[h.architecture+".embedding_length"]),
 	}
 }
 

@@ -29,7 +29,8 @@ type Model struct {
 	// a model in a single file. Projectors are not parts.
 	Parts []string
 	// MMProj is the vision projector file in the same folder, or "" if there is none. With several projectors in
-	// one folder, the one whose name shares the longest start with the model's (qwen-7b-q4 → qwen-7b-mmproj).
+	// one folder, the one whose name shares the longest start with the model's (qwen-7b-q4 → qwen-7b-mmproj). Several
+	// models can have the same one (see shareProjectors).
 	MMProj string
 	// Vision is set by the caller, not by Discover or Describe: the model gets its projector when it loads.
 	Vision bool
@@ -252,7 +253,9 @@ func build(found []Model, projectors map[string][]string, sizes map[string]int64
 		for j, i := range idx {
 			ids[j] = found[i].ID
 		}
-		for j, p := range pairProjectors(ids, projectors[dir]) {
+		paired := pairProjectors(ids, projectors[dir])
+		shareProjectors(ids, projectors[dir], paired, func(j int) fileInfo { return inspect(found[idx[j]].Path, true) })
+		for j, p := range paired {
 			found[idx[j]].MMProj, found[idx[j]].MMProjModTime = p, times[p]
 		}
 	}
@@ -310,22 +313,15 @@ func partsOf(first string, split map[int]string) []string {
 	return out
 }
 
-// pairProjectors gives each model in one folder its projector, "" if none. Each projector goes to the model whose
-// id its file name starts most like (ignoring a leading "mmproj-"); of several projectors for one model, the closest
-// wins, the first on a tie. A projector that shares no start with any model (Hugging Face's "mmproj-F16.gguf") is
-// used only when the folder holds a single model: guessing among several would start a model with another's
-// projector, which llama-server can't load.
+// pairProjectors gives each model in one folder its projector, "" if none. Each projector goes to the closest model; of
+// several projectors for one model, the closest wins, the first on a tie. A projector that shares no start with any model
+// (Hugging Face's "mmproj-F16.gguf") is used only when the folder holds a single model: guessing among several would start
+// a model with another's projector, which llama-server can't load.
 func pairProjectors(ids, projectors []string) []string {
 	out := make([]string, len(ids))
 	best := make([]int, len(ids))
 	for _, p := range projectors {
-		name := strings.TrimPrefix(strings.ToLower(filepath.Base(p)), "mmproj-")
-		owner, ownerLen := -1, 0
-		for i, id := range ids {
-			if n := commonPrefixLen(strings.ToLower(id), name); n > ownerLen {
-				owner, ownerLen = i, n
-			}
-		}
+		owner, ownerLen := closest(ids, p)
 		if owner == -1 && len(ids) == 1 {
 			owner = 0
 		}
@@ -334,6 +330,68 @@ func pairProjectors(ids, projectors []string) []string {
 		}
 	}
 	return out
+}
+
+var (
+	// projectorWord and trailingQuant are what a projector's file name has besides its model's name.
+	projectorWord = regexp.MustCompile(`(?i)[-_.]*mmproj[-_.]*`)
+	trailingQuant = regexp.MustCompile(quantRe.String() + `$`)
+	// modelSize is a parameter count in a name: 7b, 0.8b, 8x7b, e4b.
+	modelSize = regexp.MustCompile(`(?i)(?:^|[-_.])(?:\d+x|[ae])?\d+(?:\.\d+)?b(?:$|[-_.])`)
+)
+
+// shareProjectors gives a projector to the models in out that have none and that one in the folder was made for too, such
+// as another quantisation or a fine-tune: the model's name starts with the projector's own, which has to say the model's
+// size, and its architecture and width are those of the model closest to the projector. The longest such name wins, the
+// first on a tie. info is asked only when the names fit.
+func shareProjectors(ids, projectors, out []string, info func(i int) fileInfo) {
+	for i, id := range ids {
+		if out[i] != "" {
+			continue
+		}
+		longest := 0
+		for _, p := range projectors {
+			name := projectorName(p)
+			if len(name) <= longest || !modelSize.MatchString(name) || !startsWithName(id, name) {
+				continue
+			}
+			owner, _ := closest(ids, p)
+			if owner < 0 { // "mmproj_qwen-7b": the name fits, but its file name starts like no model's
+				continue
+			}
+			a, b := info(owner), info(i)
+			if a.kind == KindChat && b.kind == KindChat && a.width > 0 && a.arch == b.arch && a.width == b.width {
+				out[i], longest = p, len(name)
+			}
+		}
+	}
+}
+
+// closest is the model whose id a projector's file name starts most like (ignoring a leading "mmproj-"), the first on a
+// tie, and how many bytes they share; -1 when none shares any.
+func closest(ids []string, projector string) (owner, shared int) {
+	name := strings.TrimPrefix(strings.ToLower(filepath.Base(projector)), "mmproj-")
+	owner = -1
+	for i, id := range ids {
+		if n := commonPrefixLen(strings.ToLower(id), name); n > shared {
+			owner, shared = i, n
+		}
+	}
+	return owner, shared
+}
+
+// projectorName is the model name in a projector's file name: "mmproj-Qwen-7B-F16.gguf" and "Qwen-7B-mmproj.gguf" are
+// both "Qwen-7B"; "" when it has none.
+func projectorName(path string) string {
+	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	name := strings.Trim(projectorWord.ReplaceAllString(stem, "-"), "-_.")
+	return strings.TrimRight(trailingQuant.ReplaceAllString(name, ""), "-_.")
+}
+
+// startsWithName reports whether id is name or goes on after it with a separator, in any case.
+func startsWithName(id, name string) bool {
+	return len(id) >= len(name) && strings.EqualFold(id[:len(name)], name) &&
+		(len(id) == len(name) || strings.ContainsRune("-_.", rune(id[len(name)])))
 }
 
 func commonPrefixLen(a, b string) int {
