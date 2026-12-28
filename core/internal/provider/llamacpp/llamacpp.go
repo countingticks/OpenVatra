@@ -408,6 +408,17 @@ func (r *Provider) retire(s *slot) {
 	}()
 }
 
+// drop retires l when the slot still holds it; its server stops once its last request ends.
+func (r *Provider) drop(l *loaded) {
+	s := &r.slots[provider.KindChat]
+	s.mu.Lock()
+	if s.cur == l {
+		r.retire(s)
+	}
+	s.mu.Unlock()
+	r.notify()
+}
+
 // load replaces old (if any) with next. It runs on its own goroutine with its own
 // timeout so that one impatient client cancelling cannot abort a load others wait for.
 func (r *Provider) load(s *slot, old, next *loaded, after <-chan struct{}) {
