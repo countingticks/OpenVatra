@@ -256,6 +256,8 @@ var (
 	ErrEmbedRefused = errors.New("embedding refused")
 	// ErrImageGone is what an image reader returns for an image whose file no longer exists.
 	ErrImageGone = errors.New("image no longer available")
+	// ErrImageFailed means the model couldn't read a picture of the request, not even on a fresh server.
+	ErrImageFailed = errors.New("image could not be read")
 )
 
 // LoadError says loading a model failed.

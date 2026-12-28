@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -84,7 +85,8 @@ type chunk struct {
 const dryWindow = 4096
 
 // Complete streams one answer from llama-server. It holds the chat slot for req.Model until it returns, so the model
-// is never swapped out mid-answer.
+// is never swapped out mid-answer. A picture that couldn't be read is tried once more on a fresh server, then the error is
+// also ErrImageFailed.
 func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func(provider.Delta)) (provider.Result, error) {
 	body, err := p.promptBody(ctx, req)
 	if err != nil {
@@ -94,18 +96,6 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 	if p.cfg.ThinkingBudget != nil {
 		thinkingBudget = p.cfg.ThinkingBudget(req.Model)
 	}
-	l, release, err := p.acquire(ctx, provider.KindChat, req.Model)
-	if err != nil {
-		return provider.Result{}, err
-	}
-	defer release()
-	if err := p.beginCall(ctx, l, req.CacheKey, req.Private, req.ChatFollows); err != nil {
-		return provider.Result{}, err
-	}
-	s, ok := &stream{emit: emit}, false
-	defer func() { p.endCall(l, req, s, ok) }()
-	base := l.inst.BaseURL()
-
 	body["stream"], body["return_progress"] = true, true
 	body["timings_per_token"] = true // a server that doesn't know it ignores it
 	body["stream_options"] = map[string]bool{"include_usage": true}
@@ -148,25 +138,76 @@ func (p *Provider) Complete(ctx context.Context, req provider.Request, emit func
 		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"schema": req.Schema}}
 	}
 	b, _ := json.Marshal(body)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(b))
+	picture := holdsPicture(body["messages"].([]wireMessage))
+	res, l, err := p.attempt(ctx, req, b, emit)
+	if l == nil || !picture {
+		return res, err
+	}
+	// A server that failed one picture fails the next one too, so only a fresh one is worth asking again.
+	p.cfg.Logger.Warn("picture not read, loading the model again", "model", l.id, "err", err)
+	p.drop(l)
+	res, l, err = p.attempt(ctx, req, b, emit)
+	if l == nil {
+		return res, err
+	}
+	p.drop(l)
+	return res, fmt.Errorf("%w: %w", provider.ErrImageFailed, err)
+}
+
+// attempt sends body once and reads the answer. broken is the server when it failed before anything of the answer
+// came, in a way a fresh server might not; else nil. The turn and the hold on the server are given up on return.
+func (p *Provider) attempt(ctx context.Context, req provider.Request, body []byte, emit func(provider.Delta)) (res provider.Result, broken *loaded, err error) {
+	l, release, err := p.acquire(ctx, provider.KindChat, req.Model)
 	if err != nil {
-		return provider.Result{}, err
+		return provider.Result{}, nil, err
+	}
+	defer release()
+	if err := p.beginCall(ctx, l, req.CacheKey, req.Private, req.ChatFollows); err != nil {
+		return provider.Result{}, nil, err
+	}
+	s, ok := &stream{emit: emit}, false
+	defer func() { p.endCall(l, req, s, ok) }()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, l.inst.BaseURL()+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return provider.Result{}, nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	s.sent = time.Now()
 	err = s.read(p.cfg.Client, httpReq)
-	res := s.result()
+	res = s.result()
 	ok = err == nil || ctx.Err() != nil
 	if ctx.Err() != nil {
 		// Stop: what arrived so far is the answer. The request context closed the connection, so the server sees it.
 		res.Stop = provider.StopCancelled
-		return res, nil
+		return res, nil, nil
 	}
 	if err == nil && res.Usage.TokensPerSecond > 0 {
 		p.recordSpeed(l, res.Usage.TokensPerSecond, s.drafts, res.Usage.AnswerTokens)
 	}
-	return res, err
+	if err != nil && !s.started() && !refused(err) {
+		broken = l
+	}
+	return res, broken, err
+}
+
+// statusError is a status other than 200 that the model server answered with.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("model server answered %d", int(e)) }
+
+// refused reports whether the server turned the request itself down: a fresh one would say the same.
+func refused(err error) bool {
+	var status statusError
+	return errors.Is(err, provider.ErrContextExceeded) || errors.As(err, &status) && status < http.StatusInternalServerError
+}
+
+// holdsPicture reports whether msgs carry an image's bytes; one whose file is gone is only a text.
+func holdsPicture(msgs []wireMessage) bool {
+	return slices.ContainsFunc(msgs, func(m wireMessage) bool {
+		items, _ := m.Content.([]wireContent)
+		return slices.ContainsFunc(items, func(c wireContent) bool { return c.ImageURL != nil })
+	})
 }
 
 // promptBody is the part of a request that shapes its prompt, the same for an answer and for a count.
@@ -275,6 +316,9 @@ func (s *stream) send(d provider.Delta) {
 	s.emit(d)
 }
 
+// started reports whether anything of the answer came: a text, reasoning, or a piece of a tool call.
+func (s *stream) started() bool { return len(s.parts) > 0 || len(s.calls) > 0 }
+
 func (s *stream) read(client *http.Client, req *http.Request) error {
 	resp, err := client.Do(req)
 	if err != nil {
@@ -286,7 +330,7 @@ func (s *stream) read(client *http.Client, req *http.Request) error {
 		if exceedsContext(b) {
 			return provider.ErrContextExceeded
 		}
-		return fmt.Errorf("model server answered %d", resp.StatusCode)
+		return statusError(resp.StatusCode)
 	}
 
 	sc := bufio.NewScanner(resp.Body)

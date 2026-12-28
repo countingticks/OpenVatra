@@ -1415,6 +1415,16 @@ func TestFailures(t *testing.T) {
 		}
 	})
 
+	t.Run("a picture that couldn't be read fails with image_failed and what to do", func(t *testing.T) {
+		f := newFixture(t, providertest.Turn{Err: fmt.Errorf("%w: %w", provider.ErrImageFailed, errors.New("model error: boom"))})
+		ref := f.send("hi", "req-1")
+		if fin := f.finished(ref.RunID); fin.State != "failed" || fin.Error == nil || fin.Error.Code != "image_failed" ||
+			fin.Error.Message != "The model couldn't read the picture. The graphics card may be out of memory: "+
+				"close other apps or send a smaller picture." {
+			t.Fatalf("finished %+v", fin)
+		}
+	})
+
 	t.Run("a refused model fails with model_load_failed and its reason", func(t *testing.T) {
 		reason := "Not a complete model: it holds 1 of 49 layers."
 		f := newFixture(t, providertest.Turn{Err: &provider.RefusedError{Model: "m1", Reason: reason}})

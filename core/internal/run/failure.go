@@ -95,6 +95,9 @@ func failure(err error) *event.RunError {
 			Message: "This chat is too long for this model, even after summarising."}
 	case errors.Is(err, errSummaryFailed):
 		return &event.RunError{Code: "summary_failed", Message: "The earlier messages couldn't be summarised."}
+	case errors.Is(err, provider.ErrImageFailed):
+		return &event.RunError{Code: "image_failed", Message: "The model couldn't read the picture. " +
+			"The graphics card may be out of memory: close other apps or send a smaller picture."}
 	}
 	return &event.RunError{Code: "backend_failed", Message: "The model stopped answering."}
 }
