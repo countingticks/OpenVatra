@@ -19,8 +19,7 @@ import {
   type ContextUse,
   type ProjectFile,
   type ProjectFiles,
-  type Quote,
-  type RunSnapshot
+  type Quote
 } from '@app/core/generated'
 import { ModelButton, WelcomePage, useHeldWelcome, useModels } from '@app/features/models'
 import { useCoreState } from '@app/core/useCoreState'
@@ -66,7 +65,6 @@ import { QuoteButton } from './QuoteButton'
 import { compactDescription, compactReason, compactState } from './compactState'
 import { ContextPopover } from './ContextPopover'
 import { DropFrame } from './DropFrame'
-import { withLive } from './contextRows'
 import { isLeft, isOpen, useComposerStorage } from './composerStorage'
 import { deleteTemporaryChat, deleteUploads, setTemporary } from './temporaryChat'
 import { TemporaryToggle } from './TemporaryToggle'
@@ -111,15 +109,15 @@ function Announcer({ view }: { view: RunView | null }): React.JSX.Element {
 // The live answer changes every frame: only LiveEmber and this read it, so the transcript does not re-render with it.
 function LiveContextPopover({
   context,
-  activeRun
+  view
 }: {
   context: ContextUse | null
-  activeRun: RunSnapshot | null
+  view: RunView | null
 }): React.JSX.Element {
-  const live = useLiveAnswer(activeRun?.id)
-  return (
-    <ContextPopover context={context && activeRun?.state === 'running' ? withLive(context, live) : context} />
-  )
+  const live = useLiveAnswer(view?.activeRun?.id)
+  // Only while the transcript has no answer of its own: one read as an answer ends holds it, and the context counts it.
+  const writing = view?.entries.some((entry) => entry.kind === 'live') ?? false
+  return <ContextPopover context={context} live={writing ? live : undefined} />
 }
 
 /** Core's own words. It refuses a new chat with them, but would take a saved chat's send and fail the answer. */
@@ -786,7 +784,7 @@ function ChatView({
                         />
                       )}
                     />
-                    <LiveContextPopover context={context} activeRun={activeRun} />
+                    <LiveContextPopover context={context} view={view} />
                   </div>
                 }
               />

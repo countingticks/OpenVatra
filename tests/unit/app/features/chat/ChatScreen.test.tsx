@@ -602,6 +602,36 @@ describe('ChatScreen', () => {
     })
   })
 
+  it('counts an answer once when the transcript already holds it and the live one is still there', async () => {
+    const running = run({ state: 'running' })
+    const { push, store } = show({
+      open: {
+        transcript: transcript({
+          seq: 4,
+          items: [input(2, 'hi'), answer(4, 'x'.repeat(35))],
+          runs: [running],
+          activeRun: running,
+          context: {
+            rev: 1,
+            used: 3250,
+            size: 32768,
+            parts: { system: 0, messages: 3250, messageCount: 2, search: 0, files: 0 },
+            estimated: []
+          }
+        })
+      }
+    })
+    await screen.findByRole('button', { name: /^Context: / })
+
+    await push(event('message.delta', undefined, { text: 'x'.repeat(35), n: 10 }))
+    await waitFor(() => expect(store.getState().live?.runs.r1?.text).toHaveLength(35))
+    nextFrame()
+
+    expect(
+      screen.getByRole('button', { name: 'Context: 3,250 of 32,768 tokens used. Show details' })
+    ).toBeInTheDocument()
+  })
+
   it.each([
     ['a new chat', {}, 'Ask anything…'],
     ['a saved chat', { open: {} }, 'Reply…']

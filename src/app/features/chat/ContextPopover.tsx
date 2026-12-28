@@ -1,37 +1,39 @@
 import { Hint } from '@app/ui/Hint'
 import { Popover, PopoverContent, PopoverTrigger } from '@app/ui/popover'
-import { contextRows, type ContextRow } from './contextRows'
+import { contextView, type ContextRow } from './contextRows'
 import { cn } from '@app/lib/utils'
 import type { ContextUse } from '@app/core/generated'
+import type { LiveAnswer } from '@app/features/runs'
 
-/** The same in both themes, where they stay apart; related rows have close colours. Free is drawn with the theme's own tokens. */
-const swatch: Record<Exclude<ContextRow['key'], 'free'>, string> = {
+/** The same in both themes, where they stay apart; related rows have close colours. Kept and Free are drawn with the theme's own tokens. */
+const swatch: Record<Exclude<ContextRow['key'], 'kept' | 'free'>, string> = {
   system: '#4F83C4',
   instructions: '#93B8E4',
   summary: '#94705F',
   messages: '#B8402A',
+  thinking: '#E08F7C',
   files: '#F0B64A',
   images: '#5FA38C',
   search: '#EE8A1E',
   passages: '#9A86CF'
 }
 
-function Swatch({ row, className }: { row: ContextRow; className: string }): React.JSX.Element {
-  return row.key === 'free' ? (
-    <span aria-hidden className={cn(className, 'bg-accent ring-1 ring-border-strong')} />
-  ) : (
-    <span aria-hidden className={className} style={{ background: swatch[row.key] }} />
-  )
-}
+/** Kept for the answer is neither used nor free: hatched. */
+const hatched = 'bg-[repeating-linear-gradient(135deg,var(--border-strong)_0_2px,transparent_2px_4px)]'
 
-/** From this share on, the ring is red: little room is left. */
-const tightShare = 0.8
+function Swatch({ row, className }: { row: ContextRow; className: string }): React.JSX.Element {
+  if (row.key === 'free')
+    return <span aria-hidden className={cn(className, 'bg-accent ring-1 ring-border-strong')} />
+  if (row.key === 'kept')
+    return <span aria-hidden className={cn(className, hatched, 'inset-ring inset-ring-border-strong')} />
+  return <span aria-hidden className={className} style={{ background: swatch[row.key] }} />
+}
 
 /**
  * A 14 px ring: the share of the context in use, on a track that still shows on the button's hover. Grey in the light
- * theme, whose brand colour is too close to the red of a tight context.
+ * theme, whose brand colour is too close to the red of a nearly full one.
  */
-function Gauge({ share }: { share: number }): React.JSX.Element {
+function Gauge({ share, nearlyFull }: { share: number; nearlyFull: boolean }): React.JSX.Element {
   const radius = 5.5
   const circumference = 2 * Math.PI * radius
   return (
@@ -45,7 +47,7 @@ function Gauge({ share }: { share: number }): React.JSX.Element {
         strokeWidth="2"
         strokeLinecap="round"
         strokeDasharray={`${share * circumference} ${circumference}`}
-        className={share >= tightShare ? 'stroke-destructive' : 'stroke-muted-foreground dark:stroke-brand'}
+        className={nearlyFull ? 'stroke-destructive' : 'stroke-muted-foreground dark:stroke-brand'}
       />
     </svg>
   )
@@ -73,24 +75,27 @@ function Tokens({ n, estimated }: { n: number; estimated: boolean }): React.JSX.
 }
 
 /** The context button, a ring that fills, and its popover; nothing while the size is 0 (a new chat, a removed model). */
-export function ContextPopover({ context }: { context: ContextUse | null }): React.JSX.Element | null {
+export function ContextPopover({
+  context,
+  live
+}: {
+  context: ContextUse | null
+  live?: LiveAnswer
+}): React.JSX.Element | null {
   if (context === null || context.size === 0) return null
-  const { used, size } = context
-  const rows = contextRows(context)
-  const estimated = context.estimated.includes('used')
+  const { size, summariseAt } = context
+  const { used, estimated, nearlyFull, rows } = contextView(context, live)
   const about = estimated ? 'about ' : ''
 
   return (
     <Popover>
-      <Hint
-        label={`Context usage: ${about}${percentUsed(used, size)}%${used / size >= tightShare ? ', nearly full' : ''}`}
-      >
+      <Hint label={`Context usage: ${about}${percentUsed(used, size)}%${nearlyFull ? ', nearly full' : ''}`}>
         <PopoverTrigger
           aria-label={`Context: ${about}${used.toLocaleString('en-US')} of ${size.toLocaleString('en-US')} tokens used. Show details`}
           aria-haspopup="dialog"
           className="grid size-7 place-items-center rounded-sm hover:bg-accent focus-visible:bg-focus-fill focus-visible:outline-hidden data-popup-open:bg-accent focus-visible:data-popup-open:bg-focus-fill"
         >
-          <Gauge share={Math.min(used / size, 1)} />
+          <Gauge share={Math.min(used / size, 1)} nearlyFull={nearlyFull} />
         </PopoverTrigger>
       </Hint>
       <PopoverContent side="top" align="end" aria-label="Context usage" className="w-[300px]">
@@ -106,11 +111,15 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
             .map((row) => (
               <span
                 key={row.key}
-                className={cn('min-w-0 rounded-[2px]', row.key === 'free' && 'bg-border-strong')}
+                className={cn(
+                  'min-w-0 rounded-[2px]',
+                  row.key === 'free' && 'bg-border-strong',
+                  row.key === 'kept' && hatched
+                )}
                 style={{
                   flexGrow: row.tokens,
                   flexBasis: 0,
-                  ...(row.key === 'free' ? {} : { background: swatch[row.key] })
+                  ...(row.key === 'free' || row.key === 'kept' ? {} : { background: swatch[row.key] })
                 }}
               />
             ))}
@@ -126,6 +135,11 @@ export function ContextPopover({ context }: { context: ContextUse | null }): Rea
             </li>
           ))}
         </ul>
+        {!!summariseAt && (
+          <p className="border-t pt-2 text-xs text-muted-foreground">
+            Summarising starts at {summariseAt.toLocaleString('en-US')} tokens
+          </p>
+        )}
       </PopoverContent>
     </Popover>
   )

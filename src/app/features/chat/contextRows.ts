@@ -3,45 +3,87 @@ import { estimateTokens, type LiveAnswer } from '@app/features/runs'
 
 export interface ContextRow {
   key:
-    'system' | 'instructions' | 'summary' | 'messages' | 'files' | 'images' | 'search' | 'passages' | 'free'
+    | 'system'
+    | 'instructions'
+    | 'summary'
+    | 'messages'
+    | 'thinking'
+    | 'files'
+    | 'images'
+    | 'search'
+    | 'passages'
+    | 'kept'
+    | 'free'
   label: string // "System prompt", "Messages (12)"
   tokens: number
   estimated: boolean // tokens is an estimate or holds one
 }
 
-/** The popover's rows, in order: the system prompt, the messages and the free space always, the others above 0. */
-export function contextRows({ used, size, parts, estimated }: ContextUse): ContextRow[] {
-  const row = (key: Exclude<ContextRow['key'], 'free'>, label: string, tokens = 0): ContextRow => ({
+/** A context as the popover shows it, with the answer being written in it. */
+export interface ContextView {
+  used: number
+  estimated: boolean // used is an estimate or holds one
+  nearlyFull: boolean // used has reached summariseAt
+  rows: ContextRow[]
+}
+
+/**
+ * The rows in order, which add up to the size, or to used when that is over it: the system prompt, the messages and
+ * the free space always, the others above 0. The answer's tokens are the server's count, or an estimate (decision 10).
+ */
+export function contextView(
+  context: ContextUse,
+  live?: Pick<LiveAnswer, 'text' | 'reasoning' | 'tokens'>
+): ContextView {
+  const { size, parts, answerRoom = 0, summariseAt } = context
+  const answer = live && (live.text || live.reasoning) ? live : undefined
+  const text = answer ? (answer.tokens?.answer ?? estimateTokens(answer.text)) : 0
+  const thinking = answer ? (answer.tokens?.thinking ?? estimateTokens(answer.reasoning)) : 0
+  const written = text + thinking
+  const estimatedAnswer = answer !== undefined && !answer.tokens
+  // An answer that only thinks isn't a message: core never sends one without text.
+  const hasText = !!answer?.text
+
+  const used = context.used + written
+  const estimatedUsed = context.estimated.includes('used')
+  const estimated = estimatedUsed || estimatedAnswer
+
+  const left = size - context.used - written
+  const roomLeft = answerRoom - written
+  const kept = Math.max(0, Math.min(roomLeft, left))
+
+  const row = (key: ContextRow['key'], label: string, tokens = 0, marked = false): ContextRow => ({
     key,
     label,
     tokens,
-    estimated: estimated.includes(key)
+    estimated: marked || context.estimated.includes(key)
   })
   const rows = [
     row('system', 'System prompt', parts.system),
     row('instructions', 'Your instructions', parts.instructions),
     row('summary', 'Summary of earlier messages', parts.summary),
-    row('messages', `Messages (${parts.messageCount})`, parts.messages),
+    row(
+      'messages',
+      `Messages (${parts.messageCount + (hasText ? 1 : 0)})`,
+      parts.messages + text,
+      estimatedAnswer && hasText
+    ),
+    row('thinking', 'Thinking', thinking, estimatedAnswer),
     row('files', 'Attached files', parts.files),
     row('images', 'Images', parts.images),
     row('search', 'Web search results', parts.search),
-    row('passages', 'Passages from files and chat', parts.passages)
+    row('passages', 'Passages from files and chat', parts.passages),
+    // An estimate once it rests on one: the answer's tokens, or the used that cuts it.
+    row('kept', 'Kept for the answer', kept, estimatedAnswer || (left < roomLeft && estimatedUsed))
   ]
-  return [
-    ...rows.filter(({ key, tokens }) => tokens > 0 || key === 'system' || key === 'messages'),
-    { key: 'free', label: 'Free', tokens: Math.max(0, size - used), estimated: estimated.includes('used') }
-  ]
-}
 
-/** The context with a streaming answer's text and reasoning added: the server's count, or an estimate (decision 10). */
-export function withLive(context: ContextUse, live: LiveAnswer | undefined): ContextUse {
-  if (!live || !(live.text || live.reasoning)) return context
-  const { tokens } = live
-  const n = tokens ? tokens.answer + tokens.thinking : estimateTokens(live.text + live.reasoning)
   return {
-    ...context,
-    used: context.used + n,
-    parts: { ...context.parts, messages: context.parts.messages + n },
-    estimated: tokens ? context.estimated : [...new Set([...context.estimated, 'used', 'messages'])]
+    used,
+    estimated,
+    nearlyFull: !!summariseAt && used >= summariseAt,
+    rows: [
+      ...rows.filter(({ key, tokens }) => tokens > 0 || key === 'system' || key === 'messages'),
+      row('free', 'Free', Math.max(0, left - kept), estimated)
+    ]
   }
 }
