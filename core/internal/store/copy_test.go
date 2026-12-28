@@ -269,6 +269,7 @@ func bulk(t *testing.T, s *Store, megabytes int) {
 func TestACopyMadeWhileChatsGoOnIsWhole(t *testing.T) {
 	s := newStore(t)
 	bulk(t, s, 20)
+	before := must(s.Size(ctx))
 	stop, stopped := make(chan struct{}), make(chan error, 1)
 	first := make(chan struct{})
 	go func() {
@@ -308,8 +309,9 @@ func TestACopyMadeWhileChatsGoOnIsWhole(t *testing.T) {
 		t.Errorf("the copy's folder has %v, %v, want one file", entries, err)
 	}
 	info, err := os.Stat(path)
-	if size := must(s.Size(ctx)); err != nil || info.Size() > size || info.Size() < size/2 {
-		t.Errorf("the copy has %d bytes, Size said %d", info.Size(), size)
+	// The chats go on until after the copy, so the database may be far bigger by now.
+	if after := must(s.Size(ctx)); err != nil || info.Size() > after || info.Size() < before*9/10 {
+		t.Errorf("the copy has %d bytes, Size said %d before it and %d after it", info.Size(), before, after)
 	}
 }
 
