@@ -2,6 +2,7 @@ package fit
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -540,6 +541,100 @@ func TestHeadroomLeavesVRAMFree(t *testing.T) {
 		got := Check(qwen, machine(12, 32), needs, 0, PlaceAuto, nil, 4*gib)
 		if got.Placement != PlaceExperts || got.VRAMBytes > 8*gib {
 			t.Fatalf("choice = %+v, want experts with at most 8 GiB", got)
+		}
+	})
+}
+
+// The catalog's vision models that fit small cards. The Qwen shapes are what core reads from the files; the Gemma ones
+// follow the published configs, their input tables computed.
+var (
+	qwen4B = engine.Shape{
+		FileBytes: 2740937888, ProjectorBytes: 675569344, InputBytes: 521472000, Layers: 32, AttentionLayers: 8, KVHeads: 4,
+		KeyLen: 256, ValueLen: 256, MaxContext: 262144,
+	}
+	qwen9B = engine.Shape{
+		FileBytes: 5680522464, ProjectorBytes: 921705024, InputBytes: 572129280, Layers: 32, AttentionLayers: 8, KVHeads: 4,
+		KeyLen: 256, ValueLen: 256, MaxContext: 262144,
+	}
+	gemmaE4B = engine.Shape{
+		FileBytes: 5154941280, ProjectorBytes: 991552256, InputBytes: 2135900160, Layers: 42, KVHeads: 2, KeyLen: 512,
+		ValueLen: 512, MaxContext: 131072, SlidingWindow: 512, SlidingLayers: 35,
+	}
+	gemma12B = engine.Shape{
+		FileBytes: 6975879296, ProjectorBytes: 175115616, InputBytes: 825753600, Layers: 48, KVHeads: 8, KeyLen: 512,
+		ValueLen: 512, MaxContext: 262144, SlidingWindow: 1024, SlidingLayers: 40,
+	}
+)
+
+func TestCheckRoomKeepsThePlacementOfVisionModels(t *testing.T) {
+	models := map[string]engine.Shape{"Qwen3.5 4B": qwen4B, "Qwen3.5 9B": qwen9B, "Gemma 4 E4B": gemmaE4B, "Gemma 4 12B": gemma12B}
+	for name, shape := range models {
+		for _, card := range []float64{6, 8, 10, 12, 16} {
+			t.Run(fmt.Sprintf("%s on %v GB", name, card), func(t *testing.T) {
+				r := live(card, card-0.9, 0, 32)
+				plain := Check(shape, r, needs, 0, PlaceAuto, Pairs(true), headroom)
+				got := CheckRoom(shape, r, needs, 0, PlaceAuto, Pairs(true), headroom, llamaserver.ImageRoom(shape))
+				if got.Placement != plain.Placement || got.CacheK != plain.CacheK || got.CacheV != plain.CacheV || got.Fit != plain.Fit {
+					t.Fatalf("choice = %+v, want the placement, cache types and fit of %+v", got, plain)
+				}
+				if limit := int64(r.GPU.FreeBytes) - headroom - got.ImageRoom; got.VRAMBytes > limit {
+					t.Fatalf("choice = %+v, want VRAM within %d", got, limit)
+				}
+			})
+		}
+	}
+}
+
+func TestCheckRoomGivesWay(t *testing.T) {
+	const room = 512 << 20
+	t.Run("Qwen3.5 9B stays on the GPU of 8 GB without the room and has it on 12 GB", func(t *testing.T) {
+		for card, want := range map[float64]int64{8: 0, 12: room} {
+			got := CheckRoom(qwen9B, live(card, card-0.9, 0, 32), needs, 0, PlaceAuto, Pairs(true), headroom, room)
+			if got.Placement != PlaceGPU || got.ImageRoom != want {
+				t.Errorf("on %v GB: choice = %+v, want the GPU with ImageRoom %d", card, got, want)
+			}
+		}
+	})
+	t.Run("a context the user set keeps its cache types", func(t *testing.T) {
+		// 60000 tokens at q8_0/q8_0 are within 8 GiB less the headroom, not less the room too.
+		r := live(12, 8, 0, 32)
+		if c := Check(small, r, needs, 60000, PlaceAuto, Pairs(true), headroom+room); c.CacheV == "q8_0" {
+			t.Fatalf("with the room taken off: choice = %+v, want smaller cache types", c)
+		}
+		got := CheckRoom(small, r, needs, 60000, PlaceAuto, Pairs(true), headroom, room)
+		if got.Placement != PlaceGPU || got.Context != 60000 || got.CacheK != "q8_0" || got.CacheV != "q8_0" || got.ImageRoom != 0 {
+			t.Fatalf("choice = %+v, want 60000 on the GPU at q8_0/q8_0 without the room", got)
+		}
+	})
+}
+
+func TestCheckRoomOfExperts(t *testing.T) {
+	const room = 512 << 20
+	r := machine(12, 64)
+	plain := Check(moe, r, needs, 16384, PlaceAuto, nil, headroom)
+	t.Run("fewer experts on the GPU", func(t *testing.T) {
+		got := CheckRoom(moe, r, needs, 16384, PlaceAuto, nil, headroom, room)
+		if got.Placement != PlaceExperts || got.ImageRoom != room || got.VRAMBytes != plain.VRAMBytes-room {
+			t.Fatalf("choice = %+v, want experts with 512 MiB less VRAM than %+v", got, plain)
+		}
+	})
+	t.Run("a model that is too big anyway is Check", func(t *testing.T) {
+		want := Check(moe, machine(12, 8), needs, 16384, PlaceAuto, nil, headroom)
+		if got := CheckRoom(moe, machine(12, 8), needs, 16384, PlaceAuto, nil, headroom, room); want.Fit != FitTooBig || got != want {
+			t.Fatalf("choice = %+v, want the too big %+v", got, want)
+		}
+	})
+	t.Run("no room is Check", func(t *testing.T) {
+		if got := CheckRoom(moe, r, needs, 16384, PlaceAuto, nil, headroom, 0); got != plain {
+			t.Fatalf("choice = %+v, want %+v", got, plain)
+		}
+	})
+	t.Run("no GPU is Check", func(t *testing.T) {
+		for _, placement := range []string{PlaceAuto, PlaceGPU, PlaceExperts} {
+			want := Check(moe, machine(0, 64), needs, 16384, placement, nil, headroom)
+			if got := CheckRoom(moe, machine(0, 64), needs, 16384, placement, nil, headroom, room); got != want {
+				t.Fatalf("%s: choice = %+v, want %+v", placement, got, want)
+			}
 		}
 	})
 }
