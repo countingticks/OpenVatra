@@ -618,6 +618,12 @@ func TestCheckRoomOfExperts(t *testing.T) {
 			t.Fatalf("choice = %+v, want experts with 512 MiB less VRAM than %+v", got, plain)
 		}
 	})
+	t.Run("a model that is too big anyway is Check", func(t *testing.T) {
+		want := Check(moe, machine(12, 8), needs, 16384, PlaceAuto, nil, headroom)
+		if got := CheckRoom(moe, machine(12, 8), needs, 16384, PlaceAuto, nil, headroom, room); want.Fit != FitTooBig || got != want {
+			t.Fatalf("choice = %+v, want the too big %+v", got, want)
+		}
+	})
 	t.Run("no room is Check", func(t *testing.T) {
 		if got := CheckRoom(moe, r, needs, 16384, PlaceAuto, nil, headroom, 0); got != plain {
 			t.Fatalf("choice = %+v, want %+v", got, plain)

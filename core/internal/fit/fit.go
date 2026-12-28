@@ -3,8 +3,6 @@
 package fit
 
 import (
-	"slices"
-
 	"github.com/countingticks/openvatra/core/internal/engine"
 	"github.com/countingticks/openvatra/core/internal/hw"
 )
@@ -152,25 +150,22 @@ func Check(shape engine.Shape, r hw.Report, needs Needs, context int, placement 
 
 // CheckRoom is Check that also leaves room bytes free, when that costs the model little: the choice with the room counts
 // only with the same placement and cache types as the one without it, and when it doesn't fit worse. A smaller automatic
-// context and fewer GPU layers are accepted.
+// context and fewer GPU layers are accepted. A model that is too big anyway keeps all it can get.
 func CheckRoom(shape engine.Shape, r hw.Report, needs Needs, context int, placement string, pairs []CachePair,
 	headroom, room int64,
 ) Choice {
 	without := Check(shape, r, needs, context, placement, pairs, headroom)
-	if room <= 0 || r.GPU == nil || without.Fit == FitUnknown || without.Placement == PlaceCPU {
-		return without // nothing to keep free
+	if room <= 0 || r.GPU == nil || !fitsWell(without) || without.Placement == PlaceCPU {
+		return without // nothing to keep free, or nothing to spare
 	}
 	with := Check(shape, r, needs, context, placement, pairs, headroom+room)
 	if with.Placement != without.Placement || with.CacheK != without.CacheK || with.CacheV != without.CacheV ||
-		fitRank(with.Fit) > fitRank(without.Fit) {
+		!fitsWell(with) || without.Fit == FitFits && with.Fit != FitFits {
 		return without
 	}
 	with.ImageRoom = room
 	return with
 }
-
-// fitRank orders the labels of a known choice, best first.
-func fitRank(label string) int { return slices.Index([]string{FitFits, FitSlower, FitTooBig}, label) }
 
 // Loaded is the choice a running server has: the size, placement, cache pair and shape it was started with, at what
 // needs says it takes. It is labelled by the rule it was planned with, on an empty card: what other programs hold never
