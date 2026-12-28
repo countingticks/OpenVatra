@@ -363,11 +363,22 @@ describe('linked sentences', () => {
     expect(popUp(/^Three floors\./)).toBeInTheDocument()
   })
 
+  it('show nothing when the pill comes to lie under a pointer that rests', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    show(chat(both))
+
+    fireEvent.mouseEnter(pills()[0])
+    act(() => vi.advanceTimersByTime(1000))
+
+    expect(popUp(/The tower/)).toBeNull()
+    expect(piecesOf(pills()[0])[0]).not.toHaveAttribute('data-on')
+  })
+
   it('show nothing while a mouse button is down', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     show(chat(both))
 
-    fireEvent.mouseEnter(pills()[0], { buttons: 1 })
+    fireEvent.mouseMove(pills()[0], { buttons: 1 })
     act(() => vi.advanceTimersByTime(1000))
 
     expect(popUp(/The tower/)).toBeNull()

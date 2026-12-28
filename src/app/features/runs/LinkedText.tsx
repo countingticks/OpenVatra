@@ -123,7 +123,8 @@ function PillEnd({ index }: { index: number }): React.ReactNode {
         name={site === undefined ? shortFile(name) : shortSite(site)}
         description={`Closest passage: ${from}`}
         on={pieces.isOn(index)}
-        onMouseEnter={(event) => pieces.onPoint(index, event)}
+        // Not on enter: that also comes to a still pointer, when what lay over the pill goes away.
+        onMouseMove={(event) => pieces.onPoint(index, event)}
         onMouseLeave={pieces.onLeave}
         onFocus={(event) => {
           const returned = windowLeft.current
@@ -239,7 +240,7 @@ export function LinkedText({
     isOn: (index) => index === pointed || index === focused || (open && index === card?.index),
     onPoint: (index, { buttons }) => {
       // A button is down: the reader is selecting text.
-      if (buttons !== 0) return
+      if (buttons !== 0 || index === pointed) return
       stopTimers()
       setPointed(index)
       // With another pill's pop-up still open there is nothing to wait for.
