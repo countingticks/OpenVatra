@@ -22,6 +22,25 @@ export function siteOf(url: string): string {
   }
 }
 
+/** Second-level names that, before a country's two letters, are part of the ending ("co.uk"). */
+const secondLevel = new Set('ac co com edu go gov govt mil ne net nhs or org'.split(' '))
+
+/** A site's name without what is around it: "en.wikipedia.org" is "wikipedia". An IP address or "localhost" comes back whole. */
+export function shortSite(site: string): string {
+  const host = site.replace(/\.$/, '')
+  const labels = host.split('.')
+  if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || labels.length < 2) return site
+  const [second, last] = labels.slice(-2)
+  const ending = last.length === 2 && secondLevel.has(second) ? 2 : 1
+  return labels.at(-ending - 1) ?? host
+}
+
+/** A file's name without its last extension. */
+export function shortFile(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && dot < name.length - 1 ? name.slice(0, dot) : name
+}
+
 /** "38 tok/s · 412 in · 286 out · 7.5 s"; estimated counts get a "~", and no speed is left out. */
 export function statsLine(stats: MessageStats): string {
   const count = (n: number): string => `${stats.exact ? '' : '~'}${n}`

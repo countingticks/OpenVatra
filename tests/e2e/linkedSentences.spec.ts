@@ -68,13 +68,14 @@ test.afterAll(async () => {
   await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
-test('a sentence copied from a file is linked, and Enter opens the file at it', async () => {
+test('a sentence copied from a file is linked, and its pill opens the file at it', async () => {
   // The focus is emulated: taking the real one would take it from the developer.
   const cdp = await mainWindow.context().newCDPSession(mainWindow)
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
-  const linked = conversation.locator('[aria-description="Closest passage: tower.txt"]')
+  const pill = conversation.locator('[aria-description="Closest passage: tower.txt"]')
+  const linked = conversation.locator('[data-linked]')
 
   await mainWindow
     .locator('input[type="file"]')
@@ -86,26 +87,37 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await message.fill('Who kept the notebook?')
   await message.press('Enter')
 
-  await expect(linked).toHaveText(copied, { timeout: 20_000 })
+  await expect(pill).toHaveAccessibleName('tower', { timeout: 20_000 })
+  await expect(linked).toHaveText(copied)
   await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(1)
   await expect(conversation.getByText(other)).toBeVisible()
 
-  // By keyboard, so its pop-up shows; it lies 3px under the sentence, level with its start.
-  await mainWindow.keyboard.press('Shift')
-  await linked.focus()
+  // By keyboard, so its pop-up shows; it lies 4px under the pill, their left edges level.
+  await conversation.getByRole('button', { name: 'Rewind message' }).focus()
+  await mainWindow.keyboard.press('Tab')
+  await expect(pill).toBeFocused()
   const popUp = mainWindow.getByRole('button', { name: /tower\.txt$/ }).and(mainWindow.locator('[data-open]'))
   await expect(popUp).toBeVisible()
-  const under = await linked.evaluate((el) => ({
-    left: el.getClientRects()[0].left,
-    bottom: el.getBoundingClientRect().bottom
-  }))
   await expect
     .poll(async () => {
-      const box = await popUp.boundingBox()
+      const [under, box] = [await pill.boundingBox(), await popUp.boundingBox()]
       // A pixel of room: places are rounded to the screen's pixels.
-      return box && Math.abs(box.x - under.left) <= 1 && Math.abs(box.y - under.bottom - 3) <= 1
+      return (
+        under && box && Math.abs(box.x - under.x) <= 1 && Math.abs(box.y - under.y - under.height - 4) <= 1
+      )
     })
     .toBe(true)
+  await mainWindow.keyboard.press('Escape')
+  await expect(popUp).toHaveCount(0)
+  await expect(pill).toBeFocused()
+
+  await mainWindow.keyboard.press('Space')
+  const opened = mainWindow.getByRole('region', { name: 'Side panel' })
+  await expect(opened.getByRole('tab', { name: 'tower.txt', selected: true })).toBeVisible()
+  await mainWindow.keyboard.press('Escape')
+  await expect(opened).toHaveCount(0)
+  await expect(pill).toBeFocused()
+  await expect(popUp).toHaveCount(0)
 
   await mainWindow.keyboard.press('Enter')
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
@@ -125,7 +137,7 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   await expect(popUp).toHaveCount(0)
   await mainWindow.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
-  await expect(linked).toBeFocused()
+  await expect(pill).toBeFocused()
 
   // Expanded it covers the row and its button stays where it is; shrunk, all is as before.
   const box = (target: Locator): Promise<Box> => target.boundingBox() as Promise<Box>
@@ -235,7 +247,7 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
     const way = (edge - first.edge) / (last.edge - first.edge)
     expect(Math.abs(first.box + way * (last.box - first.box) - box)).toBeLessThanOrEqual(1)
   }
-  await expect(linked).toBeFocused()
+  await expect(pill).toBeFocused()
 
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(900, 700))
@@ -252,9 +264,10 @@ test('a sentence copied from a file is linked, and Enter opens the file at it', 
   // The title the model gave it.
   const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''
   await mainWindow.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New chat' }).click()
-  await expect(linked).toHaveCount(0)
+  await expect(pill).toHaveCount(0)
   await mainWindow.getByRole('list', { name: 'Chats' }).getByTitle(title, { exact: true }).click()
   await expect(linked).toHaveText(copied)
+  await expect(pill).toBeVisible()
 })
 
 test("dragging the side panel's edge leaves the focus in the message box", async () => {

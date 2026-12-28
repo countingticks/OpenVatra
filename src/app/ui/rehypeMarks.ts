@@ -1,5 +1,12 @@
 /** The element a marked stretch becomes; Markdown's components render it. */
 export const markTag = 'text-mark'
+/** The empty element after a mark's last piece; Markdown's components render it. */
+export const markEndTag = 'text-mark-end'
+
+/** What it carries: the mark's place in the list. */
+export interface MarkEnd {
+  index: number
+}
 
 /** A stretch of the text given to Markdown, in UTF-16 units. */
 export interface TextMark {
@@ -114,6 +121,70 @@ function hasClass(node: Node, matches: (name: string) => boolean): boolean {
 function isSeen(node: Node): boolean {
   if (node.value !== undefined) return node.value.trim() !== ''
   return node.tagName === 'img' || (node.children?.some(isSeen) ?? false)
+}
+
+/** The formula that is the last thing seen of `node`, if it ends in one. */
+function lastFormula(node: Node): Node | undefined {
+  if (hasClass(node, (name) => name === 'katex')) return node
+  const child = node.children?.findLast(isSeen)
+  return child && lastFormula(child)
+}
+
+/**
+ * A word joiner can't hold a pill to KaTeX's last part, so that part gets a box of its own. The formula's other parts
+ * still break between lines.
+ */
+function keepLastBase(formula: Node): void {
+  const html = formula.children?.find((child) => hasClass(child, (name) => name === 'katex-html'))
+  const parts = html?.children
+  const at = parts?.findLastIndex((part) => hasClass(part, (name) => name === 'base')) ?? -1
+  if (!parts || at < 0) return
+  parts[at] = {
+    type: 'element',
+    tagName: 'span',
+    properties: { className: ['whitespace-nowrap'] },
+    children: [parts[at]]
+  }
+}
+
+/** The way from the root to each mark's last piece. */
+function lastPieces(node: Node, way: readonly Node[], found: Map<number, Node[]>): void {
+  const here = [...way, node]
+  if (node.tagName === markTag) {
+    const { index, last } = node.data as MarkPiece
+    if (last) found.set(index, here)
+  }
+  for (const child of node.children ?? []) lastPieces(child, here, found)
+}
+
+/** Puts an end element after each mark's last piece, outside of the bold text, link or code the mark ends in. */
+function addEnds(tree: Node): void {
+  const found = new Map<number, Node[]>()
+  lastPieces(tree, [], found)
+  // Two ends can follow the same formula; it is wrapped once.
+  const wrapped = new Set<Node>()
+  for (const [index, way] of [...found].sort(([a], [b]) => a - b)) {
+    // A button can't be in a link, and code shows its text only.
+    const outer = way.findIndex((node) => node.tagName === 'a' || node.tagName === 'code')
+    let at = outer < 0 ? way.length - 1 : outer
+    for (; at > 1; at--) {
+      const parent = way[at - 1]
+      const tag = parent.tagName ?? ''
+      const siblings = parent.children ?? []
+      if (blocks.has(tag) || special.has(tag) || siblings.slice(siblings.indexOf(way[at]) + 1).some(isSeen))
+        break
+    }
+    const siblings = way[at - 1].children ?? []
+    let after = siblings.indexOf(way[at]) + 1
+    while (siblings[after]?.tagName === markEndTag) after++
+    const data: MarkEnd = { index }
+    siblings.splice(after, 0, { type: 'element', tagName: markEndTag, properties: {}, children: [], data })
+    const formula = lastFormula(way[at])
+    if (formula && !wrapped.has(formula)) {
+      wrapped.add(formula)
+      keepLastBase(formula)
+    }
+  }
 }
 
 /** The mark on one side of the item at `index`: undefined when there is no text there. */
@@ -235,5 +306,6 @@ export function rehypeMarks({ marks, source, everywhere = false }: MarkOptions):
     }
 
     visit(tree)
+    addEnds(tree)
   }
 }

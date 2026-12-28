@@ -464,7 +464,7 @@ describe('side panel', () => {
       act(() => sentence().focus())
       expect(popUp()).toBeInTheDocument()
 
-      press('Enter', {}, sentence())
+      fireEvent.click(sentence())
       expect(content()).toHaveFocus()
       await waitFor(() => expect(content().querySelector('[data-place]')?.textContent).toBe(passage))
       expect(content().textContent).toBe(body)
