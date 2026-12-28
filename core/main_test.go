@@ -983,7 +983,7 @@ func TestPlanModel(t *testing.T) {
 			name  string
 			model models.Model
 			want  int
-		}{{"with a projector", vision, 384 + 512}, {"without one", experts, 384}} {
+		}{{"with a projector", vision, 384 + 640}, {"without one", experts, 384}} {
 			spec, err := planModel(c, []models.Model{tc.model}, "moe", false, gpu12, plain(llamaserver.New(nil, nil).Needs), logger, false)
 			if err != nil || spec.Placement.Kind != engine.PlaceExperts {
 				t.Fatalf("%s: placement %+v, err %v; want experts", tc.name, spec.Placement, err)

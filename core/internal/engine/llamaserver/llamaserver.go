@@ -429,10 +429,11 @@ func EmbeddingRoom(s engine.Shape) int64 {
 	return s.FileBytes + kv + embeddingCompute
 }
 
-// imageRoom is what reading a picture of the largest size takes at most (SPEC-image-memory, decision 2).
-const imageRoom int64 = 512 << 20
+// imageRoom is what reading a picture of the largest size takes at most, up to 711 MiB measured (SPEC-image-memory,
+// decision 2).
+const imageRoom int64 = 640 << 20
 
-// ImageRoom is the VRAM in bytes that reading a large picture takes on top of the projector's file: at most 512 MiB and
+// ImageRoom is the VRAM in bytes that reading a large picture takes on top of the projector's file: at most 640 MiB and
 // never more than the file, as a reader without vision layers needs next to nothing. 0 without a projector.
 func ImageRoom(s engine.Shape) int64 { return min(imageRoom, s.ProjectorBytes) }
 

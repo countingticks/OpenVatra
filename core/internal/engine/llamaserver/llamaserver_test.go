@@ -837,7 +837,7 @@ func TestServerEnv(t *testing.T) {
 }
 
 func TestImageRoom(t *testing.T) {
-	for projector, want := range map[int64]int64{675569344: 512 << 20, 175115616: 175115616, 0: 0} {
+	for projector, want := range map[int64]int64{675569344: 640 << 20, 175115616: 175115616, 0: 0} {
 		if got := ImageRoom(engine.Shape{FileBytes: 5 << 30, ProjectorBytes: projector}); got != want {
 			t.Errorf("a projector of %d bytes: ImageRoom = %d, want %d", projector, got, want)
 		}
