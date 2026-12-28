@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { connectionChanged } from '@app/core/connectionSlice'
 import { coreEvent, isDeltaEvent, liveDeltas, type DeltaEvent } from '@app/core/events'
 import type { Event } from '@app/core/generated'
-import { liveSlice, type LiveState } from '@app/features/runs/liveSlice'
+import { answerEnded, liveSlice, type LiveState } from '@app/features/runs/liveSlice'
 
 const event = (type: string, data: object, stream = 'run:r1'): Event =>
   ({ type, stream, v: 1, time: 0, data }) as Event
@@ -17,6 +17,23 @@ const fold = (events: Event[]): LiveState =>
   )
 
 describe('liveSlice', () => {
+  it('keeps the answer that ended last: answerEnded sets it, and a second one replaces it', () => {
+    const live = (text: string): NonNullable<LiveState['ended']>['live'] => ({
+      text,
+      reasoning: '',
+      n: 1,
+      reasoningAt: null
+    })
+    const first = liveSlice.reducer(liveSlice.getInitialState(), answerEnded({ rev: 1, live: live('a') }))
+
+    expect(liveSlice.getInitialState().ended).toBeNull()
+    expect(first.ended).toEqual({ rev: 1, live: live('a') })
+    expect(liveSlice.reducer(first, answerEnded({ rev: 2, live: live('b') })).ended).toEqual({
+      rev: 2,
+      live: live('b')
+    })
+  })
+
   it('appends deltas in order and drops one whose n it already has', () => {
     const state = fold([delta('Hel', 1), delta('lo', 2), delta('lo', 2)])
 

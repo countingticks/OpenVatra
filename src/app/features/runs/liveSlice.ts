@@ -1,5 +1,5 @@
 // Live text of every answering run, from core's ephemeral deltas; never patched into the durable transcript.
-import { createSlice, type WithSlice } from '@reduxjs/toolkit'
+import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit'
 import { connectionChanged } from '@app/core/connectionSlice'
 import { coreEvent, liveDeltas } from '@app/core/events'
 import type { MessagePartial, SchedState } from '@app/core/generated'
@@ -13,9 +13,11 @@ export interface LiveState {
   sched: SchedState | null
   /** Attached files being indexed, by id: the share done, 0–1 (attachment.indexing). */
   indexing: Record<string, number>
+  /** The answer that ended last, and the rev of the context it was shown with: it counts until that chat has newer numbers. */
+  ended: { rev: number; live: LiveAnswer } | null
 }
 
-const initialState: LiveState = { runs: {}, compacting: {}, sched: null, indexing: {} }
+const initialState: LiveState = { runs: {}, compacting: {}, sched: null, indexing: {}, ended: null }
 
 /** The tokens a delta or a partial carries; undefined = neither field, so there is no count. */
 const tokensOf = ({
@@ -29,7 +31,11 @@ const tokensOf = ({
 export const liveSlice = createSlice({
   name: 'live',
   initialState,
-  reducers: {},
+  reducers: {
+    answerEnded(state, action: PayloadAction<NonNullable<LiveState['ended']>>) {
+      state.ended = action.payload
+    }
+  },
   extraReducers: (builder) => {
     builder.addCase(liveDeltas, (state, action) => {
       for (const event of action.payload) {
@@ -139,12 +145,20 @@ export const liveSlice = createSlice({
   }
 })
 
+export const { answerEnded } = liveSlice.actions
+
 declare module '@app/store/store' {
   interface LazySlices extends WithSlice<typeof liveSlice> {}
 }
 
 export const selectLiveAnswer = (state: RootState, runId: string): LiveAnswer | undefined =>
   state.live?.runs[runId]
+
+/** The ended answer still to be counted with a context of this rev: revs never repeat, so nothing stays stuck. */
+export const selectEndedAnswer = (state: RootState, rev: number | undefined): LiveAnswer | undefined => {
+  const ended = state.live?.ended
+  return ended && ended.rev === rev ? ended.live : undefined
+}
 
 export const selectCompacting = (state: RootState, runId: string | undefined): boolean =>
   runId !== undefined && state.live?.compacting[runId] === true

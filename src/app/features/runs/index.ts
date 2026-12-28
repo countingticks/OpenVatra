@@ -20,7 +20,7 @@ export {
 } from './runView'
 export { FileChip } from './FileChip'
 export { FindBar, type FindBarHandle } from './FindBar'
-export { selectSched } from './liveSlice'
+export { selectEndedAnswer, selectSched } from './liveSlice'
 export { SlashMenu } from './SlashMenu'
 export { commandNames, type CommandName, type SlashCommand } from './slashCommands'
 export { Transcript } from './Transcript'

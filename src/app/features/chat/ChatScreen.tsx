@@ -27,6 +27,7 @@ import { newChatKey, panelMoved, useShowFile, useShowPage } from '@app/features/
 import {
   FindBar,
   lastAnswerSeq,
+  selectEndedAnswer,
   Transcript,
   useLiveAnswer,
   useRunView,
@@ -115,9 +116,10 @@ function LiveContextPopover({
   view: RunView | null
 }): React.JSX.Element {
   const live = useLiveAnswer(view?.activeRun?.id)
+  const ended = useAppSelector((state) => selectEndedAnswer(state, context?.rev))
   // Only while the transcript has no answer of its own: one read as an answer ends holds it, and the context counts it.
   const writing = view?.entries.some((entry) => entry.kind === 'live') ?? false
-  return <ContextPopover context={context} live={writing ? live : undefined} />
+  return <ContextPopover context={context} live={(writing ? live : undefined) ?? ended} />
 }
 
 /** Core's own words. It refuses a new chat with them, but would take a saved chat's send and fail the answer. */
