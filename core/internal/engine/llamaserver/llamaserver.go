@@ -334,18 +334,16 @@ func (e *Engine) start(ctx context.Context, spec engine.Spec, path string) (engi
 	if out == nil {
 		out = io.Discard
 	}
+	cmd := e.command(spec, path)
+	cmd.Started = e.track
+	cmd.Env = serverEnv
 	if spec.Embedding {
-		cmd := e.command(spec, path)
-		cmd.Started = e.track
-		cmd.Env = embeddingEnv
 		return e.runner.Start(ctx, cmd, logs.Prefixed(out, spec.Model))
 	}
 	m := &measurer{}
 	if spec.Placement.Kind == engine.PlaceExperts {
 		m.layers = max(spec.Shape.Layers, 0)
 	}
-	cmd := e.command(spec, path)
-	cmd.Started = e.track
 	inst, err := e.runner.Start(ctx, cmd, io.MultiWriter(m, logs.Prefixed(out, spec.Model)))
 	if err != nil {
 		return nil, err
@@ -413,10 +411,11 @@ const (
 	embeddingCompute int64 = 320 << 20
 )
 
-// embeddingEnv keeps llama.cpp's Vulkan backend from using cooperative matrix 2 in an embedding server. With it, the
-// server grows by over 1 GB while it indexes, and Windows moves parts of the chat model out of the GPU's memory to make
-// room (decision 327). A CUDA build ignores it.
-var embeddingEnv = []string{"GGML_VK_DISABLE_COOPMAT2=1"}
+// serverEnv keeps llama.cpp's Vulkan backend from using cooperative matrix 2 in the servers core starts. With it, a chat
+// server took 1,194 MiB to read 7,075 tokens instead of 256, and more when more was free (SPEC-image-memory, decision 1);
+// an embedding server grew by over 1 GB while it indexed, and Windows moved parts of the chat model out of the GPU's
+// memory to make room (decision 327). A CUDA build ignores it.
+var serverEnv = []string{"GGML_VK_DISABLE_COOPMAT2=1"}
 
 // EmbeddingRoom is the VRAM in bytes that the embedding server for a model of this shape takes: the weights, a f16 KV
 // cache (llama-server's default) of embeddingContext and what it uses to compute. An unknown shape counts its file only;

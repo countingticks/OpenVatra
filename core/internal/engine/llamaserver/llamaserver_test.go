@@ -812,27 +812,27 @@ func TestMeasuringKeepsTheLogWhole(t *testing.T) {
 	}
 }
 
-// Only an embedding server is started without cooperative matrix 2, which makes it grow (decision 327).
-func TestEmbeddingEnv(t *testing.T) {
+// Every server is started without cooperative matrix 2, which fills the card (SPEC-image-memory, decision 1).
+func TestServerEnv(t *testing.T) {
 	const name = "GGML_VK_DISABLE_COOPMAT2"
 	t.Setenv("FAKE_SERVER_LOG_ENV", name)
 	t.Setenv(name, "")
-	for _, tc := range []struct {
-		embedding bool
-		want      string
-	}{{true, "env " + name + "=1\n"}, {false, "env " + name + "=\n"}} {
-		var out bytes.Buffer
-		e := New(fakeBuild, &out)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		inst, err := e.Start(ctx, engine.Spec{Model: "fake", Path: "model.gguf", Embedding: tc.embedding})
-		cancel()
-		if err != nil {
-			t.Fatal(err)
-		}
-		inst.Stop(5 * time.Second)
-		if !strings.Contains(out.String(), tc.want) {
-			t.Errorf("embedding %v: log = %q, want it to hold %q", tc.embedding, out.String(), tc.want)
-		}
+	want := "env " + name + "=1\n"
+	for kind, embedding := range map[string]bool{"embedding": true, "chat": false} {
+		t.Run(kind, func(t *testing.T) {
+			var out bytes.Buffer
+			e := New(fakeBuild, &out)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			inst, err := e.Start(ctx, engine.Spec{Model: "fake", Path: "model.gguf", Embedding: embedding})
+			if err != nil {
+				t.Fatal(err)
+			}
+			inst.Stop(5 * time.Second)
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("log = %q, want it to hold %q", out.String(), want)
+			}
+		})
 	}
 }
 
