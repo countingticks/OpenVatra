@@ -1,10 +1,20 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import type { AnswerLink, Attachment, SearchSource } from '@app/core/generated'
 import { cn } from '@app/lib/utils'
 import { Markdown } from '@app/ui/Markdown'
 import { PreviewCard, PreviewCardContent } from '@app/ui/preview-card'
 import { isWebUrl } from '@app/ui/webUrl'
 import { shortFile, shortSite, siteOf } from './answerText'
+import { keepLine } from './keepLine'
 import { SourcePill } from './SourcePill'
 
 /** What an answer's links need to be shown. */
@@ -171,6 +181,17 @@ export function LinkedText({
     clearTimeout(leaving.current)
   }
   useEffect(() => stopTimers, [])
+
+  // Whether there were links at the last commit; null before the first. StrictMode's second run finds it set.
+  const had = useRef<boolean | null>(null)
+  const some = shown.length > 0
+  useLayoutEffect(() => {
+    const before = had.current
+    had.current = some
+    // `fade`: they came while the answer was on screen, not with the chat.
+    if (!some || before === true || !fade) return
+    if (scroller?.current && root.current) keepLine(scroller.current, root.current)
+  }, [some, fade, scroller])
 
   useEffect(() => {
     if (!open || card === null) return

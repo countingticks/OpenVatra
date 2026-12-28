@@ -503,6 +503,10 @@
   [data-pills]::before {
     content: '\2060';
   }
+  /* For a moment, while keepLine measures where the lines were. */
+  [data-no-pills] [data-pills] {
+    display: none;
+  }
   /* Pills that came while the answer was on screen. */
   [data-pills][data-fade] {
     animation: pills-in 300ms var(--panel-ease);

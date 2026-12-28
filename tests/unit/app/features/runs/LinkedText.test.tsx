@@ -5,6 +5,7 @@ import type { AnswerLink, Attachment, Transcript as Wire, TranscriptItem } from 
 import { quotableText } from '@app/features/chat/quoteSelection'
 import { runView, Transcript } from '@app/features/runs'
 import { textRanges } from '@app/features/runs/findText'
+import * as keepLine from '@app/features/runs/keepLine'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
 import { renderWithStore } from '../../../renderWithStore'
 import { hoverTrigger } from '../../../showHint'
@@ -80,8 +81,16 @@ type OpenFile = React.ComponentProps<typeof Transcript>['onOpenFile']
 
 type OpenPage = NonNullable<React.ComponentProps<typeof Transcript>['onOpenPage']>
 
-const drawn = (wire: Wire, onOpenFile: OpenFile, onOpenPage?: OpenPage): React.JSX.Element => (
+type Scroller = React.ComponentProps<typeof Transcript>['scroller']
+
+const drawn = (
+  wire: Wire,
+  onOpenFile: OpenFile,
+  onOpenPage?: OpenPage,
+  scroller?: Scroller
+): React.JSX.Element => (
   <Transcript
+    scroller={scroller}
     view={runView(wire)}
     model="tiny"
     modelLoading={false}
@@ -98,17 +107,18 @@ const drawn = (wire: Wire, onOpenFile: OpenFile, onOpenPage?: OpenPage): React.J
 
 function show(
   wire: Wire,
-  onOpenPage?: OpenPage
+  onOpenPage?: OpenPage,
+  scroller?: Scroller
 ): ReturnType<typeof renderWithStore> & { update(wire: Wire): void; onOpenFile: Mock<OpenFile> } {
   const onOpenFile = vi.fn<OpenFile>()
-  const shown = renderWithStore(drawn(wire, onOpenFile, onOpenPage))
+  const shown = renderWithStore(drawn(wire, onOpenFile, onOpenPage, scroller))
   return {
     ...shown,
     onOpenFile,
     update: (next) =>
       shown.rerender(
         <PlatformProvider platform={shown.platform.platform}>
-          <Provider store={shown.store}>{drawn(next, onOpenFile, onOpenPage)}</Provider>
+          <Provider store={shown.store}>{drawn(next, onOpenFile, onOpenPage, scroller)}</Provider>
         </PlatformProvider>
       )
   }
@@ -418,6 +428,21 @@ describe('linked sentences', () => {
     expect(pills()).toEqual([])
     update(chat(both))
     expect(fading()).toEqual([false, false])
+  })
+
+  it('keep the line being read once when they come to a drawn answer, and not when there at opening', () => {
+    const kept = vi.spyOn(keepLine, 'keepLine').mockImplementation(() => {})
+    const scroller = { current: document.createElement('div') }
+    const early = show(chat(both), undefined, scroller)
+    expect(kept).not.toHaveBeenCalled()
+    early.unmount()
+
+    const { update } = show(chat(), undefined, scroller)
+    update(chat(both))
+    update(chat(both))
+
+    expect(kept).toHaveBeenCalledTimes(1)
+    expect(kept.mock.calls[0][0]).toBe(scroller.current)
   })
 
   it('leave finding text and copying the answer as they are', () => {
