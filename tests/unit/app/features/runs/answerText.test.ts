@@ -3,6 +3,8 @@ import type { MessageStats } from '@app/core/generated'
 import {
   answerCopyText,
   searchProgressLine,
+  shortFile,
+  shortSite,
   siteOf,
   speedText,
   statsLine,
@@ -56,6 +58,32 @@ describe('answerText', () => {
     [{ stage: 'reading', pages: 1 }, 'Reading 1 page…']
   ] as const)('says %j as "%s"', (search, line) => {
     expect(searchProgressLine(search)).toBe(line)
+  })
+
+  it.each([
+    ['freshful.ro', 'freshful'],
+    ['en.wikipedia.org', 'wikipedia'],
+    ['bbc.co.uk', 'bbc'],
+    ['shop.example.com.au', 'example'],
+    ['service.gov.uk', 'service'],
+    ['gov.uk', 'gov.uk'],
+    ['t.co', 't'],
+    ['example.com.', 'example'],
+    ['127.0.0.1', '127.0.0.1'],
+    ['[::1]', '[::1]'],
+    ['localhost', 'localhost']
+  ])('shortens the site %s to %s', (site, name) => {
+    expect(shortSite(site)).toBe(name)
+  })
+
+  it.each([
+    ['report.pdf', 'report'],
+    ['archive.tar.gz', 'archive.tar'],
+    ['notes', 'notes'],
+    ['.env', '.env'],
+    ['name.', 'name.']
+  ])('shortens the file name %s to %s', (file, name) => {
+    expect(shortFile(file)).toBe(name)
   })
 
   it.each([
