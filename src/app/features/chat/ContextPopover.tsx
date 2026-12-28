@@ -4,12 +4,16 @@ import { contextRows, type ContextRow } from './contextRows'
 import { cn } from '@app/lib/utils'
 import type { ContextUse } from '@app/core/generated'
 
-/** The mascot's colours, the same in both themes, and a blue that tells the system prompt from the messages; Free is drawn with the theme's own tokens. */
+/** The same in both themes, where they stay apart; related rows have close colours. Free is drawn with the theme's own tokens. */
 const swatch: Record<Exclude<ContextRow['key'], 'free'>, string> = {
   system: '#4F83C4',
+  instructions: '#93B8E4',
+  summary: '#94705F',
   messages: '#B8402A',
+  files: '#F0B64A',
+  images: '#5FA38C',
   search: '#EE8A1E',
-  files: '#F0B64A'
+  passages: '#9A86CF'
 }
 
 function Swatch({ row, className }: { row: ContextRow; className: string }): React.JSX.Element {

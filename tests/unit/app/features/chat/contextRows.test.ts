@@ -10,12 +10,22 @@ const use = (used: number, size: number, parts: Partial<ContextUse['parts']> = {
   estimated: []
 })
 
-const tokens = (context: ContextUse): Record<string, number> =>
-  Object.fromEntries(contextRows(context).map((row) => [row.key, row.tokens]))
-
 describe('contextRows', () => {
-  it('splits the context into system prompt, messages and free space', () => {
-    const rows = contextRows(use(3140, 32768, { system: 900, messageCount: 6 }))
+  /** A context with every part above 0. */
+  const full = use(3140, 32768, {
+    system: 900,
+    instructions: 150,
+    summary: 250,
+    messages: 500,
+    messageCount: 6,
+    files: 200,
+    images: 640,
+    search: 400,
+    passages: 100
+  })
+
+  it('splits the context of a plain chat into system prompt, messages and free space', () => {
+    const rows = contextRows(use(3140, 32768, { system: 900, messages: 2240, messageCount: 6 }))
 
     expect(rows).toEqual([
       { key: 'system', label: 'System prompt', tokens: 900, estimated: false },
@@ -24,41 +34,43 @@ describe('contextRows', () => {
     ])
   })
 
-  it('adds web search and attached files, taking their tokens out of the messages', () => {
-    const rows = contextRows(use(3140, 32768, { system: 900, messageCount: 6, search: 500, files: 200 }))
+  it('has a row for every part above 0, which add up to the size', () => {
+    const rows = contextRows(full)
 
-    expect(rows.map((row) => [row.key, row.tokens])).toEqual([
-      ['system', 900],
-      ['messages', 1540],
-      ['search', 500],
-      ['files', 200],
-      ['free', 29628]
+    expect(rows.map((row) => [row.key, row.label, row.tokens])).toEqual([
+      ['system', 'System prompt', 900],
+      ['instructions', 'Your instructions', 150],
+      ['summary', 'Summary of earlier messages', 250],
+      ['messages', 'Messages (6)', 500],
+      ['files', 'Attached files', 200],
+      ['images', 'Images', 640],
+      ['search', 'Web search results', 400],
+      ['passages', 'Passages from files and chat', 100],
+      ['free', 'Free', 29628]
     ])
-    expect(rows[2].label).toBe('Web search results')
-    expect(rows[3].label).toBe('Attached files')
+    expect(rows.reduce((sum, row) => sum + row.tokens, 0)).toBe(32768)
   })
 
   it.each([
-    ['nothing', [], []],
-    ['used and messages', ['used', 'messages'], ['messages', 'free']],
-    [
-      'all',
-      ['used', 'system', 'messages', 'search', 'files'],
-      ['system', 'messages', 'search', 'files', 'free']
-    ]
-  ])('marks the estimated rows when %s is estimated', (_case, estimated, rows) => {
-    const context = { ...use(3140, 32768, { system: 900, search: 500, files: 200 }), estimated }
+    ['used', 'free'],
+    ['system', 'system'],
+    ['instructions', 'instructions'],
+    ['summary', 'summary'],
+    ['messages', 'messages'],
+    ['files', 'files'],
+    ['images', 'images'],
+    ['search', 'search'],
+    ['passages', 'passages']
+  ])('marks one row alone when %s is estimated', (name, key) => {
+    const marked = contextRows({ ...full, estimated: [name] }).filter((row) => row.estimated)
 
-    expect(
-      contextRows(context)
-        .filter((row) => row.estimated)
-        .map((row) => row.key)
-    ).toEqual(rows)
+    expect(marked.map((row) => row.key)).toEqual([key])
   })
 
-  it('never goes below 0: used below the system prompt, used above the size', () => {
-    expect(tokens(use(100, 32768, { system: 900 })).messages).toBe(0)
-    expect(tokens(use(40000, 32768)).free).toBe(0)
+  it('leaves nothing free when more is used than the size', () => {
+    const rows = contextRows(use(40000, 32768, { system: 900, messages: 39100, messageCount: 6 }))
+
+    expect(rows.at(-1)).toMatchObject({ key: 'free', tokens: 0 })
   })
 })
 
