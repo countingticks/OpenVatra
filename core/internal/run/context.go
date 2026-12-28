@@ -93,10 +93,12 @@ func (e *Engine) planOf(chatID string) (planned, bool) {
 
 // ContextUse is the size of the chat's next prompt, where its tokens go, and its model's context size.
 type ContextUse struct {
-	Rev        int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
-	Used, Size int
-	Parts      budget.PromptParts
-	Estimated  []string // the numbers that are estimates or hold one (see budget.Measured); never nil
+	Rev         int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
+	Used, Size  int
+	Parts       budget.PromptParts
+	Estimated   []string // the numbers that are estimates or hold one (see budget.Measured); never nil
+	AnswerRoom  int      // budget.Window.AnswerRoom of Size
+	SummariseAt int      // budget.Window.Trigger of Size: the same for every chat, though the last two turns may pass it
 }
 
 // contextLock is the lock held while the chat's numbers are read and published. Two chats may share one.
@@ -252,7 +254,9 @@ func (e *Engine) readContext(ctx context.Context, chatID string, recent bool) (C
 	if recent && counts.missing {
 		e.queueCount(chatID)
 	}
-	return ContextUse{Rev: rev, Used: m.Tokens, Size: size.context, Parts: m.Parts, Estimated: m.Estimated}, nil
+	win := budget.NewWindow(size.context)
+	return ContextUse{Rev: rev, Used: m.Tokens, Size: size.context, Parts: m.Parts, Estimated: m.Estimated,
+		AnswerRoom: win.AnswerRoom, SummariseAt: win.Trigger}, nil
 }
 
 // PublishContext publishes the chat's ContextUse as a retained chat.context. A caller calls it right after an append
@@ -276,6 +280,7 @@ func (e *Engine) publishContext(ctx context.Context, chatID string, recent bool)
 		return err
 	}
 	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Rev: use.Rev, Used: use.Used, Size: use.Size,
-		Parts: event.ChatContextParts(use.Parts), Estimated: use.Estimated})
+		Parts: event.ChatContextParts(use.Parts), Estimated: use.Estimated,
+		AnswerRoom: use.AnswerRoom, SummariseAt: use.SummariseAt})
 	return nil
 }

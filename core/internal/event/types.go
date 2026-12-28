@@ -627,6 +627,9 @@ type ChatContext struct {
 	Parts  ChatContextParts `json:"parts"`
 
 	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
+
+	AnswerRoom  int `json:"answerRoom,omitempty" doc:"tokens kept free for an answer; an answer being written takes from them; absent = 0"`
+	SummariseAt int `json:"summariseAt,omitempty" doc:"the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0"`
 }
 
 func (ChatContext) EventType() Type { return Type{Name: "chat.context", V: 1, Class: Retained} }

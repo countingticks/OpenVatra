@@ -202,6 +202,9 @@ type ContextUse struct {
 	Parts ContextParts `json:"parts" doc:"all but messageCount add up to used"`
 
 	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
+
+	AnswerRoom  int `json:"answerRoom,omitempty" doc:"tokens kept free for an answer; an answer being written takes from them; absent = 0"`
+	SummariseAt int `json:"summariseAt,omitempty" doc:"the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0"`
 }
 
 // ChatContextBody documents chat.context's data (event.ChatContext) with the transcript's ContextParts schema.
@@ -213,6 +216,9 @@ type ChatContextBody struct {
 	Parts  ContextParts `json:"parts"`
 
 	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
+
+	AnswerRoom  int `json:"answerRoom,omitempty" doc:"tokens kept free for an answer; an answer being written takes from them; absent = 0"`
+	SummariseAt int `json:"summariseAt,omitempty" doc:"the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0"`
 }
 
 type Transcript struct {
@@ -426,7 +432,8 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 					return Transcript{}, err
 				}
 				out.Context = ContextUse{Rev: use.Rev, Used: use.Used, Size: use.Size,
-					Parts: ContextParts(use.Parts), Estimated: use.Estimated}
+					Parts: ContextParts(use.Parts), Estimated: use.Estimated,
+					AnswerRoom: use.AnswerRoom, SummariseAt: use.SummariseAt}
 				return out, nil
 			}).
 			WithErrors("chat_not_found", "chat_unavailable"),

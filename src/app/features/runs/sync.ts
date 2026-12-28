@@ -7,6 +7,16 @@ import { rootReducer, type AppStartListening, type AppStore } from '@app/store/s
 import { liveSlice } from './liveSlice'
 import { applyFiling, applyRunEvent, chatIdOf, runIdOf } from './runView'
 
+/** Puts every number of a chat.context in its chat's cached transcript, so a new one needs no change here. */
+function putContext(api: Pick<AppStore, 'dispatch'>, data: ChatContextEvent['data']): void {
+  const { chatId, ...context } = data
+  api.dispatch(
+    coreApi.util.updateQueryData('getTranscript', { id: chatId }, (draft) => {
+      draft.context = context
+    })
+  )
+}
+
 export function registerRuns(startListening: AppStartListening): void {
   liveSlice.injectInto(rootReducer)
   // Per chat: the events that arrived while its transcript was loading, in arrival order.
@@ -20,7 +30,7 @@ export function registerRuns(startListening: AppStartListening): void {
       const event = action.payload
       if (event.type !== 'chat.context') return
       const arg = { id: event.data.chatId }
-      const { rev, used, size, parts, estimated } = event.data
+      const { rev } = event.data
       const transcript = coreApi.endpoints.getTranscript.select(arg)(api.getState())
       if (transcript.status === 'pending') {
         const before = heldContext.get(arg.id)
@@ -28,11 +38,7 @@ export function registerRuns(startListening: AppStartListening): void {
       } else if (transcript.data !== undefined) {
         // After a reconnect core sends its last one again, which can be older than the transcript read since.
         if (rev <= transcript.data.context.rev) return
-        api.dispatch(
-          coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
-            draft.context = { rev, used, size, parts, estimated }
-          })
-        )
+        putContext(api, event.data)
       }
     }
   })
@@ -119,14 +125,7 @@ export function registerRuns(startListening: AppStartListening): void {
     // Each is still seq-gated: those the snapshot already holds change nothing.
     const next = events.reduce(applyRunEvent, data)
     if (next !== data) api.dispatch(coreApi.util.updateQueryData('getTranscript', arg, () => next))
-    if (context !== undefined && context.rev > data.context.rev) {
-      const { rev, used, size, parts, estimated } = context
-      api.dispatch(
-        coreApi.util.updateQueryData('getTranscript', arg, (draft) => {
-          draft.context = { rev, used, size, parts, estimated }
-        })
-      )
-    }
+    if (context !== undefined && context.rev > data.context.rev) putContext(api, context)
   }
 
   startListening({

@@ -448,6 +448,10 @@
       },
       "ChatContextBody": {
         "properties": {
+          "answerRoom": {
+            "description": "tokens kept free for an answer; an answer being written takes from them; absent = 0",
+            "type": "integer"
+          },
           "chatId": {
             "type": "string"
           },
@@ -467,6 +471,10 @@
           },
           "size": {
             "description": "0 when the chat's model is not installed",
+            "type": "integer"
+          },
+          "summariseAt": {
+            "description": "the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0",
             "type": "integer"
           },
           "used": {
@@ -1591,6 +1599,10 @@
       },
       "ContextUse": {
         "properties": {
+          "answerRoom": {
+            "description": "tokens kept free for an answer; an answer being written takes from them; absent = 0",
+            "type": "integer"
+          },
           "estimated": {
             "description": "the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact",
             "items": {
@@ -1608,6 +1620,10 @@
           },
           "size": {
             "description": "0 when the chat's model is not installed",
+            "type": "integer"
+          },
+          "summariseAt": {
+            "description": "the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0",
             "type": "integer"
           },
           "used": {

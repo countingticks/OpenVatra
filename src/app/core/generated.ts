@@ -1024,6 +1024,8 @@ export type ContextParts = {
   system: number
 }
 export type ContextUse = {
+  /** tokens kept free for an answer; an answer being written takes from them; absent = 0 */
+  answerRoom?: number
   /** the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact */
   estimated: string[]
   /** all but messageCount add up to used */
@@ -1032,6 +1034,8 @@ export type ContextUse = {
   rev: number
   /** 0 when the chat's model is not installed */
   size: number
+  /** the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0 */
+  summariseAt?: number
   used: number
 }
 export type AnswerLink = {
@@ -1639,6 +1643,8 @@ export type ProjectDeletedEvent = {
   v: number
 }
 export type ChatContextBody = {
+  /** tokens kept free for an answer; an answer being written takes from them; absent = 0 */
+  answerRoom?: number
   chatId: string
   /** the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact */
   estimated: string[]
@@ -1647,6 +1653,8 @@ export type ChatContextBody = {
   rev: number
   /** 0 when the chat's model is not installed */
   size: number
+  /** the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0 */
+  summariseAt?: number
   used: number
 }
 export type ChatContextEvent = {

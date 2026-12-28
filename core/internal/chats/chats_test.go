@@ -881,7 +881,7 @@ func (f *fixture) wantContext(chatID string) event.ChatContext {
 		f.t.Fatal(err)
 	}
 	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts(use.Parts),
-		Estimated: use.Estimated}
+		Estimated: use.Estimated, AnswerRoom: use.AnswerRoom, SummariseAt: use.SummariseAt}
 }
 
 // publishedContexts is how many chat.context events the fixture's subscription holds right now, read without waiting.

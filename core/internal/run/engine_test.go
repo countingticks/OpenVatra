@@ -1588,6 +1588,41 @@ func TestContextUse(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name                          string
+		size, answerRoom, summariseAt int
+	}{
+		{"a size of 16,384", 16_384, 4096, 9831},
+		{"a size of 4,096", 4096, 1024, 2458},
+		{"an unknown model", 0, 0, 0},
+	} {
+		t.Run("the answer's room and where summarising starts: "+tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.size = tc.size
+			if tc.size == 0 {
+				f.modelErrs["m1"] = provider.ErrUnknownModel
+			}
+			if got := f.contextOf(f.newChat()); got.Size != tc.size || got.AnswerRoom != tc.answerRoom || got.SummariseAt != tc.summariseAt {
+				t.Fatalf("context %+v, want %d kept for the answer and summaries from %d", got, tc.answerRoom, tc.summariseAt)
+			}
+		})
+	}
+
+	t.Run("a size changed during an answer gives its own numbers beside the sent prompt's", func(t *testing.T) {
+		f := newFixture(t, answer("a1"))
+		release := f.model.holdCall(1)
+		ref := f.send("hi", "r1")
+		f.entered()
+		want := f.contextOf(ref.ChatID)
+		f.size = 4096 // no engine goroutine reads it while the call is held
+		want.Size, want.AnswerRoom, want.SummariseAt = 4096, 1024, 2458
+		if got := f.contextOf(ref.ChatID); !reflect.DeepEqual(got, want) {
+			t.Fatalf("context %+v, want %+v", got, want)
+		}
+		release()
+		f.finished(ref.RunID)
+	})
+
 	t.Run("an answer's web results are not counted in the next prompt's known size", func(t *testing.T) {
 		f := newFixture(t)
 		chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
@@ -2002,7 +2037,7 @@ func (f *fixture) contextOf(chatID string) event.ChatContext {
 		f.t.Fatal(err)
 	}
 	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts(use.Parts),
-		Estimated: use.Estimated}
+		Estimated: use.Estimated, AnswerRoom: use.AnswerRoom, SummariseAt: use.SummariseAt}
 }
 
 // checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it, without its rev.
@@ -2379,12 +2414,12 @@ func TestChatContext(t *testing.T) {
 		wantNext(f, first.ChatID, 4)
 	})
 
-	t.Run("a model switched while it is answered changes the size alone", func(t *testing.T) {
+	t.Run("a model switched while it is answered changes the size and what follows from it alone", func(t *testing.T) {
 		f, ref, release := heldAnswer(t, answer("a1"), answer(`["a"]`), answer("a2"))
 		f.sizes = map[string]int{"m2": 4096} // no engine goroutine reads it while the call is held
 		want := wantSent(f, ref.ChatID, 1)
 		f.start(Spec{ChatID: ref.ChatID, Model: "m2", Text: "two", RequestID: "r2"})
-		want.Size = 4096
+		want.Size, want.AnswerRoom, want.SummariseAt = 4096, 1024, 2458
 		if got := wantSent(f, ref.ChatID, 1); !reflect.DeepEqual(got, want) {
 			t.Fatalf("context %+v, want %+v", got, want)
 		}
