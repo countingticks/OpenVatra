@@ -603,6 +603,110 @@ describe('ChatScreen', () => {
   })
 
   it.each([
+    [
+      'a finished answer',
+      'message.delta',
+      event('message.completed', 5, {
+        chatId: 'c1',
+        parts: [{ kind: 'text', text: 'Hello' }],
+        stats,
+        partial: false
+      })
+    ],
+    [
+      'a stop while thinking',
+      'reasoning.delta',
+      event('run.finished', 5, { chatId: 'c1', state: 'stopped' })
+    ],
+    [
+      'a failure while thinking',
+      'reasoning.delta',
+      event('run.finished', 5, { chatId: 'c1', state: 'failed', error: { code: 'x', message: 'no' } })
+    ]
+  ])('keeps the numbers of %s until the next chat.context', async (_case, type, end) => {
+    const running = run({ state: 'running' })
+    const context = {
+      rev: 1,
+      used: 3174,
+      size: 32768,
+      parts: { system: 0, messages: 0, messageCount: 0, search: 0, files: 0 },
+      estimated: []
+    }
+    const { push, store } = show({
+      open: {
+        transcript: transcript({
+          seq: 3,
+          items: [input(2, 'hi')],
+          runs: [running],
+          activeRun: running,
+          context
+        })
+      }
+    })
+    await screen.findByRole('button', { name: /^Context: / })
+    const named = (total: string): HTMLElement =>
+      screen.getByRole('button', { name: `Context: ${total} of 32,768 tokens used. Show details` })
+
+    await push(
+      event('run.started', 4, { chatId: 'c1' }),
+      event(type, undefined, { text: 'Hello', n: 1, answerTokens: 20, thinkingTokens: 5 })
+    )
+    await waitFor(() => {
+      nextFrame()
+      expect(named('3,199')).toBeInTheDocument()
+    })
+
+    await push(end)
+    // The event arrives after push returns: it is here once the live answer is gone.
+    await waitFor(() => expect(store.getState().live?.runs.r1).toBeUndefined())
+    nextFrame()
+
+    expect(named('3,199')).toBeInTheDocument()
+
+    await push({
+      type: 'chat.context',
+      stream: 'chat:c1',
+      v: 1,
+      time: 0,
+      data: { chatId: 'c1', ...context, rev: 2, used: 3200 }
+    } as Event)
+    await waitFor(() => {
+      nextFrame()
+      expect(named('3,200')).toBeInTheDocument()
+    })
+  })
+
+  it('counts an answer once when the transcript already holds it and the live one is still there', async () => {
+    const running = run({ state: 'running' })
+    const { push, store } = show({
+      open: {
+        transcript: transcript({
+          seq: 4,
+          items: [input(2, 'hi'), answer(4, 'x'.repeat(35))],
+          runs: [running],
+          activeRun: running,
+          context: {
+            rev: 1,
+            used: 3250,
+            size: 32768,
+            parts: { system: 0, messages: 3250, messageCount: 2, search: 0, files: 0 },
+            estimated: []
+          }
+        })
+      }
+    })
+    await screen.findByRole('button', { name: /^Context: / })
+
+    await push(event('message.delta', undefined, { text: 'x'.repeat(35), n: 10 }))
+    await waitFor(() => expect(store.getState().live?.runs.r1?.text).toHaveLength(35))
+    nextFrame()
+
+    expect(
+      screen.getByRole('button', { name: 'Context: 3,250 of 32,768 tokens used. Show details' })
+    ).toBeInTheDocument()
+  })
+
+  it.each([
     ['a new chat', {}, 'Ask anything…'],
     ['a saved chat', { open: {} }, 'Reply…']
   ])('words the message box for %s', async (_case, options, placeholder) => {

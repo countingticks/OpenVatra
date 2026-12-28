@@ -210,6 +210,10 @@ test('a new context size reaches the open chat without a message', async () => {
   await expect(meter).toHaveAccessibleName(/^Context: [\d,]+ of 8,192 tokens used/)
   await expect(popover.getByRole('listitem').first()).toBeVisible()
   await expect(popover).not.toContainText('≈')
+  await expect(popover.getByRole('listitem').filter({ hasText: 'Kept for the answer' })).toHaveText(
+    'Kept for the answer2,048'
+  )
+  await expect(popover.getByText('Summarising starts at 4,916 tokens')).toBeVisible()
   await mainWindow.keyboard.press('Escape')
   await expect(popover).toBeHidden()
 })

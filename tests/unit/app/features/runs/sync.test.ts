@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@app/createApp'
 import { coreApi } from '@app/core/coreApi'
 import type { ChatBody, ContextUse, Event, SchedState, Transcript } from '@app/core/generated'
-import { runView, selectSched } from '@app/features/runs'
+import { runView, selectEndedAnswer, selectSched } from '@app/features/runs'
 import type { AppStore } from '@app/store/store'
 import { fakePlatform } from '../../../fakePlatform'
 import { createFakeCoreHttp, type FakeCoreHttp } from '../../../fakeCoreHttp'
@@ -529,5 +529,109 @@ describe('registerRuns', () => {
     await flush()
     expect(chat()).not.toHaveProperty('projectId')
     expect(chat()).toMatchObject({ pinnedAt: 5, updatedAt: 0 })
+  })
+
+  describe('the answer that ended last', () => {
+    const delta = (type: 'message.delta' | 'reasoning.delta', n: number): Event =>
+      ({ type, stream: 'run:r1', v: 1, time: 0, data: { text: 'Hello', n } }) as Event
+    const completed = (seq: number): Event =>
+      event('message.completed', seq, {
+        chatId: 'c1',
+        model: 'tiny',
+        partial: false,
+        parts: [{ kind: 'text', text: 'Hello' }],
+        stats
+      })
+    const finished = (seq: number): Event => event('run.finished', seq, { chatId: 'c1', state: 'done' })
+
+    async function opened(context = snapshotWithRev(1, 100)): Promise<Connected> {
+      const connected = await connect()
+      connected.http.answer(transcriptPath, context)
+      await connected.store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+      return connected
+    }
+
+    const kept = (store: AppStore, rev: number): unknown => selectEndedAnswer(store.getState(), rev)
+
+    it('is kept with the cached rev after message.completed, until a context with a higher one', async () => {
+      const { store, push, flush } = await opened()
+
+      push(delta('message.delta', 1), completed(2))
+      await flush()
+
+      expect(kept(store, 1)).toMatchObject({ text: 'Hello' })
+
+      push(contextEvent(2, 200))
+      await flush()
+
+      expect(kept(store, cachedTranscript(store)!.context.rev)).toBeUndefined()
+    })
+
+    it('is kept after run.finished for thinking alone', async () => {
+      const { store, push, flush } = await opened()
+
+      push(delta('reasoning.delta', 1), finished(2))
+      await flush()
+
+      expect(kept(store, 1)).toMatchObject({ text: '', reasoning: 'Hello' })
+    })
+
+    it('stays as it is when run.finished follows message.completed', async () => {
+      const { store, push, flush } = await opened()
+      push(delta('message.delta', 1), completed(2))
+      await flush()
+      const before = kept(store, 1)
+
+      push(finished(3))
+      await flush()
+
+      expect(before).toBeDefined()
+      expect(kept(store, 1)).toBe(before)
+    })
+
+    it('is not kept without any live text', async () => {
+      const { store, push, flush } = await opened()
+
+      push(event('prompt.progress', 2, { processed: 1, total: 2 }), completed(3))
+      await flush()
+
+      expect(kept(store, 1)).toBeUndefined()
+    })
+
+    it('is kept with the rev of a context that came during the answer', async () => {
+      const { store, push, flush } = await opened()
+
+      push(delta('message.delta', 1), contextEvent(2, 200), completed(2))
+      await flush()
+
+      expect(kept(store, 2)).toMatchObject({ text: 'Hello' })
+    })
+
+    it('is not kept for a transcript that already covers it', async () => {
+      const { store, push, flush } = await opened({ ...snapshotWithRev(1, 100), seq: 5 })
+
+      push(delta('message.delta', 1), completed(5))
+      await flush()
+
+      expect(kept(store, 1)).toBeUndefined()
+    })
+
+    it("is kept with the old rev while the transcript is read again, and the snapshot's ends it", async () => {
+      const { store, http, push, flush, gate } = await opened()
+      http.answer(transcriptPath, snapshotWithRev(3, 300))
+      gate.hold()
+      const again = store.dispatch(
+        coreApi.endpoints.getTranscript.initiate({ id: 'c1' }, { forceRefetch: true })
+      )
+
+      push(delta('message.delta', 1), completed(2))
+      await flush()
+
+      expect(kept(store, 1)).toMatchObject({ text: 'Hello' })
+      gate.release()
+      await again
+
+      expect(kept(store, cachedTranscript(store)!.context.rev)).toBeUndefined()
+    })
   })
 })

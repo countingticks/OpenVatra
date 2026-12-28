@@ -4,7 +4,7 @@ import type { ChatContextEvent, Event } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
 import { rootReducer, type AppStartListening, type AppStore } from '@app/store/store'
-import { liveSlice } from './liveSlice'
+import { answerEnded, liveSlice, selectLiveAnswer } from './liveSlice'
 import { applyFiling, applyRunEvent, chatIdOf, runIdOf } from './runView'
 
 /** Puts every number of a chat.context in its chat's cached transcript, so a new one needs no change here. */
@@ -52,6 +52,19 @@ export function registerRuns(startListening: AppStartListening): void {
       const arg = { id: chatId }
 
       const transcript = coreApi.endpoints.getTranscript.select(arg)(api.getState())
+      // Core's new numbers come a moment after the answer ends: until then it is counted with the old ones. A
+      // transcript that already holds the answer has it in its context.
+      if (
+        (event.type === 'message.completed' || event.type === 'run.finished') &&
+        transcript.data !== undefined &&
+        transcript.data.seq < event.seq
+      ) {
+        // The reducer has dropped the live answer by now; this works only before the effect first waits.
+        const live = selectLiveAnswer(api.getOriginalState(), runIdOf(event) ?? '')
+        if (live && (live.text || live.reasoning)) {
+          api.dispatch(answerEnded({ rev: transcript.data.context.rev, live }))
+        }
+      }
       if (transcript.status === 'pending') {
         // Loading or refetching: the snapshot on its way may or may not hold this event; decide when it lands.
         held.set(chatId, [...(held.get(chatId) ?? []), event])
