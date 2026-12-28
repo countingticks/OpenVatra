@@ -39,6 +39,9 @@ type Spec struct {
 	// FitMarginMiB is the free VRAM llama.cpp's fit leaves in an experts placement, from the user's VRAM headroom; 0 =
 	// the engine's default (llamaserver.FitMarginMiB).
 	FitMarginMiB int
+	// ImageRoom is the VRAM in bytes the plan left free for reading pictures; 0 = none. Only an experts placement needs
+	// it at the start.
+	ImageRoom int64
 	// SlotDir is the existing folder a chat server may save its prompt cache in; "" = none; ignored for an embedding
 	// spec.
 	SlotDir string

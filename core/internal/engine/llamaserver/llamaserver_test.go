@@ -836,6 +836,14 @@ func TestServerEnv(t *testing.T) {
 	}
 }
 
+func TestImageRoom(t *testing.T) {
+	for projector, want := range map[int64]int64{675569344: 512 << 20, 175115616: 175115616, 0: 0} {
+		if got := ImageRoom(engine.Shape{FileBytes: 5 << 30, ProjectorBytes: projector}); got != want {
+			t.Errorf("a projector of %d bytes: ImageRoom = %d, want %d", projector, got, want)
+		}
+	}
+}
+
 func TestEmbeddingRoom(t *testing.T) {
 	// Qwen3-Embedding-0.6B Q8 took 1,338 MiB when measured over 2,400 passages.
 	qwen := engine.Shape{FileBytes: 639150592, Layers: 28, KVHeads: 8, KeyLen: 128, ValueLen: 128, MaxContext: 32768}

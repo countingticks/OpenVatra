@@ -327,13 +327,14 @@ func planFunc(resolve func() llamacpp.Resolved, hardware func() hw.Report, needs
 // headroomBytes is the VRAM headroom setting of c in bytes.
 func headroomBytes(c llamacpp.Resolved) int64 { return int64(c.VRAMHeadroomMiB) << 20 }
 
-// expertsMargin is the free VRAM llama.cpp's fit must leave for spec, in MiB: the user's headroom, plus what the build
-// wrongly counts as free when the GPU has a live reading. 0 (the engine's default) for an embedding spec or any placement
-// but experts. engineFree is called only on a live GPU: it may run the build once.
+// expertsMargin is the free VRAM llama.cpp's fit must leave for spec, in MiB: the user's headroom and the room the plan
+// left for pictures, plus what the build wrongly counts as free when the GPU has a live reading. 0 (the engine's default)
+// for an embedding spec or any placement but experts. engineFree is called only on a live GPU: it may run the build once.
 func expertsMargin(spec engine.Spec, r hw.Report, headroomMiB int, engineFree func() uint64) int {
 	if spec.Embedding || spec.Placement.Kind != engine.PlaceExperts {
 		return 0
 	}
+	headroomMiB += int(spec.ImageRoom >> 20)
 	if r.GPU == nil || !r.GPU.Live {
 		return max(headroomMiB, 1)
 	}
@@ -501,14 +502,16 @@ func choiceFor(c llamacpp.Resolved, m models.Model, r hw.Report, needs needsFor,
 	args := modelArgs(c, m.ID)
 	pairs := kvPairs(args, kvCache, mixed)
 	spec := specFor(c, m, false, nil, r)
-	choice := fit.Check(loadShape(c, m), r, needs(spec), context, placement, pairs, headroomBytes(c))
+	shape := loadShape(c, m)
+	room := llamaserver.ImageRoom(shape)
+	choice := fit.CheckRoom(shape, r, needs(spec), context, placement, pairs, headroomBytes(c), room)
 	if choice.SpeculativeOff {
 		if llamaserver.OwnSpeculation(args) {
 			choice.SpeculativeOff = false
 		} else {
 			// Drafts made this size slower: choose again with the rows measured without them.
 			spec.Speculative = llamaserver.ModeOff
-			choice = fit.Check(loadShape(c, m), r, needs(spec), context, placement, pairs, headroomBytes(c))
+			choice = fit.CheckRoom(shape, r, needs(spec), context, placement, pairs, headroomBytes(c), room)
 			choice.SpeculativeOff = true
 		}
 	}
@@ -552,6 +555,7 @@ func specFor(c llamacpp.Resolved, m models.Model, embedding bool, choice *fit.Ch
 		if choice != nil {
 			spec.Context, spec.Placement = choice.Context, choice.Spec()
 			spec.CacheK, spec.CacheV = choice.CacheK, choice.CacheV
+			spec.ImageRoom = choice.ImageRoom
 		}
 		// Embedding servers never take images, so a projector would only cost memory there.
 		if c.UseMMProj(m.ID) {

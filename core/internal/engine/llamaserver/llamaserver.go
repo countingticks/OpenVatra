@@ -429,6 +429,13 @@ func EmbeddingRoom(s engine.Shape) int64 {
 	return s.FileBytes + kv + embeddingCompute
 }
 
+// imageRoom is what reading a picture of the largest size takes at most (SPEC-image-memory, decision 2).
+const imageRoom int64 = 512 << 20
+
+// ImageRoom is the VRAM in bytes that reading a large picture takes on top of the projector's file: at most 512 MiB and
+// never more than the file, as a reader without vision layers needs next to nothing. 0 without a projector.
+func ImageRoom(s engine.Shape) int64 { return min(imageRoom, s.ProjectorBytes) }
+
 // cacheNum is a cache type's bytes per 32 values over 1 (f16 = 64); an unknown type counts as f16.
 func cacheNum(t string) int64 {
 	switch t {

@@ -826,6 +826,15 @@ func TestChoiceFor(t *testing.T) {
 			t.Fatalf("with the projector on, needs saw %+v", shapes)
 		}
 	})
+	t.Run("a projector that loads gets room for pictures", func(t *testing.T) {
+		var shapes []engine.Shape
+		for args, want := range map[string]int64{"": 1 << 20, "--no-mmproj": 0} {
+			got := choiceFor(options(llamacpp.ModelOptions{Args: args}), chat, report, plain(recording(&shapes)), 0, "auto", "auto", false)
+			if got == nil || got.ImageRoom != want {
+				t.Fatalf("args %q: choice = %+v, want ImageRoom %d", args, got, want)
+			}
+		}
+	})
 	t.Run("the stored context and placement reach the choice", func(t *testing.T) {
 		var shapes []engine.Shape
 		c := options(llamacpp.ModelOptions{Context: new(4096), Placement: "cpu"})
@@ -964,6 +973,26 @@ func TestPlanModel(t *testing.T) {
 			}
 		}
 	})
+	t.Run("an experts model with a projector leaves room for pictures", func(t *testing.T) {
+		gpu12 := hw.Report{GPU: &hw.GPU{TotalBytes: 12 << 30}, RAMBytes: 64 << 30}
+		experts := models.Model{ID: "moe", Path: "moe.gguf", Kind: models.KindChat, Shape: engine.Shape{FileBytes: 21 << 30,
+			ExpertBytes: 19 << 30, Layers: 40, KVHeads: 2, KeyLen: 256, ValueLen: 256, MaxContext: 262144}}
+		vision := experts
+		vision.MMProj, vision.Shape.ProjectorBytes = "mmproj.gguf", 899283200
+		for _, tc := range []struct {
+			name  string
+			model models.Model
+			want  int
+		}{{"with a projector", vision, 384 + 512}, {"without one", experts, 384}} {
+			spec, err := planModel(c, []models.Model{tc.model}, "moe", false, gpu12, plain(llamaserver.New(nil, nil).Needs), logger, false)
+			if err != nil || spec.Placement.Kind != engine.PlaceExperts {
+				t.Fatalf("%s: placement %+v, err %v; want experts", tc.name, spec.Placement, err)
+			}
+			if got := expertsMargin(spec, gpu12, c.VRAMHeadroomMiB, nil); got != tc.want {
+				t.Fatalf("%s: margin = %d, want %d", tc.name, got, tc.want)
+			}
+		}
+	})
 	t.Run("an unknown id is unknown", func(t *testing.T) {
 		if _, err := planModel(c, found, "nope", false, report, plain(needs), logger, false); !errors.Is(err, provider.ErrUnknownModel) {
 			t.Fatalf("err = %v, want ErrUnknownModel", err)
@@ -1011,6 +1040,8 @@ func TestExpertsMargin(t *testing.T) {
 	experts := engine.Spec{Placement: engine.Placement{Kind: engine.PlaceExperts}}
 	embedding := experts
 	embedding.Embedding = true
+	pictures := experts
+	pictures.ImageRoom = 512 * mib
 	live := hw.Report{GPU: &hw.GPU{FreeBytes: 3742 * mib, OwnBytes: 7000 * mib, Live: true}}
 	notLive := hw.Report{GPU: &hw.GPU{FreeBytes: 3742 * mib}}
 	cases := map[string]struct {
@@ -1020,7 +1051,9 @@ func TestExpertsMargin(t *testing.T) {
 		calls int
 	}{
 		"experts on a live GPU":  {experts, live, 1086, 1},
+		"with room for pictures": {pictures, live, 1598, 1},
 		"the GPU placement":      {engine.Spec{}, live, 0, 0},
+		"the GPU with the room":  {engine.Spec{ImageRoom: 512 * mib}, live, 0, 0},
 		"an embedding spec":      {embedding, live, 0, 0},
 		"a GPU that is not live": {experts, notLive, 384, 0},
 		"no GPU":                 {experts, hw.Report{}, 384, 0},
