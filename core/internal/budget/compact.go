@@ -33,7 +33,16 @@ func line(m Message) (string, bool) {
 	return label + ": " + text, true
 }
 
-// cutMiddle is m with its text cut so that its line, l, costs at most limit: the label stays, then the start and the
+// lineMore is how much more than its estimate the line of m takes, by what is counted of it.
+func (c Counts) lineMore(m Message) int {
+	text := textWithoutFiles(m, false)
+	if _, ok := c.Texts[text]; !ok {
+		text = textWithoutFiles(m, true) // counted while its images were sent as parts, so without the line's placeholders
+	}
+	return c.more(text) + c.filesMore(m)
+}
+
+// cutMiddle is m with its text cut so that its line, l, is estimated at most at limit: the label stays, then the start and the
 // end of the text around the mark. The end is kept because the typed text comes after the attached files.
 func cutMiddle(m Message, l string, limit int) Message {
 	text, _ := sentText(m, false)
@@ -51,8 +60,8 @@ func cutMiddle(m Message, l string, limit int) Message {
 }
 
 // Pieces splits msgs (everything before CutAt, in Messages order) into pieces that each fit one compaction call,
-// oldest first. systemTokens is the compaction profile's prompt, estimated by the caller.
-func Pieces(msgs []Message, w Window, systemTokens int) [][]Message {
+// oldest first. counts is Input.Counts; systemTokens is the compaction profile's prompt, estimated by the caller.
+func Pieces(msgs []Message, counts Counts, w Window, systemTokens int) [][]Message {
 	limit := max(w.Room-systemTokens-2*SummaryMax(w)-2*perMessageTokens, 1)
 	var pieces [][]Message
 	var cur []Message
@@ -68,16 +77,17 @@ func Pieces(msgs []Message, w Window, systemTokens int) [][]Message {
 		if !ok {
 			continue
 		}
-		cost := EstimateTokens(l)
-		if cost > limit {
-			m = cutMiddle(m, l, limit)
-			cost = limit
+		estimate := EstimateTokens(l)
+		size := estimate + counts.lineMore(m)
+		if size > limit {
+			m = cutMiddle(m, l, limit*estimate/size) // cut by the estimate, as only the whole line's size is known
+			size = limit
 		}
-		if used+cost > limit {
+		if used+size > limit {
 			flush()
 		}
 		cur = append(cur, m)
-		used += cost
+		used += size
 	}
 	flush()
 	return pieces

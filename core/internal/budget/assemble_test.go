@@ -182,8 +182,8 @@ func TestAssembleTokens(t *testing.T) {
 		{"known before the summary is ignored", Input{Fixed: "S", Summary: &Summary{Text: "x", Seq: 5}, Messages: msgs, Known: Known{PromptTokens: 100, Seq: 2}}, 9 + summaryCost + 30},
 		{"known not in the messages is ignored", Input{Fixed: "S", Messages: msgs, Known: Known{PromptTokens: 100, Seq: 99}}, 39},
 		{"a queued input with a lower seq after the known answer is counted", Input{Fixed: "S", Messages: []Message{msg(1, "user", "aaaa"), msg(5, "assistant", "bbbb"), msg(3, "user", "cccc")}, Known: Known{PromptTokens: 100, Seq: 5}}, 120},
-		{"FixedTokens 0 estimates", Input{Fixed: strings.Repeat("s", 70)}, 20 + 8},
-		{"a given FixedTokens is used as is", Input{Fixed: strings.Repeat("s", 70), FixedTokens: 50}, 58},
+		{"an uncounted system prompt is estimated", Input{Fixed: strings.Repeat("s", 70)}, 20 + 8},
+		{"a counted system prompt is its count", Input{Fixed: strings.Repeat("s", 70), Counts: Counts{Texts: map[string]int{strings.Repeat("s", 70): 50}}}, 58},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -196,7 +196,7 @@ func TestAssembleTokens(t *testing.T) {
 
 func TestAssembleRefuse(t *testing.T) {
 	w := NewWindow(8192)
-	p := Assemble(Input{Fixed: "S", FixedTokens: w.Room/2 + 1, Messages: []Message{msg(1, "user", "hi")}}, w)
+	p := Assemble(Input{Fixed: "S", Counts: Counts{Texts: map[string]int{"S": w.Room/2 + 1}}, Messages: []Message{msg(1, "user", "hi")}}, w)
 	if p.Verdict != Refuse || !errors.Is(p.Err, ErrContextTooSmall) {
 		t.Fatalf("plan = %+v", p)
 	}
@@ -319,7 +319,7 @@ func TestAssembleParts(t *testing.T) {
 		}
 	})
 	t.Run("a refused plan still has the system part", func(t *testing.T) {
-		p := Assemble(Input{Fixed: "S", FixedTokens: w.Room/2 + 1, Messages: msgs}, w)
+		p := Assemble(Input{Fixed: "S", Counts: Counts{Texts: map[string]int{"S": w.Room/2 + 1}}, Messages: msgs}, w)
 		if !errors.Is(p.Err, ErrContextTooSmall) || p.Parts.System != w.Room/2+1+perMessageTokens {
 			t.Fatalf("plan = %+v", p)
 		}

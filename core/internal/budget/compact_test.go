@@ -30,21 +30,21 @@ func TestPieces(t *testing.T) {
 	w := NewWindow(8192) // limit = 6144 - 20 - 3072 - 16 = 3036
 
 	t.Run("everything fits one piece", func(t *testing.T) {
-		p := Pieces(chat(3, 20), w, 20)
+		p := Pieces(chat(3, 20), Counts{}, w, 20)
 		if len(p) != 1 || len(p[0]) != 6 {
 			t.Fatalf("pieces = %d", len(p))
 		}
 	})
 
 	t.Run("no messages, no pieces", func(t *testing.T) {
-		if p := Pieces(nil, w, 20); len(p) != 0 {
+		if p := Pieces(nil, Counts{}, w, 20); len(p) != 0 {
 			t.Fatalf("pieces = %v", p)
 		}
 	})
 
 	t.Run("a long history splits oldest first, each piece within budget", func(t *testing.T) {
 		msgs := chat(10, 400)
-		pieces := Pieces(msgs, w, 20)
+		pieces := Pieces(msgs, Counts{}, w, 20)
 		if len(pieces) < 2 {
 			t.Fatalf("pieces = %d", len(pieces))
 		}
@@ -71,7 +71,7 @@ func TestPieces(t *testing.T) {
 	// cutLine is the line of the only message of the only piece m makes.
 	cutLine := func(t *testing.T, m Message) string {
 		t.Helper()
-		p := Pieces([]Message{m}, w, 20)
+		p := Pieces([]Message{m}, Counts{}, w, 20)
 		if len(p) != 1 || len(p[0]) != 1 {
 			t.Fatalf("pieces = %d", len(p))
 		}
@@ -128,7 +128,7 @@ func TestPieces(t *testing.T) {
 
 	t.Run("a searched file is its line, without its text", func(t *testing.T) {
 		m := withFiles(msg(1, "user", "what is this?"), File{Name: "notes.txt", Text: "FILEBODY", Searched: true})
-		got := pieceLines(Pieces([]Message{m}, w, 20)[0])
+		got := pieceLines(Pieces([]Message{m}, Counts{}, w, 20)[0])
 		if !strings.Contains(got, "User: "+searchedLine("notes.txt")+"\n\nwhat is this?\n") || strings.Contains(got, "FILEBODY") {
 			t.Fatalf("piece = %q", got)
 		}
@@ -137,7 +137,7 @@ func TestPieces(t *testing.T) {
 	t.Run("a piece holds the prompt block above the typed text", func(t *testing.T) {
 		use := []event.UsedPrompt{{Name: "summary", Text: "Sum up."}}
 		m := prompted(1, "/summary the notes", use...)
-		got := pieceLines(Pieces([]Message{m}, w, 20)[0])
+		got := pieceLines(Pieces([]Message{m}, Counts{}, w, 20)[0])
 		if !strings.Contains(got, "User: "+PromptBlock(use)+"\n\n/summary the notes\n") {
 			t.Fatalf("piece = %q", got)
 		}
@@ -146,7 +146,7 @@ func TestPieces(t *testing.T) {
 	t.Run("a cut message renders its attachments once and leaves the caller's message alone", func(t *testing.T) {
 		long := msg(1, "user", words(5000))
 		long.Files = []File{{Name: "notes.txt", Text: "FILEBODY"}}
-		p := Pieces([]Message{long}, w, 20)
+		p := Pieces([]Message{long}, Counts{}, w, 20)
 		if n := strings.Count(pieceLines(p[0]), "FILEBODY"); n != 1 {
 			t.Fatalf("file block appears %d times", n)
 		}
@@ -160,7 +160,7 @@ func TestPieces(t *testing.T) {
 		failed.Failed = true
 		gone := msg(4, "user", "RETRACTED")
 		gone.Retracted = true
-		p := Pieces([]Message{msg(1, "user", "q"), reasoned(2, "a", "THOUGHTS"), failed, gone}, w, 20)
+		p := Pieces([]Message{msg(1, "user", "q"), reasoned(2, "a", "THOUGHTS"), failed, gone}, Counts{}, w, 20)
 		text := pieceLines(p[0])
 		if len(p[0]) != 2 || strings.Contains(text, "THOUGHTS") || strings.Contains(text, "FAILED") || strings.Contains(text, "RETRACTED") {
 			t.Fatalf("text = %q", text)
@@ -216,7 +216,7 @@ func TestCompactRequest(t *testing.T) {
 
 	t.Run("an image is its placeholder, never a part", func(t *testing.T) {
 		shot := withImages(msg(1, "user", "look"), "a.png")
-		pieces := Pieces([]Message{shot}, w, 20)
+		pieces := Pieces([]Message{shot}, Counts{}, w, 20)
 		if len(pieces) != 1 {
 			t.Fatalf("pieces = %d", len(pieces))
 		}

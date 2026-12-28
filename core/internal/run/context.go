@@ -58,6 +58,7 @@ type planned struct {
 	file    store.TokenFile  // ModTime 0 = the model is unknown, so nothing is counted
 	variant string           // provider.Model.Variant
 	blocks  map[string]int   // the counts of its blocks by their text, for a prompt that is sent; nil = none
+	files   []string         // Input.FileTexts of the plan; nil for a prompt that is being answered
 }
 
 func plannedWith(plan budget.Plan, req provider.Request, model provider.Model) planned {
@@ -142,10 +143,7 @@ func (e *Engine) readModel(ctx context.Context, id string) (provider.Model, mode
 	case err != nil:
 		return provider.Model{}, modelSize{}, err
 	}
-	size := modelSize{context: model.Context, vision: model.Vision}
-	if size.context == 0 {
-		size.context = defaultContextSize
-	}
+	size := modelSize{context: sizeOf(model), vision: model.Vision}
 	if model.FileModTime != 0 {
 		size.file = fmt.Sprintf("%d %d %s", model.FileBytes, model.FileModTime, model.Variant)
 	}
@@ -177,10 +175,53 @@ func (e *Engine) promptOf(ctx context.Context, chat store.ChatRow) (planned, mod
 	if window == 0 {
 		window = defaultContextSize
 	}
-	plan := budget.Assemble(in, budget.NewWindow(window))
+	win := budget.NewWindow(window)
+	files := in.FileTexts(win)
+	if in.Counts, err = e.fileCounts(ctx, chat, model, in, files); err != nil && ctx.Err() == nil {
+		e.log.Warn("token counts not read", "chat", chat.ID, "model", chat.Model, "err", err)
+	}
+	plan := budget.Assemble(in, win)
 	req := provider.Request{Model: chat.Model, Messages: plan.Prompt}
 	applyOptions(&req, chat.Options, model.Thinking, model.Sampling)
-	return plannedWith(plan, req, model), size, nil
+	next := plannedWith(plan, req, model)
+	next.files = files
+	return next, size, nil
+}
+
+// fileCounts is what is kept of the counts that decide which files are whole: of files, in's FileTexts, and of the last
+// message's images. The next send goes by the same, so a file is whole here exactly when it is whole there.
+func (e *Engine) fileCounts(ctx context.Context, chat store.ChatRow, model provider.Model, in budget.Input, files []string) (budget.Counts, error) {
+	file := tokenFile(chat.Model, model)
+	if len(files) == 0 || !e.counting() || file.ModTime == 0 {
+		return budget.Counts{}, nil
+	}
+	var images []budget.Image
+	if in.Vision {
+		images = in.Messages[len(in.Messages)-1].Images
+	}
+	keys := make([]store.CountKey, 0, len(files)+len(images))
+	for _, t := range files {
+		keys = append(keys, textKey(t))
+	}
+	for _, img := range images {
+		keys = append(keys, imageKey(model.Variant, img.ID))
+	}
+	kept, err := e.loadCounts(ctx, chat.ID, file, keys)
+	if err != nil {
+		return budget.Counts{}, err
+	}
+	counts := budget.Counts{Texts: map[string]int{}, Images: map[string]int{}}
+	for i, t := range files {
+		if n, ok := kept[keys[i]]; ok {
+			counts.Texts[t] = n
+		}
+	}
+	for i, img := range images {
+		if n, ok := kept[keys[len(files)+i]]; ok {
+			counts.Images[img.ID] = n
+		}
+	}
+	return counts, nil
 }
 
 // readContext is ContextUse for a caller that holds the chat's contextLock. A read that fails uses up its rev. recent:

@@ -108,7 +108,7 @@ func (e *Engine) webSearch(w *worker, lease sched.Lease, st State, in budget.Inp
 
 	e.c.Log.Publish(stream, event.SearchProgress{ChatID: st.ChatID, Stage: "searching"})
 	lease.Release()
-	c := search.Collect(w.ctx, e.c.Search, queries, text, win.SearchCap, func(pages int) {
+	c := search.Collect(w.ctx, e.c.Search, queries, text, in.SearchRoom(win), func(pages int) {
 		e.c.Log.Publish(stream, event.SearchProgress{ChatID: st.ChatID, Stage: "reading", Pages: pages})
 	})
 	if err := w.ctx.Err(); err != nil {

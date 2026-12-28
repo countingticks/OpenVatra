@@ -81,6 +81,8 @@ type counter struct {
 	texts []string
 	err   error
 	extra int
+	// rule is the count of single texts, 0 = the estimate plus extra as for the others; nil = no such text.
+	rule func(text string) int
 	// onBlock runs in every count of a text that is not a system prompt; its error is the count's. nil = nothing.
 	onBlock func(ctx context.Context) error
 	// uncounted: no text can be counted, as provider.Uncounted says.
@@ -175,7 +177,7 @@ func (c *counter) requestTokens(req provider.Request) int {
 			if p.Kind == provider.PartImage {
 				n += imageCount
 			} else {
-				n += budget.EstimateTokens(p.Text) + c.extra
+				n += c.tokens(p.Text)
 			}
 		}
 	}
@@ -211,7 +213,17 @@ func (c *counter) count(ctx context.Context, text string) (int, error) {
 	if c.uncounted || c.uncountable != "" && text == c.uncountable {
 		return provider.Uncounted, nil
 	}
-	return budget.EstimateTokens(text) + c.extra, nil
+	return c.tokens(text), nil
+}
+
+// tokens is what the fake counts of a text.
+func (c *counter) tokens(text string) int {
+	if c.rule != nil {
+		if n := c.rule(text); n != 0 {
+			return n
+		}
+	}
+	return budget.EstimateTokens(text) + c.extra
 }
 
 // batchesAsked is how many calls of CountTexts were for texts.
@@ -1442,7 +1454,8 @@ func TestBudget(t *testing.T) {
 	})
 
 	t.Run("a run with a queued second input counts the fixed part once", func(t *testing.T) {
-		f := newFixture(t, providertest.Turn{Text: []string{"one!"}}, providertest.Turn{Text: []string{"two!"}})
+		f, _, _ := newCountsFixture(t, answer("one!"), answer("two!"))
+		f.eng.counts.close() // whatever is asked is the run's
 		release := f.model.holdCall(1)
 		ref := f.send("one", "req-1")
 		f.entered()
@@ -1452,11 +1465,8 @@ func TestBudget(t *testing.T) {
 		if n := len(f.model.Requests()); n != 2 {
 			t.Fatalf("%d requests, want 2", n)
 		}
-		if n := f.counter.calls(); n != 1 {
-			t.Fatalf("counted %d times, want 1", n)
-		}
-		if f.counter.texts[0] != chatPrompt(t) {
-			t.Fatalf("counted %q", f.counter.texts[0])
+		if texts, _ := f.counter.asks(); !slices.Equal(texts, []string{chatPrompt(t), "one", "one!", "two", "two!"}) {
+			t.Fatalf("counted %q, want each text once", texts)
 		}
 	})
 
@@ -2900,6 +2910,42 @@ func TestCompaction(t *testing.T) {
 			t.Fatal("the overflow was not followed by a compaction")
 		}
 		f.checkLog("overflow_retry")
+	})
+
+	t.Run("the second of two turns refused by the server is answered after the first is summarised", func(t *testing.T) {
+		f := newFixture(t, answer("a1"), overflow, answer("SUM"), answer("a2"))
+		f.size = 2048
+		first, _ := f.say("", q(1))
+		if _, fin := f.say(first.ChatID, q(2)); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.storedOf("compaction.completed")); n != 1 || len(f.compactions()) != 1 {
+			t.Fatalf("%d summaries, want one", n)
+		}
+		if got := f.prompt(3); !slices.Equal(got, []string{"user:" + q(2)}) {
+			t.Fatalf("retry prompt has %d messages, want the second input alone", len(got))
+		}
+	})
+
+	t.Run("two turns that count over Room are summarised before the model is asked", func(t *testing.T) {
+		f := newFixture(t, answer("PIECE"), answer("SUM"), answer("a2"))
+		f.counter.rule = func(s string) int {
+			if s == q(1) || s == q(2) {
+				return 3500 // Room is 6,144
+			}
+			return 0
+		}
+		chatID := f.newChat()
+		f.appendAnswer(chatID, q(1), "a1", event.MessageStats{}, nil)
+		if _, fin := f.say(chatID, q(2)); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		if n := len(f.storedOf("compaction.completed")); n != 1 || !f.model.Requests()[0].NoThinking {
+			t.Fatalf("%d summaries, want one before the answer", n)
+		}
+		if got := f.prompt(len(f.model.Requests()) - 1); !slices.Equal(got, []string{"user:" + q(2)}) {
+			t.Fatalf("the answer's prompt has %d messages, want the second input alone", len(got))
+		}
 	})
 
 	t.Run("a second overflow fails context_exceeded", func(t *testing.T) {
@@ -5249,8 +5295,8 @@ func TestInstructionsGoIntoTheSystemPrompt(t *testing.T) {
 		if !strings.HasSuffix(got, heading+"Use metric units.\n\nBe brief.") {
 			t.Errorf("system prompt = %q", got)
 		}
-		if len(f.counter.texts) != 1 || f.counter.texts[0] != got {
-			t.Errorf("counted %q, want the system prompt once", f.counter.texts)
+		if want := []string{got, "hi", "a"}; !slices.Equal(f.counter.texts, want) {
+			t.Errorf("counted %q, want %q", f.counter.texts, want)
 		}
 	})
 
@@ -5969,6 +6015,7 @@ func TestRecall(t *testing.T) {
 		if err := f.eng.Stop(bg, ref.RunID); err != nil {
 			t.Fatal(err)
 		}
+		f.counter.uncounted = true       // no counts are kept here, so both numbers have to be estimates
 		used := f.contextOf(chatID).Used // the question is unanswered, so this counts its recalled block
 		compact, err := f.eng.Compact(bg, chatID, "")
 		if err != nil {

@@ -29,6 +29,55 @@ type msgPiece struct {
 	images []Image
 }
 
+// Texts are the texts whose sizes decide the plan, each once: the fixed prompt, the system message when a summary makes it
+// longer, and of each message that is sent its text without files and results, and each file's block; then the results
+// block. A text estimated at over twice Room is left out: whatever it counts, it doesn't fit.
+func (in Input) Texts(w Window) []string {
+	texts := []string{in.Fixed, systemText(in)}
+	window := imageWindow(in.Messages, in.Vision)
+	for i, m := range in.Messages {
+		if _, ok := sentText(m, window[i]); !ok {
+			continue
+		}
+		texts = append(texts, textWithoutFiles(m, window[i]))
+		for _, f := range m.Files {
+			texts = append(texts, FileBlock(f.Name, f.Text))
+		}
+	}
+	if n := len(in.Messages); n > 0 && sentUser(in.Messages[n-1]) {
+		texts = append(texts, in.Search)
+	}
+	return countable(texts, w)
+}
+
+// FileTexts are those of Texts that decide which files are whole (MarkSearched); nil when no sent message has a file.
+func (in Input) FileTexts(w Window) []string {
+	var files []string
+	for _, m := range in.Messages {
+		if !sentUser(m) {
+			continue
+		}
+		for _, f := range m.Files {
+			if !f.Gone {
+				files = append(files, FileBlock(f.Name, f.Text))
+			}
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	texts := append([]string{in.Fixed}, files...)
+	if n := len(in.Messages); sentUser(in.Messages[n-1]) {
+		texts = append(texts, textWithoutFiles(in.Messages[n-1], imageWindow(in.Messages, in.Vision)[n-1]), in.Search)
+	}
+	return countable(texts, w)
+}
+
+// countable is texts, each once, without those estimated at over twice Room.
+func countable(texts []string, w Window) []string {
+	return slices.DeleteFunc(distinct(texts), func(t string) bool { return EstimateTokens(t) > 2*w.Room })
+}
+
 // Counts is what was counted of a plan. What is missing is estimated.
 type Counts struct {
 	Texts  map[string]int
@@ -113,6 +162,26 @@ func (c Counts) text(text string) tally {
 	}
 	n, ok := c.Texts[text]
 	return of(n, ok, EstimateTokens(text))
+}
+
+// more is how much more than its estimate a text takes; 0 when it isn't counted.
+func (c Counts) more(text string) int {
+	n, ok := c.Texts[text]
+	if !ok || text == "" {
+		return 0
+	}
+	return n - EstimateTokens(text)
+}
+
+// filesMore is more of the blocks of m's whole files.
+func (c Counts) filesMore(m Message) int {
+	sum := 0
+	for _, f := range m.Files {
+		if !f.Searched {
+			sum += c.more(FileBlock(f.Name, f.Text))
+		}
+	}
+	return sum
 }
 
 func (c Counts) images(images []Image) tally {

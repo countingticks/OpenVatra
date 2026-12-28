@@ -475,6 +475,23 @@ func TestSearchStep(t *testing.T) {
 		}
 	})
 
+	t.Run("a long message is answered with a shorter block", func(t *testing.T) {
+		f := newFixture(t)
+		res := hits("q", 1)
+		pages := map[string]web.Page{res[0].URL: {Title: "page", Text: strings.Repeat("word ", 4000)}}
+		f.useSearch(&fakeSearch{results: map[string][]web.Result{"a": res}, pages: pages}, answer(`["a"]`), answer("ok"))
+		text := long("m", 5000*7/2)
+		if _, fin := f.searchSend(text); fin.State != "done" {
+			t.Fatalf("finished %+v", fin)
+		}
+		win := budget.NewWindow(contextSize)
+		room := win.Room - estimateOf(systemPrompt(), text)
+		block := strings.TrimPrefix(f.lastSent(1), "user:"+text+"\n\n")
+		if n := budget.EstimateTokens(block); room >= win.SearchCap || n > room || n < room-10 || !strings.HasPrefix(block, "Web results") {
+			t.Fatalf("a block of %d tokens, want nearly the %d that are left", n, room)
+		}
+	})
+
 	t.Run("the web results leave the count by their own tokens", func(t *testing.T) {
 		f := newFixture(t)
 		f.counter.extra = 7
@@ -495,7 +512,7 @@ func TestSearchStep(t *testing.T) {
 	} {
 		t.Run(name+": the answer goes on with the block's estimate", func(t *testing.T) {
 			f := newFixture(t)
-			setBlocksTimeout(t, tc.timeout)
+			setCountsTimeout(t, tc.timeout)
 			var log lockedBuffer
 			f.logger = slog.New(slog.NewTextHandler(&log, nil))
 			f.counter.extra, f.counter.onBlock = 7, tc.onBlock
@@ -511,7 +528,7 @@ func TestSearchStep(t *testing.T) {
 			}
 			f.eng.Close() // the log is read once nothing writes to it
 			logged := log.String()
-			if strings.Count(logged, "level=WARN") != 1 || strings.Count(logged, "blocks not counted") != 1 ||
+			if strings.Count(logged, "level=WARN") != 1 || strings.Count(logged, "prompt not counted") != 1 ||
 				strings.Contains(logged, "private") || strings.Contains(logged, "snippet") {
 				t.Errorf("log:\n%s", logged)
 			}
@@ -539,11 +556,14 @@ func TestSearchStep(t *testing.T) {
 
 	t.Run("a stop while the block is counted ends the run without a warning", func(t *testing.T) {
 		f := newFixture(t)
-		setBlocksTimeout(t, time.Minute)
+		setCountsTimeout(t, time.Minute)
 		var log lockedBuffer
 		f.logger = slog.New(slog.NewTextHandler(&log, nil))
 		counting := make(chan struct{}, 1)
 		f.counter.onBlock = func(ctx context.Context) error {
+			if len(f.model.Requests()) == 0 { // the message, counted before the search
+				return nil
+			}
 			counting <- struct{}{}
 			<-ctx.Done()
 			return ctx.Err()
@@ -728,12 +748,12 @@ func TestSearchStep(t *testing.T) {
 	})
 }
 
-// setBlocksTimeout sets blocksTimeout for the test. Call it after newFixture, so it is restored once the engine closed.
-func setBlocksTimeout(t *testing.T, d time.Duration) {
+// setCountsTimeout sets countsTimeout for the test. Call it after newFixture, so it is restored once the engine closed.
+func setCountsTimeout(t *testing.T, d time.Duration) {
 	t.Helper()
-	before := blocksTimeout
-	blocksTimeout = d
-	t.Cleanup(func() { blocksTimeout = before })
+	before := countsTimeout
+	countsTimeout = d
+	t.Cleanup(func() { countsTimeout = before })
 }
 
 // untilReading waits for runID's search to reach the "reading" stage.
