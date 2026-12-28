@@ -57,7 +57,8 @@ type Known struct {
 type Input struct {
 	Model, CacheKey string
 	Private         bool          // provider.Request.Private of every request made from it
-	Fixed           string        // the profile's system prompt, date filled in
+	Fixed           string        // the profile's system prompt, date filled in, with what the user added after it
+	Instructions    string        // the user's instructions as Fixed holds them, from the blank line before their heading on; "" = none
 	Summary         *Summary      // latest compaction, if any
 	Messages        []Message     // from the summary's first kept message on; a last "user" message is the input being answered
 	Earlier         []Message     // the messages before the summary's first kept one, oldest first; nil without a summary
@@ -83,8 +84,8 @@ const (
 	Refuse
 )
 
-// Parts is where a prompt's tokens go. System + Messages + Search + Files == Plan.Tokens, except when Messages
-// would be negative (then it is 0).
+// Parts is where a plan's tokens go, as the run's own numbers need them; what the user sees is PromptParts.
+// System + Messages + Search + Files == Plan.Tokens, except when Messages would be negative (then it is 0).
 type Parts struct {
 	System        int // the fixed prompt: its count (or its estimate) plus perMessageTokens
 	Messages      int // Tokens - System - Search - Files, never below 0; the summary counts here
@@ -312,7 +313,7 @@ func Assemble(in Input, w Window) Plan {
 	// Estimates, whatever is counted: Measure puts the counts in their place.
 	guess := in
 	guess.Counts = Counts{}
-	made := pieces{fixed: in.Fixed, system: system, fixedCost: systemCost(guess), summaryCost: summaryCost(guess)}
+	made := pieces{fixed: in.Fixed, system: system, instructions: in.Instructions, fixedCost: systemCost(guess), summaryCost: summaryCost(guess)}
 	for i, m := range in.Messages {
 		text, ok := sentText(m, window[i])
 		if !ok {

@@ -448,11 +448,15 @@
       },
       "ChatContextBody": {
         "properties": {
+          "answerRoom": {
+            "description": "tokens kept free for an answer; an answer being written takes from them; absent = 0",
+            "type": "integer"
+          },
           "chatId": {
             "type": "string"
           },
           "estimated": {
-            "description": "the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact",
+            "description": "the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact",
             "items": {
               "type": "string"
             },
@@ -467,6 +471,10 @@
           },
           "size": {
             "description": "0 when the chat's model is not installed",
+            "type": "integer"
+          },
+          "summariseAt": {
+            "description": "the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0",
             "type": "integer"
           },
           "used": {
@@ -1551,14 +1559,29 @@
           "files": {
             "type": "integer"
           },
+          "images": {
+            "description": "images sent as images; absent = 0",
+            "type": "integer"
+          },
+          "instructions": {
+            "description": "the user's instructions; absent = 0",
+            "type": "integer"
+          },
           "messageCount": {
             "type": "integer"
           },
           "messages": {
-            "description": "the summary of earlier messages included",
+            "type": "integer"
+          },
+          "passages": {
+            "description": "passages of files, of the project and of earlier messages; absent = 0",
             "type": "integer"
           },
           "search": {
+            "type": "integer"
+          },
+          "summary": {
+            "description": "the summary of earlier messages; absent = 0",
             "type": "integer"
           },
           "system": {
@@ -1569,15 +1592,19 @@
           "system",
           "messages",
           "messageCount",
-          "search",
-          "files"
+          "files",
+          "search"
         ],
         "type": "object"
       },
       "ContextUse": {
         "properties": {
+          "answerRoom": {
+            "description": "tokens kept free for an answer; an answer being written takes from them; absent = 0",
+            "type": "integer"
+          },
           "estimated": {
-            "description": "the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact",
+            "description": "the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact",
             "items": {
               "type": "string"
             },
@@ -1585,7 +1612,7 @@
           },
           "parts": {
             "$ref": "#/components/schemas/ContextParts",
-            "description": "system, messages, search and files add up to used"
+            "description": "all but messageCount add up to used"
           },
           "rev": {
             "description": "grows with every reading of a chat's numbers: of two, the higher is the newer",
@@ -1593,6 +1620,10 @@
           },
           "size": {
             "description": "0 when the chat's model is not installed",
+            "type": "integer"
+          },
+          "summariseAt": {
+            "description": "the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0",
             "type": "integer"
           },
           "used": {

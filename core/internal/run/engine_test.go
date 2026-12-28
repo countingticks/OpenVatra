@@ -288,6 +288,7 @@ type fixture struct {
 	sizes        map[string]int // the models that report another size than size
 	counter      *counter
 	counts       bool         // the store is the engine's Counts, and the model says which file it is
+	countStore   CountStore   // the engine's Counts in place of the store when counts is set; nil = the store
 	fileTime     atomic.Int64 // added to that file's time
 	variant      atomic.Value // that model's Variant, a string
 	onLoad       func() error // what Config.Load does; nil = nothing
@@ -593,6 +594,9 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 	var counts CountStore
 	if f.counts {
 		counts = f.store
+		if f.countStore != nil {
+			counts = f.countStore
+		}
 	}
 	f.eng = New(Config{
 		Counts: counts,
@@ -1584,6 +1588,41 @@ func TestContextUse(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name                          string
+		size, answerRoom, summariseAt int
+	}{
+		{"a size of 16,384", 16_384, 4096, 9831},
+		{"a size of 4,096", 4096, 1024, 2458},
+		{"an unknown model", 0, 0, 0},
+	} {
+		t.Run("the answer's room and where summarising starts: "+tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.size = tc.size
+			if tc.size == 0 {
+				f.modelErrs["m1"] = provider.ErrUnknownModel
+			}
+			if got := f.contextOf(f.newChat()); got.Size != tc.size || got.AnswerRoom != tc.answerRoom || got.SummariseAt != tc.summariseAt {
+				t.Fatalf("context %+v, want %d kept for the answer and summaries from %d", got, tc.answerRoom, tc.summariseAt)
+			}
+		})
+	}
+
+	t.Run("a size changed during an answer gives its own numbers beside the sent prompt's", func(t *testing.T) {
+		f := newFixture(t, answer("a1"))
+		release := f.model.holdCall(1)
+		ref := f.send("hi", "r1")
+		f.entered()
+		want := f.contextOf(ref.ChatID)
+		f.size = 4096 // no engine goroutine reads it while the call is held
+		want.Size, want.AnswerRoom, want.SummariseAt = 4096, 1024, 2458
+		if got := f.contextOf(ref.ChatID); !reflect.DeepEqual(got, want) {
+			t.Fatalf("context %+v, want %+v", got, want)
+		}
+		release()
+		f.finished(ref.RunID)
+	})
+
 	t.Run("an answer's web results are not counted in the next prompt's known size", func(t *testing.T) {
 		f := newFixture(t)
 		chatID, runID, req := store.NewID(), store.NewID(), store.NewID()
@@ -1809,7 +1848,7 @@ func TestContextUse(t *testing.T) {
 
 	const projectText = "We are planning a trip."
 	kinds := []string{"global", "project", "file", "persona", "chat"}
-	cases := map[string][]string{"every kind": kinds, "none": nil}
+	cases := map[string][]string{"every kind": kinds, "none": nil, "file alone": {"file"}}
 	for i, kind := range kinds {
 		cases["all but "+kind] = slices.Delete(slices.Clone(kinds), i, i+1)
 	}
@@ -1854,8 +1893,12 @@ func TestContextUse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := budget.EstimateTokens(system) + perMessageTokens; use.Parts.System != want {
-				t.Fatalf("system %d, want %d", use.Parts.System, want)
+			p := use.Parts
+			if want := budget.EstimateTokens(system) + perMessageTokens; p.System+p.Instructions != want {
+				t.Fatalf("system %d and instructions %d, want %d in all", p.System, p.Instructions, want)
+			}
+			if some := slices.ContainsFunc(set, func(kind string) bool { return kind != "file" }); (p.Instructions > 0) != some {
+				t.Fatalf("instructions %d with %q", p.Instructions, set)
 			}
 		})
 	}
@@ -1993,9 +2036,8 @@ func (f *fixture) contextOf(chatID string) event.ChatContext {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts{
-		System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
-		Search: use.Parts.Search, Files: use.Parts.Files}, Estimated: use.Estimated}
+	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts(use.Parts),
+		Estimated: use.Estimated, AnswerRoom: use.AnswerRoom, SummariseAt: use.SummariseAt}
 }
 
 // checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it, without its rev.
@@ -2372,12 +2414,12 @@ func TestChatContext(t *testing.T) {
 		wantNext(f, first.ChatID, 4)
 	})
 
-	t.Run("a model switched while it is answered changes the size alone", func(t *testing.T) {
+	t.Run("a model switched while it is answered changes the size and what follows from it alone", func(t *testing.T) {
 		f, ref, release := heldAnswer(t, answer("a1"), answer(`["a"]`), answer("a2"))
 		f.sizes = map[string]int{"m2": 4096} // no engine goroutine reads it while the call is held
 		want := wantSent(f, ref.ChatID, 1)
 		f.start(Spec{ChatID: ref.ChatID, Model: "m2", Text: "two", RequestID: "r2"})
-		want.Size = 4096
+		want.Size, want.AnswerRoom, want.SummariseAt = 4096, 1024, 2458
 		if got := wantSent(f, ref.ChatID, 1); !reflect.DeepEqual(got, want) {
 			t.Fatalf("context %+v, want %+v", got, want)
 		}
@@ -5615,14 +5657,14 @@ func TestImageAttachmentsReachTheModel(t *testing.T) {
 			t.Errorf("prompt = %q, want %q", got, want)
 		}
 	})
-	t.Run("ContextUse with vision counts the image under Parts.Files", func(t *testing.T) {
+	t.Run("ContextUse with vision counts the image under Parts.Images", func(t *testing.T) {
 		f, ref := newImageFixture(t, true)
 		use, err := f.eng.ContextUse(bg, ref.ChatID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if use.Parts.Files != budget.ImageTokens {
-			t.Errorf("Parts.Files = %d, want %d (parts %+v)", use.Parts.Files, budget.ImageTokens, use.Parts)
+		if use.Parts.Images != budget.ImageTokens || use.Parts.Files != 0 {
+			t.Errorf("Parts.Images = %d, want %d and no files (parts %+v)", use.Parts.Images, budget.ImageTokens, use.Parts)
 		}
 	})
 }
@@ -5971,6 +6013,22 @@ func TestRecall(t *testing.T) {
 		}
 		if n := f.storedAnswers()[5].Stats.RecallTokens; n != 0 {
 			t.Fatalf("recallTokens %d, want 0", n)
+		}
+	})
+
+	t.Run("the recalled block is in the passages while it is answered", func(t *testing.T) {
+		f, chatID := summarised(t, "", answer("ok"))
+		release := f.model.holdCall(6) // the answer to the question
+		ref := f.start(Spec{ChatID: chatID, Text: question, RequestID: "req-ask"})
+		for f.entered() < 6 {
+		}
+		if got := f.checkContext(chatID).Parts.Passages; got != budget.EstimateTokens(block) {
+			t.Errorf("passages %d during the answer, want %d", got, budget.EstimateTokens(block))
+		}
+		release()
+		f.finished(ref.RunID)
+		if got := f.checkContext(chatID).Parts.Passages; got != 0 {
+			t.Errorf("passages %d after the answer, want 0", got)
 		}
 	})
 

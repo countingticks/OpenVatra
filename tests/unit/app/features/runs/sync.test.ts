@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@app/createApp'
 import { coreApi } from '@app/core/coreApi'
-import type { ChatBody, Event, SchedState, Transcript } from '@app/core/generated'
+import type { ChatBody, ContextUse, Event, SchedState, Transcript } from '@app/core/generated'
 import { runView, selectSched } from '@app/features/runs'
 import type { AppStore } from '@app/store/store'
 import { fakePlatform } from '../../../fakePlatform'
@@ -204,6 +204,47 @@ describe('registerRuns', () => {
     if (held) gate.release()
 
     await vi.waitFor(() => expect(cachedTranscript(store)?.context.estimated).toEqual(['used', 'messages']))
+  })
+
+  it.each([
+    ['cached', false],
+    ['held', true]
+  ])('takes over every number of a chat.context, %s', async (_case, held) => {
+    const { store, http, push, flush, gate } = await connect({ gated: held })
+    http.answer(transcriptPath, snapshotWithRev(1, 100))
+    const loading = store.dispatch(coreApi.endpoints.getTranscript.initiate({ id: 'c1' }))
+    if (!held) await loading
+    const context: Required<Omit<ContextUse, 'parts'>> & { parts: Required<ContextUse['parts']> } = {
+      rev: 2,
+      used: 45,
+      size: 4096,
+      parts: {
+        system: 1,
+        instructions: 2,
+        summary: 3,
+        messages: 4,
+        messageCount: 5,
+        files: 6,
+        images: 7,
+        search: 8,
+        passages: 14
+      },
+      estimated: ['summary'],
+      answerRoom: 1024,
+      summariseAt: 2458
+    }
+
+    push({
+      type: 'chat.context',
+      stream: 'chat:c1',
+      v: 1,
+      time: 0,
+      data: { chatId: 'c1', ...context }
+    } as Event)
+    await flush()
+    if (held) gate.release()
+
+    await vi.waitFor(() => expect(cachedTranscript(store)?.context).toEqual(context))
   })
 
   it('replaces the cached context with the numbers of a chat.context', async () => {

@@ -607,10 +607,14 @@ func (SchedState) EventType() Type { return Type{Name: "sched.state", V: 1, Clas
 // ChatContextParts is where a chat's next prompt's tokens go.
 type ChatContextParts struct {
 	System       int `json:"system"`
+	Instructions int `json:"instructions,omitempty" doc:"the user's instructions; absent = 0"`
+	Summary      int `json:"summary,omitempty" doc:"the summary of earlier messages; absent = 0"`
 	Messages     int `json:"messages"`
 	MessageCount int `json:"messageCount"`
-	Search       int `json:"search"`
 	Files        int `json:"files"`
+	Images       int `json:"images,omitempty" doc:"images sent as images; absent = 0"`
+	Search       int `json:"search"`
+	Passages     int `json:"passages,omitempty" doc:"passages of files, of the project and of earlier messages; absent = 0"`
 }
 
 // ChatContext is the chat's next prompt size, where its tokens go and its model's context size, as
@@ -622,7 +626,10 @@ type ChatContext struct {
 	Size   int              `json:"size"`
 	Parts  ChatContextParts `json:"parts"`
 
-	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
+	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
+
+	AnswerRoom  int `json:"answerRoom,omitempty" doc:"tokens kept free for an answer; an answer being written takes from them; absent = 0"`
+	SummariseAt int `json:"summariseAt,omitempty" doc:"the size over which earlier messages are summarised; the last two turns stay while they fit; absent = 0"`
 }
 
 func (ChatContext) EventType() Type { return Type{Name: "chat.context", V: 1, Class: Retained} }

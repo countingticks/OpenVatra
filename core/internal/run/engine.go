@@ -191,10 +191,11 @@ type worker struct {
 
 	// The chat's answer options, read the first time the run asks the model and kept for the rest of it, so an
 	// option changed mid-run takes effect from the next run.
-	optionsRead bool
-	options     event.ChatOptions
-	project     store.ProjectRow // read with the options; zero = the chat is in none
-	given       string           // fixedPart.given, read with the options
+	optionsRead  bool
+	options      event.ChatOptions
+	project      store.ProjectRow // read with the options; zero = the chat is in none
+	given        string           // fixedPart.given, read with the options
+	instructions string           // fixedPart.instructions, read with the options
 }
 
 // New returns an engine; call Recover once before serving.

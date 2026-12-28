@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,10 +48,50 @@ func (f *fixture) exact(chatID string, messages int) event.ChatContext {
 	c := f.contextWhere(chatID, func(c event.ChatContext) bool {
 		return len(c.Estimated) == 0 && c.Parts.MessageCount == messages
 	})
-	if p := c.Parts; p.System+p.Messages+p.Search+p.Files != c.Used {
-		f.t.Fatalf("parts %+v don't add up to %d", p, c.Used)
+	if addUp(c.Parts) != c.Used {
+		f.t.Fatalf("parts %+v don't add up to %d", c.Parts, c.Used)
 	}
 	return c
+}
+
+// addUp is the sum of the parts that make a prompt's size.
+func addUp(p event.ChatContextParts) int {
+	return p.System + p.Instructions + p.Summary + p.Messages + p.Files + p.Images + p.Search + p.Passages
+}
+
+// instructionsText is the user's instructions as the fixed prompt holds them and as they are counted.
+func instructionsText(instructions string) string {
+	return "\n\n# Instructions from the user\n" + instructions
+}
+
+// withholding is a CountStore that doesn't give out the count of a text until it is put again.
+type withholding struct {
+	CountStore
+	mu     sync.Mutex
+	hidden store.CountKey // the zero key = none
+}
+
+func (w *withholding) hide(text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hidden = textKey(text)
+}
+
+func (w *withholding) TokenCounts(ctx context.Context, chatID string, f store.TokenFile, keys []store.CountKey) (map[store.CountKey]int, error) {
+	counts, err := w.CountStore.TokenCounts(ctx, chatID, f, keys)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(counts, w.hidden)
+	return counts, err
+}
+
+func (w *withholding) PutTokenCounts(ctx context.Context, chatID string, f store.TokenFile, counts map[store.CountKey]int) error {
+	w.mu.Lock()
+	if _, ok := counts[w.hidden]; ok {
+		w.hidden = store.CountKey{}
+	}
+	w.mu.Unlock()
+	return w.CountStore.PutTokenCounts(ctx, chatID, f, counts)
 }
 
 // settled is exact for a chat whose run has finished: its last chat.context may be from before run.finished.
@@ -146,8 +187,8 @@ func TestTheTotalIsTheCountOfThePromptSent(t *testing.T) {
 				f.files, s.Attachments = &fakeFiles{images: map[string]string{"i1": "a.png", "i2": "b.png"}}, []string{"i1", "i2"}
 			},
 			check: func(t *testing.T, f *fixture, c event.ChatContext) {
-				if c.Parts.Files != 2*imageCount {
-					t.Errorf("files %d, want two images of %d", c.Parts.Files, imageCount)
+				if c.Parts.Images != 2*imageCount || c.Parts.Files != 0 {
+					t.Errorf("parts %+v, want two images of %d and no files", c.Parts, imageCount)
 				}
 			}},
 		{name: "a search", calls: 2,
@@ -168,9 +209,12 @@ func TestTheTotalIsTheCountOfThePromptSent(t *testing.T) {
 					event.CompactionCompleted{ChatID: s.ChatID, Summary: "SUMMARY", FirstKeptSeq: kept})
 			},
 			check: func(t *testing.T, f *fixture, c event.ChatContext) {
-				if system := f.model.Requests()[0].Messages[0].Parts[0].Text; !strings.HasSuffix(system, "SUMMARY") ||
-					c.Parts.System != f.tokens(systemPrompt()) {
+				system := f.model.Requests()[0].Messages[0].Parts[0].Text
+				if !strings.HasSuffix(system, "SUMMARY") || c.Parts.System != f.tokens(systemPrompt()) {
 					t.Errorf("system %d, want the fixed prompt alone, of %q", c.Parts.System, system)
+				}
+				if want := f.tokens(system) - f.tokens(systemPrompt()); c.Parts.Summary != want || want == 0 {
+					t.Errorf("summary %d, want %d", c.Parts.Summary, want)
 				}
 			}},
 		{name: "instructions of every kind",
@@ -187,8 +231,17 @@ func TestTheTotalIsTheCountOfThePromptSent(t *testing.T) {
 						t.Errorf("system prompt %q, want %q in it", system, text)
 					}
 				}
-				if want := f.tokens(system); c.Parts.System != want {
-					t.Errorf("system %d, want %d", c.Parts.System, want)
+				if p := c.Parts; p.System+p.Instructions != f.tokens(system) || p.System <= 0 || p.Instructions <= 0 {
+					t.Errorf("system %d and instructions %d, want both and %d in all", p.System, p.Instructions, f.tokens(system))
+				}
+				alone := f.written("hello") // the same chat without a project
+				own := options(func(o *event.ChatOptions) { o.Persona, o.Instructions = "guide", "Be brief." })
+				if _, err := f.store.Log().Append(bg, "chat:"+alone, *own); err != nil {
+					t.Fatal(err)
+				}
+				f.contextOf(alone)
+				if got := f.exact(alone, 2).Parts; got.Instructions == 0 || c.Parts.System <= got.System {
+					t.Errorf("system %d, want more than %d, without the file names", c.Parts.System, got.System)
 				}
 			}},
 		{name: "thinking off",
@@ -235,8 +288,8 @@ func TestTheTotalIsTheCountOfThePromptSent(t *testing.T) {
 			if want := f.counter.requestTokens(f.model.Requests()[call-1]); got.Used != want {
 				t.Errorf("used %d, the prompt sent had %d", got.Used, want)
 			}
-			if p := got.Parts; p.System+p.Messages+p.Search+p.Files != got.Used {
-				t.Errorf("parts %+v don't add up to %d", p, got.Used)
+			if addUp(got.Parts) != got.Used {
+				t.Errorf("parts %+v don't add up to %d", got.Parts, got.Used)
 			}
 			if tc.check != nil {
 				tc.check(t, f, got)
@@ -393,11 +446,12 @@ func TestAnUnloadedModelsTextsAreCounted(t *testing.T) {
 		f.unload()
 		f.instructions = "Prefer simple words."
 		f.contextOf(chatID)
-		if got := f.exact(chatID, 2); got.Parts.Messages != before.Parts.Messages || got.Parts.System <= before.Parts.System {
-			t.Fatalf("parts %+v, want the messages of %+v beside a larger system part", got.Parts, before.Parts)
+		if got := f.exact(chatID, 2); got.Parts.Messages != before.Parts.Messages || got.Parts.Instructions <= 0 {
+			t.Fatalf("parts %+v, want the messages of %+v and instructions", got.Parts, before.Parts)
 		}
-		if texts, _ := f.counter.asks(); len(texts) != 1 || !strings.Contains(texts[0], "simple words") {
-			t.Fatalf("counted %q, want the new system text alone", texts)
+		own := instructionsText("Prefer simple words.")
+		if texts, _ := f.counter.asks(); !slices.Equal(texts, []string{systemPrompt() + own, own}) {
+			t.Fatalf("counted %q, want the new system text and the instructions", texts)
 		}
 		again(t, f, chatID)
 	})
@@ -464,10 +518,11 @@ func TestARunDoesNotWaitForAnUnloadedCount(t *testing.T) {
 }
 
 func TestOnlyWhatChangedIsCounted(t *testing.T) {
-	// counted is a chat whose numbers are exact, with nothing asked for yet.
-	counted := func(t *testing.T) (*fixture, *manualTimers, string, event.ChatContext) {
+	// counted is a chat with these instructions whose numbers are exact, with nothing asked for yet.
+	counted := func(t *testing.T, instructions string) (*fixture, *manualTimers, string, event.ChatContext) {
 		t.Helper()
 		f, m, _ := newCountsFixture(t)
+		f.instructions = instructions
 		chatID := f.written("hi")
 		f.contextOf(chatID)
 		before := f.exact(chatID, 2)
@@ -476,8 +531,25 @@ func TestOnlyWhatChangedIsCounted(t *testing.T) {
 		return f, m, chatID, before
 	}
 
+	t.Run("another day, the same instructions: the new fixed prompt alone", func(t *testing.T) {
+		const words = "Prefer simple words."
+		f, _, chatID, before := counted(t, words)
+		f.clockMu.Lock()
+		f.ticks += 24 * time.Hour
+		f.clockMu.Unlock()
+		f.contextOf(chatID)
+		got := f.exact(chatID, 2)
+		if got.Parts.Instructions != before.Parts.Instructions || got.Parts.Instructions != f.tokens(instructionsText(words)) {
+			t.Fatalf("instructions %d, %d the day before", got.Parts.Instructions, before.Parts.Instructions)
+		}
+		texts, requests := f.counter.asks()
+		if len(texts) != 1 || !strings.HasPrefix(texts[0], "You are a helpful assistant") || !strings.HasSuffix(texts[0], words) || len(requests) != 0 {
+			t.Fatalf("counted %q and %d requests, want the new fixed prompt alone", texts, len(requests))
+		}
+	})
+
 	t.Run("another day: the system text alone", func(t *testing.T) {
-		f, _, chatID, before := counted(t)
+		f, _, chatID, before := counted(t, "")
 		f.clockMu.Lock()
 		f.ticks += 24 * time.Hour
 		f.clockMu.Unlock()
@@ -494,15 +566,41 @@ func TestOnlyWhatChangedIsCounted(t *testing.T) {
 	})
 
 	t.Run("other instructions, the model unloaded: the messages keep their size", func(t *testing.T) {
-		f, _, chatID, before := counted(t)
+		f, _, chatID, before := counted(t, "")
 		f.counter.setReady(false)
 		f.instructions = strings.Repeat("Prefer simple words. ", 20)
 		got := f.contextOf(chatID)
-		if want := []string{"used", "system", "messages"}; !slices.Equal(got.Estimated, want) {
+		if want := []string{"used", "system", "instructions", "messages"}; !slices.Equal(got.Estimated, want) {
 			t.Fatalf("estimated %q, want %q", got.Estimated, want)
 		}
-		if got.Parts.Messages != before.Parts.Messages || got.Parts.System <= before.Parts.System {
-			t.Fatalf("parts %+v, want the messages of %+v beside a larger system part", got.Parts, before.Parts)
+		if got.Parts.Messages != before.Parts.Messages || got.Parts.Instructions <= 0 {
+			t.Fatalf("parts %+v, want the messages of %+v and instructions", got.Parts, before.Parts)
+		}
+	})
+
+	t.Run("counts kept without the instructions' text: the total stays exact, and that text is counted", func(t *testing.T) {
+		const words = "Prefer simple words."
+		f, _, _ := newCountsFixture(t)
+		kept := &withholding{CountStore: f.store}
+		f.countStore, f.instructions = kept, words
+		f.useManualTimers()
+		chatID := f.written("hi")
+		f.contextOf(chatID)
+		before := f.exact(chatID, 2)
+		f.idle()
+		f.counter.forget()
+
+		kept.hide(instructionsText(words))
+		got := f.contextOf(chatID)
+		if want := []string{"system", "instructions", "messages"}; !slices.Equal(got.Estimated, want) || got.Used != before.Used {
+			t.Fatalf("%d with the estimates %q, want %d with %q", got.Used, got.Estimated, before.Used, want)
+		}
+		if after := f.exact(chatID, 2); after.Used != before.Used || after.Parts != before.Parts {
+			t.Fatalf("context %+v once counted, want %+v", after, before)
+		}
+		f.idle()
+		if texts, requests := f.counter.asks(); !slices.Equal(texts, []string{instructionsText(words)}) || len(requests) != 0 {
+			t.Fatalf("counted %q and %d requests, want the instructions alone", texts, len(requests))
 		}
 	})
 
@@ -515,7 +613,7 @@ func TestOnlyWhatChangedIsCounted(t *testing.T) {
 		{"another variant", func(f *fixture) { f.variant.Store("--jinja") }, 0},
 	} {
 		t.Run(tc.name+": the request again", func(t *testing.T) {
-			f, m, chatID, before := counted(t)
+			f, m, chatID, before := counted(t, "")
 			tc.change(f)
 			f.eng.ModelsChanged()
 			m.fire()

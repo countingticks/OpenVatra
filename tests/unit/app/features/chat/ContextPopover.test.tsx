@@ -13,6 +13,12 @@ const context: ContextUse = {
   estimated: []
 }
 
+/** context with another size of its messages, so that its parts add up to used. */
+const using = (used: number): ContextUse => {
+  const system = Math.min(used, 900)
+  return { ...context, used, parts: { ...context.parts, system, messages: used - system } }
+}
+
 describe('ContextPopover', () => {
   it.each([
     ['no context', null],
@@ -32,7 +38,7 @@ describe('ContextPopover', () => {
     [32767, '99%, nearly full'],
     [40000, '100%, nearly full']
   ])('hints its button with the share in use: %i of 32,768 tokens', async (used, share) => {
-    renderWithStore(<ContextPopover context={{ ...context, used }} />)
+    renderWithStore(<ContextPopover context={using(used)} />)
 
     const button = screen.getByRole('button', { name: /^Context: / })
     expect((await showHint(button)).textContent).toBe(`Context usage: ${share}`)
@@ -76,7 +82,7 @@ describe('ContextPopover', () => {
       const used = share.endsWith('nearly full') ? 30000 : 2900
       const free = (32768 - used).toLocaleString('en-US')
       const shown = used.toLocaleString('en-US')
-      renderWithStore(<ContextPopover context={{ ...context, used, estimated }} />)
+      renderWithStore(<ContextPopover context={{ ...using(used), estimated }} />)
       const button = screen.getByRole('button', {
         name: `Context: ${about}${shown} of 32,768 tokens used. Show details`
       })
@@ -102,10 +108,28 @@ describe('ContextPopover', () => {
   )
 
   it.each([
-    ['the file context', context, 3],
-    ['no messages yet', { ...context, used: 900 }, 2],
-    ['a full context', { ...context, used: 32768 }, 2]
-  ])('draws the bar with one part per row that has tokens, for %s', async (_case, value, parts) => {
+    ['a plain chat', context, 3, 3],
+    ['no messages yet', using(900), 2, 3],
+    ['a full context', using(32768), 2, 3],
+    [
+      'a chat with every part',
+      {
+        ...context,
+        used: 3690,
+        parts: {
+          ...context.parts,
+          instructions: 50,
+          summary: 60,
+          files: 70,
+          images: 80,
+          search: 90,
+          passages: 200
+        }
+      },
+      9,
+      9
+    ]
+  ])('draws the bar with one part per row that has tokens, for %s', async (_case, value, parts, rows) => {
     renderWithStore(<ContextPopover context={value} />)
     fireEvent.click(screen.getByRole('button', { name: /^Context: / }))
     const dialog = await screen.findByRole('dialog', { name: 'Context usage' })
@@ -113,6 +137,6 @@ describe('ContextPopover', () => {
     const bar = within(dialog).getByRole('heading', { level: 2, name: 'Context' }).parentElement
       ?.nextElementSibling
     expect(bar?.children).toHaveLength(parts)
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(rows)
   })
 })
