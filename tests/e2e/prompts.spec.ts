@@ -342,6 +342,26 @@ test.describe('in the message box', () => {
     await box().fill('')
   })
 
+  test('the marked row stays in sight while the window shrinks', async () => {
+    await resize(sizes[0])
+    await box().fill('/')
+    await box().press('ArrowUp')
+    const last = menu().getByRole('option').last()
+    await expect(last).toHaveAttribute('aria-selected', 'true')
+    await resize(sizes[1])
+    const boxOf = (locator: Locator): Promise<{ top: number; bottom: number; height: number }> =>
+      locator.evaluate((e) => {
+        const { top, bottom, height } = e.getBoundingClientRect()
+        return { top, bottom, height }
+      })
+    await expect.poll(async () => (await boxOf(menu())).height).toBeLessThan(200)
+    const [own, marked] = [await boxOf(menu()), await boxOf(last)]
+    expect(marked.top).toBeGreaterThanOrEqual(own.top)
+    expect(marked.bottom).toBeLessThanOrEqual(own.bottom)
+    await box().fill('')
+    await resize(sizes[0])
+  })
+
   /** At both sizes: the menu's top is under the title row, its last row can be reached and no row is wider than it. */
   async function measure(): Promise<void> {
     for (const size of sizes) {

@@ -134,6 +134,8 @@ export function SlashMenu({
       // A press on the menu, its edge and scrollbar too, must not take the focus from the box.
       onMouseDown={(event) => event.preventDefault()}
       className={cn(
+        // With animations off every change takes a frame, the height too: the scroll above would see the old one.
+        'transition-none',
         'flex flex-col overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md',
         // Over the title bar and Ember, under dialogs and pop-ups.
         over ? 'fixed z-40' : 'absolute inset-x-0 bottom-full z-10 mb-2'
