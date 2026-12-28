@@ -28,6 +28,16 @@ function Mark({
   )
 }
 
+function MarkEnd({ index }: { index: number }): React.JSX.Element {
+  return <i data-testid={`end-${index}`} />
+}
+
+/** Draws `text` with ends after its marks. */
+function drawEnds(text: string, stretches: readonly string[]): HTMLElement {
+  return render(<Markdown text={text} marks={marksOf(text, stretches)} Mark={Mark} MarkEnd={MarkEnd} />)
+    .container
+}
+
 interface Marks {
   from: number
   to: number
@@ -223,6 +233,100 @@ describe('Markdown marks', () => {
     rerender(answers('Kept two.'))
     expect(parses).toHaveLength(43)
     expect(screen.getByTestId('mark-0')).toHaveTextContent('Kept two.')
+  })
+
+  it('draws the end after the piece, before the space that follows', () => {
+    drawEnds('One. Two.', ['One.'])
+
+    const end = screen.getByTestId('end-0')
+    expect(end.previousSibling).toBe(screen.getByTestId('mark-0'))
+    expect(end.nextSibling?.textContent).toBe(' Two.')
+  })
+
+  it.each([
+    ['is all bold', 'Before. **All of it.** After.', '**All of it.**', 'strong'],
+    ['ends in bold', 'It is **cast**. After.', 'It is **cast**', 'strong'],
+    ['ends in a link', 'See [the docs](https://example.com/a) now.', 'See [the docs', 'a'],
+    ['ends in inline code', 'Run `a b` now.', 'Run `a b', 'code']
+  ])('draws the end of a sentence that %s after it, not in it', (_name, text, stretch, tag) => {
+    const container = drawEnds(text, [stretch])
+
+    const element = container.querySelector(tag)
+    const end = screen.getByTestId('end-0')
+    expect(element).not.toContainElement(end)
+    expect(end.previousElementSibling).toContainElement(element as HTMLElement)
+  })
+
+  it('draws the end in bold whose text goes on after the mark', () => {
+    const container = drawEnds('**One. Two.**', ['One.'])
+
+    const end = screen.getByTestId('end-0')
+    expect(container.querySelector('strong')).toContainElement(end)
+    expect(end.nextSibling?.textContent).toBe(' Two.')
+  })
+
+  it.each([
+    ['one mark', ['One.'], ['end-0']],
+    ['two marks, in their order', ['One.', 'Two.'], ['end-0', 'end-1']]
+  ])('draws the end of %s inside a link after the link', (_name, stretches, ends) => {
+    const container = drawEnds('[One. Two.](https://example.com/a)', stretches)
+
+    const link = container.querySelector('a') as HTMLElement
+    const after: (string | null)[] = []
+    for (let el = link.nextElementSibling; el; el = el.nextElementSibling)
+      after.push(el.getAttribute('data-testid'))
+    expect(after).toEqual(ends)
+    expect(link.querySelector('i')).toBeNull()
+  })
+
+  it('draws the end after bold that ends in a link', () => {
+    const container = drawEnds('**See [the docs](https://example.com/a)**', ['See [the docs'])
+
+    const bold = container.querySelector('strong') as HTMLElement
+    const end = screen.getByTestId('end-0')
+    expect(bold).not.toContainElement(end)
+    expect(end.previousElementSibling).toContainElement(bold)
+  })
+
+  it('draws one end for a mark in two pieces, after the second', () => {
+    drawEnds('It is **one. Two** and more. End.', ['Two** and more.'])
+
+    const ends = screen.getAllByTestId('end-0')
+    expect(ends).toHaveLength(1)
+    expect(ends[0].previousSibling).toBe(screen.getAllByTestId('mark-0')[1])
+  })
+
+  it.each([
+    ['holds the last part of a formula a sentence ends in', 'So it is \\(a+b\\)', true],
+    ['holds no part of a formula before a full stop', 'So it is \\(a+b\\).', false]
+  ])('%s', (_name, text, held) => {
+    const container = drawEnds(text, [text])
+
+    const bases = Array.from(container.querySelectorAll('.base'))
+    expect(bases.length).toBeGreaterThan(1)
+    expect(bases.map((base) => base.parentElement?.classList.contains('whitespace-nowrap'))).toEqual(
+      bases.map((_, i) => held && i === bases.length - 1)
+    )
+  })
+
+  it('draws no end for a mark over a code block, and one in a cell with marksEverywhere', () => {
+    const text = '```\ncode\n```\n\n| A |\n| --- |\n| cell |'
+    const marks = [{ from: 0, to: text.indexOf('|') }, ...marksOf(text, ['cell'])]
+    render(<Markdown text={text} marks={marks} Mark={Mark} MarkEnd={MarkEnd} marksEverywhere />)
+
+    expect(screen.queryByTestId('end-0')).toBeNull()
+    expect(screen.getByRole('cell')).toContainElement(screen.getByTestId('end-1'))
+  })
+
+  it('adds no element without a MarkEnd', () => {
+    const text = 'One. **Two.** Three.'
+    const bare = render(<Markdown text={text} />)
+    const html = bare.container.innerHTML
+    bare.unmount()
+
+    const { container } = render(<Markdown text={text} marks={marksOf(text, ['**Two.**'])} />)
+
+    expect(container.innerHTML).toBe(html)
   })
 
   it('shows plain text without a Mark, and while live', () => {

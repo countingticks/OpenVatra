@@ -23,7 +23,14 @@ import { FreshParts } from '@app/ui/FreshParts'
 import type { FreshText, TextPart } from '@app/ui/freshText'
 import { mapMath, normalizeMath } from '@app/ui/normalizeMath'
 import { freshTag, rehypeFresh } from '@app/ui/rehypeFresh'
-import { markTag, rehypeMarks, type MarkPiece, type TextMark } from '@app/ui/rehypeMarks'
+import {
+  markEndTag,
+  markTag,
+  rehypeMarks,
+  type MarkEnd as MarkEndData,
+  type MarkPiece,
+  type TextMark
+} from '@app/ui/rehypeMarks'
 import { isWebUrl } from '@app/ui/webUrl'
 import { endsInOpenFence, splitLive } from '@app/ui/splitLive'
 import { blockClass, blockGroups } from '@app/ui/textBlocks'
@@ -165,7 +172,15 @@ function MarkNode({
   return createElement(Mark, props)
 }
 
-const markComponents = { ...components, [markTag]: MarkNode } as Components
+const MarkEndContext = createContext<ComponentType<MarkEndData> | undefined>(undefined)
+
+function MarkEndNode({ node }: { node?: { data?: MarkEndData } }): React.ReactNode {
+  const MarkEnd = useContext(MarkEndContext)
+  if (!MarkEnd || !node?.data) return null
+  return createElement(MarkEnd, node.data)
+}
+
+const markComponents = { ...components, [markTag]: MarkNode, [markEndTag]: MarkEndNode } as Components
 
 // Components is typed by HTML's own tags; the cast lets ours in.
 const freshComponents = { ...components, [freshTag]: FreshNode } as Components
@@ -330,6 +345,7 @@ export const Markdown = memo(function Markdown({
   links,
   marks = noMarks,
   Mark,
+  MarkEnd,
   marksEverywhere = false,
   blocks = false
 }: {
@@ -342,6 +358,8 @@ export const Markdown = memo(function Markdown({
   /** Stretches of `text` that `Mark` draws, in order and without overlaps; read only without `live`. */
   marks?: readonly TextMark[]
   Mark?: MarkComponent
+  /** Drawn after a mark's last piece, outside of the bold text, link or code it ends in; read only without `live`. */
+  MarkEnd?: ComponentType<MarkEndData>
   /** Also in headings and tables, for a file; read only without `live`. */
   marksEverywhere?: boolean
   /** For a file in the side panel: what is out of view is skipped (inBlocks); read only without `live`. */
@@ -361,7 +379,9 @@ export const Markdown = memo(function Markdown({
     return (
       <AllowedLinks.Provider value={allowed}>
         <MarkContext.Provider value={Mark}>
-          <div className="break-words select-text">{answer}</div>
+          <MarkEndContext.Provider value={MarkEnd}>
+            <div className="break-words select-text">{answer}</div>
+          </MarkEndContext.Provider>
         </MarkContext.Provider>
       </AllowedLinks.Provider>
     )
