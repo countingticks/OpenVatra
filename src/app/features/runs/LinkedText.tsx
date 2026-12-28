@@ -4,7 +4,8 @@ import { cn } from '@app/lib/utils'
 import { Markdown } from '@app/ui/Markdown'
 import { PreviewCard, PreviewCardContent } from '@app/ui/preview-card'
 import { isWebUrl } from '@app/ui/webUrl'
-import { siteOf } from './answerText'
+import { shortFile, shortSite, siteOf } from './answerText'
+import { SourcePill } from './SourcePill'
 
 /** What an answer's links need to be shown. */
 export interface LinkedAnswer {
@@ -17,7 +18,7 @@ export interface LinkedAnswer {
   fade: boolean
   /** The pop-up stays inside it. */
   scroller?: React.RefObject<HTMLElement | null>
-  /** `from` is the stretch's first piece. */
+  /** `from` is the link's pill. */
   onOpen(link: AnswerLink, from: HTMLElement): void
 }
 
@@ -45,27 +46,27 @@ function shownLinks(
   })
 }
 
-/** How long the pointer rests on a stretch before its pop-up opens. */
+/** How long the pointer rests on a pill before its pop-up opens. */
 const restMs = 300
-/** How long the pointer may be off both the stretch and the pop-up, on its way between them or between two lines. */
+/** How long the pointer may be off both the pill and the pop-up, on its way between them. */
 const leaveMs = 150
 
 interface Pieces {
   shown: readonly ShownLink[]
-  /** The links drawn darker. */
+  /** The links whose sentence is grey and whose pill is marked. */
   isOn(index: number): boolean
   fade: boolean
   onPoint(index: number, event: React.MouseEvent): void
   onLeave(): void
-  /** `visible`: it came by keyboard, not by a click. */
-  onFocus(index: number, visible: boolean): void
+  /** `visible`: it came by keyboard, not by a click. `quiet`: not the reader's doing, so it opens nothing. */
+  onFocus(index: number, visible: boolean, quiet: boolean): void
   onBlur(): void
   onOpen(index: number): void
 }
 
 const PiecesContext = createContext<Pieces | null>(null)
 
-/** One piece of a linked stretch. The first piece stands for the whole stretch to the keyboard and to screen readers. */
+/** One piece of a linked sentence. */
 function Piece({
   index,
   first,
@@ -78,67 +79,65 @@ function Piece({
   children: ReactNode
 }): ReactNode {
   const pieces = useContext(PiecesContext)
-  // The window lost the focus while this had it, so getting it back is not the reader's doing.
-  const windowLeft = useRef(false)
   if (pieces === null) return children
-  const { link, name, site } = pieces.shown[index]
-  const at = link.page === undefined ? '' : `page ${link.page} of `
-  const from = at + (site === undefined ? name : [name, site].filter(Boolean).join(', '))
-  const looks = {
-    'data-linked': index,
-    className: cn(
-      'box-decoration-clone py-[1.5px] outline-hidden transition-[background-color] duration-120',
-      // Only at the stretch's ends: where two pieces meet, the see-through greys would overlap in a darker line.
-      first && '-ml-[2px] rounded-l-[4px] pl-[2px]',
-      last && '-mr-[2px] rounded-r-[4px] pr-[2px]',
-      pieces.isOn(index) ? 'bg-linked-on' : 'bg-linked'
-    ),
-    'data-fade': pieces.fade || undefined,
-    onMouseMove: (event: React.MouseEvent) => pieces.onPoint(index, event),
-    onMouseLeave: pieces.onLeave
-  }
-  if (!first) return <span {...looks}>{children}</span>
+  const on = pieces.isOn(index)
   return (
-    // It takes Enter without being a button, for the reason below. aria-description is global in ARIA 1.3; the rule
-    // knows 1.2.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/role-supports-aria-props
     <span
-      {...looks}
-      role="group"
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- its text has links in it, so it can't be a button
-      tabIndex={0}
-      aria-description={`Closest passage: ${from}`}
-      // The links inside have a focus and an Enter of their own.
-      onFocus={(event) => {
-        const returned = windowLeft.current
-        windowLeft.current = false
-        if (returned || event.target !== event.currentTarget) return
-        pieces.onFocus(index, event.currentTarget.matches(':focus-visible'))
-      }}
-      onBlur={(event) => {
-        if (event.target !== event.currentTarget) return
-        windowLeft.current = document.activeElement === event.currentTarget
-        pieces.onBlur()
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' || event.target !== event.currentTarget) return
-        event.preventDefault()
-        pieces.onOpen(index)
-      }}
+      data-linked={index}
+      data-on={on || undefined}
+      className={cn(
+        'box-decoration-clone py-[1.5px] transition-[background-color] duration-120',
+        // Only at the stretch's ends: where two pieces meet, the see-through greys would overlap in a darker line.
+        first && '-ml-[2px] rounded-l-[4px] pl-[2px]',
+        last && '-mr-[2px] rounded-r-[4px] pr-[2px]',
+        on && 'bg-linked-on'
+      )}
     >
       {children}
     </span>
   )
 }
 
+/** The pill after a linked sentence. */
+function PillEnd({ index }: { index: number }): React.ReactNode {
+  const pieces = useContext(PiecesContext)
+  // The window lost the focus while this had it, so getting it back is not the reader's doing.
+  const windowLeft = useRef(false)
+  if (pieces === null) return null
+  const { link, name, site } = pieces.shown[index]
+  const at = link.page === undefined ? '' : `page ${link.page} of `
+  const from = at + (site === undefined ? name : [name, site].filter(Boolean).join(', '))
+  return (
+    <span data-pills={index} data-fade={pieces.fade || undefined} className="whitespace-nowrap select-none">
+      <SourcePill
+        name={site === undefined ? shortFile(name) : shortSite(site)}
+        description={`Closest passage: ${from}`}
+        on={pieces.isOn(index)}
+        onMouseEnter={(event) => pieces.onPoint(index, event)}
+        onMouseLeave={pieces.onLeave}
+        onFocus={(event) => {
+          const returned = windowLeft.current
+          windowLeft.current = false
+          pieces.onFocus(index, event.currentTarget.matches(':focus-visible'), returned)
+        }}
+        onBlur={(event) => {
+          windowLeft.current = document.activeElement === event.currentTarget
+          pieces.onBlur()
+        }}
+        onClick={() => pieces.onOpen(index)}
+      />
+    </span>
+  )
+}
+
 interface Card {
   index: number
-  anchor: { getBoundingClientRect(): DOMRect; contextElement: Element }
+  pill: HTMLElement
   boundary: Element | undefined
 }
 
 /**
- * A finished answer's text with the stretches that are close to a file or a web page in grey, and the pop-up with the passage.
+ * A finished answer's text with a pill after each stretch that is close to a file or a web page, and the pop-up with the passage.
  * It also draws an answer without links, so the text isn't mounted anew (an open code block would close) when they come.
  */
 export function LinkedText({
@@ -175,11 +174,11 @@ export function LinkedText({
 
   useEffect(() => {
     if (!open || card === null) return
-    const { contextElement } = card.anchor
+    const { pill } = card
     const onScroll = (event: Event): void => {
-      if (event.target instanceof Node && event.target.contains(contextElement)) setOpen(false)
+      if (event.target instanceof Node && event.target.contains(pill)) setOpen(false)
     }
-    // From the next frame on: a stretch that gets the focus is scrolled into view first.
+    // From the next frame on: a pill that gets the focus is scrolled into view first.
     const frame = requestAnimationFrame(() => document.addEventListener('scroll', onScroll, true))
     return () => {
       cancelAnimationFrame(frame)
@@ -187,29 +186,14 @@ export function LinkedText({
     }
   }, [open, card])
 
-  const piecesOf = (index: number): HTMLElement[] =>
-    Array.from(root.current?.querySelectorAll<HTMLElement>(`[data-linked="${index}"]`) ?? [])
+  const pillOf = (index: number): HTMLElement | null =>
+    root.current?.querySelector<HTMLElement>(`[data-pills="${index}"] button`) ?? null
 
-  /** Opens the pop-up under the whole stretch, its left edge at `left`, or at the stretch's start. */
-  const show = (index: number, left?: number): void => {
-    const [first] = piecesOf(index)
-    if (!first) return
+  const show = (index: number): void => {
+    const pill = pillOf(index)
+    if (!pill) return
     stopTimers()
-    setCard({
-      index,
-      boundary: scroller?.current ?? undefined,
-      anchor: {
-        contextElement: first,
-        getBoundingClientRect: () => {
-          const boxes = piecesOf(index).map((piece) => piece.getBoundingClientRect())
-          const top = Math.min(...boxes.map((box) => box.top))
-          const bottom = Math.max(...boxes.map((box) => box.bottom))
-          // Its first line, not its box: a stretch of two lines often starts right of where the second one does.
-          const start = first.getClientRects()[0] ?? first.getBoundingClientRect()
-          return new DOMRect(left ?? start.left, top, 0, bottom - top)
-        }
-      }
-    })
+    setCard({ index, pill, boundary: scroller?.current ?? undefined })
     setOpen(true)
   }
 
@@ -220,32 +204,34 @@ export function LinkedText({
   }
 
   const openLink = (index: number): void => {
-    const [first] = piecesOf(index)
-    if (!first) return
+    const pill = pillOf(index)
+    if (!pill) return
     stopTimers()
     setOpen(false)
     opened.current = index
-    onOpen(shown[index].link, first)
+    onOpen(shown[index].link, pill)
   }
 
   const pieces: Pieces = {
     shown,
     fade: fade === true,
     isOn: (index) => index === pointed || index === focused || (open && index === card?.index),
-    onPoint: (index, { clientX, buttons }) => {
+    onPoint: (index, { buttons }) => {
+      // A button is down: the reader is selecting text.
+      if (buttons !== 0) return
       stopTimers()
       setPointed(index)
-      // A button is down: the reader is selecting text.
-      if (buttons !== 0 || (open && card?.index === index)) return
-      resting.current = setTimeout(() => show(index, clientX), restMs)
+      // With another pill's pop-up still open there is nothing to wait for.
+      if (!open) resting.current = setTimeout(() => show(index), restMs)
+      else if (card?.index !== index) show(index)
     },
     onLeave: leave,
-    onFocus: (index, visible) => {
+    onFocus: (index, visible, quiet) => {
       const back = opened.current === index
       opened.current = null
       if (!visible) return
       setFocused(index)
-      if (!back) show(index)
+      if (!back && !quiet) show(index)
     },
     onBlur: () => {
       stopTimers()
@@ -259,7 +245,7 @@ export function LinkedText({
   return (
     <div ref={root}>
       <PiecesContext.Provider value={pieces}>
-        <Markdown text={text} links={sources} marks={marks} Mark={Piece} />
+        <Markdown text={text} links={sources} marks={marks} Mark={Piece} MarkEnd={PillEnd} />
       </PiecesContext.Provider>
       {card && current && (
         <PreviewCard
@@ -270,8 +256,8 @@ export function LinkedText({
           }}
         >
           <PreviewCardContent
-            anchor={card.anchor}
-            sideOffset={3}
+            anchor={card.pill}
+            sideOffset={4}
             collisionBoundary={card.boundary}
             collisionPadding={12}
             collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
@@ -280,7 +266,7 @@ export function LinkedText({
             className="block cursor-pointer text-left"
             onMouseEnter={stopTimers}
             onMouseLeave={leave}
-            // Keeps the focus on the sentence, which would otherwise close this before the click.
+            // Keeps the focus on the pill, which would otherwise close this before the click.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => openLink(card.index)}
           >

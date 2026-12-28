@@ -22,8 +22,7 @@
   --focus-fill: color-mix(in oklch, var(--accent), var(--foreground) 9%);
   /* Hover and chosen fill on the Settings surface; the dark theme's accent is too close to the popover. */
   --hover-fill: color-mix(in oklch, var(--accent) 60%, transparent);
-  /* A stretch of an answer that is close to an attached file; -on: pointed at or focused. Both themes. */
-  --linked: color-mix(in oklch, var(--foreground) 7%, transparent);
+  /* A linked sentence of an answer while its source pill is pointed at, focused or open, and that pill. Both themes. */
   --linked-on: color-mix(in oklch, var(--foreground) 15%, transparent);
   /* A saved prompt's name in a message, on a tint of its colour; -on: pointed at, focused or open. Ember a little darker:
      --primary on that tint in a bubble is 4.4:1. */
@@ -143,7 +142,6 @@
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
   --color-hover-fill: var(--hover-fill);
-  --color-linked: var(--linked);
   --color-linked-on: var(--linked-on);
   --color-mention: var(--mention);
   --color-mention-fill: var(--mention-fill);
@@ -498,16 +496,22 @@
   }
 }
 
-/* The grey of links that came while the answer was on screen (LinkedText). */
+/* A linked sentence's source pill (LinkedText). */
 @layer components {
-  [data-linked][data-fade] {
-    animation: linked-in 300ms var(--panel-ease);
+  /* It stays on the line of the sentence's last word: without a word joiner the line may break between them.
+     Generated, so no copied text holds it. */
+  [data-pills]::before {
+    content: '\2060';
+  }
+  /* Pills that came while the answer was on screen. */
+  [data-pills][data-fade] {
+    animation: pills-in 300ms var(--panel-ease);
   }
 }
 
-@keyframes linked-in {
+@keyframes pills-in {
   from {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 

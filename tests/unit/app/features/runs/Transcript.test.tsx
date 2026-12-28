@@ -1805,8 +1805,8 @@ describe('Transcript', () => {
       const { onOpenFile } = show(transcript([asked, linkTo(file.id)]), { projectFiles: [shared] })
 
       expect(linked()).toHaveAttribute('aria-description', `Closest passage: ${file.name}`)
-      expect(linked()).toHaveTextContent('An answer')
-      fireEvent.keyDown(linked()!, { key: 'Enter' })
+      expect(screen.getByText('An answer')).toBeInTheDocument()
+      fireEvent.click(linked()!)
 
       expect(onOpenFile.mock.calls).toEqual([[file, { at: 3, len: 5 }, linked()]])
     })

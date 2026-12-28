@@ -3792,7 +3792,8 @@ describe('ChatScreen in a project', () => {
 
     it('go when the chat is moved out, and when the file is removed', async () => {
       const { push, store, coreHttp } = await showLinked('p1')
-      await waitFor(() => expect(linked()).toHaveTextContent(text))
+      await waitFor(() => expect(linked()).not.toBeNull())
+      expect(screen.getByText(text)).toBeInTheDocument()
 
       coreHttp.answer(filesPath, list())
       act(() => void store.dispatch(coreApi.util.invalidateTags(['projects'])))
@@ -3800,7 +3801,7 @@ describe('ChatScreen in a project', () => {
 
       coreHttp.answer(filesPath, list(tower))
       act(() => void store.dispatch(coreApi.util.invalidateTags(['projects'])))
-      await waitFor(() => expect(linked()).toHaveTextContent(text))
+      await waitFor(() => expect(linked()).not.toBeNull())
 
       await push(event('chat.project', 1, { projectId: '' }, 'chat:c1'))
       await waitFor(() => expect(linked()).toBeNull())
@@ -3833,7 +3834,8 @@ describe('ChatScreen in a project', () => {
       await act(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 
       expect(drawn()).toBe(before)
-      expect(linked()).toHaveTextContent(text)
+      expect(linked()).not.toBeNull()
+      expect(screen.getByText(text)).toBeInTheDocument()
     })
   })
 })

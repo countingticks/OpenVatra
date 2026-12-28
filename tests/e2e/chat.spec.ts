@@ -772,10 +772,10 @@ test("a search set up in Settings reaches the provider with its key, the page te
   const openedExternally = (): Promise<string[]> =>
     app.evaluate(() => (globalThis as typeof globalThis & { openedExternally: string[] }).openedExternally)
 
-  const sentence = conversation.locator('[aria-description="Closest passage: Alpha page, 127.0.0.1"]')
-  await expect(sentence).toBeVisible()
-  await sentence.focus()
-  await sentence.press('Enter')
+  const pill = conversation.locator('[aria-description="Closest passage: Alpha page, 127.0.0.1"]')
+  await expect(pill).toHaveAccessibleName('127.0.0.1')
+  await pill.focus()
+  await pill.press('Enter')
 
   const panel = mainWindow.getByRole('region', { name: 'Side panel' })
   await expect(panel.getByRole('tab', { name: 'Alpha page', exact: true })).toHaveAttribute(

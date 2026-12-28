@@ -684,7 +684,8 @@ test("an answer's sentence leads to the project's file, until that is removed", 
   await message.press('Enter')
   const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
   const linked = conversation.locator('[aria-description="Closest passage: tower.txt"]')
-  await expect(linked).toHaveText(copied, { timeout: 20_000 })
+  await expect(linked).toHaveAccessibleName('tower', { timeout: 20_000 })
+  await expect(conversation.locator('[data-linked]')).toHaveText(copied)
   await expect(conversation.locator('[aria-description^="Closest passage"]')).toHaveCount(1)
 
   await linked.focus()
