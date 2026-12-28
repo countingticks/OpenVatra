@@ -80,9 +80,9 @@ func (e *Engine) prepare(w *worker, st State, p profile.Profile) (State, prepare
 		if missing {
 			e.log.Warn("run's persona can't be used", "run", st.ID) // the name is the user's text
 		}
-		w.options, w.project, w.given, w.optionsRead = chat.Options, project, fixed.given, true
+		w.options, w.project, w.given, w.instructions, w.optionsRead = chat.Options, project, fixed.given, fixed.instructions, true
 	}
-	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given}
+	fixed := fixedPart{system: p.SystemPrompt(e.now()) + w.given, given: w.given, instructions: w.instructions}
 	if model, err = e.loaded(w, lease, st, model); err != nil {
 		return fail(err)
 	}
@@ -377,7 +377,7 @@ func (e *Engine) compactAfter(w *worker, lease sched.Lease, st State, model prov
 		e.log.Warn("run compaction after the answer failed", "run", st.ID, "chat", st.ChatID, "err", err)
 		return st, stepOutcome{}
 	}
-	in, err := e.input(w.ctx, st, fixedPart{system: last.Fixed, given: w.given}, last.Vision)
+	in, err := e.input(w.ctx, st, fixedPart{system: last.Fixed, given: w.given, instructions: w.instructions}, last.Vision)
 	if err != nil {
 		return failed(err)
 	}
@@ -429,14 +429,16 @@ func fixedPrompt(system, global, project, persona, chat, files string) fixedPart
 			instructions = append(instructions, s)
 		}
 	}
-	given := ""
+	var part fixedPart
 	if len(instructions) > 0 {
-		given = "\n\n# Instructions from the user\n" + strings.Join(instructions, "\n\n")
+		part.instructions = "\n\n# Instructions from the user\n" + strings.Join(instructions, "\n\n")
 	}
+	part.given = part.instructions
 	if files != "" {
-		given += "\n\n" + files
+		part.given += "\n\n" + files
 	}
-	return fixedPart{system: system + given, given: given}
+	part.system = system + part.given
+	return part
 }
 
 // presetSampling is the sampling a preset stands for over the model's base: the default (and any unknown value)

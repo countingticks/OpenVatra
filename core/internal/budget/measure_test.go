@@ -18,8 +18,16 @@ func counted(texts ...string) map[string]int {
 	return out
 }
 
-// addUp is the sum of the parts that make a prompt's size.
+// addUp is the sum of the parts that make a plan's size.
 func addUp(p Parts) int { return p.System + p.Messages + p.Search + p.Files }
+
+// addUpAll is the sum of the parts that make a measured prompt's size.
+func addUpAll(p PromptParts) int {
+	return p.System + p.Instructions + p.Summary + p.Messages + p.Files + p.Images + p.Search + p.Passages
+}
+
+// given is the user's instructions as a fixed prompt holds them.
+const given = "\n\n# Instructions from the user\nBe brief."
 
 func TestMeasure(t *testing.T) {
 	w := NewWindow(8192)
@@ -27,6 +35,7 @@ func TestMeasure(t *testing.T) {
 	passage := func(id string) []rag.Passage {
 		return []rag.Passage{{DocID: id, Name: id + ".txt", Text: "The boiler serial number of " + id, Match: true}}
 	}
+	earlier := []Message{msg(1, "user", "The boiler serial number is KX4471")}
 	turn := []Message{msg(1, "user", "aaaa"), msg(2, "assistant", "bbbb")}
 	a, b := File{ID: "a", Name: "a.txt", Text: "alpha"}, File{ID: "b", Name: "b.txt", Text: "beta"}
 
@@ -44,18 +53,25 @@ func TestMeasure(t *testing.T) {
 			withFiles(msg(3, "user", "cccc"), a)}}, Send, []string{"system", "messages", "files"}},
 		{"a searched file", Input{Fixed: "SYS", Passages: passage("big"),
 			Messages: []Message{withFiles(msg(1, "user", query), File{ID: "big", Name: "big.txt", Text: words(w.Room)})}}, Send,
-			[]string{"system", "messages", "files"}},
+			[]string{"system", "messages", "files", "passages"}},
 		{"two images", Input{Fixed: "SYS", Vision: true, Messages: []Message{withImages(msg(1, "user", "look"), "x.png", "y.png")}},
-			Send, []string{"system", "messages", "files"}},
+			Send, []string{"system", "messages", "images"}},
 		{"a search with passages and recall", Input{Fixed: "SYS", Summary: &Summary{Text: "x"}, Search: "Web results of the boiler",
-			Earlier:  []Message{msg(1, "user", "The boiler serial number is KX4471")},
-			Messages: []Message{msg(2, "user", query)}, Passages: passage("own"), Project: passage("law")}, Send,
-			[]string{"system", "messages", "search", "files"}},
+			Earlier: earlier, Messages: []Message{msg(2, "user", query)}, Passages: passage("own"), Project: passage("law")}, Send,
+			[]string{"system", "summary", "messages", "search", "passages"}},
 		{"a summary", Input{Fixed: "SYS", Summary: &Summary{Text: "what was said"}, Messages: turn}, Send,
-			[]string{"system", "messages"}},
+			[]string{"system", "summary", "messages"}},
+		{"instructions", Input{Fixed: "SYS" + given, Instructions: given, Messages: turn}, Send,
+			[]string{"system", "instructions", "messages"}},
+		{"instructions followed by file names", Input{Fixed: "SYS" + given + "\n\nnames", Instructions: given, Messages: turn}, Send,
+			[]string{"system", "instructions", "messages"}},
+		{"everything in one prompt", Input{Fixed: "SYS" + given, Instructions: given, Summary: &Summary{Text: "what was said"},
+			Earlier: earlier, Messages: []Message{withImages(withFiles(msg(2, "user", query), a), "x.png")}, Vision: true,
+			Search: "Web results of the boiler", Passages: passage("own"), Project: passage("law")}, Send,
+			[]string{"system", "instructions", "summary", "messages", "files", "images", "search", "passages"}},
 		{"a compact verdict", Input{Fixed: "SYS", Messages: chat(4, 800)}, Compact, []string{"system", "messages"}},
 		{"a refuse verdict", Input{Fixed: "SYS", Search: "Web results",
-			Messages: []Message{withFiles(msg(1, "user", words(w.Room+1)), a)}}, Refuse, []string{"system", "messages", "search", "files"}},
+			Messages: []Message{withFiles(msg(1, "user", words(w.Room+1)), a)}}, Refuse, []string{"system", "messages", "files", "search"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := Assemble(c.in, w)
@@ -65,7 +81,7 @@ func TestMeasure(t *testing.T) {
 			measure := func(state string, counts Counts, estimated ...string) Measured {
 				t.Helper()
 				m := p.Measure(counts)
-				if addUp(m.Parts) != m.Tokens || m.Parts.Messages < 0 || m.Parts.MessageCount != p.Parts.MessageCount {
+				if addUpAll(m.Parts) != m.Tokens || m.Parts.Messages < 0 || m.Parts.MessageCount != p.Parts.MessageCount {
 					t.Errorf("%s: %+v don't add up to %d", state, m.Parts, m.Tokens)
 				}
 				if !slices.Equal(m.Estimated, estimated) {
@@ -73,15 +89,15 @@ func TestMeasure(t *testing.T) {
 				}
 				return m
 			}
-			without := func(part string) []string {
-				return slices.DeleteFunc(slices.Clone(c.parts), func(s string) bool { return s == part })
-			}
 
-			if m := measure("nothing", Counts{}, append([]string{"used"}, c.parts...)...); m.Tokens != p.Tokens || m.Parts != p.Parts {
-				t.Errorf("nothing counted: %d %+v, want the plan's %d %+v", m.Tokens, m.Parts, p.Tokens, p.Parts)
+			if m := measure("nothing", Counts{}, append([]string{"used"}, c.parts...)...); m.Tokens != p.Tokens {
+				t.Errorf("nothing counted: %d tokens, want the plan's %d", m.Tokens, p.Tokens)
 			}
-			if m := measure("the fixed prompt", Counts{Texts: counted("SYS")}, append([]string{"used"}, without("system")...)...); m.Parts.System != 3 {
-				t.Errorf("system %d, want 3", m.Parts.System)
+			// The fixed prompt's count leaves nothing to estimate of the system part, unless instructions are in it.
+			guessed := slices.DeleteFunc(slices.Clone(c.parts), func(s string) bool { return s == "system" && c.in.Instructions == "" })
+			m := measure("the fixed prompt", Counts{Texts: counted(c.in.Fixed)}, append([]string{"used"}, guessed...)...)
+			if got := m.Parts.System + m.Parts.Instructions; got != len(c.in.Fixed) {
+				t.Errorf("system and instructions %d, want %d", got, len(c.in.Fixed))
 			}
 
 			all := Counts{Texts: counted(p.Texts()...), Images: map[string]int{}}
@@ -93,7 +109,7 @@ func TestMeasure(t *testing.T) {
 			if m := measure("the total", Counts{Total: all.Total}, c.parts...); m.Tokens != all.Total {
 				t.Errorf("tokens %d, want the total %d", m.Tokens, all.Total)
 			}
-			m := measure("everything", all)
+			m = measure("everything", all)
 			if m.Tokens != all.Total {
 				t.Errorf("tokens %d, want the total %d", m.Tokens, all.Total)
 			}
@@ -102,19 +118,79 @@ func TestMeasure(t *testing.T) {
 			if m.Parts != want {
 				t.Errorf("parts %+v, want %+v", m.Parts, want)
 			}
+			if b := p.Blocks; m.Parts.Passages != len(b.Files)+len(b.Project)+len(b.Recall) {
+				t.Errorf("passages %d, want the sum of %+v", m.Parts.Passages, b)
+			} else if c.in.Earlier != nil && (b.Files == "" || b.Project == "" || b.Recall == "") {
+				t.Errorf("blocks %+v, want all three kinds of passages", b)
+			}
 		})
 	}
+
+	t.Run("instructions and the rest of the fixed prompt", func(t *testing.T) {
+		long := words(100)
+		for _, c := range []struct {
+			name                 string
+			fixed                string
+			counted              []string
+			system, instructions int
+			estimated            []string // of the two
+		}{
+			{"both counted", "SYS" + given, []string{"SYS" + given, given}, 3, len(given), nil},
+			{"file names after them", "SYS" + given + "\n\nnames", []string{"SYS" + given + "\n\nnames", given}, 10, len(given), nil},
+			{"the instructions not counted", "SYS" + given, []string{"SYS" + given}, 3 + len(given) - EstimateTokens(given),
+				EstimateTokens(given), []string{"system", "instructions"}},
+			{"the fixed prompt not counted", long + given, []string{given}, EstimateTokens(long+given) + perMessageTokens - len(given),
+				len(given), []string{"system"}},
+			{"their count is more than the estimate of the whole", "SYS" + given, []string{given}, 0,
+				EstimateTokens("SYS"+given) + perMessageTokens, []string{"instructions"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p := Assemble(Input{Fixed: c.fixed, Instructions: given, Messages: turn}, w)
+				m := p.Measure(Counts{Texts: counted(c.counted...)})
+				if m.Parts.System != c.system || m.Parts.Instructions != c.instructions || addUpAll(m.Parts) != m.Tokens {
+					t.Errorf("parts %+v of %d, want system %d and instructions %d", m.Parts, m.Tokens, c.system, c.instructions)
+				}
+				if want := slices.Concat([]string{"used"}, c.estimated, []string{"messages"}); !slices.Equal(m.Estimated, want) {
+					t.Errorf("estimated %q, want %q", m.Estimated, want)
+				}
+			})
+		}
+	})
+
+	t.Run("the summary is the difference it makes to the system message", func(t *testing.T) {
+		const block = summaryHeading + "said"
+		for _, c := range []struct {
+			name    string
+			fixed   string
+			counted []string
+			want    int
+			exact   bool
+		}{
+			{"both counted", "SYS", []string{"SYS", "SYS" + block}, len(block), true},
+			{"an empty fixed prompt", "", []string{block}, len(block), true},
+			{"the whole message not counted", "SYS", []string{"SYS"}, EstimateTokens(block), false},
+			{"the fixed prompt not counted", "SYS", []string{"SYS" + block}, EstimateTokens(block), false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p := Assemble(Input{Fixed: c.fixed, Summary: &Summary{Text: "said"}, Messages: turn}, w)
+				m := p.Measure(Counts{Texts: counted(c.counted...)})
+				if m.Parts.Summary != c.want || slices.Contains(m.Estimated, "summary") == c.exact || addUpAll(m.Parts) != m.Tokens {
+					t.Errorf("%+v, want a summary of %d, exact: %v", m, c.want, c.exact)
+				}
+			})
+		}
+	})
 
 	t.Run("a part is the sum of its counted pieces", func(t *testing.T) {
 		in := Input{Fixed: "SYS", Vision: true, Search: "Web results", Passages: passage("own"), Project: passage("law"),
 			Messages: []Message{withImages(withFiles(msg(1, "user", query), a), "x.png", "y.png")}}
 		p := Assemble(in, w)
 		m := p.Measure(Counts{Texts: counted(p.Texts()...), Images: map[string]int{"x": 70, "y": 900}, Total: 5000})
-		want := Parts{System: 3, Search: len("Web results"), Passages: len(p.Blocks.Files), Project: len(p.Blocks.Project), MessageCount: 1}
-		want.Files = len(FileBlock("a.txt", "alpha")) + want.Passages + want.Project + 970
-		want.Messages = 5000 - want.System - want.Search - want.Files
-		if m.Parts != want {
-			t.Fatalf("parts %+v, want %+v", m.Parts, want)
+		want := PromptParts{System: 3, MessageCount: 1, Files: len(FileBlock("a.txt", "alpha")), Images: 970, Search: len("Web results"),
+			Passages: len(p.Blocks.Files) + len(p.Blocks.Project)}
+		want.Messages = 5000 - addUpAll(want)
+		if m.Parts != want || p.Blocks.Files == "" || p.Blocks.Project == "" {
+			t.Fatalf("parts %+v, want %+v with the blocks %+v", m.Parts, want, p.Blocks)
 		}
 	})
 
@@ -127,11 +203,21 @@ func TestMeasure(t *testing.T) {
 			t.Fatalf("estimates %+v, want 500 for the search and 300 for the file", p.Parts)
 		}
 		m := p.Measure(Counts{Texts: map[string]int{system: 100}, Total: 500})
-		if want := (Parts{System: 100, Search: 250, Files: 150, MessageCount: 1}); m.Tokens != 500 || m.Parts != want {
+		if want := (PromptParts{System: 100, Search: 250, Files: 150, MessageCount: 1}); m.Tokens != 500 || m.Parts != want {
 			t.Fatalf("%d %+v, want 500 %+v", m.Tokens, m.Parts, want)
 		}
-		if want := []string{"search", "files"}; !slices.Equal(m.Estimated, want) {
+		if want := []string{"files", "search"}; !slices.Equal(m.Estimated, want) {
 			t.Fatalf("estimated %q, want %q", m.Estimated, want)
+		}
+
+		in.Fixed, in.Instructions, in.Summary = system+given, given, &Summary{Text: words(200)}
+		p = Assemble(in, w)
+		m = p.Measure(Counts{Total: 500})
+		if addUpAll(m.Parts) != 500 || m.Tokens != 500 || m.Parts.Messages < 0 {
+			t.Fatalf("%d %+v don't add up to 500", m.Tokens, m.Parts)
+		}
+		if i, s := m.Parts.Instructions, m.Parts.Summary; i == 0 || i >= EstimateTokens(given) || s == 0 || s >= 200 {
+			t.Fatalf("instructions %d and summary %d, want both shrunk", i, s)
 		}
 	})
 

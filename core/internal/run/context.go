@@ -16,8 +16,9 @@ import (
 
 // fixedPart is the fixed part of a chat's prompts.
 type fixedPart struct {
-	system string // the profile's prompt with given after it
-	given  string // what the user added: the instructions with their heading, then the project's file names; "" = nothing
+	system       string // the profile's prompt with given after it
+	given        string // what the user added: the instructions with their heading, then the project's file names; "" = nothing
+	instructions string // the part of given that is the user's instructions, its leading blank line included; "" = none
 }
 
 // fixedOf is the fixed part of chat's prompts under p, as everything it is made of is now. missing: the chat's
@@ -94,7 +95,7 @@ func (e *Engine) planOf(chatID string) (planned, bool) {
 type ContextUse struct {
 	Rev        int64 // grows with every reading of a chat's numbers: of two, the higher is the newer
 	Used, Size int
-	Parts      budget.Parts
+	Parts      budget.PromptParts
 	Estimated  []string // the numbers that are estimates or hold one (see budget.Measured); never nil
 }
 
@@ -275,8 +276,6 @@ func (e *Engine) publishContext(ctx context.Context, chatID string, recent bool)
 		return err
 	}
 	e.c.Log.Publish("chat:"+chatID, event.ChatContext{ChatID: chatID, Rev: use.Rev, Used: use.Used, Size: use.Size,
-		Parts: event.ChatContextParts{System: use.Parts.System, Messages: use.Parts.Messages,
-			MessageCount: use.Parts.MessageCount, Search: use.Parts.Search, Files: use.Parts.Files},
-		Estimated: use.Estimated})
+		Parts: event.ChatContextParts(use.Parts), Estimated: use.Estimated})
 	return nil
 }

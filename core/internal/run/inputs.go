@@ -37,7 +37,8 @@ func (e *Engine) catchUp(ctx context.Context, st State, runID string) (State, er
 // first kept message on (the messages before it are Earlier), up to and including the oldest input of st still
 // unanswered (every input when st.ID is ""). Counts is left empty for the caller.
 func (e *Engine) input(ctx context.Context, st State, fixed fixedPart, vision bool) (budget.Input, error) {
-	in := budget.Input{Model: st.Model, CacheKey: st.ChatID, Fixed: fixed.system, Vision: vision}
+	in := budget.Input{Model: st.Model, CacheKey: st.ChatID, Fixed: fixed.system,
+		Instructions: fixed.instructions, Vision: vision}
 	chat, _, err := e.c.Views.Chat(ctx, st.ChatID)
 	if err != nil {
 		return in, err

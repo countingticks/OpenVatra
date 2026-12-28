@@ -1010,16 +1010,23 @@ export type RunSnapshot = {
 }
 export type ContextParts = {
   files: number
+  /** images sent as images; absent = 0 */
+  images?: number
+  /** the user's instructions; absent = 0 */
+  instructions?: number
   messageCount: number
-  /** the summary of earlier messages included */
   messages: number
+  /** passages of files, of the project and of earlier messages; absent = 0 */
+  passages?: number
   search: number
+  /** the summary of earlier messages; absent = 0 */
+  summary?: number
   system: number
 }
 export type ContextUse = {
-  /** the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact */
+  /** the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact */
   estimated: string[]
-  /** system, messages, search and files add up to used */
+  /** all but messageCount add up to used */
   parts: ContextParts
   /** grows with every reading of a chat's numbers: of two, the higher is the newer */
   rev: number
@@ -1633,7 +1640,7 @@ export type ProjectDeletedEvent = {
 }
 export type ChatContextBody = {
   chatId: string
-  /** the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact */
+  /** the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact */
   estimated: string[]
   parts: ContextParts
   /** grows with every reading of a chat's numbers: of two, the higher is the newer */

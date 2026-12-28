@@ -288,6 +288,7 @@ type fixture struct {
 	sizes        map[string]int // the models that report another size than size
 	counter      *counter
 	counts       bool         // the store is the engine's Counts, and the model says which file it is
+	countStore   CountStore   // the engine's Counts in place of the store when counts is set; nil = the store
 	fileTime     atomic.Int64 // added to that file's time
 	variant      atomic.Value // that model's Variant, a string
 	onLoad       func() error // what Config.Load does; nil = nothing
@@ -593,6 +594,9 @@ func (f *fixture) newEngine(turns ...providertest.Turn) *Engine {
 	var counts CountStore
 	if f.counts {
 		counts = f.store
+		if f.countStore != nil {
+			counts = f.countStore
+		}
 	}
 	f.eng = New(Config{
 		Counts: counts,
@@ -1809,7 +1813,7 @@ func TestContextUse(t *testing.T) {
 
 	const projectText = "We are planning a trip."
 	kinds := []string{"global", "project", "file", "persona", "chat"}
-	cases := map[string][]string{"every kind": kinds, "none": nil}
+	cases := map[string][]string{"every kind": kinds, "none": nil, "file alone": {"file"}}
 	for i, kind := range kinds {
 		cases["all but "+kind] = slices.Delete(slices.Clone(kinds), i, i+1)
 	}
@@ -1854,8 +1858,12 @@ func TestContextUse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := budget.EstimateTokens(system) + perMessageTokens; use.Parts.System != want {
-				t.Fatalf("system %d, want %d", use.Parts.System, want)
+			p := use.Parts
+			if want := budget.EstimateTokens(system) + perMessageTokens; p.System+p.Instructions != want {
+				t.Fatalf("system %d and instructions %d, want %d in all", p.System, p.Instructions, want)
+			}
+			if some := slices.ContainsFunc(set, func(kind string) bool { return kind != "file" }); (p.Instructions > 0) != some {
+				t.Fatalf("instructions %d with %q", p.Instructions, set)
 			}
 		})
 	}
@@ -1993,9 +2001,8 @@ func (f *fixture) contextOf(chatID string) event.ChatContext {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts{
-		System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
-		Search: use.Parts.Search, Files: use.Parts.Files}, Estimated: use.Estimated}
+	return event.ChatContext{ChatID: chatID, Used: use.Used, Size: use.Size, Parts: event.ChatContextParts(use.Parts),
+		Estimated: use.Estimated}
 }
 
 // checkContext fails unless the retained chat.context of chatID equals ContextUse, and returns it, without its rev.
@@ -5615,14 +5622,14 @@ func TestImageAttachmentsReachTheModel(t *testing.T) {
 			t.Errorf("prompt = %q, want %q", got, want)
 		}
 	})
-	t.Run("ContextUse with vision counts the image under Parts.Files", func(t *testing.T) {
+	t.Run("ContextUse with vision counts the image under Parts.Images", func(t *testing.T) {
 		f, ref := newImageFixture(t, true)
 		use, err := f.eng.ContextUse(bg, ref.ChatID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if use.Parts.Files != budget.ImageTokens {
-			t.Errorf("Parts.Files = %d, want %d (parts %+v)", use.Parts.Files, budget.ImageTokens, use.Parts)
+		if use.Parts.Images != budget.ImageTokens || use.Parts.Files != 0 {
+			t.Errorf("Parts.Images = %d, want %d and no files (parts %+v)", use.Parts.Images, budget.ImageTokens, use.Parts)
 		}
 	})
 }
@@ -5971,6 +5978,22 @@ func TestRecall(t *testing.T) {
 		}
 		if n := f.storedAnswers()[5].Stats.RecallTokens; n != 0 {
 			t.Fatalf("recallTokens %d, want 0", n)
+		}
+	})
+
+	t.Run("the recalled block is in the passages while it is answered", func(t *testing.T) {
+		f, chatID := summarised(t, "", answer("ok"))
+		release := f.model.holdCall(6) // the answer to the question
+		ref := f.start(Spec{ChatID: chatID, Text: question, RequestID: "req-ask"})
+		for f.entered() < 6 {
+		}
+		if got := f.checkContext(chatID).Parts.Passages; got != budget.EstimateTokens(block) {
+			t.Errorf("passages %d during the answer, want %d", got, budget.EstimateTokens(block))
+		}
+		release()
+		f.finished(ref.RunID)
+		if got := f.checkContext(chatID).Parts.Passages; got != 0 {
+			t.Errorf("passages %d after the answer, want 0", got)
 		}
 	})
 

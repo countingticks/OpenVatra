@@ -185,19 +185,23 @@ type CompactChat struct {
 
 type ContextParts struct {
 	System       int `json:"system"`
-	Messages     int `json:"messages" doc:"the summary of earlier messages included"`
+	Instructions int `json:"instructions,omitempty" doc:"the user's instructions; absent = 0"`
+	Summary      int `json:"summary,omitempty" doc:"the summary of earlier messages; absent = 0"`
+	Messages     int `json:"messages"`
 	MessageCount int `json:"messageCount"`
-	Search       int `json:"search"`
 	Files        int `json:"files"`
+	Images       int `json:"images,omitempty" doc:"images sent as images; absent = 0"`
+	Search       int `json:"search"`
+	Passages     int `json:"passages,omitempty" doc:"passages of files, of the project and of earlier messages; absent = 0"`
 }
 
 type ContextUse struct {
 	Rev   int64        `json:"rev" doc:"grows with every reading of a chat's numbers: of two, the higher is the newer"`
 	Used  int          `json:"used"`
 	Size  int          `json:"size" doc:"0 when the chat's model is not installed"`
-	Parts ContextParts `json:"parts" doc:"system, messages, search and files add up to used"`
+	Parts ContextParts `json:"parts" doc:"all but messageCount add up to used"`
 
-	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
+	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
 }
 
 // ChatContextBody documents chat.context's data (event.ChatContext) with the transcript's ContextParts schema.
@@ -208,7 +212,7 @@ type ChatContextBody struct {
 	Size   int          `json:"size" doc:"0 when the chat's model is not installed"`
 	Parts  ContextParts `json:"parts"`
 
-	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, messages, search, files; empty = all are exact"`
+	Estimated []string `json:"estimated" doc:"the numbers that are estimates or hold one: used, system, instructions, summary, messages, files, images, search, passages; empty = all are exact"`
 }
 
 type Transcript struct {
@@ -421,10 +425,8 @@ func runRoutes(svc *chats.Service, engine *run.Engine) []Route {
 				if err != nil {
 					return Transcript{}, err
 				}
-				out.Context = ContextUse{Rev: use.Rev, Used: use.Used, Size: use.Size, Parts: ContextParts{
-					System: use.Parts.System, Messages: use.Parts.Messages, MessageCount: use.Parts.MessageCount,
-					Search: use.Parts.Search, Files: use.Parts.Files,
-				}, Estimated: use.Estimated}
+				out.Context = ContextUse{Rev: use.Rev, Used: use.Used, Size: use.Size,
+					Parts: ContextParts(use.Parts), Estimated: use.Estimated}
 				return out, nil
 			}).
 			WithErrors("chat_not_found", "chat_unavailable"),

@@ -9,6 +9,7 @@ import (
 // pieces are the texts and images a plan's numbers are made of, with what Assemble estimated them at.
 type pieces struct {
 	fixed, system string // the fixed prompt; the whole system message, which holds the summary too
+	instructions  string // Input.Instructions, a part of fixed
 	fixedCost     int    // Parts.System
 	summaryCost   int
 	msgs          []msgPiece
@@ -86,18 +87,31 @@ type Counts struct {
 	Rest   int            // the whole prompt less its system text, for when only that isn't counted; 0 = not counted
 }
 
-// Measured is a plan's numbers: System + Messages + Search + Files of Parts is Tokens. Estimated is as in chat.context:
-// the numbers above 0 that are estimates or hold one, in the contract's order; never nil.
+// PromptParts is where a prompt's tokens go: all but MessageCount add up to Measured.Tokens.
+type PromptParts struct {
+	System       int // the fixed prompt less Instructions: the profile's prompt, the date, the project's file names
+	Instructions int // the user's, with their heading
+	Summary      int // of the earlier messages, with its heading
+	Messages     int // what the others leave: the messages' texts and the template's markers
+	MessageCount int
+	Files        int // whole files, and the lines that stand for searched ones
+	Images       int // those sent as images
+	Search       int
+	Passages     int // of files, of the project and recalled
+}
+
+// Measured is a plan's numbers. Estimated is as in chat.context: the numbers above 0 that are estimates or hold one, in
+// the contract's order; never nil.
 type Measured struct {
 	Tokens    int
-	Parts     Parts
+	Parts     PromptParts
 	Estimated []string
 }
 
-// Texts are the texts of the parts, each once: the fixed prompt, the whole system message, and each block of files,
-// passages and results.
+// Texts are the texts of the parts, each once: the fixed prompt, the whole system message, the instructions, and each
+// block of files, passages and results.
 func (p Plan) Texts() []string {
-	texts := []string{p.pieces.fixed, p.pieces.system}
+	texts := []string{p.pieces.fixed, p.pieces.system, p.pieces.instructions}
 	for _, m := range p.pieces.msgs {
 		texts = append(texts, m.files)
 	}
@@ -195,30 +209,30 @@ func (c Counts) images(images []Image) tally {
 
 // Measure is the plan's size and parts by c, with an estimate for whatever c doesn't hold.
 //
-// With the total counted, the messages get what the other parts leave, so the template's markers and the summary count
-// there; estimates that don't fit are shrunk, as the total is right and they aren't. Without it the total is
-// the rest's count beside the system text's size, or else Assemble's, with each count in place of the estimate it holds.
+// With the total counted, the messages get what the other parts leave, so the template's markers count there; estimates
+// that don't fit are shrunk, as the total is right and they aren't. Without it the total is the rest's count beside the
+// system text's size, or else Assemble's, with each count in place of the estimate it holds.
 func (p Plan) Measure(c Counts) Measured {
 	s := p.pieces
-	n, ok := c.Texts[s.fixed]
-	system := of(n, ok, s.fixedCost)
-	search, passages, project, recall := c.text(s.search), c.text(s.passages), c.text(s.project), c.text(s.recall)
-	var whole []tally // the pieces of the files part that are neither passages nor the project's
+	system, instructions, summary := s.systemParts(c)
+	search, passages := c.text(s.search), c.text(s.passages)
+	passages.add(c.text(s.project))
+	passages.add(c.text(s.recall))
+	var files, images tally
 	for _, m := range s.msgs {
-		whole = append(whole, c.text(m.files), c.images(m.images))
-	}
-	parts := func() (sum tally) {
-		for _, t := range append([]tally{system, search, passages, project}, whole...) {
-			sum.add(t)
-		}
-		return sum
+		files.add(c.text(m.files))
+		images.add(c.images(m.images))
 	}
 
-	others := parts()
+	parts := []*tally{&system, &instructions, &summary, &files, &images, &search, &passages} // all but the messages
+	var others tally
+	for _, t := range parts {
+		others.add(*t)
+	}
 	total := c.Total
 	if total == 0 {
 		if c.Rest > 0 {
-			total = c.Rest + system.tokens() + s.summaryCost
+			total = c.Rest + system.tokens() + instructions.tokens() + summary.tokens()
 		} else {
 			total = p.sum(c)
 		}
@@ -227,30 +241,21 @@ func (p Plan) Measure(c Counts) Measured {
 		// Counted parts alone never pass a counted total; if they did, the parts must still add up to it.
 		total = max(total, others.counted)
 		room := total - others.counted
-		shrink := func(t *tally) {
+		for _, t := range parts {
 			if t.guessed > 0 {
 				t.guessed = t.guessed * room / others.guessed
 			}
 		}
-		for _, t := range []*tally{&system, &search, &passages, &project} {
-			shrink(t)
-		}
-		for i := range whole {
-			shrink(&whole[i])
-		}
 	}
 
-	files := passages
-	files.add(project)
-	for _, t := range whole {
-		files.add(t)
-	}
-	m := Measured{Tokens: total, Estimated: []string{}, Parts: Parts{
-		System: system.tokens(), Search: search.tokens(), Files: files.tokens(), MessageCount: len(s.msgs),
-		Passages: passages.tokens(), Project: project.tokens(),
+	m := Measured{Tokens: total, Estimated: []string{}, Parts: PromptParts{
+		System: system.tokens(), Instructions: instructions.tokens(), Summary: summary.tokens(), Messages: total,
+		MessageCount: len(s.msgs), Files: files.tokens(), Images: images.tokens(), Search: search.tokens(),
+		Passages: passages.tokens(),
 	}}
-	m.Parts.Messages = total - m.Parts.System - m.Parts.Search - m.Parts.Files
-	m.Parts.Recall = min(recall.tokens(), m.Parts.Messages)
+	for _, t := range parts {
+		m.Parts.Messages -= t.tokens()
+	}
 
 	guessed := c.Total == 0
 	for _, n := range []struct {
@@ -260,15 +265,39 @@ func (p Plan) Measure(c Counts) Measured {
 	}{
 		{"used", total, guessed},
 		{"system", m.Parts.System, system.estimate},
+		{"instructions", m.Parts.Instructions, instructions.estimate},
+		{"summary", m.Parts.Summary, summary.estimate},
 		{"messages", m.Parts.Messages, guessed || others.estimate},
-		{"search", m.Parts.Search, search.estimate},
 		{"files", m.Parts.Files, files.estimate},
+		{"images", m.Parts.Images, images.estimate},
+		{"search", m.Parts.Search, search.estimate},
+		{"passages", m.Parts.Passages, passages.estimate},
 	} {
 		if n.estimate && n.tokens > 0 {
 			m.Estimated = append(m.Estimated, n.name)
 		}
 	}
 	return m
+}
+
+// systemParts are the parts of the system message. System and the summary are differences of two counts, so each is an
+// estimate unless both are there.
+func (s pieces) systemParts(c Counts) (system, instructions, summary tally) {
+	n, ok := c.Texts[s.fixed]
+	fixed := of(n, ok, s.fixedCost)
+	instructions = c.text(s.instructions)
+	exact := !fixed.estimate && !instructions.estimate
+	if size := fixed.tokens(); instructions.tokens() > size {
+		instructions = of(size, exact, size) // cut to an estimate, a count is one too
+	}
+	rest := fixed.tokens() - instructions.tokens()
+	system = of(rest, exact, rest)
+
+	if s.system != s.fixed {
+		whole, counted := c.Texts[s.system]
+		summary = of(whole-n, counted && (ok || s.fixed == ""), s.summaryCost)
+	}
+	return system, instructions, summary
 }
 
 // sum is the plan's size while the whole prompt isn't counted: Assemble's sum with a count in place of each estimate.

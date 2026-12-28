@@ -286,7 +286,7 @@ func TestBusDropsADeletedChatsRetainedValues(t *testing.T) {
 	}
 	retained, _, cancel2 := b.Subscribe(Filter{})
 	cancel2()
-	want := []string{`chat:c2 chat.context {"chatId":"c2","rev":0,"used":20,"size":0,"parts":{"system":0,"messages":0,"messageCount":0,"search":0,"files":0},"estimated":["used"]}`}
+	want := []string{`chat:c2 chat.context {"chatId":"c2","rev":0,"used":20,"size":0,"parts":{"system":0,"messages":0,"messageCount":0,"files":0,"search":0},"estimated":["used"]}`}
 	if got := describeAll(retained); !slices.Equal(got, want) {
 		t.Errorf("retained %v, want %v", got, want)
 	}
