@@ -340,6 +340,8 @@ test('a chat is moved into a project, answered with its instructions, and goes w
   await expect(chats().getByTitle('Move me')).toHaveCount(0)
 
   const field = mainWindow.getByRole('textbox', { name: 'Instructions' })
+  // A group takes the bottom border off its last child; the box must not be that child.
+  await expect(field).toHaveCSS('border-bottom-width', '1px')
   await field.fill(instructions)
   await field.press('Tab')
   await expect
