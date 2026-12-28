@@ -123,7 +123,11 @@ describe('contextView', () => {
   it('counts an answer as a message only from its first text on', () => {
     const thinking = view(full, { text: '', reasoning: 'abcdefg' })
 
-    expect(row(thinking, 'messages')).toMatchObject({ label: 'Messages (12)', estimated: false })
+    expect(row(thinking, 'messages')).toMatchObject({
+      label: 'Messages (12)',
+      tokens: 5118,
+      estimated: false
+    })
     expect(row(thinking, 'thinking')).toMatchObject({ tokens: 2, estimated: true })
 
     const writing = view(full, { text: 'a', reasoning: 'abcdefg' })
