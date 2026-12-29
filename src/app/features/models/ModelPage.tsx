@@ -6,7 +6,6 @@ import { failureReason } from './modelText'
 import { useLlamacppSettings } from './useLlamacppSettings'
 import { useOpenModel } from './useOpenModel'
 import { Button } from '@app/ui/button'
-import { Fold } from '@app/ui/Fold'
 import { usePlatform } from '@app/platform/usePlatform'
 import { showMessage } from '@app/ui/messages'
 import { useUnloadModelMutation, type ModelOptions } from '@app/core/generated'
@@ -110,21 +109,19 @@ export function ModelPage({ id }: { id: string }): React.JSX.Element {
           Remove…
         </Button>
       </div>
-      <Fold open={remove.asking}>
-        {remove.asking ? (
-          <div className="pt-3">
-            <RemoveConfirm
-              model={model}
-              removing={remove.removing}
-              onRemove={remove.remove}
-              onKeep={() => {
-                remove.keep()
-                removeButton.current?.focus()
-              }}
-            />
-          </div>
-        ) : null}
-      </Fold>
+      {remove.asking && (
+        <div className="pt-3">
+          <RemoveConfirm
+            model={model}
+            removing={remove.removing}
+            onRemove={remove.remove}
+            onKeep={() => {
+              remove.keep()
+              removeButton.current?.focus()
+            }}
+          />
+        </div>
+      )}
       {(problem ?? remove.problem) && (
         <p role="alert" className="pt-3 text-xs text-destructive">
           {problem ?? remove.problem}

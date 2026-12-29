@@ -1,4 +1,5 @@
 import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { isCoreUnavailable } from '@app/core/baseQuery'
 import {
   useListChatsQuery,
@@ -27,7 +28,6 @@ import { ChatGroup, type GroupActions } from './ChatGroup'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
 import { NewProjectDialog } from './NewProjectDialog'
 import { showFailure } from './showFailure'
-import { useFoldSlide } from './useFoldSlide'
 import { useProjectDrag } from './useProjectDrag'
 
 // How many trees a group draws at first, and how many more per "Show more". Without projects every chat that isn't
@@ -74,7 +74,6 @@ export function ChatList(): React.JSX.Element {
   const [inUse, setInUse] = useState<string | null>(null)
   const [updateChat] = useUpdateChatMutation()
   const nav = useRef<HTMLElement>(null)
-  const slide = useFoldSlide(nav)
   const all = useListChatsQuery({})
   const projects = useListProjectsQuery()
   const route = useAppSelector(selectRoute)
@@ -271,7 +270,7 @@ export function ChatList(): React.JSX.Element {
   // page loses it.
   function reorder(ids: string[], id: string): void {
     const focused = document.activeElement
-    slide(() => storeOrder(ids))
+    flushSync(() => storeOrder(ids))
     if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
     const heading = nav.current?.querySelector(`[data-heading="${id}"]`)
     if (heading) reveal(heading)
@@ -303,31 +302,29 @@ export function ChatList(): React.JSX.Element {
     const next = group.families.find(
       (node, i) => i >= limit && !holdsChat(node, openChat) && node.chat.id !== inUse
     )
-    slide(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
+    flushSync(() => setLimits({ ...limits, [group.id]: limit + shownPerPress }))
     list?.querySelector<HTMLElement>(`[data-chat-row="${next?.chat.id}"]`)?.focus()
   }
 
   function showFewer(id: string, button: HTMLElement): void {
     const item = button.closest('[data-group]')
-    slide(() => setLimits({ ...limits, [id]: undefined }))
+    flushSync(() => setLimits({ ...limits, [id]: undefined }))
     item?.querySelector<HTMLElement>('[data-more]')?.focus()
   }
 
   function toggleGroup(id: string): void {
-    slide(() => {
-      setLimits({ ...limits, [id]: undefined })
-      if (id === 'archived') {
-        setArchivedOpen(!archivedOpen)
-        storage.set(archivedOpenKey, archivedOpen ? null : 'true')
-        return
-      }
-      storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
-    })
+    setLimits({ ...limits, [id]: undefined })
+    if (id === 'archived') {
+      setArchivedOpen(!archivedOpen)
+      storage.set(archivedOpenKey, archivedOpen ? null : 'true')
+      return
+    }
+    storeFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])
   }
 
   function toggleBranches(id: string): void {
     const next = collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id]
-    slide(() => setCollapsed(next))
+    setCollapsed(next)
     const known = new Set(all.data?.chats.map((c) => c.id))
     const kept = next.filter((c) => known.has(c))
     storage.set(collapsedKey, kept.length === 0 ? null : JSON.stringify(kept))
@@ -379,7 +376,7 @@ export function ChatList(): React.JSX.Element {
               <Fragment key={group.id}>
                 {group === groups.chats && projects.data === undefined && (
                   <li>
-                    <div data-slide="projects" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                    <div className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
                       <p>Projects couldn&apos;t be loaded</p>
                       <Button
                         variant="outline"

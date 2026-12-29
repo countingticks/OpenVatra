@@ -33,7 +33,6 @@ const mayFade = [
 
 /** The files that may ease a size or a place, each with its row of "Motion" in AGENTS.md. */
 const mayEaseSizeOrPlace = [
-  'src/app/ui/Fold.tsx', // 4
   'src/app/ui/OverlayScroll.tsx', // 6
   'src/app/ui/slider.tsx', // 6
   'src/app/features/models/DownloadBar.tsx', // 7
@@ -80,7 +79,6 @@ describe('motion', () => {
     ['data-[side=top]:slide-in-from-bottom-2', true],
     ['zoom-out-95', true],
     ['ZoomRow', false],
-    ['data-slide', false],
     ['fade-in-0', false],
     ['sidebar-in', false]
   ])('the pattern for zoom and slide: %s is found: %s', (text, found) => {

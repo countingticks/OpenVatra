@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react'
 import { DeletePrompt } from './DeletePrompt'
 import { useDeletePrompt } from './useDeletePrompt'
 import { Button } from '@app/ui/button'
-import { Fold } from '@app/ui/Fold'
 import type { PromptItem } from '@app/core/generated'
 
 // As high as a SettingRow. The divider is the row's own, since SettingGroup only reaches the list.
@@ -89,22 +88,20 @@ function ProblemRow({
           Delete…
         </Button>
       </div>
-      <Fold open={deletion.asking}>
-        {deletion.asking ? (
-          <div className="pb-2.5">
-            <DeletePrompt
-              name={name}
-              persona={persona}
-              deleting={deletion.deleting}
-              onDelete={() => void deletion.remove().then((gone) => gone && onDeleted())}
-              onKeep={() => {
-                deletion.keep()
-                deleteButton.current?.focus()
-              }}
-            />
-          </div>
-        ) : null}
-      </Fold>
+      {deletion.asking && (
+        <div className="pb-2.5">
+          <DeletePrompt
+            name={name}
+            persona={persona}
+            deleting={deletion.deleting}
+            onDelete={() => void deletion.remove().then((gone) => gone && onDeleted())}
+            onKeep={() => {
+              deletion.keep()
+              deleteButton.current?.focus()
+            }}
+          />
+        </div>
+      )}
       {deletion.problem && (
         <p role="alert" className="pb-2.5 text-xs text-destructive select-text">
           {deletion.problem}
