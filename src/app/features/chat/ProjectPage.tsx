@@ -61,17 +61,26 @@ export function ProjectPage({ projectId }: { projectId: string }): React.JSX.Ele
   const { add } = useProjectUploads(projectId)
   const panel = projectPanelKey(projectId)
   const project = projects.data?.projects.find((item) => item.id === projectId)
+  // Kept: while it is asked again, the sentence and its button stay, and the focus with them.
+  const [failed, setFailed] = useState(false)
+  if (!failed && projects.isError && !isCoreUnavailable(projects.error)) setFailed(true)
 
   if (project === undefined) {
     // One made a moment ago may be in the list that is on its way. Before core is there, nothing has failed yet.
-    const settled = !projects.isFetching && !isCoreUnavailable(projects.error)
+    const settled =
+      (failed && projects.data === undefined) || (!projects.isFetching && !isCoreUnavailable(projects.error))
     return (
       <div className="flex h-full flex-col">
         <TitleRow panel={panel} />
         {settled && (
           <div className="grid flex-1 place-content-center justify-items-center gap-3 px-7 text-muted-foreground">
             {projects.data === undefined ? (
-              <p>Projects couldn&apos;t be loaded</p>
+              <>
+                <p>Projects couldn&apos;t be loaded</p>
+                <Button variant="outline" onClick={() => void projects.refetch()}>
+                  Try again
+                </Button>
+              </>
             ) : (
               <>
                 <p>This project doesn&apos;t exist anymore.</p>

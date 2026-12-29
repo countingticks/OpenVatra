@@ -147,9 +147,41 @@ describe('ProjectPage', () => {
 
   it('says so when the projects could not be loaded', async () => {
     const rendered = renderWithStore(<Shell />, { lastRoute: 'chat/project/p1' }, { models: [tiny] })
+    rendered.coreHttp.answer('/api/chats', { seq: 1, chats: [chat('c1', 'Loose', { projectId: undefined })] })
     rendered.coreHttp.answer('/api/projects', { error: 'internal', message: 'disk full' }, { status: 500 })
 
     expect(await within(main()).findByText("Projects couldn't be loaded")).toBeInTheDocument()
+    const retry = within(main()).getByRole('button', { name: 'Try again' })
+    const query = (): { isError: boolean } =>
+      coreApi.endpoints.listProjects.select()(rendered.store.getState())
+    let release = (): void => {}
+    const opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reach = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (new URL(url).pathname === '/api/projects') await opened
+      return reach(input, init)
+    })
+
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(query().isError).toBe(false))
+
+    expect(retry).toHaveFocus()
+    expect(within(main()).getByText("Projects couldn't be loaded")).toBeInTheDocument()
+    expect(within(sidebarNav()).getByRole('list', { name: 'Chats' })).toBeInTheDocument()
+
+    await act(async () => release())
+    await waitFor(() => expect(query().isError).toBe(true))
+    expect(within(main()).getByText("Projects couldn't be loaded")).toBeInTheDocument()
+    expect(retry).toHaveFocus()
+
+    rendered.coreHttp.answer('/api/projects', { seq: 1, projects: [taxes] })
+    fireEvent.click(retry)
+
+    expect(await heading('Taxes 2026')).toBeInTheDocument()
   })
 
   it.each([

@@ -220,20 +220,32 @@ describe('project groups', () => {
   })
 
   it('says that the projects could not be loaded, and shows every chat in Chats', async () => {
-    show(null, [chat('c1', 'Standard deduction', { projectId: 'p1' })])
+    const rendered = show(null, [chat('c1', 'Standard deduction', { projectId: 'p1' })])
 
     expect(await screen.findByText("Projects couldn't be loaded")).toBeInTheDocument()
     expect(
       within(screen.getByRole('list', { name: 'Chats' })).getByTitle('Standard deduction')
     ).toBeInTheDocument()
+
+    rendered.coreHttp.answer('/api/projects', { seq: 1, projects: [project('p1', 'Taxes')] })
+    fireEvent.click(button('Try again: projects'))
+
+    await waitFor(() => expect(headings()).toContain('Taxes'))
+    expect(screen.queryByText("Projects couldn't be loaded")).not.toBeInTheDocument()
   })
 
   it('shows the projects when only the chats could not be loaded', async () => {
-    show([project('p1', 'Taxes')], null)
+    const rendered = show([project('p1', 'Taxes')], null)
     await settledNav()
 
     expect(headings()).toEqual(['Taxes', 'Chats'])
     expect(screen.getByText("Chats couldn't be loaded")).toBeInTheDocument()
+
+    rendered.coreHttp.answer('/api/chats', { seq: 1, chats: [chat('c1', 'Loose')] })
+    fireEvent.click(button('Try again: chats'))
+
+    expect(await within(sidebarNav()).findByTitle('Loose')).toBeInTheDocument()
+    expect(screen.queryByText("Chats couldn't be loaded")).not.toBeInTheDocument()
   })
 })
 
