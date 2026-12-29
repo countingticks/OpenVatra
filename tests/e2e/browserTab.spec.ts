@@ -14,6 +14,7 @@ import {
   type Locator,
   type Page
 } from '@playwright/test'
+import type { WebContentsView } from 'electron'
 import { ggufHeader } from './ggufHeader'
 import { minimalPdf } from './pdfFixture'
 import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
@@ -240,13 +241,60 @@ test('a web page opens in the side panel, is steered from there and goes under t
   })
 
   await test.step('expanded, it covers the chat, which does not show through', async () => {
+    type Noted = WebContentsView & { noted?: Box[] }
+    // Each place main gives the page's view, noted on the view itself.
+    await app.evaluate(({ BaseWindow, WebContentsView }, url) => {
+      const view = BaseWindow.getAllWindows()[0].contentView.children.find(
+        (child): child is Noted => child instanceof WebContentsView && child.webContents.getURL() === url
+      )!
+      view.noted = []
+      view.setBounds = (bounds) => {
+        view.noted!.push(bounds)
+        Object.getPrototypeOf(view).setBounds.call(view, bounds)
+      }
+    }, `${site}/a`)
+    const noted = (): Promise<Box[]> =>
+      app.evaluate(({ BaseWindow, WebContentsView }, url) => {
+        const view = BaseWindow.getAllWindows()[0].contentView.children.find(
+          (child): child is Noted => child instanceof WebContentsView && child.webContents.getURL() === url
+        )
+        return view?.noted ?? []
+      }, `${site}/a`)
+    let before = 0
+    /** Main was told one place since the last time, the one the page has now. */
+    const toldOnce = async (): Promise<void> => {
+      await expect.poll(async () => (await noted()).length).toBeGreaterThan(before)
+      // One more would come with the next frames.
+      await mainWindow.evaluate(async () => {
+        for (let frames = 0; frames < 3; frames++) await new Promise(requestAnimationFrame)
+      })
+      const all = await noted()
+      expect(all).toHaveLength(before + 1)
+      expect(apart(all[before], (await boxes()).place)).toBeLessThanOrEqual(1)
+      before = all.length
+    }
+
     await button('Expand side panel').click()
+    await toldOnce()
     await expect.poll(() => layerOf(`${site}/a`)).toBe('over')
     await expect(mainWindow.locator('main')).toBeHidden()
     expect(await drawnOverPage()).toEqual([])
+    for (let times = 0; times < 2; times++) {
+      await mainWindow.keyboard.press('Control+b')
+      await toldOnce()
+    }
     await button('Shrink side panel').click()
+    await toldOnce()
     await expect(mainWindow.locator('main')).toBeVisible()
     await expect.poll(() => layerOf(`${site}/a`)).toBe('over')
+
+    await app.evaluate(({ BaseWindow, WebContentsView }, url) => {
+      const view = BaseWindow.getAllWindows()[0].contentView.children.find(
+        (child): child is Noted => child instanceof WebContentsView && child.webContents.getURL() === url
+      )
+      // The prototype's own is there again.
+      if (view) Reflect.deleteProperty(view, 'setBounds')
+    }, `${site}/a`)
   })
 
   await test.step('shortcuts pressed in the page are the app’s', async () => {

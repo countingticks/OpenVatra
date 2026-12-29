@@ -141,20 +141,10 @@ test('a sentence copied from a file is linked, and its pill opens the file at it
 
   // Expanded it covers the row and its button stays where it is; shrunk, all is as before.
   const box = (target: Locator): Promise<Box> => target.boundingBox() as Promise<Box>
-  const settled = async (): Promise<void> => {
-    // The sidebar may slide too.
-    await mainWindow.evaluate(async () => {
-      const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
-      // Not the ones on a scroll timeline (a cut text's fade): they never finish.
-      const timed = moving.filter((animation) => animation.timeline === document.timeline)
-      await Promise.allSettled(timed.map((animation) => animation.finished))
-    })
-  }
   const toggle = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
   const sheet = panel.locator('> div')
   await mainWindow.keyboard.press('Enter')
   await expect(panel).toBeVisible()
-  await settled()
   const [column, half, expand] = [
     await box(panel),
     await box(sheet),
@@ -163,98 +153,92 @@ test('a sentence copied from a file is linked, and its pill opens the file at it
   expect(half).toEqual(column)
   expect(expand.x + expand.width).toBeLessThanOrEqual((await box(toggle)).x)
   await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
-  await settled()
   const shrink = mainWindow.getByRole('button', { name: 'Shrink side panel' })
   expect(await box(shrink)).toEqual(expand)
   const full = await box(sheet)
   expect(full.x).toBe((await box(mainWindow.locator('main'))).x)
   expect(full.x + full.width).toBe(half.x + half.width)
   await shrink.click()
-  await settled()
   expect(await box(sheet)).toEqual(half)
   expect(await box(panel)).toEqual(column)
 
+  type Places = { edge: number; end: number; contentEnd: number; right: number; width: number; box: number }
   /**
    * Clicks a title bar button; where the panel's and its content's sides, the chat's right side and width, and the
-   * left of the message box are, per frame.
+   * left of the message box are, in the first frame and 300 ms later.
    */
-  const watch = (
-    name: string
-  ): Promise<
-    { edge: number; end: number; contentEnd: number; right: number; width: number; box: number }[]
-  > =>
+  const placesAfter = (name: string): Promise<{ first: Places; later: Places }> =>
     mainWindow.evaluate(async (label) => {
-      const [main, sheet] = [document.querySelector('main'), document.querySelector('#side-panel > div')]
-      const input = main!.querySelector('[role="textbox"], textarea')!
-      const seen: {
-        edge: number
-        end: number
-        contentEnd: number
-        right: number
-        width: number
-        box: number
-      }[] = []
-      document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
-      for (const start = performance.now(); performance.now() - start < 400;) {
-        // First: right after the click React hasn't drawn the change yet.
-        await new Promise(requestAnimationFrame)
-        const chat = main!.getBoundingClientRect()
-        if (sheet!.isConnected) {
-          seen.push({
-            edge: sheet!.getBoundingClientRect().left,
-            end: sheet!.getBoundingClientRect().right,
-            contentEnd: sheet!.querySelector('[role="tabpanel"]')!.getBoundingClientRect().right,
-            right: chat.right,
-            width: chat.width,
-            box: input.getBoundingClientRect().left
-          })
+      const [main, sheet] = [document.querySelector('main')!, document.querySelector('#side-panel > div')!]
+      const input = main.querySelector('[role="textbox"], textarea')!
+      const read = (): Places => {
+        const [chat, panel] = [main.getBoundingClientRect(), sheet.getBoundingClientRect()]
+        return {
+          edge: panel.left,
+          end: panel.right,
+          contentEnd: sheet.querySelector('[role="tabpanel"]')!.getBoundingClientRect().right,
+          right: chat.right,
+          width: chat.width,
+          box: input.getBoundingClientRect().left
         }
       }
-      return seen
+      document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)?.click()
+      await new Promise(requestAnimationFrame)
+      const first = read()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return { first, later: read() }
     }, name)
-  /** It was seen on its way, not only at both ends. */
-  const glides = (places: number[]): boolean => {
-    const [low, high] = [Math.min(...places), Math.max(...places)]
-    return places.some((place) => place > low + 1 && place < high - 1)
+  /** The sidebar goes and comes: the chat and the panel are side by side in their new places at once. */
+  const toggleSidebar = async (): Promise<void> => {
+    for (let times = 0; times < 2; times++) {
+      const before = await box(mainWindow.locator('main'))
+      const { first, later } = await placesAfter('Sidebar')
+      expect(first).toEqual(later)
+      expect(first.width).not.toBe(before.width)
+      expect(first.edge).toBe(first.right)
+      expect(Math.abs(first.contentEnd - first.end)).toBeLessThanOrEqual(1)
+    }
+    expect(await box(sheet)).toEqual(half)
   }
 
-  // The sidebar goes and comes: the chat resizes on the way, side by side with the panel.
-  for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
-    expect(glides(seen.map(({ edge }) => edge))).toBe(true)
-    expect(glides(seen.map(({ width }) => width))).toBe(true)
-    for (const { edge, right } of seen) expect(edge).toBeCloseTo(right, 0)
-  }
-  await settled()
-  expect(await box(sheet)).toEqual(half)
-
-  // A new tab's list is centred in the panel: its room changes with the panel, not at once.
+  await toggleSidebar()
   await panel.getByRole('button', { name: 'New tab', exact: true }).click()
   await expect(panel.getByRole('heading', { name: 'In this chat' })).toBeVisible()
-  for (const seen of [await watch('Sidebar'), await watch('Sidebar')]) {
-    expect(glides(seen.map(({ edge }) => edge))).toBe(true)
-    for (const { end, contentEnd } of seen) expect(Math.abs(contentEnd - end)).toBeLessThanOrEqual(1)
-  }
+  await toggleSidebar()
   await panel.getByRole('tab', { name: 'New tab' }).press('Delete')
-  await settled()
 
-  // Closing, it slides out, and the chat goes along: at each frame both are as far on their way.
-  const closing = await watch('Side panel')
-  expect(glides(closing.map(({ edge }) => edge))).toBe(true)
-  expect(glides(closing.map(({ box }) => box))).toBe(true)
-  const [first, last] = [closing[0], closing[closing.length - 1]]
-  const moving = closing.filter(({ edge }) => edge > first.edge && edge < last.edge)
-  for (const { edge, box } of moving) {
-    const way = (edge - first.edge) / (last.edge - first.edge)
-    expect(Math.abs(first.box + way * (last.box - first.box) - box)).toBeLessThanOrEqual(1)
-  }
+  // Closed at once, out of the window; the chat has all the room.
+  const passage = panel.locator('[data-place]').first()
+  await expect(passage).toBeVisible()
+  const { y: passageTop } = await box(passage)
+  const closing = await placesAfter('Side panel')
+  expect(closing.first).toEqual(closing.later)
+  const windowWidth = await mainWindow.evaluate(() => innerWidth)
+  expect(closing.first.right).toBe(windowWidth)
+  expect(closing.first.edge).toBeGreaterThanOrEqual(windowWidth)
   await expect(pill).toBeFocused()
+
+  // Opened again, the file is drawn where it was in the first frame.
+  const reopened = await mainWindow.evaluate(async () => {
+    document.querySelector<HTMLElement>('button[aria-label="Side panel"]')?.click()
+    await new Promise(requestAnimationFrame)
+    const place = document.querySelector('#side-panel [data-place]')!
+    return {
+      top: place.getBoundingClientRect().top,
+      drawn: place.checkVisibility({ contentVisibilityAuto: true })
+    }
+  })
+  expect(Math.abs(reopened.top - passageTop)).toBeLessThanOrEqual(1)
+  expect(reopened.drawn).toBe(true)
+  await toggle.click()
+  await expect(panel).toHaveCount(0)
+  await pill.focus()
 
   // Over the whole of a narrow window, its tabs start right of the title bar's buttons.
   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(900, 700))
   await mainWindow.keyboard.press('Enter')
   await mainWindow.getByRole('button', { name: 'Expand side panel' }).click()
   await expect.poll(async () => (await box(mainWindow.locator('main'))).x).toBe(0)
-  await settled()
   const forward = await mainWindow.getByRole('button', { name: 'Forward', exact: true }).first().boundingBox()
   const tab = await panel.getByRole('tab', { name: 'tower.txt' }).boundingBox()
   expect(tab!.x).toBeGreaterThan(forward!.x + forward!.width)
@@ -278,8 +262,7 @@ test("dragging the side panel's edge leaves the focus in the message box", async
   const width = async (): Promise<number> => Number(await edge.getAttribute('aria-valuenow'))
   const message = mainWindow.getByRole('textbox', { name: 'Message' })
   await message.click()
-  // Waits until the panel has slid in.
-  await edge.hover()
+  await expect(edge).toBeVisible()
   const before = await width()
   const { x, y, height } = (await edge.boundingBox())!
 
