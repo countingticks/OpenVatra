@@ -13,6 +13,7 @@ import { useFloatingSidebar } from './useFloatingSidebar'
 import { usePanelChat } from './usePanelChat'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
+import { useDownloadsRunning } from '@app/features/models'
 import { selectChatPanel, SidePanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
 import { selectRoute, selectSidebarOpen } from '@app/store/uiSlice'
@@ -31,6 +32,7 @@ export function Shell(): React.JSX.Element {
   const panelChat = usePanelChat()
   useSidePanelShortcut(panelChat)
   const panelToggle = useRef<HTMLButtonElement>(null)
+  const besideRing = useDownloadsRunning()
   const expanded = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).expanded)
 
   // Ctrl+B can hide the sidebar while focus is in it; focus would then fall back to the page and
@@ -78,7 +80,9 @@ export function Shell(): React.JSX.Element {
                 </main>
                 <MessageRegion expanded={expanded} />
               </div>
-              {panelChat !== null && <SidePanel chat={panelChat} toggle={panelToggle} />}
+              {panelChat !== null && (
+                <SidePanel chat={panelChat} toggle={panelToggle} besideRing={besideRing} />
+              )}
             </div>
             <DialogHost />
           </div>

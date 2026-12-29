@@ -14,12 +14,15 @@ import { useStripScroll } from './useStripScroll'
 export const TabStrip = memo(function TabStrip({
   chat,
   panel,
-  besideButtons
+  besideButtons,
+  besideRing
 }: {
   chat: string
   panel: ChatPanel
   /** It starts at the window's left edge, where the title bar's buttons are. */
   besideButtons: boolean
+  /** One of those is the download ring. */
+  besideRing: boolean
 }): React.JSX.Element {
   const dispatch = useAppDispatch()
   const { tabs, active, expanded } = panel
@@ -54,7 +57,8 @@ export const TabStrip = memo(function TabStrip({
     // The panel's edge takes 1px on the left.
     <div
       data-beside-buttons={besideButtons || undefined}
-      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px]"
+      data-beside-ring={(besideButtons && besideRing) || undefined}
+      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px] data-beside-buttons:data-beside-ring:pl-[195px]"
     >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div

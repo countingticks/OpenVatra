@@ -1,4 +1,5 @@
 import { cn } from '@app/lib/utils'
+import { useDownloadsRunning } from '@app/features/models'
 import { selectChatPanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen } from '@app/store/uiSlice'
@@ -17,12 +18,15 @@ export function TitleRow({
 }): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const panelOpen = useAppSelector((state) => selectChatPanel(state, panel).open)
+  const ring = useDownloadsRunning()
   return (
     // A div, not <header>: the title bar is the window's one banner landmark, and it keeps the drag region.
     <div
       data-sidebar={sidebarOpen ? 'open' : 'closed'}
+      // With the sidebar closed, the download ring is one more button on the left.
+      data-beside-ring={(ring && !sidebarOpen) || undefined}
       className={cn(
-        '@container/title flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px]',
+        '@container/title flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px] data-[sidebar=closed]:data-beside-ring:pl-[196px]',
         // The title bar's buttons on the right are over the side panel while it is open.
         panelOpen ? 'pr-5' : 'pr-44'
       )}

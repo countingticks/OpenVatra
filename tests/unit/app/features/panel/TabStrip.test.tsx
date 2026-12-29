@@ -1,15 +1,18 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
+import { Provider } from 'react-redux'
 import { describe, expect, it } from 'vitest'
 import { SidePanel } from '@app/features/panel'
-import { fileShown, pageMuted, pageOpened, tabAdded } from '@app/features/panel/panelSlice'
+import { fileShown, pageMuted, pageOpened, panelExpanded, tabAdded } from '@app/features/panel/panelSlice'
+import { PlatformProvider } from '@app/platform/PlatformProvider'
+import { sidebarToggled } from '@app/store/uiSlice'
 import { renderWithStore } from '../../../renderWithStore'
 
 const chat = 'c1'
 
 /** The panel with a tab per name, the last one shown. */
 function show(...names: string[]): ReturnType<typeof renderWithStore> {
-  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
+  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
   act(() => {
     for (const name of names) {
       shown.store.dispatch(
@@ -155,6 +158,32 @@ describe('the panel’s tabs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close a.txt' }))
 
     expect(screen.queryByRole('region', { name: 'Side panel' })).toBeNull()
+  })
+
+  it('make room for the download ring only where they start beside the title bar’s buttons', () => {
+    const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing />)
+    act(() => {
+      shown.store.dispatch(
+        fileShown({ chat, file: { id: 'a', name: 'a.txt', pdf: false, opened: false }, place: null })
+      )
+    })
+    const row = (): Element => strip().closest('.h-10.shrink-0')!
+    expect(row()).not.toHaveAttribute('data-beside-ring')
+
+    act(() => {
+      shown.store.dispatch(sidebarToggled())
+      shown.store.dispatch(panelExpanded({ chat, expanded: true }))
+    })
+    expect(row()).toHaveAttribute('data-beside-ring')
+
+    shown.rerender(
+      <PlatformProvider platform={shown.platform.platform}>
+        <Provider store={shown.store}>
+          <SidePanel chat={chat} toggle={createRef()} besideRing={false} />
+        </Provider>
+      </PlatformProvider>
+    )
+    expect(row()).not.toHaveAttribute('data-beside-ring')
   })
 
   it('a start page has no toolbar', () => {

@@ -45,7 +45,7 @@ async function show(
   text: { status?: number; body: unknown } = { body: 'The text it read' },
   place: PanelPlace | null = null
 ): Promise<Shown> {
-  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
+  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
   shown.coreHttp.respond('GET', content, () => ({ body: 'the bytes' }))
   shown.coreHttp.respond('GET', `/api/attachments/${key}/content`, () => text)
   await pass()
@@ -232,7 +232,7 @@ describe('a PDF in the panel', () => {
     ['500 internal', "Couldn't load this file.", false],
     ['404 source_missing', "Couldn't load this file.", true]
   ])('on %s says %j, with the stored text for an attachment', async (answer, line, opened) => {
-    const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} />)
+    const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
     const [status, error] = answer.split(' ')
     shown.coreHttp.respond('GET', content, () => ({ status: +status, body: { error, message: 'no' } }))
     shown.coreHttp.respond('GET', `/api/attachments/${key}/content`, () => ({ body: 'The text it read' }))

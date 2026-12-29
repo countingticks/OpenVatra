@@ -2,6 +2,7 @@ import { AppMenu } from './AppMenu'
 import { HistoryButtons } from './HistoryButtons'
 import { SidePanelButtons } from './SidePanelButtons'
 import { WindowControls } from './WindowControls'
+import { DownloadRing } from '@app/features/models'
 import { useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen } from '@app/store/uiSlice'
 import type { FloatingSidebar } from './useFloatingSidebar'
@@ -63,6 +64,7 @@ export function TitleBar({
         </button>
       </Hint>
       <HistoryButtons />
+      <DownloadRing />
       <div className="ml-auto flex items-center gap-0.5">
         {panelChat !== null && <SidePanelButtons chat={panelChat} toggleRef={panelToggleRef} />}
         <WindowControls />

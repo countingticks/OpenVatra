@@ -1,4 +1,6 @@
 export { ModelButton } from './ModelButton'
+export { DownloadRing } from './DownloadRing'
+export { useDownloadsRunning } from './useDownloadsRunning'
 export { ResumeDownloadsDialog } from './ResumeDownloadsDialog'
 export { WelcomePage } from './WelcomePage'
 export { GpuSection } from './GpuSection'
