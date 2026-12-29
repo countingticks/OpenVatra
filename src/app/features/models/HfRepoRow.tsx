@@ -2,7 +2,6 @@ import { Fragment, useCallback, useId, useState } from 'react'
 import { ChevronRight, Lock } from 'lucide-react'
 import { HfFileGroups } from './HfFileGroups'
 import { repoFacts } from './hfText'
-import { Fold } from '@app/ui/Fold'
 import type { Repo } from '@app/core/generated'
 
 interface HfRepoRowProps {
@@ -56,9 +55,7 @@ export function HfRepoRow({ repo, open, onToggle }: HfRepoRowProps): React.JSX.E
           className="size-3.5 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90"
         />
       </button>
-      <Fold open={open}>
-        {open ? <HfFileGroups owner={repo.owner} name={repo.name} onTags={onTags} /> : null}
-      </Fold>
+      {open && <HfFileGroups owner={repo.owner} name={repo.name} onTags={onTags} />}
     </li>
   )
 }

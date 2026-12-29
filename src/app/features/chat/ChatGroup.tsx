@@ -149,7 +149,7 @@ export const ChatGroup = memo(function ChatGroup({
         onDelete={project ? () => on.askDelete(project) : undefined}
       />
       {message !== undefined && (
-        <div data-slide="message" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+        <div className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
           <p>{message}</p>
           {onRetry && (
             <Button
@@ -170,7 +170,6 @@ export const ChatGroup = memo(function ChatGroup({
           {hasMore && (
             <ShowMore
               key="more"
-              group={id}
               label={`Show more chats of ${group.label}`}
               onPress={(button) => on.showMore(group, limit, button)}
             >
@@ -178,7 +177,7 @@ export const ChatGroup = memo(function ChatGroup({
             </ShowMore>
           )}
           {hasFewer && (
-            <ShowMore key="more" group={id} onPress={(button) => on.showFewer(id, button)}>
+            <ShowMore key="more" onPress={(button) => on.showFewer(id, button)}>
               Show fewer
             </ShowMore>
           )}

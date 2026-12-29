@@ -100,16 +100,6 @@ const nameBox = (row: Locator, name: string): Promise<Box> => box(row.getByText(
 const right = ({ x, width }: Box): number => x + width
 const middle = ({ y, height }: Box): number => y + height / 2
 
-/** A fold may still move the rows. */
-async function settled(): Promise<void> {
-  await mainWindow.evaluate(async () => {
-    const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
-    // Not the ones on a scroll timeline (a cut text's fade): they never finish.
-    const timed = moving.filter((animation) => animation.timeline === document.timeline)
-    await Promise.allSettled(timed.map((animation) => animation.finished))
-  })
-}
-
 async function newProject(name: string): Promise<void> {
   await mainNav().getByRole('button', { name: 'New project' }).click()
   const dialog = mainWindow.getByRole('dialog', { name: 'New project' })
@@ -169,7 +159,6 @@ async function resize(size: { width: number; height: number }): Promise<void> {
   )
   await expect.poll(() => mainWindow.evaluate(() => innerWidth)).toBeLessThanOrEqual(size.width)
   await expect.poll(() => mainWindow.evaluate(() => innerWidth)).toBeGreaterThan(size.width - 40)
-  await settled()
 }
 
 test.beforeAll(async () => {
@@ -837,34 +826,31 @@ test('with many projects the list scrolls, and what is opened or answered in is 
   }))
   expect(scrollHeight).toBeGreaterThan(clientHeight)
 
-  // A fold slides what is in view, and nothing else.
-  const slides = (): Promise<{ seen: number; unseen: number; reachable: number }> =>
-    projects().evaluate((list) => {
-      const view = list.getBoundingClientRect()
-      const boxes = list
-        .getAnimations({ subtree: true })
-        .filter(({ id }) => id === 'fold-slide')
-        .map(({ effect }) => (effect as KeyframeEffect).target!)
-      const near = boxes.filter((element) => {
-        const { top, bottom } = element.getBoundingClientRect()
-        return bottom > view.top - view.height && top < view.bottom + view.height
-      })
+  // A fold is there at once, and what was clicked stays under the mouse, also in a list that is scrolled.
+  const fold = projects().getByRole('button', { name: 'Chats', exact: true })
+  await fold.scrollIntoViewIfNeeded()
+  expect(await projects().evaluate((list) => list.scrollTop)).toBeGreaterThan(0)
+  const foldNow = (): Promise<{ moving: number; expanded: string | null; moved: number; focused: boolean }> =>
+    fold.evaluate(async (button: HTMLElement) => {
+      const before = button.getBoundingClientRect().top
+      button.focus()
+      button.click()
+      await new Promise(requestAnimationFrame)
+      const list = button.closest('nav')!
+      const chevrons = Array.from(list.querySelectorAll('svg'))
       return {
-        seen: near.length,
-        unseen: boxes.length - near.length,
-        reachable: list.querySelectorAll('[inert] [data-chat-row]').length
+        moving: list
+          .getAnimations({ subtree: true })
+          .filter(({ timeline }) => timeline === document.timeline)
+          .filter(({ effect }) => !chevrons.includes((effect as KeyframeEffect).target as SVGSVGElement))
+          .length,
+        expanded: button.getAttribute('aria-expanded'),
+        moved: Math.round(button.getBoundingClientRect().top - before),
+        focused: document.activeElement === button
       }
     })
-  await chats().scrollIntoViewIfNeeded()
-  const fold = projects().getByRole('button', { name: 'Chats', exact: true })
   for (const expanded of ['false', 'true']) {
-    // In one step with the click: the slide is over in 160 to 300 ms.
-    const [, during] = await Promise.all([fold.evaluate((button: HTMLElement) => button.click()), slides()])
-    expect(during.seen).toBeGreaterThan(0)
-    expect(during.unseen).toBe(0)
-    expect(during.reachable).toBe(0)
-    await expect(fold).toHaveAttribute('aria-expanded', expanded)
-    await expect(projects().locator('[inert]')).toHaveCount(0)
+    expect(await foldNow()).toMatchObject({ moving: 0, expanded, focused: true })
   }
 
   // Another chat, then this one from the command palette while the list is at its top.

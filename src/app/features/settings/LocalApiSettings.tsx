@@ -8,7 +8,6 @@ import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
 import { CopyButton } from '@app/ui/CopyButton'
-import { Fold } from '@app/ui/Fold'
 import { Hint } from '@app/ui/Hint'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
@@ -105,73 +104,80 @@ export function LocalApiSettings(): React.JSX.Element | null {
         />
       </SettingRow>
 
-      <Fold open={enabled}>
-        <SettingRow label="Address" message={addressMessage}>
-          <div className="flex items-center gap-1">
-            <input
-              readOnly
-              aria-label="Address"
-              value={address}
-              className={cn(textField, 'w-[260px] font-mono select-text')}
-            />
-            <CopyButton text={address} label="Copy address" />
-          </div>
-        </SettingRow>
-
-        {apiKey && (
-          <SettingRow
-            label="API key"
-            message={
-              errors.key !== undefined
-                ? alertOf(errors.key)
-                : confirming
-                  ? { text: 'Apps using the current key will stop working.', role: 'status' }
-                  : undefined
-            }
-          >
-            <div
-              // Keyed by what it shows: else React would turn the pressed New key into Cancel, with the focus on it.
-              key={confirming ? 'confirm' : key !== null ? 'key' : 'buttons'}
-              className="flex items-center gap-1"
-            >
-              {confirming ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => fetchKey('new')}>
-                    Replace key
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : key !== null ? (
-                <>
-                  <Hint label="Hide">
-                    <Button variant="ghost" size="icon-sm" aria-label="Hide key" onClick={() => setKey(null)}>
-                      <EyeOff aria-hidden className="size-3.5" />
-                    </Button>
-                  </Hint>
-                  <input
-                    readOnly
-                    aria-label="API key"
-                    value={key}
-                    className={cn(textField, 'w-[260px] font-mono select-text')}
-                  />
-                  <CopyButton text={key} label="Copy key" />
-                </>
-              ) : (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => fetchKey('show')}>
-                    Show key
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-                    New key
-                  </Button>
-                </div>
-              )}
+      {enabled && (
+        <>
+          <SettingRow label="Address" message={addressMessage}>
+            <div className="flex items-center gap-1">
+              <input
+                readOnly
+                aria-label="Address"
+                value={address}
+                className={cn(textField, 'w-[260px] font-mono select-text')}
+              />
+              <CopyButton text={address} label="Copy address" />
             </div>
           </SettingRow>
-        )}
-      </Fold>
+
+          {apiKey && (
+            <SettingRow
+              label="API key"
+              message={
+                errors.key !== undefined
+                  ? alertOf(errors.key)
+                  : confirming
+                    ? { text: 'Apps using the current key will stop working.', role: 'status' }
+                    : undefined
+              }
+            >
+              <div
+                // Keyed by what it shows: else React would turn the pressed New key into Cancel, with the focus on it.
+                key={confirming ? 'confirm' : key !== null ? 'key' : 'buttons'}
+                className="flex items-center gap-1"
+              >
+                {confirming ? (
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => fetchKey('new')}>
+                      Replace key
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                ) : key !== null ? (
+                  <>
+                    <Hint label="Hide">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Hide key"
+                        onClick={() => setKey(null)}
+                      >
+                        <EyeOff aria-hidden className="size-3.5" />
+                      </Button>
+                    </Hint>
+                    <input
+                      readOnly
+                      aria-label="API key"
+                      value={key}
+                      className={cn(textField, 'w-[260px] font-mono select-text')}
+                    />
+                    <CopyButton text={key} label="Copy key" />
+                  </>
+                ) : (
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => fetchKey('show')}>
+                      Show key
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+                      New key
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </SettingRow>
+          )}
+        </>
+      )}
     </SettingGroup>
   )
 }

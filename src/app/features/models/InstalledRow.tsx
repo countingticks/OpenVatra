@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react'
 import { RemoveConfirm } from './RemoveModel'
 import { useRemove } from './useRemove'
 import { Button } from '@app/ui/button'
-import { Fold } from '@app/ui/Fold'
 import { formatSize, nameTitle, shortContext, shortReason, stateDot } from './modelText'
 import { cn } from '@app/lib/utils'
 import type { ModelInfo } from '@app/core/types'
@@ -55,21 +54,19 @@ export function UnreadableRow({ model }: { model: ModelInfo }): React.JSX.Elemen
           Remove…
         </Button>
       </div>
-      <Fold open={remove.asking}>
-        {remove.asking ? (
-          <div className="pb-2.5">
-            <RemoveConfirm
-              model={model}
-              removing={remove.removing}
-              onRemove={remove.remove}
-              onKeep={() => {
-                remove.keep()
-                removeButton.current?.focus()
-              }}
-            />
-          </div>
-        ) : null}
-      </Fold>
+      {remove.asking && (
+        <div className="pb-2.5">
+          <RemoveConfirm
+            model={model}
+            removing={remove.removing}
+            onRemove={remove.remove}
+            onKeep={() => {
+              remove.keep()
+              removeButton.current?.focus()
+            }}
+          />
+        </div>
+      )}
       {remove.problem && (
         <p role="alert" className="pb-2.5 text-xs text-destructive">
           {remove.problem}

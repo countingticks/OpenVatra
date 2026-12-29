@@ -56,7 +56,7 @@ export function GroupHeading({
 
   if (editing && project) {
     return (
-      <div data-slide={`heading ${id}`} className="mb-0.5 flex h-7">
+      <div className="mb-0.5 flex h-7">
         <ProjectNameField
           project={project}
           onDone={(viaKey) => {
@@ -132,7 +132,6 @@ export function GroupHeading({
     <div
       ref={heading}
       data-heading={id}
-      data-slide={`heading ${id}`}
       className={cn(
         // The name's focus fills the whole row, under the buttons too, as a chat's.
         'mb-0.5 flex h-7 items-center rounded-sm pr-1 has-[h2>button:focus-visible]:bg-focus-fill',

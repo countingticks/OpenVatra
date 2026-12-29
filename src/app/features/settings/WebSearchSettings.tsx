@@ -12,7 +12,6 @@ import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
-import { Fold } from '@app/ui/Fold'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { BlockedSites } from './BlockedSites'
@@ -175,7 +174,6 @@ export function WebSearchSettings(): React.JSX.Element {
   }
 
   const keyIsSaved = keySet && !replacing
-  const unfolded = provider === 'searxng' || keyed !== null
   const row =
     provider === 'searxng' ? (
       <SettingRow
@@ -267,7 +265,7 @@ export function WebSearchSettings(): React.JSX.Element {
           >
             <Dropdown labelledBy={ids.provider} value={provider} options={providers} onChange={choose} />
           </SettingRow>
-          <Fold open={unfolded}>{row}</Fold>
+          {row}
           <SettingRow
             label="Test"
             message={

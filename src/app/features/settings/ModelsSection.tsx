@@ -17,7 +17,6 @@ import {
   SuggestionsRows
 } from '@app/features/models'
 import { Dropdown } from '@app/ui/Dropdown'
-import { Fold } from '@app/ui/Fold'
 import { showMessage } from '@app/ui/messages'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
@@ -228,7 +227,7 @@ export function ModelsSection(): React.JSX.Element {
           Advanced
         </button>
         <div id={advancedId}>
-          <Fold open={showAdvanced}>
+          {showAdvanced && (
             <div className="*:last:border-b-0">
               <SettingRow
                 label="llama-server.exe"
@@ -286,7 +285,7 @@ export function ModelsSection(): React.JSX.Element {
                 </SettingRow>
               )}
             </div>
-          </Fold>
+          )}
         </div>
       </div>
     </div>
