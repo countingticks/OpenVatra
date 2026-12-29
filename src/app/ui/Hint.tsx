@@ -1,5 +1,12 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@app/ui/tooltip'
 
+let lastKey = ''
+window.addEventListener('keydown', (event) => (lastKey = event.key), true)
+
+/** The focus on a menu's button was given back by the menu that closed, not moved there. */
+const givenBack = (trigger: Element | undefined): boolean =>
+  trigger?.hasAttribute('aria-haspopup') === true && ['Escape', 'Enter', ' '].includes(lastKey)
+
 const KEY_NAMES: Record<string, string> = {
   Control: 'Ctrl',
   ArrowLeft: '←',
@@ -19,8 +26,8 @@ export function shortcutLabel(keys: string): string {
 }
 
 /**
- * A styled tooltip on one trigger, on hover and on keyboard focus. `label` null keeps the root mounted but shows
- * nothing, so the child is not remounted (and does not lose focus) when a reason appears or goes.
+ * A styled tooltip on one trigger, on hover and when the keyboard moves the focus to it. `label` null keeps the root
+ * mounted but shows nothing, so the child is not remounted (and does not lose focus) when a reason appears or goes.
  * `describe` also sets the label as the trigger's description, for tooltips that say more than the name.
  */
 export function Hint({
@@ -41,7 +48,14 @@ export function Hint({
   return (
     // Not hoverable: a hint sits over the text above its button, so it closes as soon as the pointer leaves the
     // button, and the shared delay's instant phase ends with it.
-    <Tooltip disabled={label === null} disableHoverablePopup>
+    <Tooltip
+      disabled={label === null}
+      disableHoverablePopup
+      onOpenChange={(open, details) => {
+        // Nobody asked for it then, and over a web page in the side panel it would push the page under the app.
+        if (open && details.reason === 'trigger-focus' && givenBack(details.trigger)) details.cancel()
+      }}
+    >
       <TooltipTrigger
         render={children}
         closeOnClick={!stayOnClick}

@@ -1,5 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@app/ui/dropdown-menu'
 import { Hint, shortcutLabel } from '@app/ui/Hint'
 import { hintShown, hoverTrigger, showHint } from '../../showHint'
 
@@ -52,6 +58,33 @@ describe('Hint', () => {
     fireEvent.focus(screen.getByRole('button'))
 
     await waitFor(() => expect(hintShown()).not.toBeNull(), { timeout: 2000 })
+  })
+
+  it('stays away when a menu closed with Escape gives the focus back, and comes when Tab leads there', async () => {
+    render(
+      <>
+        <button type="button">Before</button>
+        <DropdownMenu modal={false}>
+          <Hint label="More of it">
+            <DropdownMenuTrigger>More</DropdownMenuTrigger>
+          </Hint>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Copy link</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    )
+    const trigger = screen.getByRole('button', { name: 'More' })
+    fireEvent.click(trigger)
+    fireEvent.keyDown(await screen.findByRole('menuitem', { name: 'Copy link' }), { key: 'Escape' })
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+    expect(hintShown()).toBeNull()
+
+    act(() => screen.getByRole('button', { name: 'Before' }).focus())
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
+    act(() => trigger.focus())
+    await waitFor(() => expect(hintShown()).toHaveTextContent('More of it'))
   })
 
   it('closes on Escape', async () => {
