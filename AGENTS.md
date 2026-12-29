@@ -131,6 +131,27 @@ scripts/         Node helpers behind the npm scripts (check, inspect, perf, buil
   imports only layers below it; a feature imports another only as `@app/features/<name>`, along the edges listed in
   `eslint.config.mjs`; cross-folder imports use the alias, never `../`. Lint enforces all of it.
 
+### Motion
+
+By default it doesn't move. An animation needs one of these reasons:
+
+1. Ember, the mascot: freely.
+2. Work in progress: a loop, only while the work runs.
+3. New content in the chat: once, as it arrives.
+4. A fold: up to 300 ms, moving what is below along.
+5. Something that shows without a click, as the sidebar on hover: up to 200 ms.
+6. A control's answer to the hand (hover, focus, a switch's knob, a chevron): up to 200 ms, on the control itself.
+7. A value that changes while it is watched: up to 250 ms.
+8. A scroll the app does for the user: smooth.
+9. What lies over the app and isn't a menu (dialogs, tooltips), and a short text that shows by itself: a fade only,
+   up to 150 ms.
+
+- Never: menus, dropdowns, popovers and context menus; pages and tabs; the layout (docked sidebar, side panel).
+- Always: Animations Off stops all of it, through the rule in `globals.css` and `useReducedMotion`; nothing waits for
+  an animation; no animation resizes the chat.
+- A component added from shadcn/ui loses its `zoom-*` and `slide-*` classes, a menu or popover its fade too
+  (`tests/unit/lint/motion.test.ts` holds the list of files that may use either).
+
 ## Security rules
 
 - Every window: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP. Its
