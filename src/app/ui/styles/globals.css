@@ -57,6 +57,8 @@
   --ring: oklch(0.442 0.015 285.8); /* #52525B */
   /* Small ember highlights, e.g. the model status dot. Not for text on white. */
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
+  /* Links. Deeper than --primary, to stay readable on a lit sentence and on the focus fill. */
+  --link: oklch(0.48 0.159 32.6); /* #A42D17 */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -91,7 +93,7 @@
   --muted: oklch(0.274 0.005 286); /* #27272A */
   --bubble: oklch(0.241 0.008 285.8); /* #1F1F23 */
   --find: oklch(0.45 0.09 95);
-  --find-current: oklch(0.62 0.15 70);
+  --find-current: oklch(0.555 0.15 70); /* #A95F00 */
   --muted-foreground: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --accent: oklch(0.274 0.005 286); /* #27272A */
   --accent-foreground: oklch(0.985 0 0); /* #FAFAFA */
@@ -105,6 +107,7 @@
   /* The deep ember is too faint on near-black; the brighter orange keeps focus and highlights visible. */
   --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
+  --link: var(--brand);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -138,6 +141,7 @@
 /* Turns the tokens above into Tailwind classes: --color-background → bg-background, text-background... */
 @theme inline {
   --color-brand: var(--brand);
+  --color-link: var(--link);
   --color-background: var(--background);
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
@@ -588,10 +592,13 @@
   white-space: normal;
 }
 
+/* A match may lie in a link, in code or in grey text, which would fail on these colours. */
 ::highlight(find) {
+  color: var(--foreground);
   background-color: var(--find);
 }
 
 ::highlight(find-current) {
+  color: var(--foreground);
   background-color: var(--find-current);
 }

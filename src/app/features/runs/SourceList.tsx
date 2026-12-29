@@ -29,7 +29,7 @@ export function SourceList({ search }: { search: WebSearch }): React.JSX.Element
                   href={source.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="rounded-sm text-primary underline underline-offset-2 focus-visible:bg-focus-fill focus-visible:outline-hidden"
+                  className="rounded-sm text-link underline underline-offset-2 focus-visible:bg-focus-fill focus-visible:outline-hidden"
                 >
                   {title}
                 </a>

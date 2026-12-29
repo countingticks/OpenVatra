@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { colour, contrast, over, type Rgba } from '../../cssColors'
+import { colour, contrast, over, type Rgba, type Theme } from '../../cssColors'
 
 function hex(value: string): number[] {
   return [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16) / 255)
@@ -38,5 +38,40 @@ describe('the helper', () => {
   it('a translucent colour in contrast throws', () => {
     const half: Rgba = [0, 0, 0, 0.5]
     expect(() => contrast(half, colour('light', 'white'))).toThrow()
+  })
+})
+
+/** A colour, or colours laid over each other with the lowest last. */
+type Surface = string | readonly string[]
+
+function painted(theme: Theme, surface: Surface): Rgba {
+  const [top, ...rest] = [surface].flat()
+  const below = rest.length === 0 ? undefined : painted(theme, rest)
+  return below ? over(colour(theme, top), below) : colour(theme, top)
+}
+
+const themes: Theme[] = ['light', 'dark']
+
+/** Fails with theme, pair and ratio when a pair is below the ratio in either theme. */
+function expectContrast(text: string, surface: Surface, least: number, only = themes): void {
+  for (const theme of only) {
+    const below = painted(theme, surface)
+    const ratio = contrast(over(colour(theme, text), below), below)
+    const pair = `${theme}: ${text} on ${[surface].flat().join(' over ')} is ${ratio.toFixed(2)}`
+    expect(ratio, pair).toBeGreaterThanOrEqual(least)
+  }
+}
+
+describe('text reaches 4.5:1 in both themes', () => {
+  it.each<[string, Surface]>([
+    ['--link', '--background'],
+    ['--link', '--muted'],
+    ['--link', '--focus-fill'],
+    ['--link', ['--linked-on', '--background']],
+    ['--foreground', '--find'],
+    ['--foreground', '--find-current'],
+    ['--subtle', '--background']
+  ])('%s on %s', (text, surface) => {
+    expectContrast(text, surface, 4.5)
   })
 })
