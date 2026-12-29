@@ -22,8 +22,8 @@ const minWidth = 360
 const sideMargin = 12
 
 /**
- * The style of a menu beside a field, read once a frame: scrolling, a resized window, a second line in the field and
- * the sidebar's slide all move the field, and the slide is a transform that no event or observer reports.
+ * The style of a menu beside a field, read once a frame: scrolling, a resized window, a second line in the field, the
+ * sidebar and the side panel all move the field, and no one event reports them all.
  */
 function useBeside(
   list: React.RefObject<HTMLDivElement | null>,

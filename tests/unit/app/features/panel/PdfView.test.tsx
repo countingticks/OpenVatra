@@ -176,6 +176,28 @@ describe('a PDF in the panel', () => {
     expect(old).toHaveProperty('width', 0)
   })
 
+  it('a new width of the panel is on the pages at once', async () => {
+    const watching = new Set<() => void>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe = (): void => void watching.add(this.callback)
+        unobserve = (): void => void watching.delete(this.callback)
+        disconnect = (): void => void watching.delete(this.callback)
+      }
+    )
+    await show()
+    await pass(500)
+    expect(page(1)).toHaveStyle({ width: '600px' })
+
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(424)
+    // Not in act, which would draw what waits as well: the browser paints right after the callback.
+    for (const callback of [...watching]) callback()
+
+    expect(page(1)).toHaveStyle({ width: '400px', height: '600px' })
+  })
+
   it('moves the scroll with a page above the view that has another height', async () => {
     pdf.current.next(pagesOf(40), { 9: 2 })
     await show()

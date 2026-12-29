@@ -54,7 +54,7 @@ export const TabStrip = memo(function TabStrip({
     // The panel's edge takes 1px on the left.
     <div
       data-beside-buttons={besideButtons || undefined}
-      className="side-panel-strip flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px]"
+      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px]"
     >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div

@@ -33,8 +33,8 @@ export function textBlocks(text: string): Stretch[] {
 }
 
 /**
- * The drawn blocks in groups that are skipped as one. The browser goes over every block it skips on each frame of a slide,
- * and with hundreds of them that alone takes longer than a frame.
+ * The drawn blocks in groups that are skipped as one. The browser goes over every block it skips on each frame while the
+ * panel's edge is dragged, and with hundreds of them that alone takes longer than a frame.
  */
 export function blockGroups(blocks: readonly ReactElement[], Group: 'div' | 'span'): ReactNode {
   if (blocks.length <= groupBlocks) return blocks

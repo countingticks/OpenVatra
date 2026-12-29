@@ -66,7 +66,10 @@ describe('a file from the web in the panel', () => {
     expect(await screen.findByText('A paper')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /download/ })).toBeInTheDocument()
     expect(platform.browser.readFile.mock.calls).toEqual([[1]])
-    expect(platform.browser.place).not.toHaveBeenCalled()
+    // Placed until main said it is a file, then hidden for good.
+    expect(platform.browser.place).toHaveBeenCalledOnce()
+    expect(platform.browser.hide).toHaveBeenCalledOnce()
+    expect(platform.browser.hide).toHaveBeenCalledAfter(platform.browser.place)
   })
 
   it('is a table, or its source, by its name', async () => {

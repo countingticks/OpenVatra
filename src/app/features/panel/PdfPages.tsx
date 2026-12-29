@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { KeptScroll } from './FileView'
 import {
@@ -57,7 +58,7 @@ export function PdfPages({
   doc: PDFDocumentProxy
   /** The first page's height by its width: it stands in for the pages that weren't read yet. */
   ratio: number
-  /** Nothing is drawn: the panel slides, or another document is about to come. */
+  /** Nothing is drawn: another document is about to come. */
   paused: boolean
   zoom: number
   /** The text the model read; undefined while it loads, null when there is none. */
@@ -154,7 +155,8 @@ export function PdfPages({
     measure()
     const scroller = scrollerOf(root.current)
     if (!scroller || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
+    // At once: the observer reports before the paint, and React would draw the pages' new size a frame later.
+    const observer = new ResizeObserver(() => flushSync(measure))
     observer.observe(scroller)
     return () => observer.disconnect()
   }, [measure])

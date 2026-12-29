@@ -395,13 +395,12 @@ export function Transcript({
     <>
       <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
       {start > 0 && <div ref={sentinel} aria-hidden />}
-      {/* A layer of its own: a slide that only moves the column needn't draw its text again at each step. */}
-      <div data-glide="" className="mx-auto flex w-full max-w-[720px] flex-col gap-6 will-change-transform">
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
         {start === 0 && header}
         {entries.slice(start).map((entry, index) => (
-          // Off-screen turns skip layout and paint: the sidebar's slide and window resizes change the column's
-          // width every frame, which would otherwise re-wrap and repaint the whole chat. `auto` keeps each turn's
-          // last measured height, so the scroll height stays put.
+          // Off-screen turns skip layout and paint: the sidebar, the side panel and the window's edge change the
+          // column's width, which would otherwise wrap the whole chat anew. `auto` keeps each turn's last measured
+          // height, so the scroll height stays put.
           <div
             key={entry.key}
             data-entry={entry.key}

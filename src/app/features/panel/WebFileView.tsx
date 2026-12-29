@@ -33,15 +33,12 @@ function fileOf(address: string): string {
 export function WebFileView({
   tab,
   page,
-  scrolls,
-  sliding
+  scrolls
 }: {
   tab: PanelTab
   page: PanelPage
   /** By tab id. */
   scrolls: React.RefObject<Map<number, KeptScroll>>
-  /** The panel is on its way in or out. */
-  sliding: boolean
 }): React.JSX.Element {
   const { browser } = usePlatform()
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -74,14 +71,14 @@ export function WebFileView({
   if (loaded?.kind === 'failed' || loaded?.kind === 'large')
     return <PageMessage tab={tab} page={page} reason={reasons[loaded.kind]} />
   if (loaded?.kind === 'text')
-    return <FileText tab={tab} name={page.title} text={loaded.text} scrolls={scrolls} sliding={sliding} />
+    return <FileText tab={tab} name={page.title} text={loaded.text} scrolls={scrolls} />
   if (!opened) return <p className="p-4.5 text-muted-foreground">Loading…</p>
   if ('problem' in opened) return <PageMessage tab={tab} page={page} reason={reasons[opened.problem]} />
   return (
     <PdfPages
       doc={opened.pdf.doc}
       ratio={opened.ratio}
-      paused={sliding}
+      paused={false}
       zoom={tab.zoom}
       text={null}
       place={null}

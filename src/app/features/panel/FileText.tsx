@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { cn } from '@app/lib/utils'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CodeView } from './CodeView'
 import { fileKind, type FileKind } from './fileKind'
 import type { KeptScroll } from './FileView'
@@ -23,8 +22,7 @@ export function FileText({
   tab,
   name,
   text,
-  scrolls,
-  sliding
+  scrolls
 }: {
   tab: PanelTab
   name: string
@@ -32,17 +30,10 @@ export function FileText({
   text: string | undefined | null
   /** By tab id. */
   scrolls: React.RefObject<Map<number, KeptScroll>>
-  /** The panel is on its way in or out. */
-  sliding: boolean
 }): React.JSX.Element {
   const { id, asked } = tab
   const View = views[fileKind(name)]
-  // A text that comes while the panel slides waits for its end: drawing it would hold up the slide.
-  const [came, setCame] = useState<'before' | 'during' | null>(typeof text === 'string' ? 'before' : null)
-  if (came === null && typeof text === 'string') setCame(sliding ? 'during' : 'before')
-  const [drawn, setDrawn] = useState(came === 'before')
-  if (!drawn && came !== null && !(came === 'during' && sliding)) setDrawn(true)
-  const ready = typeof text === 'string' && drawn
+  const ready = typeof text === 'string'
 
   // After the view went to its place: a tab that comes back is where it was left, unless a place was asked for since.
   // A place among a PDF's pages says nothing about the text shown instead of them.
@@ -64,15 +55,11 @@ export function FileText({
 
   if (text === null)
     return <p className="p-4.5 text-destructive select-text">Couldn&apos;t load this file.</p>
-  if (text === undefined || !drawn) return <p className="p-4.5 text-muted-foreground">Loading…</p>
+  if (text === undefined) return <p className="p-4.5 text-muted-foreground">Loading…</p>
   const place = tab.steps[tab.step]?.place ?? null
   return (
     // The space around the file is here, not on what scrolls: a header or line numbers that stay would stop short of it.
-    <div
-      ref={root}
-      style={{ zoom: tab.zoom }}
-      className={cn('group/file p-3', came === 'during' && 'animate-[fresh-in_200ms_var(--panel-ease)]')}
-    >
+    <div ref={root} style={{ zoom: tab.zoom }} className="group/file p-3">
       <View name={name} text={text} place={place} asked={asked} zoom={tab.zoom} />
     </div>
   )

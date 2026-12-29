@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelInfo } from '@app/core/types'
-import { pageOpened, pageSized, panelToggled, selectChatPanel } from '@app/features/panel/panelSlice'
+import { pageOpened, pageSized } from '@app/features/panel/panelSlice'
 import { Shell } from '@app/shell/Shell'
 import { navigated, settingsOpened } from '@app/store/uiSlice'
 import { setOverPanel } from '@app/ui/overPanel'
@@ -33,14 +33,29 @@ const beside = new DOMRect(400, 74, 224, 120)
 type Shown = ReturnType<typeof renderWithStore>
 
 /** Where the page's place and what opens over the app are; jsdom lays nothing out. */
-let boxes: { place: DOMRect; overlay: DOMRect }
+let boxes: { place: DOMRect | (() => DOMRect); overlay: DOMRect }
 const usualWidth = window.innerWidth
+
+/** The place by what the DOM says now, so that a layout from between two commits shows up in what main is told. */
+function placeInDom(): DOMRect {
+  const panel = document.getElementById('side-panel')!
+  const sidebar = document.getElementById('sidebar')!.dataset.state === 'open' ? 224 : 0
+  const x = panel.hasAttribute('data-expanded')
+    ? sidebar
+    : window.innerWidth - Number.parseFloat(panel.style.getPropertyValue('--panel-width'))
+  return new DOMRect(x, 78, window.innerWidth - x, 700)
+}
+const setWidth = (width: number): void => {
+  window.innerWidth = width
+  fireEvent(window, new Event('resize'))
+}
 
 beforeEach(() => {
   window.innerWidth = 1200
   boxes = { place: DOMRect.fromRect(placeBox), overlay: over }
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.parentElement?.getAttribute('role') === 'tabpanel') return boxes.place
+    if (this.parentElement?.getAttribute('role') === 'tabpanel')
+      return typeof boxes.place === 'function' ? boxes.place() : boxes.place
     // A button that gets the focus back shows its hint, which would be over the page too.
     const isHint = this.closest('[data-hint]') ?? this.querySelector('[data-hint]')
     return this.hasAttribute('data-open') && !isHint ? boxes.overlay : new DOMRect()
@@ -119,63 +134,86 @@ const covers = ({ platform }: Shown): boolean[] => platform.browser.cover.mock.c
 const hole = (): string | null => document.documentElement.getAttribute('data-page')
 
 describe('when a web page is placed', () => {
-  it('once the panel has stopped moving, 250 ms after it was opened', async () => {
-    const shown = await show()
+  it.each<[string, Partial<Settings>]>([
+    ['on', { motion: 'on' }],
+    ['off', { motion: 'off' }]
+  ])('in the commit that opens the panel, with animations %s', async (_motion, saved) => {
+    const shown = await show(saved)
+
     openPage(shown)
 
-    await pass(249)
-    expect(placed(shown)).toEqual([])
-    expect(hole()).toBeNull()
-
-    // The slide starts two frames after the panel is told to open.
-    await pass(41)
     expect(placed(shown)).toEqual([[1, placeBox]])
     expect(hole()).toBe('beside')
   })
 
-  it('hidden while the panel expands and shrinks, and placed again after', async () => {
+  it("is told its new place once when the panel expands and shrinks, and isn't hidden", async () => {
+    boxes.place = placeInDom
     const shown = await showPage()
     const wide = { x: 224, y: 78, width: 976, height: 700 }
 
     fireEvent.click(button('Expand side panel'))
-    expect(hidden(shown)).toBe(1)
-    expect(hole()).toBeNull()
-    boxes.place = DOMRect.fromRect(wide)
-    await pass(249)
-    expect(placed(shown)).toEqual([])
-    await pass(1)
     expect(placed(shown)).toEqual([[1, wide]])
     expect(hole()).toBe('expanded')
 
     fireEvent.click(button('Shrink side panel'))
-    expect(hidden(shown)).toBe(2)
-    expect(hole()).toBeNull()
-    await pass(250)
-    expect(placed(shown)).toHaveLength(2)
+    expect(placed(shown)).toEqual([
+      [1, wide],
+      [1, { x: 712, y: 78, width: 488, height: 700 }]
+    ])
     expect(hole()).toBe('beside')
+    expect(hidden(shown)).toBe(0)
   })
 
-  it('at once with reduced motion', async () => {
-    const shown = await show({ motion: 'off' })
-
-    openPage(shown)
-    expect(placed(shown)).toEqual([[1, placeBox]])
-
-    boxes.place = new DOMRect(224, 78, 976, 700)
+  it('expanded in a window that gets too narrow for the sidebar, main hears only of the final place', async () => {
+    boxes.place = placeInDom
+    const shown = await showPage()
     fireEvent.click(button('Expand side panel'))
-    expect(placed(shown)).toHaveLength(2)
-    expect(hole()).toBe('expanded')
+    shown.platform.browser.place.mockClear()
+
+    setWidth(900)
+    expect(placed(shown)).toEqual([[1, { x: 0, y: 78, width: 900, height: 700 }]])
+
+    shown.platform.browser.place.mockClear()
+    setWidth(1200)
+    expect(placed(shown)).toEqual([[1, { x: 224, y: 78, width: 976, height: 700 }]])
+    expect(hidden(shown)).toBe(0)
+  })
+
+  it('beside the chat, a new window width is told once', async () => {
+    boxes.place = placeInDom
+    const shown = await showPage()
+
+    setWidth(1100)
+
+    expect(placed(shown)).toEqual([[1, { x: 662, y: 78, width: 438, height: 700 }]])
   })
 
   it('told again when its box changes, not when it is the same', async () => {
+    // With an observer the chat's scroll area looks for running animations, which jsdom doesn't have.
+    Element.prototype.getAnimations ??= () => []
+    /** The callbacks of the ResizeObservers that are watching right now. */
+    const watching = new Set<() => void>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe = (): void => void watching.add(this.callback)
+        unobserve = (): void => void watching.delete(this.callback)
+        disconnect = (): void => void watching.delete(this.callback)
+      }
+    )
+    const resized = (): void =>
+      act(() => {
+        for (const callback of [...watching]) callback()
+      })
     const shown = await showPage()
 
-    fireEvent(window, new Event('resize'))
+    resized()
     say(shown, { title: 'Another' })
     expect(placed(shown)).toEqual([])
 
     boxes.place = new DOMRect(700, 78, 500, 600)
-    fireEvent(window, new Event('resize'))
+    resized()
     expect(placed(shown)).toEqual([[1, { ...placeBox, height: 600 }]])
     expect(hidden(shown)).toBe(0)
   })
@@ -247,15 +285,14 @@ describe('when a web page is hidden', () => {
     expect(placed(shown)).toEqual([[1, placeBox]])
   })
 
-  it('stays hidden in a panel that is closed again before it has opened', async () => {
-    const shown = await show()
-    openPage(shown)
-    await pass(100)
-    act(() => void shown.store.dispatch(panelToggled({ chat })))
-    await pass(1000)
-
-    expect(selectChatPanel(shown.store.getState(), chat).open).toBe(false)
+  it('comes back with the panel', async () => {
+    const shown = await showPage()
+    fireEvent.click(button('Side panel'))
     expect(placed(shown)).toEqual([])
+
+    fireEvent.click(button('Side panel'))
+
+    expect(placed(shown)).toEqual([[1, placeBox]])
   })
 })
 

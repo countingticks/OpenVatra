@@ -5,7 +5,7 @@ const fadeBottom = `linear-gradient(to top, ${page(100)} 10px, ${page(92)} 22px,
 
 /**
  * The conversation fades out at its top and bottom: the page's colour laid over it. Not a mask, which would draw all of it
- * again for every step of the sidebar's and the side panel's slide.
+ * again whenever something in it changes.
  */
 export function ChatFades(): React.JSX.Element {
   return (

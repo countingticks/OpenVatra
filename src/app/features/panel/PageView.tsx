@@ -24,19 +24,21 @@ function sizedBox(viewport: Exclude<Viewport, 'responsive'>, edge: number): Reac
 }
 
 /**
- * The page's place in the window. Tells main where it is while `shown`, and hides it otherwise. Main draws the page over
- * the app, or under it while something of the app lies there; the app is clear at this place then (styles/globals.css).
+ * The page's place in the window. Tells main where it is while it is there, and hides the page when it goes. Main draws
+ * the page over the app, or under it while something of the app lies there; the app is clear at this place then
+ * (styles/globals.css).
  */
 export function PageView({
   tab,
-  shown,
+  held,
   expanded,
   resizing,
   viewport
 }: {
   /** The tab's id. */
   tab: number
-  shown: boolean
+  /** The layout isn't final yet, and will be before the paint: main isn't told of this one. */
+  held: boolean
   expanded: boolean
   resizing: boolean
   viewport: Viewport
@@ -55,40 +57,40 @@ export function PageView({
   }, [covered, browser])
 
   const tell = useCallback((): void => {
-    if (!place.current || !browser) return
+    if (held || !place.current || !browser) return
     const { x, y, width, height } = place.current.getBoundingClientRect()
     const box = `${tab} ${x} ${y} ${width} ${height}`
     if (told.current === box) return
     told.current = box
     browser.place(tab, { x, y, width, height }).catch(failed)
-  }, [tab, browser])
+  }, [tab, held, browser])
 
   useLayoutEffect(() => {
-    if (!shown || !browser) return
-    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(tell) : null
-    if (place.current) sizes?.observe(place.current)
-    window.addEventListener('resize', tell)
+    if (!browser) return
     return () => {
-      sizes?.disconnect()
-      window.removeEventListener('resize', tell)
       told.current = null
       browser.hide().catch(failed)
     }
-  }, [shown, browser, tell])
+  }, [browser])
+
+  // Another height of the window. Not its `resize`: that can come before React has the new width.
+  useLayoutEffect(() => {
+    if (!place.current || typeof ResizeObserver !== 'function') return
+    const sizes = new ResizeObserver(tell)
+    sizes.observe(place.current)
+    return () => sizes.disconnect()
+  }, [tell])
 
   // After every render: it may have moved without another size.
-  useLayoutEffect(() => {
-    if (shown) tell()
-  })
+  useLayoutEffect(tell)
 
   useLayoutEffect(() => {
-    if (!shown) return
     const root = document.documentElement
     root.dataset.page = expanded ? 'expanded' : 'beside'
     return () => {
       delete root.dataset.page
     }
-  }, [shown, expanded])
+  }, [expanded])
 
   return (
     <>
