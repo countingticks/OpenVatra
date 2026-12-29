@@ -52,7 +52,7 @@ export function Slider({
       <SliderPrimitive.Control className="relative flex h-4 w-full cursor-pointer touch-none items-center select-none before:absolute before:-inset-x-1.5 before:inset-y-0 data-disabled:opacity-50">
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative h-1 w-full before:absolute before:-inset-x-1.5 before:inset-y-0 before:rounded-full before:bg-input"
+          className="relative h-1 w-full before:absolute before:-inset-x-1.5 before:inset-y-0 before:rounded-full before:bg-border"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"

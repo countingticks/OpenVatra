@@ -104,3 +104,21 @@ describe('filled buttons and red menu items', () => {
     }
   })
 })
+
+describe('the edge of a field and of a switch that is off has 3:1', () => {
+  it.each([
+    ['--input', '--popover'],
+    ['--input', '--background'],
+    ['--subtle', '--popover'],
+    ['--subtle', '--accent'],
+    ['--subtle', '--focus-fill']
+  ])('%s on %s', (edge, surface) => {
+    expectContrast(edge, surface, 3)
+  })
+
+  it('the knob of a switch that is off can be seen: its outline in light, itself in dark', () => {
+    expectContrast('--subtle', '--border', 3, ['light'])
+    const track: Surface = ['color-mix(in oklch, var(--border) 80%, transparent)', '--popover']
+    expectContrast('--foreground', track, 3, ['dark'])
+  })
+})
