@@ -53,9 +53,8 @@ export function InstalledList({
     <div className="flex flex-col">
       <ul
         aria-label="Installed models"
-        // A new page fades in; with more than one the list keeps five rows of height, so the arrows stay put.
-        key={shown}
-        className={cn('flex flex-col', pages > 1 && 'min-h-[220px] animate-in duration-150 fade-in-0')}
+        // With more than one page the list keeps five rows of height, so the arrows stay put.
+        className={cn('flex flex-col', pages > 1 && 'min-h-[220px]')}
       >
         {rows.map((model) =>
           model.kind === 'unreadable' ? (

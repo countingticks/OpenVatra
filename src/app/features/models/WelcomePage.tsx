@@ -97,14 +97,6 @@ export function WelcomePage({
     else section.current?.focus()
   }, [state])
 
-  // Every change of state fades in, the first paint doesn't.
-  const [shownState, setShownState] = useState(state)
-  const [fades, setFades] = useState(false)
-  if (state !== shownState) {
-    setShownState(state)
-    setFades(true)
-  }
-
   const ember = loading ? { state: 'loading' as const } : welcomeEmber(progress)
   const content = 'flex min-w-0 flex-1 items-center'
 
@@ -131,7 +123,7 @@ export function WelcomePage({
           >
             <div
               key={state}
-              className={cn('flex h-11 items-center', fades && 'animate-in duration-150 fade-in-0')}
+              className="flex h-11 items-center"
               {...(state === 'loading'
                 ? { role: 'group', 'aria-label': 'Looking at your PC', 'aria-busy': true }
                 : {})}

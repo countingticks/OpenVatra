@@ -104,7 +104,7 @@ export function Dropdown<T extends string>({
             onKeyDown={(event) => {
               if (event.key === 'Escape') event.stopPropagation()
             }}
-            className="max-h-(--available-height) w-max max-w-[340px] min-w-[150px] origin-(--transform-origin) overflow-y-auto rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="max-h-(--available-height) w-max max-w-[340px] min-w-[150px] overflow-y-auto rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none"
           >
             {options.map((option) => (
               <DropdownItem key={option.value} option={option} selected={option.value === value} />

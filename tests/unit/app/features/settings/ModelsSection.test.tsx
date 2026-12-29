@@ -313,6 +313,21 @@ describe('Settings → Models', () => {
       expect(refreshes()).toBe(1)
     })
 
+    it('leaves the search alone when Settings opens right on Get more models', async () => {
+      const { store } = renderWithStore(<Shell />, {}, { coreState: ready, models: [qwen] })
+
+      act(() => {
+        store.dispatch(settingsOpened({ section: 'models', page: 'more' }))
+      })
+
+      const search = (): HTMLElement => screen.getByRole('searchbox', { name: 'Search Hugging Face' })
+      await screen.findByRole('searchbox', { name: 'Search Hugging Face' })
+      // The page takes the focus, if it does, in an effect, and the dialog's scroll area draws it a second time:
+      // the field is asked for again once that has run.
+      await act(async () => {})
+      expect(search()).not.toHaveFocus()
+    })
+
     it('has no "Show advanced" switch', async () => {
       await openModels({ showAdvanced: false }, { coreState: ready, models: [qwen] })
 

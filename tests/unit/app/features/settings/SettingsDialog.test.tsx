@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { exampleLocations, renderWithStore } from '../../../renderWithStore'
 import { showHint } from '../../../showHint'
+import { ready } from '../models/openModelsSection'
 
 const gear = (): HTMLElement => screen.getByRole('button', { name: 'Settings' })
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Settings' })
@@ -123,6 +124,47 @@ describe('Settings dialog', () => {
     fireEvent.click(within(sections).getByRole('button', { name: 'Chat' }))
 
     expect(within(open).getByRole('heading', { level: 2, name: 'Chat' })).toBeInTheDocument()
+  })
+
+  describe('Motion', () => {
+    it('has no page that animates in', async () => {
+      renderWithStore(<Shell />, {}, { coreState: ready })
+      await openSettings()
+      const nav = within(within(dialog()).getByRole('navigation', { name: 'Settings sections' }))
+      const expectStill = (): void => {
+        const body = within(dialog()).getByRole('region', { name: 'Settings body' })
+        expect(body.querySelector('.animate-in')).toBeNull()
+        for (let node = body; node !== dialog(); node = node.parentElement!) {
+          expect(node).not.toHaveClass('animate-in')
+        }
+      }
+      const button = (name: string): Promise<HTMLElement> => within(dialog()).findByRole('button', { name })
+
+      expectStill()
+      fireEvent.click(nav.getByRole('button', { name: 'Models' }))
+      const more = await button('Get more models')
+      expectStill()
+      fireEvent.click(more)
+      await within(dialog()).findByRole('searchbox', { name: 'Search Hugging Face' })
+      expectStill()
+      fireEvent.click(nav.getByRole('button', { name: 'Chat' }))
+      await within(dialog()).findByRole('heading', { level: 2, name: 'Chat' })
+      expectStill()
+      fireEvent.click(nav.getByRole('button', { name: 'Prompts' }))
+      const add = await button('New prompt')
+      expectStill()
+      fireEvent.click(add)
+      await within(dialog()).findByRole('heading', { level: 2, name: 'New prompt' })
+      expectStill()
+    })
+
+    it("the dialog fades and doesn't grow", async () => {
+      renderWithStore(<Shell />)
+      await openSettings()
+
+      expect(dialog()).toHaveClass('data-open:animate-in', 'data-open:fade-in-0')
+      expect(dialog().className).not.toMatch(/zoom-|slide-/)
+    })
   })
 
   describe('Theme', () => {

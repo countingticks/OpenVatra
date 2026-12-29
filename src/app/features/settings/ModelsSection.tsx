@@ -63,14 +63,14 @@ export function ModelsSection(): React.JSX.Element {
   const page = current.page
   const openId = current.page === 'model' ? current.id : null
   const models = useModels()
-  // Which way the page last moved; null for the page the section first shows, which only fades in with the section.
+  // `moved` is for the focus: only a page reached from another one takes it, not the page the section first shows.
   // `returnTo` is the model whose page the list has just come back from: its row takes the focus.
   const [seen, setSeen] = useState<{
     page: typeof page
     id: string | null
-    slide: 'right' | 'left' | null
+    moved: boolean
     returnTo: string | undefined
-  }>({ page, id: openId, slide: null, returnTo: undefined })
+  }>({ page, id: openId, moved: false, returnTo: undefined })
   // Here, not in the list: it stays through a trip to another page.
   const [installedPage, setInstalledPage] = useState(0)
   if (seen.page !== page || seen.id !== openId) {
@@ -83,7 +83,7 @@ export function ModelsSection(): React.JSX.Element {
       // A model that is gone leaves the focus to the first row shown, or to Get more models when none is left.
       else returnTo = firstOnPage(models, installedPage)
     }
-    setSeen({ page, id: openId, slide: page === 'list' ? 'left' : 'right', returnTo })
+    setSeen({ page, id: openId, moved: true, returnTo })
   }
   // A removed model's page has nothing left to show.
   const gone = useModelGone(openId)
@@ -94,7 +94,7 @@ export function ModelsSection(): React.JSX.Element {
   // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
   // through the nav leaves focus where it is.
   useLayoutEffect(() => {
-    if (seen.slide !== 'left') return
+    if (!seen.moved || seen.page !== 'list') return
     const active = document.activeElement
     if (!active || active === document.body) moreButton.current?.focus({ preventScroll: true })
   }, [seen])
@@ -129,31 +129,24 @@ export function ModelsSection(): React.JSX.Element {
   // Until core has answered, every value here would be a default that then switches.
   if (!ready) return <div className="flex flex-col" />
 
-  const slide =
-    seen.slide === 'right'
-      ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-right-3'
-      : seen.slide === 'left'
-        ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-left-3'
-        : undefined
-
   if (page === 'more') {
     return (
-      <div key="more" className={cn('flex flex-col', slide)}>
-        <GetMoreModels focusSearch={seen.slide === 'right'} />
+      <div className="flex flex-col">
+        <GetMoreModels focusSearch={seen.moved} />
       </div>
     )
   }
 
   if (current.page === 'model') {
     return (
-      <div key="model" className={cn('flex flex-col', slide)}>
+      <div className="flex flex-col">
         <ModelPage id={current.id} />
       </div>
     )
   }
 
   return (
-    <div key="list" className={cn('flex flex-col', slide)}>
+    <div className="flex flex-col">
       <GpuSection fresh={fresh} />
 
       <DownloadingGroup />
