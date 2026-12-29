@@ -110,10 +110,12 @@ export function NewProjectDialog({
       open={open}
       onOpenChange={onOpenChange}
       onOpenChangeComplete={(isOpen) => {
+        // The end of the opening may come when core has made the project already: it must not be forgotten then.
+        if (isOpen) return
         const project = created.current
         created.current = null
         // The closing dialog hands the focus back in a microtask, after this.
-        if (!isOpen && project !== null) setTimeout(() => onCreated(project))
+        if (project !== null) setTimeout(() => onCreated(project))
       }}
     >
       <DialogContent showCloseButton={false} initialFocus={field} className="sm:max-w-[400px]">
