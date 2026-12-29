@@ -253,7 +253,8 @@ describe('a model’s page', () => {
       const open = (): HTMLElement => screen.getByRole('group', { name: `Options for ${qwen.name}` })
 
       rendered.core.emitState({ status: 'starting' })
-      await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+      const settings = within(screen.getByRole('dialog', { name: 'Settings' }))
+      await waitFor(() => expect(settings.queryByRole('status')).toBeNull())
       expect(open()).toBeInTheDocument()
 
       rendered.core.emitState(ready)

@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, vi } from 'vitest'
+import { clearMessages } from '@app/ui/messages'
 
 // A failed query normally prints every accessible role and the whole DOM: over a thousand lines for one
 // test. `npm run check` only shows the end of a failing step, so there the real message would be cut off;
@@ -25,6 +26,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 // Unmount whatever a test rendered, so tests never see each other's leftovers.
 afterEach(() => {
   cleanup()
+  clearMessages()
   // Fakes put on window (like fetch from renderWithStore) never leak into the next test.
   vi.unstubAllGlobals()
   // Nor does the app's motion decision on <html> (set by App, or by a test). Node-only test files have no document.

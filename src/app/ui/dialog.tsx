@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from 'cn'
 
 import { Button } from './button'
+import { TakesTop } from './TakesTop'
 import { XIcon } from 'lucide-react'
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props): React.JSX.Element {
@@ -53,6 +54,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <TakesTop kind="dialog" />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

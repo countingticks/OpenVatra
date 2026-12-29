@@ -72,7 +72,8 @@ describe('text reaches 4.5:1 in both themes', () => {
     ['--link', ['--linked-on', '--background']],
     ['--foreground', '--find'],
     ['--foreground', '--find-current'],
-    ['--subtle', '--background']
+    ['--subtle', '--background'],
+    ['--muted-foreground', '--popover']
   ])('%s on %s', (text, surface) => {
     expectContrast(text, surface, 4.5)
   })
@@ -105,6 +106,10 @@ describe('filled buttons and red menu items', () => {
       )
     }
   })
+})
+
+it('the red icon of a message has 3:1', () => {
+  expectContrast('--destructive', '--popover', 3)
 })
 
 describe('the edge of a field and of a switch that is off has 3:1', () => {
