@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { Globe } from 'lucide-react'
 import { useGetSearchQuery } from '@app/core/generated'
 import { DropdownMenuSwitchItem } from '@app/ui/dropdown-menu'
+import { showFailure } from './showFailure'
 import { useChatOptions } from './useChatOptions'
 
 /** In the composer's + menu: turns web search on or off for the chat, and says where to set it up when it can't run. */
@@ -23,6 +24,7 @@ export function WebSearchItem({
       await set({ ...options, search: checked })
     } catch (error) {
       console.error('Could not change web search', error)
+      showFailure(error)
     }
   }
 

@@ -61,6 +61,7 @@ import { ProjectPage } from './ProjectPage'
 import { ProjectPicker } from './ProjectPicker'
 import { Composer, type ComposerHandle } from './Composer'
 import { sendErrorMessage } from './composerMachine'
+import { refusedWith, showFailure } from './showFailure'
 import { PersonaGone } from './PersonaGone'
 import { WebSearchItem } from './WebSearchItem'
 import { QuoteButton } from './QuoteButton'
@@ -378,7 +379,10 @@ function ChatView({
     if (activeRun === null) return
     stopRun({ id: activeRun.id })
       .unwrap()
-      .catch((error: unknown) => console.error('Could not stop the answer', error))
+      .catch((error: unknown) => {
+        console.error('Could not stop the answer', error)
+        showFailure(error)
+      })
   }
 
   function regenerate(search?: 'always'): void {
@@ -391,7 +395,11 @@ function ChatView({
       startRun: { requestId: crypto.randomUUID(), chatId, replace: 'last', ...(search ? { search } : {}) }
     })
       .unwrap()
-      .catch((error: unknown) => console.error('Could not regenerate the answer', error))
+      .catch((error: unknown) => {
+        console.error('Could not regenerate the answer', error)
+        // A second press while the first is on its way: the answer is on screen.
+        if (!refusedWith(error, 'chat_busy')) showFailure(error)
+      })
   }
 
   async function edit(runId: string, text: string, quotes: Quote[], attachments: string[]): Promise<void> {
@@ -422,7 +430,10 @@ function ChatView({
     if (chatId === undefined) return
     compactChat({ id: chatId, body: focus === '' ? {} : { focus } })
       .unwrap()
-      .catch((error: unknown) => console.error('Could not compact the chat', error))
+      .catch((error: unknown) => {
+        console.error('Could not compact the chat', error)
+        showFailure(error)
+      })
   }
 
   // The palette's rows for this chat. The registry only tells the palette when a label, reason or mark changes,
@@ -440,7 +451,10 @@ function ChatView({
             ? {
                 label: `Switch to ${seer.name}`,
                 onClick: () => {
-                  pick(seer.id).catch((error: unknown) => console.error('Could not switch the model', error))
+                  pick(seer.id).catch((error: unknown) => {
+                    console.error('Could not switch the model', error)
+                    showFailure(error)
+                  })
                 }
               }
             : {
@@ -479,7 +493,10 @@ function ChatView({
         current: entry.id === model,
         disabled: null,
         run: () => {
-          pick(entry.id).catch((error: unknown) => console.error('Could not switch the model', error))
+          pick(entry.id).catch((error: unknown) => {
+            console.error('Could not switch the model', error)
+            showFailure(error)
+          })
         }
       })
     }
@@ -501,6 +518,7 @@ function ChatView({
       composer.current?.fill(chatId, result.text, result.quotes, result.attachments ?? [])
     } catch (error) {
       console.error('Could not rewind the chat', error)
+      showFailure(error)
     }
   }
 
@@ -511,6 +529,7 @@ function ChatView({
       dispatch(navigated({ tab: 'chat', chatId: result.chatId }))
     } catch (error) {
       console.error('Could not branch the chat', error)
+      showFailure(error)
     }
   }
 
@@ -520,7 +539,10 @@ function ChatView({
       .unwrap()
       // The button goes away, so the focus would be lost with it.
       .then(() => composer.current?.focus())
-      .catch((error: unknown) => console.error('Could not unarchive the chat', error))
+      .catch((error: unknown) => {
+        console.error('Could not unarchive the chat', error)
+        showFailure(error)
+      })
   }
 
   function chooseProject(projectId: string): void {
@@ -531,13 +553,20 @@ function ChatView({
     }
     updateChat({ id: chatId, body: { projectId } })
       .unwrap()
-      .catch((error: unknown) => console.error('Could not move the chat to the project', error))
+      .catch((error: unknown) => {
+        console.error('Could not move the chat to the project', error)
+        showFailure(error)
+      })
   }
 
   function resume(runId: string): void {
     resumeRun({ id: runId })
       .unwrap()
-      .catch((error: unknown) => console.error('Could not continue the answer', error))
+      .catch((error: unknown) => {
+        console.error('Could not continue the answer', error)
+        // A second press: the run goes on already.
+        if (!refusedWith(error, 'chat_busy', 'run_not_interrupted')) showFailure(error)
+      })
   }
 
   return (

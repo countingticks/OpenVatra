@@ -992,6 +992,7 @@ describe('chat actions', () => {
     fireEvent.keyDown(field, { key: 'Enter' })
 
     await waitFor(() => expect(error).toHaveBeenCalledWith('Could not rename the chat', expect.anything()))
+    expect(screen.getByRole('alert')).toHaveTextContent('Disk full')
     expect(rowNames()).toEqual(['Trip to Cluj'])
   })
 
@@ -1150,6 +1151,48 @@ describe('chat actions', () => {
       expect(rowNames()).toEqual(['First', 'Second', 'Third'])
       await waitFor(() => expect(row('Second')).toHaveFocus())
     })
+  })
+
+  it.each<[string, Partial<ChatItem>, string, string]>([
+    ['Branch', {}, 'POST', '/api/chats/c1/branch'],
+    ['Pin', {}, 'PATCH', '/api/chats/c1'],
+    ['Unpin', { pinnedAt: 1 }, 'PATCH', '/api/chats/c1'],
+    ['Archive', {}, 'PATCH', '/api/chats/c1'],
+    ['Unarchive', { archivedAt: 1 }, 'PATCH', '/api/chats/c1'],
+    ['Delete', {}, 'DELETE', '/api/chats/c1']
+  ])('%s says why it failed', async (item, filed, method, path) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = show([chat('c1', 'Trip to Cluj', filed)], {}, [], {
+      'chat.groups.archivedOpen': 'true'
+    })
+    rendered.coreHttp.respond(method, path, () => ({
+      status: 500,
+      body: { error: 'internal', message: 'disk full' }
+    }))
+
+    await choose('Trip to Cluj', item)
+    if (item === 'Delete') {
+      const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    }
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full')
+  })
+
+  it('says nothing about deleting a chat that is gone already', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = show([chat('c1', 'Trip to Cluj')])
+    rendered.coreHttp.respond('DELETE', '/api/chats/c1', () => ({
+      status: 404,
+      body: { error: 'chat_not_found', message: 'no chat with that id' }
+    }))
+
+    await choose('Trip to Cluj', 'Delete')
+    const dialog = await screen.findByRole('dialog', { name: 'Delete chat' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Could not delete the chat', expect.anything()))
+    expect(screen.getByRole('status', { name: 'Messages' })).toBeEmptyDOMElement()
   })
 
   it('Branch posts no seq and opens the new chat', async () => {
@@ -1417,6 +1460,29 @@ describe('Move to project', () => {
       expect(error).toHaveBeenCalledWith('Could not move the chat to the project', expect.anything())
     )
     expect(within(chatList()).getByTitle('Second')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('No such project')
+  })
+
+  it('says why the move into a project just made failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = showProjects()
+    const made = projectOf('p9', 'Garden')
+    rendered.coreHttp.respond('POST', '/api/projects', () => ({
+      status: 201,
+      body: { seq: 2, project: made }
+    }))
+    rendered.coreHttp.respond('PATCH', '/api/chats/c4', () => ({
+      status: 500,
+      body: { error: 'internal', message: 'disk full' }
+    }))
+    await openMove('Second')
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New project' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Garden' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full')
   })
 
   it('makes a new project for the chat, after a name in use, and leaves the page alone', async () => {

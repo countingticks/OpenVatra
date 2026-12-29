@@ -40,6 +40,7 @@ import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
 import { DeleteChatDialog } from './DeleteChatDialog'
 import { MoveToProject } from './MoveToProject'
+import { refusedWith, showFailure } from './showFailure'
 
 interface ChatRowProps {
   chat: ChatItem
@@ -137,6 +138,7 @@ export function ChatRow({
       .catch((error: unknown) => {
         setSaving(null)
         console.error('Could not rename the chat', error)
+        showFailure(error)
       })
   }
 
@@ -146,6 +148,7 @@ export function ChatRow({
       .then((result) => dispatch(navigated({ tab: 'chat', chatId: result.chatId })))
       .catch((error: unknown) => {
         console.error('Could not branch the chat', error)
+        showFailure(error)
       })
   }
 
@@ -157,6 +160,7 @@ export function ChatRow({
       .catch((error: unknown) => {
         onMove(null)
         console.error(failure, error)
+        showFailure(error)
       })
   }
 
@@ -373,6 +377,8 @@ export function ChatRow({
             .catch((error: unknown) => {
               onMove(null)
               console.error('Could not delete the chat', error)
+              // Gone already, which is what was asked for.
+              if (!refusedWith(error, 'chat_not_found')) showFailure(error)
             })
         }}
       />

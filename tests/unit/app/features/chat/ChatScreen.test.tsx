@@ -22,10 +22,18 @@ import { ChatScreen } from '@app/features/chat'
 import { newChatKey, panelToggled, selectChatPanel } from '@app/features/panel'
 import { SettingsDialog } from '@app/features/settings'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
+import { useMessages } from '@app/ui/messages'
 import { applyMotion } from '@app/ui/motion'
 import { useOverPanel } from '@app/ui/overPanel'
 import type { Route } from '@app/store/route'
-import { navigated, selectCanGoBack, selectRoute, sidebarToggled, wentBack } from '@app/store/uiSlice'
+import {
+  navigated,
+  paletteToggled,
+  selectCanGoBack,
+  selectRoute,
+  sidebarToggled,
+  wentBack
+} from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { endFakeFrames } from '../../../endFakeFrames'
 import { exampleCatalogEntry, renderWithStore } from '../../../renderWithStore'
@@ -138,6 +146,8 @@ const runPosts = (http: ReturnType<typeof renderWithStore>['coreHttp']): unknown
     .filter((write) => write.method === 'POST' && write.path === '/api/runs')
     .map((write) => write.body)
 
+type Rendered = ReturnType<typeof renderWithStore>
+
 interface Options {
   /** Opens this chat (its transcript and chat entry answer as given); omitted: a new chat. */
   open?: { transcript?: Transcript; chat?: ChatBody }
@@ -180,6 +190,9 @@ const nextFrame = (): void => {
     vi.advanceTimersToNextFrame()
   })
 }
+
+/** What the app's messages say now. */
+const shownMessages = (): string[] => renderHook(() => useMessages()).result.current.map(({ text }) => text)
 
 describe('ChatScreen', () => {
   beforeEach(() => {
@@ -2769,6 +2782,7 @@ describe('ChatScreen saved prompts', () => {
     fireEvent.keyDown(editor, { key: 'Enter' })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(gone.message)
+    expect(shownMessages()).toEqual([])
     expect(editor).toHaveValue('/summary again')
     await waitFor(() => expect(markedIn(editor)).toEqual([]))
     expect(listReads(coreHttp)).toBe(before + 1)
@@ -4155,5 +4169,183 @@ describe('a saved chat without an installed model', () => {
     await waitFor(() => expect(editor).toBeEnabled())
     expect(editor).toHaveValue('What is GGML?')
     expect(runPosts(coreHttp)).toEqual([])
+  })
+})
+
+describe('a failed action of the chat', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const running = run({ state: 'running' })
+  const cutOff = run({ state: 'interrupted' })
+  const done = (): Transcript =>
+    transcript({
+      seq: 8,
+      items: [1, 3, 5, 7].flatMap((seq) => [input(seq, `q${seq}`), answer(seq + 1, `a${seq}`)]),
+      runs: [run()],
+      context: { ...transcript().context, used: 3000, size: 32768 }
+    })
+  const busy = { status: 409, body: { error: 'chat_busy', message: 'the chat is answering; stop it first' } }
+
+  /** The whole app on a chat, with a vision model to switch to. */
+  function showApp(
+    options: { transcript?: Transcript; archivedAt?: number; storage?: Record<string, string> } = {}
+  ): ReturnType<typeof renderWithStore> {
+    const rendered = renderWithStore(
+      <Shell />,
+      { lastRoute: 'chat/c1' },
+      { models: [model('tiny'), model('seer', { name: 'Seer', vision: true })], storage: options.storage }
+    )
+    const { chat, seq } = chatBody()
+    rendered.coreHttp.answer('/api/chats/c1', { seq, chat: { ...chat, archivedAt: options.archivedAt } })
+    rendered.coreHttp.answer('/api/chats/c1/messages', options.transcript ?? done())
+    rendered.coreHttp.answer('/api/projects', {
+      seq: 1,
+      projects: [{ id: 'p1', name: 'Taxes', instructions: '', createdAt: 0 }]
+    })
+    return rendered
+  }
+  const click = async (name: string | RegExp): Promise<void> => {
+    fireEvent.click(await screen.findByRole('button', { name }))
+  }
+
+  it.each<[string, Parameters<typeof showApp>[0], string, string, (app: Rendered) => Promise<void>]>([
+    [
+      'stop',
+      { transcript: transcript({ seq: 1, items: [input(1, 'q')], runs: [running], activeRun: running }) },
+      'POST',
+      '/api/runs/r1/stop',
+      () => click('Stop (Esc)')
+    ],
+    ['regenerate', {}, 'POST', '/api/runs', () => click('Regenerate answer')],
+    [
+      'compact',
+      {},
+      'POST',
+      '/api/chats/c1/compact',
+      async () => {
+        await screen.findByRole('button', { name: /^Context: / })
+        fireEvent.change(message(), { target: { value: '/compact' } })
+        fireEvent.keyDown(message(), { key: 'Enter' })
+      }
+    ],
+    [
+      'switch the model from the palette',
+      {},
+      'PATCH',
+      '/api/chats/c1',
+      async ({ store }) => {
+        await screen.findByRole('button', { name: /^Model: tiny,/ })
+        act(() => void store.dispatch(paletteToggled()))
+        fireEvent.click(await screen.findByRole('option', { name: /^Seer/ }))
+      }
+    ],
+    [
+      'switch the model for an image',
+      {
+        storage: {
+          'chat.attachments:c1': JSON.stringify([
+            { id: 'a1', kind: 'image', mime: 'image/png', name: 'shot.png', size: 10, tokens: 100 }
+          ])
+        }
+      },
+      'PATCH',
+      '/api/chats/c1',
+      () => click('Switch to Seer')
+    ],
+    [
+      'rewind',
+      {},
+      'POST',
+      '/api/chats/c1/rewind',
+      async () => {
+        fireEvent.click((await screen.findAllByRole('button', { name: 'Rewind message' })).at(-1)!)
+      }
+    ],
+    [
+      'branch',
+      {},
+      'POST',
+      '/api/chats/c1/branch',
+      async () => {
+        fireEvent.click((await screen.findAllByRole('button', { name: 'Branch from here' })).at(-1)!)
+      }
+    ],
+    ['unarchive', { archivedAt: 5 }, 'PATCH', '/api/chats/c1', () => click('Unarchive')],
+    [
+      'move to a project',
+      {},
+      'PATCH',
+      '/api/chats/c1',
+      async () => {
+        const picker = await screen.findByRole('button', { name: 'Project: No project' })
+        await waitFor(() => expect(picker).toBeEnabled())
+        picker.focus()
+        fireEvent.click(picker)
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Taxes' }))
+      }
+    ],
+    [
+      'continue',
+      { transcript: transcript({ seq: 1, items: [input(1, 'q')], runs: [cutOff], activeRun: cutOff }) },
+      'POST',
+      '/api/runs/r1/resume',
+      () => click('Continue')
+    ]
+  ])('says why: %s', async (_, options, method, path, act) => {
+    const app = showApp(options)
+    app.coreHttp.respond(method, path, () => ({
+      status: 500,
+      body: { error: 'internal', message: 'disk full' }
+    }))
+
+    await act(app)
+
+    expect(await screen.findByText('Disk full')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Disk full')
+  })
+
+  it('says that core could not be reached', async () => {
+    const { coreHttp } = showApp()
+    coreHttp.respond('POST', '/api/chats/c1/branch', () => {
+      throw new TypeError('Failed to fetch')
+    })
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Branch from here' })).at(-1)!)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach OpenVatra's core. Try again.")
+  })
+
+  it.each<[string, Transcript, string, string, string]>([
+    ['regenerate', done(), 'Regenerate answer', '/api/runs', 'chat_busy'],
+    [
+      'continue',
+      transcript({ seq: 1, items: [input(1, 'q')], runs: [cutOff], activeRun: cutOff }),
+      'Continue',
+      '/api/runs/r1/resume',
+      'run_not_interrupted'
+    ]
+  ])('says nothing when a second %s comes too late', async (_, shown, name, path, error) => {
+    const { coreHttp } = showApp({ transcript: shown })
+    coreHttp.respond('POST', path, () => ({ status: 409, body: { error, message: 'too late' } }))
+
+    await click(name)
+
+    await waitFor(() => expect(console.error).toHaveBeenCalled())
+    expect(shownMessages()).toEqual([])
+  })
+
+  it('a refused rewind says what to do first', async () => {
+    const { coreHttp } = showApp()
+    coreHttp.respond('POST', '/api/chats/c1/rewind', () => busy)
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Rewind message' })).at(-1)!)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chat is answering; stop it first')
   })
 })
