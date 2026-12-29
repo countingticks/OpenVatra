@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { colour, contrast, over, type Rgba, type Theme } from '../../cssColors'
 
@@ -120,5 +122,28 @@ describe('the edge of a field and of a switch that is off has 3:1', () => {
     expectContrast('--subtle', '--border', 3, ['light'])
     const track: Surface = ['color-mix(in oklch, var(--border) 80%, transparent)', '--popover']
     expectContrast('--foreground', track, 3, ['dark'])
+  })
+})
+
+const sources = path.resolve(__dirname, '../../../../src/app')
+
+function matching(pattern: RegExp): string[] {
+  return readdirSync(sources, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) => pattern.test(readFileSync(path.join(sources, file), 'utf8')))
+    .sort()
+}
+
+describe('what would bring the faint colours back', () => {
+  it.each([
+    ['links take text-link, not text-primary', /(?<![\w-])text-primary(?![\w-])/, 'text-primary underline'],
+    ['a filled button darkens under the mouse', /hover:bg-(?:primary|destructive)\//, 'hover:bg-primary/80'],
+    ['--input is an edge, never a fill', /(?<![\w-])bg-input(?![\w-])/, 'dark:bg-input/30']
+  ])('%s', (_rule, pattern, example) => {
+    expect(matching(pattern)).toEqual([])
+    expect(pattern.test(example)).toBe(true)
+    for (const fine of ['text-primary-foreground', 'bg-primary/20', 'border-input']) {
+      expect(pattern.test(fine), fine).toBe(false)
+    }
   })
 })
