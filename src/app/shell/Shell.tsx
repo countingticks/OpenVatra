@@ -13,6 +13,7 @@ import { useFloatingSidebar } from './useFloatingSidebar'
 import { usePanelChat } from './usePanelChat'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
+import { useZoomMessage } from './useZoomMessage'
 import { useDownloadsRunning } from '@app/features/models'
 import { selectChatPanel, SidePanel } from '@app/features/panel'
 import { useAppSelector } from '@app/store/hooks'
@@ -25,6 +26,7 @@ export function Shell(): React.JSX.Element {
   useSidebarShortcut()
   useAppShortcuts()
   useApplyMotion()
+  useZoomMessage()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const route = useAppSelector(selectRoute)
   const sidebarToggle = useRef<HTMLButtonElement>(null)

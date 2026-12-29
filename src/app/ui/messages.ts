@@ -12,6 +12,8 @@ export interface Message {
   text: string
   error: boolean
   action?: Action
+  /** What it is about: the next one about the same takes its place. */
+  about?: string
   /** How long it is shown. */
   ms: number
   /** Goes up when the same text comes again and the time starts anew. */
@@ -44,20 +46,24 @@ export function showMessage({
   text,
   error = false,
   action,
-  seconds = error ? 10 : 5
+  about
 }: {
   text: string
   error?: boolean
   action?: Action
-  seconds?: number
+  about?: string
 }): void {
-  const same = messages.find((message) => !message.leaving && message.text === text)
+  const same = messages.find(
+    (message) =>
+      !message.leaving && (message.text === text || (about !== undefined && message.about === about))
+  )
   const message: Message = {
     id: same?.id ?? ++lastId,
     text,
     error,
     action,
-    ms: seconds * 1000,
+    about,
+    ms: error ? 10_000 : 5000,
     round: same ? same.round + 1 : 0,
     leaving: false
   }

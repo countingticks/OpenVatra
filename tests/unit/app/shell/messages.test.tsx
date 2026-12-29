@@ -4,6 +4,7 @@ import type { Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
 import { settingsOpened } from '@app/store/uiSlice'
+import { defaultSettings } from '@shared/settings'
 import { showMessage } from '@app/ui/messages'
 import { useTopTaken } from '@app/ui/topTaken'
 import { renderWithStore } from '../../renderWithStore'
@@ -89,6 +90,18 @@ afterEach(() => {
 })
 
 describe('messages in the app', () => {
+  it('says the zoom when it changes, in one message, and nothing at the start', async () => {
+    const { emitSettings } = await show()
+    expect(region()).toBeEmptyDOMElement()
+
+    emitSettings({ ...defaultSettings, lastRoute: 'chat/c1', zoomFactor: 1.1 })
+    expect(within(region()).getByText('Zoom 110%')).toBeInTheDocument()
+    emitSettings({ ...defaultSettings, lastRoute: 'chat/c1', zoomFactor: 1.25 })
+
+    expect(region().querySelectorAll('p')).toHaveLength(1)
+    expect(within(region()).getByText('Zoom 125%')).toBeInTheDocument()
+  })
+
   it('over Settings only the newest shows; the other waits, with its time', async () => {
     await showSettings()
     vi.useFakeTimers()

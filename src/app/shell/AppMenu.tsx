@@ -17,6 +17,7 @@ import { useAltMenu, type MenuName } from './useAltMenu'
 import { Hint } from '@app/ui/Hint'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { selectSettings } from '@app/store/settingsSlice'
 import {
   selectCanGoBack,
   selectCanGoForward,
@@ -26,7 +27,7 @@ import {
   wentBack,
   wentForward
 } from '@app/store/uiSlice'
-import type { EditCommand } from '@shared/ipc'
+import type { EditCommand, ZoomAction } from '@shared/ipc'
 
 const allMenus: readonly MenuName[] = ['File', 'Edit', 'View', 'Go', 'Help']
 
@@ -58,6 +59,7 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
   const menus = platform.window ? allMenus : allMenus.filter((name) => name !== 'Edit')
   const canGoBack = useAppSelector(selectCanGoBack)
   const canGoForward = useAppSelector(selectCanGoForward)
+  const zoomFactor = useAppSelector((state) => selectSettings(state).zoomFactor)
   const [open, setOpen] = useState(false)
   const [openMenu, setOpenMenu] = useState<MenuName | null>(null)
   // The element that had focus before the menu: Edit commands act on it, and focus returns to it on close.
@@ -101,6 +103,9 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
     }
     target.addEventListener('focus', onFocus)
   }
+
+  const zoom = (action: ZoomAction): void =>
+    runAction(async () => platform.window?.zoom(action), "Couldn't change the zoom")
 
   const submenu = (name: MenuName): { open: boolean; onOpenChange: (next: boolean) => void } => ({
     open: openMenu === name,
@@ -168,9 +173,25 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
                   )
                 )}
               {name === 'View' && (
-                <DropdownMenuItem onClick={() => dispatch(sidebarToggled())}>
-                  Toggle sidebar <DropdownMenuShortcut>Ctrl+B</DropdownMenuShortcut>
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem onClick={() => dispatch(sidebarToggled())}>
+                    Toggle sidebar <DropdownMenuShortcut>Ctrl+B</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  {platform.window && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem disabled={zoomFactor >= 2} onClick={() => zoom('in')}>
+                        Zoom in <DropdownMenuShortcut>Ctrl+=</DropdownMenuShortcut>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={zoomFactor <= 0.67} onClick={() => zoom('out')}>
+                        Zoom out <DropdownMenuShortcut>Ctrl+-</DropdownMenuShortcut>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={zoomFactor === 1} onClick={() => zoom('reset')}>
+                        Reset zoom <DropdownMenuShortcut>Ctrl+0</DropdownMenuShortcut>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
               )}
               {name === 'Go' && (
                 <>

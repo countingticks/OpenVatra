@@ -128,16 +128,68 @@ describe('app menu', () => {
   })
 
   describe('View', () => {
-    it('holds only Toggle sidebar', async () => {
+    it('holds Toggle sidebar and, after a separator, the zoom, each with its keys', async () => {
       renderWithStore(<Shell />)
+
       const view = await openSubmenu('View')
 
       expect(
         within(view)
           .getAllByRole('menuitem')
-          .map((entry) => entry.textContent)
-      ).toEqual(['Toggle sidebar Ctrl+B'])
+          .map((element) => element.textContent)
+      ).toEqual(['Toggle sidebar Ctrl+B', 'Zoom in Ctrl+=', 'Zoom out Ctrl+-', 'Reset zoom Ctrl+0'])
       expect(within(view).queryByRole('menuitemradio')).not.toBeInTheDocument()
+      expect(within(view).getAllByRole('separator')).toHaveLength(1)
+    })
+
+    it.each([
+      ['Zoom in', 'in'],
+      ['Zoom out', 'out'],
+      ['Reset zoom', 'reset']
+    ] as const)('%s zooms the window', async (name, action) => {
+      const { appWindow } = renderWithStore(<Shell />, { zoomFactor: 1.25 })
+
+      fireEvent.click(item(await openSubmenu('View'), new RegExp(name)))
+
+      expect(appWindow.zoom).toHaveBeenCalledExactlyOnceWith(action)
+    })
+
+    it.each([
+      { zoomFactor: 2, off: ['Zoom in'] },
+      { zoomFactor: 0.67, off: ['Zoom out'] },
+      { zoomFactor: 1, off: ['Reset zoom'] }
+    ])('at $zoomFactor turns off only $off', async ({ zoomFactor, off }) => {
+      renderWithStore(<Shell />, { zoomFactor })
+
+      const view = await openSubmenu('View')
+
+      for (const name of ['Zoom in', 'Zoom out', 'Reset zoom']) {
+        const element = item(view, new RegExp(name))
+        if (off.includes(name)) expect(element).toHaveAttribute('aria-disabled', 'true')
+        else expect(element).not.toHaveAttribute('aria-disabled', 'true')
+      }
+    })
+
+    it("says so when the zoom can't be changed", async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { appWindow } = renderWithStore(<Shell />)
+      appWindow.zoom.mockRejectedValue(new Error('disk full'))
+
+      fireEvent.click(item(await openSubmenu('View'), /Zoom in/))
+
+      expect(await screen.findByText("Couldn't change the zoom")).toBeInTheDocument()
+    })
+
+    it('holds only Toggle sidebar on a host without a window', async () => {
+      renderWithStore(<Shell />, {}, { omit: ['window'] })
+
+      const view = await openSubmenu('View')
+
+      expect(
+        within(view)
+          .getAllByRole('menuitem')
+          .map((element) => element.textContent)
+      ).toEqual(['Toggle sidebar Ctrl+B'])
       expect(within(view).queryByRole('separator')).not.toBeInTheDocument()
     })
 
