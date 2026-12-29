@@ -13,6 +13,7 @@ import {
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
 import { opensInOwnApp } from '@shared/fileTypes'
+import { copyText } from './copyText'
 import { zoomed, type PanelTab } from './panelSlice'
 import { useOpenFile } from './useOpenFile'
 import { ZoomRow } from './ZoomRow'
@@ -53,10 +54,7 @@ export function FileMenu({
     [
       path !== '' && {
         label: 'Copy path',
-        act: () =>
-          navigator.clipboard
-            .writeText(path)
-            .catch((error: unknown) => console.error('Could not copy', error))
+        act: () => copyText(path)
       },
       openFile && { label: 'Open file…', act: openFile, message: ipcErrorText }
     ],

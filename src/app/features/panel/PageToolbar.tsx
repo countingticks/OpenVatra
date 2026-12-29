@@ -3,12 +3,20 @@ import { ArrowLeft, ArrowRight, RotateCw, X } from 'lucide-react'
 import { cn } from '@app/lib/utils'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { showMessage } from '@app/ui/messages'
 import { typedAddress } from '@shared/webAddress'
 import { addressId, focusAddress } from './panelFocus'
 import { PageMenu } from './PageMenu'
 import { pageOpened, selectChatPanel, type PanelPage, type PanelTab } from './panelSlice'
 import { tabName } from './tabNames'
 import { ToolButton } from './ToolButton'
+
+const steerFailures = {
+  back: "Couldn't go back",
+  forward: "Couldn't go forward",
+  reload: "Couldn't reload the page",
+  stop: "Couldn't stop loading"
+}
 
 /** The row under the tabs for a web page: its way back and forth, its address to read or to type another, its menu. */
 export const PageToolbar = memo(function PageToolbar({
@@ -49,8 +57,11 @@ export const PageToolbar = memo(function PageToolbar({
       setFailure({ address, message: message?.(error) ?? "Couldn't open your browser." })
     })
   }
-  const steer = (action: 'back' | 'forward' | 'reload' | 'stop'): void => {
-    browser?.[action](tab.id).catch((error: unknown) => console.error('Could not steer the page', error))
+  const steer = (action: keyof typeof steerFailures): void => {
+    browser?.[action](tab.id).catch((error: unknown) => {
+      console.error('Could not steer the page', error)
+      showMessage({ text: steerFailures[action], error: true })
+    })
   }
   const edit = (text: string, from: string): void => {
     setEdited({ text, from })

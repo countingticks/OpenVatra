@@ -172,6 +172,19 @@ describe('the menu of a file in the panel', () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(pathOf('tower.txt'))
   })
 
+  it('says when the path could not be copied, and nothing about the file', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await show()
+
+    await choose('Copy path')
+
+    const messages = within(screen.getByRole('status', { name: 'Messages' }))
+    expect(await messages.findByRole('alert')).toHaveTextContent("Couldn't copy")
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
   it('zooms by steps to both ends with the menu open, each tab on its own', async () => {
     const shown = await show()
     const menu = await openMenu()

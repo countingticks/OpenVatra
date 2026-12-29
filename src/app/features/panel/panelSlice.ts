@@ -4,6 +4,7 @@ import { coreEvent } from '@app/core/events'
 import type { Attachment } from '@app/core/generated'
 import { rootReducer, type AppStartListening, type RootState } from '@app/store/store'
 import { sidebarToggled, type UiState } from '@app/store/uiSlice'
+import { showMessage } from '@app/ui/messages'
 import { pageZoom, type PageFailure, type PageState, type Viewport } from '@shared/browser'
 
 export interface PanelFile {
@@ -387,7 +388,12 @@ export function registerPanel(startListening: AppStartListening): void {
       const key = 'key' in payload ? payload.key : undefined
       const tab = panel.tabs.find((candidate) => candidate.key === (key ?? panel.active))
       if (!browser || !url || !tab?.page) return
-      await browser.open(tab.id, url).catch((error: unknown) => console.error('Could not open a page', error))
+      try {
+        await browser.open(tab.id, url)
+      } catch (error) {
+        console.error('Could not open a page', error)
+        showMessage({ text: "Couldn't open the page", error: true })
+      }
     }
   })
 
@@ -422,7 +428,12 @@ export function registerPanel(startListening: AppStartListening): void {
           page.viewport !== was.page.viewport && browser.setViewport(id, page.viewport)
         ]
           .filter((call) => call !== false)
-          .map((call) => call.catch((error: unknown) => console.error('Could not change a page', error)))
+          .map((call) =>
+            call.catch((error: unknown) => {
+              console.error('Could not change a page', error)
+              showMessage({ text: "Couldn't change the page", error: true })
+            })
+          )
       })
       await Promise.all(told)
     }
