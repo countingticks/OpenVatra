@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { settingsOpened } from '@app/store/uiSlice'
 import { Hint } from '@app/ui/Hint'
 import { iconButton } from '@app/ui/iconButton'
+import { useDownloadEnds } from './useDownloadEnds'
 import { isRunning } from './useDownloadsRunning'
 
 const radius = 7.5
@@ -17,6 +18,8 @@ export function DownloadRing(): React.JSX.Element | null {
   const connection = useAppSelector(selectConnection)
   const { data } = useListDownloadsQuery(undefined, { skip: connection === null })
   const shareId = useId()
+  // Here, as the ring is the one that is always there and reads the queue.
+  useDownloadEnds(data?.items, connection !== null)
 
   const running = connection === null ? [] : (data?.items.filter(isRunning) ?? [])
   if (running.length === 0) return null
