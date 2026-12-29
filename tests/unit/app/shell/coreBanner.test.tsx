@@ -116,6 +116,23 @@ describe('the line while core is away', () => {
     expect(line()).toHaveTextContent('Starting…')
   })
 
+  it('names a problem only once it lasts: main starts a crashed core again a second after it', async () => {
+    const shown = await show(starting)
+    await pass(6000)
+    shown.core.emitState(problem)
+    await pass(1000)
+    expect(line()).toHaveTextContent('Starting…')
+    shown.core.emitState(starting)
+    await pass(1000)
+
+    shown.core.emitState(problem)
+    await pass(2900)
+    expect(line()).toHaveTextContent('Starting…')
+    await pass(100)
+
+    expect(line()).toHaveTextContent(sentence)
+  })
+
   it.each([
     ['restart', 'Restart', "Couldn't restart core"],
     ['openLog', 'Open log', "Couldn't open the log"]

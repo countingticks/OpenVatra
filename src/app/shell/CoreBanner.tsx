@@ -12,6 +12,20 @@ import { runAction } from './runAction'
 // Longer than main waits before it starts a crashed core again, so that a short outage shows nothing.
 const quietMs = 3000
 
+/** Whether it has been so for `quietMs` without a break. */
+function useLasting(so: boolean): boolean {
+  const [due, setDue] = useState(false)
+  useEffect(() => {
+    if (!so) return
+    const timer = setTimeout(() => setDue(true), quietMs)
+    return () => {
+      clearTimeout(timer)
+      setDue(false)
+    }
+  }, [so])
+  return so && due
+}
+
 export function CoreBanner(): React.JSX.Element {
   const { core } = usePlatform()
   const state = useCoreState()
@@ -19,24 +33,18 @@ export function CoreBanner(): React.JSX.Element {
   const here = state?.status === 'ready' && live
   const [wasHere, setWasHere] = useState(false)
   if (here && !wasHere) setWasHere(true)
-  const [due, setDue] = useState(false)
+  const away = useLasting(!here)
+  // Main finds a crashed core some seconds late and calls it a problem for the second before it starts it again: red
+  // only once it stays one.
+  const stuck = useLasting(state?.status === 'problem')
 
-  useEffect(() => {
-    if (here) return
-    const timer = setTimeout(() => setDue(true), quietMs)
-    return () => {
-      clearTimeout(timer)
-      setDue(false)
-    }
-  }, [here])
-
-  const reason = state?.status === 'problem' ? capitalized(state.reason) : null
+  const reason = stuck && state?.status === 'problem' ? capitalized(state.reason) : null
   const text = reason ?? (wasHere ? 'Reconnecting…' : 'Starting…')
 
   return (
     // Always in the page: a screen reader says only what comes into a region that was there before.
     <div role="status" aria-label="Core" className="shrink-0">
-      {due && !here && (
+      {away && (
         <div className="flex h-9 items-center gap-2 border-t bg-card px-[18px] text-[13px]">
           {reason === null ? (
             <LoaderCircle
