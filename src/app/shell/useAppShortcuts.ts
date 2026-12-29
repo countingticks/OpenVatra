@@ -12,6 +12,7 @@ import {
   wentBack,
   wentForward
 } from '@app/store/uiSlice'
+import { dialogOpen } from '@app/ui/dialogOpen'
 
 export function useAppShortcuts(): void {
   const dispatch = useAppDispatch()
@@ -24,15 +25,15 @@ export function useAppShortcuts(): void {
 
       if (event.shiftKey) {
         if (!event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'n') return
-        dispatch(navigated({ tab: 'chat', temporary: true }))
+        if (!dialogOpen()) dispatch(navigated({ tab: 'chat', temporary: true }))
         event.preventDefault()
         return
       }
 
       if (event.altKey && !event.ctrlKey) {
-        if (event.key === 'ArrowLeft') dispatch(wentBack())
-        else if (event.key === 'ArrowRight') dispatch(wentForward())
-        else return
+        const step = event.key === 'ArrowLeft' ? wentBack : event.key === 'ArrowRight' ? wentForward : null
+        if (!step) return
+        if (!dialogOpen()) dispatch(step())
         event.preventDefault()
         return
       }
@@ -48,8 +49,9 @@ export function useAppShortcuts(): void {
         }
         dispatch(paletteToggled())
       } else if (key === ',') dispatch(settingsOpened())
-      else if (key === 'n') dispatch(openNewChat())
-      else if (key === 'w' && platform.window)
+      else if (key === 'n') {
+        if (!dialogOpen()) dispatch(openNewChat())
+      } else if (key === 'w' && platform.window)
         void platform.window.close().catch((error) => console.error(error))
       else if (key === 'q' && platform.quit) void platform.quit().catch((error) => console.error(error))
       else return

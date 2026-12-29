@@ -2,6 +2,7 @@
 import { useEffect } from 'react'
 import { panelToggled, rememberOpener, selectChatPanel } from '@app/features/panel'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { dialogOpen } from '@app/ui/dialogOpen'
 
 /** `chat`: whose panel; null while there is none, and the shortcut does nothing. */
 export function useSidePanelShortcut(chat: string | null): void {
@@ -13,7 +14,7 @@ export function useSidePanelShortcut(chat: string | null): void {
     function onKeyDown(event: KeyboardEvent): void {
       if (chat === null || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return
       // By letter, not key position, so it's Ctrl+Shift+B on any keyboard layout.
-      if (event.key.toLowerCase() !== 'b') return
+      if (event.key.toLowerCase() !== 'b' || dialogOpen()) return
       event.preventDefault()
       if (!open) rememberOpener(document.activeElement as HTMLElement | null)
       dispatch(panelToggled({ chat }))
