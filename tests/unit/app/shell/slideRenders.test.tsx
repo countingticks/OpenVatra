@@ -35,8 +35,8 @@ vi.mock('@app/ui/Hint', async (original) => {
   }
 })
 
-// Rendering the whole window as a slide starts holds back its first frames.
-describe('what renders when a panel starts to slide', () => {
+// Rendering the whole window with them makes the one frame in which they open or close a long one.
+describe('what renders when a panel opens or closes', () => {
   beforeEach(async () => {
     renderWithStore(<Shell />, {}, { models: [tiny] })
     // What core answers at startup renders the chats and the message box again.
@@ -45,13 +45,13 @@ describe('what renders when a panel starts to slide', () => {
     rendered.length = 0
   })
 
-  it("only the sidebar's own button, for the sidebar", () => {
+  it("only the sidebar's own button, when the sidebar opens or closes", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sidebar' }))
 
     expect(new Set(rendered)).toEqual(new Set(['Open sidebar']))
   })
 
-  it("nothing of the sidebar or the window's buttons, for the side panel", () => {
+  it("nothing of the sidebar or the window's buttons, when the side panel opens or closes", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Side panel' }))
 
     expect(rendered).toContain('Close side panel')

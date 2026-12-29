@@ -220,51 +220,38 @@ describe('side panel', () => {
     expect(makesRoom()).toBe(false)
   })
 
-  describe('sliding away', () => {
-    // It is still drawn, but is no region any more.
-    const leaving = (): HTMLElement | null => document.getElementById('side-panel')
+  describe('closed', () => {
+    // It is still in the page, but is no region any more.
+    const closed = (): HTMLElement | null => document.getElementById('side-panel')
 
-    it('is out of use and shows what it showed, then rests until it is opened again', async () => {
+    it('is out of use at once, keeps what it showed and is the same element when it opens again', async () => {
       await show()
       fireEvent.click(toggle())
       const text = panel()!.textContent
 
-      vi.useFakeTimers()
-      try {
-        fireEvent.click(toggle())
-        expect(panel()).toBeNull()
-        expect(leaving()).toHaveAttribute('inert')
-        expect(leaving()).toHaveAttribute('aria-hidden', 'true')
-        expect(leaving()!.textContent).toBe(text)
-        expect(toggle()).toHaveFocus()
+      fireEvent.click(toggle())
+      expect(panel()).toBeNull()
+      expect(closed()).toHaveAttribute('data-rest')
+      expect(closed()).toHaveAttribute('inert')
+      expect(closed()).toHaveAttribute('aria-hidden', 'true')
+      expect(closed()!.textContent).toBe(text)
+      expect(toggle()).toHaveFocus()
 
-        act(() => void vi.advanceTimersByTime(199))
-        expect(leaving()).not.toHaveAttribute('data-rest')
-        act(() => void vi.advanceTimersByTime(100))
-        expect(leaving()).toHaveAttribute('data-rest')
-        expect(leaving()).toHaveAttribute('inert')
-
-        const same = leaving()
-        fireEvent.click(toggle())
-        expect(panel()).toBe(same)
-        expect(panel()).not.toHaveAttribute('data-rest')
-        expect(panel()).not.toHaveAttribute('inert')
-      } finally {
-        vi.useRealTimers()
-      }
+      const same = closed()
+      fireEvent.click(toggle())
+      expect(panel()).toBe(same)
+      expect(panel()).not.toHaveAttribute('data-rest')
+      expect(panel()).not.toHaveAttribute('inert')
     })
 
-    it('shows its last tab also when that was closed, then is gone', async () => {
+    it('is gone at once when its last tab is closed', async () => {
       await show()
       fireEvent.click(toggle())
-      const text = panel()!.textContent
 
       fireEvent.click(button('Close New tab'))
 
-      expect(leaving()).toHaveAttribute('inert')
-      expect(leaving()!.textContent).toBe(text)
+      expect(closed()).toBeNull()
       expect(toggle()).toHaveFocus()
-      await waitFor(() => expect(leaving()).toBeNull())
     })
 
     it('keeps its width while the sidebar comes back beside it', async () => {
@@ -275,41 +262,21 @@ describe('side panel', () => {
       fireEvent.click(toggle())
 
       expect(sidebar()).toHaveAttribute('data-state', 'open')
-      expect(leaving()).toHaveStyle({ '--panel-width': '450px' })
-    })
-
-    it('opened again halfway it is of use and stays', async () => {
-      await show()
-      fireEvent.click(toggle())
-      vi.useFakeTimers()
-      try {
-        fireEvent.click(toggle())
-        const same = leaving()
-        act(() => void vi.advanceTimersByTime(100))
-        fireEvent.click(toggle())
-        expect(panel()).toBe(same)
-        expect(panel()).not.toHaveAttribute('inert')
-        expect(focusInPanel()).toBe(true)
-
-        act(() => void vi.advanceTimersByTime(1000))
-        expect(panel()).toBe(same)
-      } finally {
-        vi.useRealTimers()
-      }
+      expect(closed()).toHaveStyle({ '--panel-width': '450px' })
     })
 
     it('goes at once with another chat', async () => {
       const { store } = await show({ lastRoute: 'chat/c1' })
       fireEvent.click(toggle())
       act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))
-      expect(leaving()).toBeNull()
+      expect(closed()).toBeNull()
 
-      // Also when it was sliding away already.
+      // Also when it was closed already.
       act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c1' })))
       fireEvent.click(toggle())
-      expect(leaving()).not.toBeNull()
+      expect(closed()).not.toBeNull()
       act(() => void store.dispatch(navigated({ tab: 'chat', chatId: 'c2' })))
-      expect(leaving()).toBeNull()
+      expect(closed()).toBeNull()
     })
 
     it('goes at once when its chat is deleted', async () => {
@@ -329,16 +296,20 @@ describe('side panel', () => {
           )
       )
 
-      expect(leaving()).toBeNull()
+      expect(closed()).toBeNull()
     })
 
-    it('goes at once with reduced motion', async () => {
+    it('keeps its layout with animations off too', async () => {
       await show({ motion: 'off' })
       fireEvent.click(toggle())
+      const same = panel()
+      const text = same!.textContent
 
       fireEvent.click(toggle())
 
-      expect(leaving()).toBeNull()
+      expect(closed()).toBe(same)
+      expect(closed()).toHaveAttribute('data-rest')
+      expect(closed()!.textContent).toBe(text)
     })
   })
 
@@ -490,39 +461,23 @@ describe('side panel', () => {
       expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })
 
-    it('a text that comes while the panel slides in is drawn when it is there', async () => {
+    it('shows its text as soon as core sends it, and keeps it drawn while closed', async () => {
       await showChat({ body })
-      const away = (): boolean => document.getElementById('side-panel')!.hasAttribute('data-away')
 
       fireEvent.click(button('Preview tower.txt'))
-      // First drawn where it starts, out of sight.
-      expect(away()).toBe(true)
       expect(content()).toHaveTextContent('Loading…')
-      await waitFor(() => expect(away()).toBe(false))
-      const started = performance.now()
-
       await waitFor(() => expect(content().textContent).toBe(body))
-      expect(performance.now() - started).toBeGreaterThan(150)
 
-      // Closed, it keeps the file as it was drawn.
       const drawn = content().firstElementChild
-      await waitFor(() => expect(content().style.overflowAnchor).toBe(''))
       fireEvent.click(toggle())
-      // Its text must not shift while it slides.
+      // Its text must not shift while its blocks are skipped.
       expect(document.getElementById('side-panel-content')!.style.overflowAnchor).toBe('none')
-      await waitFor(() => expect(document.getElementById('side-panel')).toHaveAttribute('data-rest'))
+      expect(document.getElementById('side-panel')).toHaveAttribute('data-rest')
+
       fireEvent.click(toggle())
       expect(content().textContent).toBe(body)
       expect(content().firstElementChild).toBe(drawn)
-    })
-
-    it('has its text at once with reduced motion', async () => {
-      const { coreHttp } = await show({ lastRoute: 'chat/c1', motion: 'off' }, withFile)
-      coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ body }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Preview tower.txt' }))
-
-      expect(document.getElementById('side-panel')).not.toHaveAttribute('data-away')
-      await waitFor(() => expect(content().textContent).toBe(body))
+      expect(content().style.overflowAnchor).toBe('')
     })
 
     it("says so when it can't be loaded", async () => {

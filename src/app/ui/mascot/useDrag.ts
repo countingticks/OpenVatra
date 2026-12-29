@@ -50,6 +50,8 @@ interface Sample {
   y: number
 }
 
+const nowhere: World = { left: 0, right: 0, wallLeft: 0, wallRight: 0, ceiling: 0, floor: 0 }
+
 const lookBack = (value: number): -1 | 0 | 1 => (Math.abs(value) > 30 ? (value > 0 ? -1 : 1) : 0)
 
 export function useDrag(options: DragOptions): void {
@@ -82,6 +84,10 @@ export function useDrag(options: DragOptions): void {
     let goal = { x: 0, y: 0 }
     let samples: Sample[] = []
     let suppress = false
+    /** What Ember can hit on the trip that runs. */
+    let world: World = { ...nowhere }
+    /** Where home was in the window when it was last looked at. */
+    let homeAt = { left: 0, top: 0 }
 
     const hops = (): Hops | null => latest.current.hops.current
     const onAway = (away: boolean): void => (lastRoam.current ?? latest.current.roam)?.onAway(away)
@@ -132,6 +138,25 @@ export function useDrag(options: DragOptions): void {
         ceiling: area.top - here.top,
         floor: area.bottom - here.top - here.height
       }
+    }
+
+    /**
+     * The chat got another size (the sidebar, the side panel), and home moved with the message box. Held, Ember stays under
+     * the pointer; on a trip it goes along, between the chat's new walls.
+     */
+    function areaChanged(): void {
+      const h = hops()
+      const here = latest.current.home.current?.getBoundingClientRect()
+      if (!h || !here) return
+      const [dx, dy] = [here.left - homeAt.left, here.top - homeAt.top]
+      homeAt = { left: here.left, top: here.top }
+      if (phase === 'trip') Object.assign(world, measure())
+      if (phase !== 'held' || (dx === 0 && dy === 0)) return
+      start = { x: start.x + dx, y: start.y + dy }
+      goal = { x: goal.x - dx, y: goal.y - dy }
+      h.body.x -= dx
+      h.body.y -= dy
+      h.step(0)
     }
 
     function isOutside(x: number, y: number): boolean {
@@ -196,12 +221,13 @@ export function useDrag(options: DragOptions): void {
       if (phase !== 'held') return
       endHold()
       const h = hops()
-      const world = measure()
-      if (!h || !world) {
+      const measured = measure()
+      if (!h || !measured) {
         homeAtOnce()
         return
       }
       phase = 'trip'
+      world = measured
       h.run(
         arriving(
           goHome(
@@ -230,6 +256,8 @@ export function useDrag(options: DragOptions): void {
         return
       }
       phase = 'held'
+      const here = latest.current.home.current?.getBoundingClientRect()
+      if (here) homeAt = { left: here.left, top: here.top }
       suppress = true
       h.held = true
       h.away = true
@@ -244,7 +272,7 @@ export function useDrag(options: DragOptions): void {
     function drop(event: PointerEvent): void {
       const h = hops()
       const { vx, vy } = speed()
-      const world = measure()
+      const measured = measure()
       const outside = isOutside(event.clientX, event.clientY)
       const [x, y] = h ? [h.body.x, h.body.y] : [0, 0]
       endHold()
@@ -253,8 +281,8 @@ export function useDrag(options: DragOptions): void {
         return
       }
       phase = 'trip'
-      const way = world ? wayHome({ x, y, speed: Math.hypot(vx, vy), outside }) : 'near'
-      const bounds = world ?? { left: 0, right: 0, wallLeft: 0, wallRight: 0, ceiling: 0, floor: 0 }
+      const way = measured ? wayHome({ x, y, speed: Math.hypot(vx, vy), outside }) : 'near'
+      world = measured ?? { ...nowhere }
       h.run(
         arriving(
           goHome(
@@ -264,7 +292,7 @@ export function useDrag(options: DragOptions): void {
               body: h.body,
               effects: h.effects,
               gears: h.gears,
-              world: bounds,
+              world,
               unit: latest.current.unit
             }
           ),
@@ -329,8 +357,13 @@ export function useDrag(options: DragOptions): void {
     window.addEventListener('pointercancel', lost)
     window.addEventListener('lostpointercapture', lost)
     window.addEventListener('click', swallow, true)
+    // Between layout and paint, so what it moves is in the same frame. Not in jsdom.
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(areaChanged) : null
+    const area = latest.current.roam?.area.current
+    if (area) sizes?.observe(area)
 
     return () => {
+      sizes?.disconnect()
       element.removeEventListener('pointerdown', down)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)

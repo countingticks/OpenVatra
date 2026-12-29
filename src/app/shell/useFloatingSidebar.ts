@@ -6,7 +6,7 @@ import { selectSidebarOpen, sidebarToggled } from '@app/store/uiSlice'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { sidebarId } from './shortcuts'
 
-export type SidebarState = 'closed' | 'floating' | 'leaving' | 'pinning' | 'open'
+export type SidebarState = 'closed' | 'floating' | 'leaving' | 'open'
 
 export interface FloatingSidebar {
   state: SidebarState
@@ -16,7 +16,7 @@ export interface FloatingSidebar {
   onClick(): void
 }
 
-export const floatDelays = { open: 300, close: 220, slide: 200, pin: 200 } // ms
+export const floatDelays = { open: 300, close: 220, slide: 200 } // ms
 
 /** The panel is 224px wide; a little more counts as still on it. */
 const panelEdge = 232
@@ -38,25 +38,16 @@ export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | n
   const [wasOpen, setWasOpen] = useState(sidebarOpen)
   const openTimer = useRef<number | undefined>(undefined)
 
-  // Closed, from any state, at once (adjusted while rendering so no frame shows the old phase).
+  // Pinned or closed, from any phase, at once (adjusted while rendering so no frame shows the old phase).
   if (wasOpen !== sidebarOpen) {
     setWasOpen(sidebarOpen)
-    if (!sidebarOpen && phase !== 'closed') setPhase('closed')
+    setPhase('closed')
   }
-
-  const pinning = sidebarOpen && phase !== 'closed'
 
   const cancelOpen = useCallback((): void => {
     window.clearTimeout(openTimer.current)
     openTimer.current = undefined
   }, [])
-
-  // Pinned from floating or leaving: the panel stays drawn over the content while it makes room.
-  useEffect(() => {
-    if (!pinning) return
-    const timer = window.setTimeout(() => setPhase('closed'), reduced ? 0 : floatDelays.pin)
-    return () => window.clearTimeout(timer)
-  }, [pinning, reduced])
 
   // Floating: watch for the mouse going outside, and Esc.
   const floating = phase === 'floating' && !sidebarOpen
@@ -128,9 +119,5 @@ export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | n
     dispatch(sidebarToggled())
   }, [cancelOpen, dispatch])
 
-  let state: SidebarState
-  if (sidebarOpen) state = pinning && !reduced ? 'pinning' : 'open'
-  else state = phase
-
-  return { state, onMouseEnter, onMouseLeave: cancelOpen, onClick }
+  return { state: sidebarOpen ? 'open' : phase, onMouseEnter, onMouseLeave: cancelOpen, onClick }
 }

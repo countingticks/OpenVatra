@@ -100,6 +100,7 @@ const nameBox = (row: Locator, name: string): Promise<Box> => box(row.getByText(
 const right = ({ x, width }: Box): number => x + width
 const middle = ({ y, height }: Box): number => y + height / 2
 
+/** A fold may still move the rows. */
 async function settled(): Promise<void> {
   await mainWindow.evaluate(async () => {
     const moving = document.getElementById('root')?.getAnimations({ subtree: true }) ?? []
@@ -282,7 +283,6 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     const buttons = mainWindow.getByRole('button', { name: 'Side panel', exact: true })
     const scroller = mainWindow.getByRole('main').locator('[data-scroller]')
     const fits = async (): Promise<void> => {
-      await settled()
       expect(right(await box(heading))).toBeLessThanOrEqual((await box(buttons)).x)
       expect(await scroller.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
     }
@@ -292,7 +292,6 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await fits()
     await mainWindow.keyboard.press('Control+b')
     await expect(mainWindow.locator('#sidebar')).toHaveAttribute('data-state', 'open')
-    await settled()
   })
 }
 
@@ -458,7 +457,6 @@ async function toggled(open: boolean, id: 'sidebar' | 'panel'): Promise<void> {
     else await mainWindow.getByRole('button', { name: 'Side panel', exact: true }).click()
     await expect.poll(isOpen).toBe(open)
   }
-  await settled()
 }
 
 /** The header's parts from the left: nothing overlaps, the title keeps 80px, all end before the title bar's buttons. */
@@ -809,7 +807,6 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     const panel = mainWindow.getByRole('region', { name: 'Side panel' })
     await expect(panel.getByRole('tab', { name: added, selected: true })).toBeVisible()
     await expect(panel.getByRole('tabpanel').locator('canvas').first()).toBeVisible()
-    await settled()
     const panelBox = await insideWindow(panel)
     await mainWindow.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)

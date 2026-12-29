@@ -49,7 +49,22 @@ test('Animations Off: the sidebar closes and opens at once, without sliding', as
   expect(await widthSoonAfterToggle()).toBe(224)
 })
 
-test('Animations On: the sidebar slides (60 ms in, it is still on its way)', async () => {
+/** Presses Ctrl+B and returns the sidebar's width and where the page beside it starts, in the frame that follows. */
+const firstFrame = (): Promise<{ width: number; left: number }> =>
+  mainWindow.evaluate(
+    () =>
+      new Promise((resolve) => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }))
+        requestAnimationFrame(() =>
+          resolve({
+            width: document.getElementById('sidebar')?.getBoundingClientRect().width ?? -1,
+            left: document.querySelector('main')?.getBoundingClientRect().left ?? -1
+          })
+        )
+      })
+  )
+
+test('Animations On: the sidebar is there and gone at once, and only the one on hover slides', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
   await chooseMotion('On')
@@ -57,9 +72,44 @@ test('Animations On: the sidebar slides (60 ms in, it is still on its way)', asy
   await mainWindow.keyboard.press('Escape')
   await expect(settings).toBeHidden()
 
-  const width = await widthSoonAfterToggle()
-  expect(width).toBeGreaterThan(0)
-  expect(width).toBeLessThan(224)
+  expect(await firstFrame()).toEqual({ width: 0, left: 0 })
+  expect(await firstFrame()).toEqual({ width: 224, left: 224 })
+  expect(await firstFrame()).toEqual({ width: 0, left: 0 })
+
+  const recorded = await mainWindow.evaluateHandle(() => {
+    const names: string[] = []
+    const listener = (event: AnimationEvent): void => {
+      // A cut text's fade follows its scroll, so it isn't motion.
+      if (!(event.target as Element).closest('#sidebar') || event.animationName === 'fade-cut') return
+      names.push(event.animationName)
+    }
+    document.addEventListener('animationstart', listener)
+    return { names, stop: () => document.removeEventListener('animationstart', listener) }
+  })
+  await mainWindow.getByRole('button', { name: 'Sidebar' }).hover()
+  await expect.poll(() => recorded.evaluate(({ names }) => names)).toEqual(['sidebar-in'])
+
+  // From the page's script: Playwright's click comes back too late to see the frame after it.
+  const pinned = await mainWindow.evaluate(
+    () =>
+      new Promise((resolve) => {
+        document.querySelector<HTMLElement>('button[aria-controls="sidebar"]')?.click()
+        requestAnimationFrame(() => {
+          const sidebar = document.getElementById('sidebar')
+          const column = sidebar?.querySelector('.sidebar-column')
+          resolve({
+            state: sidebar?.dataset.state,
+            width: sidebar?.getBoundingClientRect().width,
+            transform: column && getComputedStyle(column).transform
+          })
+        })
+      })
+  )
+  expect(pinned).toEqual({ state: 'open', width: 224, transform: 'none' })
+  await recorded.evaluate(({ stop }) => stop())
+
+  const { width, height } = await mainWindow.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  await mainWindow.mouse.move(width / 2, height / 2)
 })
 
 test('Animations On: menus and settings pages are there at once, a dialog only fades', async () => {

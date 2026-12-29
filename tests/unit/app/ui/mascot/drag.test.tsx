@@ -325,6 +325,56 @@ describe('Ember, dragged', () => {
     until(() => mover().style.transform === '', 500)
   })
 
+  describe('while the chat gets another width', () => {
+    let resized: () => void
+    beforeEach(() => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized = callback
+          }
+          observe = (): void => undefined
+          disconnect = (): void => undefined
+        }
+      )
+    })
+    const x = (): number => Number.parseFloat(mover().style.transform.slice('translate('.length))
+
+    it('stays under the pointer when the chat gets another width', () => {
+      render(<Harness onAway={vi.fn()} />)
+      layout()
+      pickUp(100, -50)
+      expect(Math.abs(x() - 100)).toBeLessThanOrEqual(1)
+
+      vi.mocked(mover().parentElement!.getBoundingClientRect).mockReturnValue(rect(158, 207, 48, 48))
+      act(() => resized())
+      expect(Math.abs(x() - -12)).toBeLessThanOrEqual(1)
+
+      pointer('pointerMove', 210, 250)
+      advance(400)
+      expect(Math.abs(x() - -2)).toBeLessThanOrEqual(1)
+    })
+
+    it('comes home when the chat gets narrower during its trip', () => {
+      const onAway = vi.fn()
+      render(<Harness onAway={onAway} />)
+      layout()
+      pickUp(200, -150)
+      pointer('pointerUp', 300, 150)
+      advance(100)
+
+      vi.mocked(screen.getByTestId('area').getBoundingClientRect).mockReturnValue(rect(224, 0, 300, 600))
+      vi.mocked(screen.getByTestId('ground').getBoundingClientRect).mockReturnValue(rect(252, 252, 244, 120))
+      vi.mocked(mover().parentElement!.getBoundingClientRect).mockReturnValue(rect(270, 207, 48, 48))
+      act(() => resized())
+
+      until(() => onAway.mock.calls.length === 2, 10_000)
+      expect(onAway).toHaveBeenLastCalledWith(false)
+      until(() => mover().style.transform === '', 500)
+    })
+  })
+
   it('moves nothing without a roam', () => {
     const onAway = vi.fn()
     render(<Harness roaming={false} onAway={onAway} />)

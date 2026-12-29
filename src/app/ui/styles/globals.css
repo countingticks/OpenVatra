@@ -287,34 +287,23 @@
 }
 
 /*
- * Collapsible sidebar (design decision: 200ms, fast start, gentle stop). Only the width animates; the content
- * keeps its own width, so nothing reflows mid-slide. `visibility` waits for the slide to finish before hiding,
- * and flips back at once when opening. The closed width and border are Tailwind utilities on the element (data-[state=closed]:w-0): this layer
- * loses to utilities, so a width set here would be overridden by w-56.
+ * Collapsible sidebar: it opens and closes at once. The closed width and border are Tailwind utilities on the element
+ * (data-[state=closed]:w-0): this layer loses to utilities, so a width set here would be overridden by w-56.
  */
 @layer components {
-  .sidebar-panel {
-    transition:
-      width 200ms var(--panel-ease),
-      visibility 0s linear 0s;
-  }
   .sidebar-panel[data-state='closed'] {
     visibility: hidden;
-    transition:
-      width 200ms var(--panel-ease),
-      visibility 0s linear 200ms;
   }
 }
 
 /*
  * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
- * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, not a
- * transition: from `closed` there is no painted start to transition from. `pinning` grows the width (above) under the
- * column, which stays put, and the panel's own border and background take over when it is `open`.
+ * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, as
+ * `closed` has no painted start for a transition. Pinned, it is `open` at once: the column stays put, and the panel's own
+ * width, border and background take over.
  */
 @layer components {
-  .sidebar-panel:is([data-state='floating'], [data-state='leaving'], [data-state='pinning'])
-    > .sidebar-column {
+  .sidebar-panel:is([data-state='floating'], [data-state='leaving']) > .sidebar-column {
     background: var(--sidebar);
     border-right: 1px solid var(--sidebar-border);
     box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);
@@ -340,9 +329,8 @@
 }
 
 /*
- * The side panel. Its column makes room beside the chat and its sheet lies over it, expanded over the whole row; both ease
- * alike, together with the sidebar, so the chat resizes between them (useLightSlide keeps that light). Transitions, so a
- * change halfway goes on from there. Dragging the edge and resizing the window don't ease (no data-easing).
+ * The side panel. Its column makes room beside the chat and its sheet lies over it, expanded over the whole row. Both are
+ * in their new place at once, together with the sidebar, so the chat wraps once.
  */
 /* Set on the column and on its sheet, not inherited: a change would restyle every word of the file in the panel. */
 @property --panel-width {
@@ -354,31 +342,24 @@
   .side-panel {
     width: var(--panel-width);
   }
-  /* It opens and closes by a transform, which goes on at the screen's own rate while the page is busy. */
   .side-panel-sheet {
-    will-change: transform;
     right: 0;
     left: calc(100% - var(--panel-width));
   }
   .side-panel[data-expanded] > .side-panel-sheet {
     left: 0;
   }
-  /* Closed, or about to open: it is drawn there first, then slides in. */
-  .side-panel[data-away] {
+  /*
+   * Closed: what is in it isn't drawn, but keeps its layout. Laying a long file out again would hold up the next opening.
+   * Not by `visibility`, which is inherited: it would restyle every word of the file. The sheet itself is still painted, so
+   * it stands outside the window.
+   */
+  .side-panel[data-rest] {
     width: 0;
   }
-  .side-panel[data-away] > .side-panel-sheet {
-    transform: translateX(100%);
-  }
-  /* Closed and at rest: not drawn, but it keeps its layout. Laying a long file out again would hold up the next opening. */
   .side-panel[data-rest] > .side-panel-sheet {
+    transform: translateX(100%);
     content-visibility: hidden;
-  }
-
-  .side-panel[data-easing],
-  .side-panel[data-easing] :is(.side-panel-sheet, .side-panel-strip, .side-panel-fit) {
-    transition: 200ms var(--panel-ease);
-    transition-property: width, left, transform, min-width, padding-left, border-color;
   }
 }
 

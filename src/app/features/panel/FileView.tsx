@@ -19,8 +19,6 @@ interface Props {
   file: PanelFile
   /** By tab id. */
   scrolls: React.RefObject<Map<number, KeptScroll>>
-  /** The panel is on its way in or out. */
-  sliding: boolean
 }
 
 /** An attached file, from the text the model read (decision 207). */

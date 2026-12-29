@@ -548,7 +548,7 @@ function ChatView({
       className={cn('relative h-full', away ? 'overflow-visible' : 'overflow-hidden')}
     >
       {find !== null && view !== null && (
-        <div data-glide="" className="absolute top-11 right-7 z-10">
+        <div className="absolute top-11 right-7 z-10">
           <FindBar
             ref={findBar}
             entries={view.entries}
@@ -565,7 +565,7 @@ function ChatView({
       />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
-        {/* Keyed: another chat's title is simply there, only the slides ease its sides. */}
+        {/* Keyed: what is open in a title (what a temporary chat says about itself) belongs to its chat. */}
         <ChatTitle
           key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}
@@ -612,7 +612,6 @@ function ChatView({
                     variant="outline"
                     size="icon"
                     aria-label="Scroll to latest"
-                    data-glide=""
                     onClick={jumpToLatest}
                     className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-150 fade-in"
                   >
@@ -658,7 +657,7 @@ function ChatView({
         <CustomStyleDialog chatId={chatId} model={model} open={customOpen} onOpenChange={setCustomOpen} />
         <Announcer key={chatId ?? 'new'} view={view} />
         <div ref={dock} className="px-7 pb-4">
-          <div ref={ground} data-glide="" className="relative mx-auto w-full max-w-[720px]">
+          <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
               <div className="absolute inset-x-0 bottom-full mb-[52px]">
                 <Greeting ref={greeting} />

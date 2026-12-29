@@ -32,7 +32,10 @@ function guessedHeight(row: readonly CsvCell[]): number {
   return lines.reduce((most, count) => Math.max(most, count), 1) * lineHeight + rowPadding
 }
 
-/** Rows are skipped by the group: checking thousands of them one by one took most of each frame of a slide. */
+/**
+ * Rows are skipped by the group: checking thousands of them one by one takes most of each frame while the panel's edge is
+ * dragged.
+ */
 const groupSize = 50
 
 function grouped(rows: CsvCell[][]): CsvCell[][][] {

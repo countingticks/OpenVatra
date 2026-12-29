@@ -43,7 +43,7 @@ test('shows exactly one window', async () => {
   expect(app.windows()).toHaveLength(1)
 })
 
-test('Ctrl+B slides the sidebar closed and open again', async () => {
+test('Ctrl+B closes the sidebar and opens it again', async () => {
   // Real CSS only exists here (jsdom has none): check the panel's actual width, not just its data-state.
   const panelWidth = (): Promise<number> =>
     mainWindow.evaluate(() => document.getElementById('sidebar')?.getBoundingClientRect().width ?? -1)

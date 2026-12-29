@@ -19,15 +19,12 @@ export function PdfView({
   tab,
   file,
   scrolls,
-  sliding,
   stored
 }: {
   tab: PanelTab
   file: PanelFile
   /** By tab id. */
   scrolls: React.RefObject<Map<number, KeptScroll>>
-  /** The panel is on its way in or out. */
-  sliding: boolean
   /** The text the model read, to show in place of the pages; null for a file it didn't read. */
   stored: React.ReactNode
 }): React.JSX.Element {
@@ -62,7 +59,7 @@ export function PdfView({
     <PdfPages
       doc={opened.pdf.doc}
       ratio={opened.ratio}
-      paused={sliding || opened.bytes !== bytes}
+      paused={opened.bytes !== bytes}
       zoom={tab.zoom}
       text={isError || file.opened ? null : text}
       place={tab.steps[tab.step]?.place ?? null}

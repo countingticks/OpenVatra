@@ -11,7 +11,7 @@ const pressCtrlB = (): void => {
   fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
 }
 
-// jsdom has no layout or CSS, so the slide itself can't be seen here; these tests check the states the CSS keys
+// jsdom has no layout or CSS, so the sidebar's width can't be seen here; these tests check the states the CSS keys
 // off (data-state) and what keyboard and screen-reader users get (inert, aria-expanded, focus).
 describe('collapsible sidebar', () => {
   it('starts open', () => {

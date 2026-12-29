@@ -12,9 +12,9 @@ export function Sidebar({
   overPanel: boolean
 }): React.JSX.Element {
   return (
-    // The panel slides closed (styles/globals.css). Closed, it's inert: out of the Tab order and hidden from
-    // screen readers, not just invisible. The inner column keeps its width so nothing reflows while it moves. The
-    // floating states keep the panel at width 0 and draw the column over the content (styles/globals.css).
+    // Closed, it's inert: out of the Tab order and hidden from screen readers, not just invisible. The inner column keeps
+    // its width, so opening it needn't lay the chats out again. The floating states keep the panel at width 0 and slide
+    // the column over the content (styles/globals.css).
     <div
       id={sidebarId}
       data-state={state}

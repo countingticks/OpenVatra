@@ -150,7 +150,8 @@ By default it doesn't move. An animation needs one of these reasons:
 - Always: Animations Off stops all of it, through the rule in `globals.css` and `useReducedMotion`; nothing waits for
   an animation; no animation resizes the chat.
 - A component added from shadcn/ui loses its `zoom-*` and `slide-*` classes, a menu or popover its fade too
-  (`tests/unit/lint/motion.test.ts` holds the list of files that may use either).
+  (`tests/unit/lint/motion.test.ts` holds the list of files that may use either, and of those that may ease a size or a
+  place).
 
 ## Security rules
 

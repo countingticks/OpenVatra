@@ -5,7 +5,7 @@ import type { Look } from './animation'
 import type { Motion } from './body'
 import { hopBack, pushedBy, skid } from './push'
 
-export type PanelPhase = 'floating' | 'leaving' | 'pinning' | null
+export type PanelPhase = 'floating' | 'leaving' | null
 
 export interface Pusher {
   /** The panel's phase; `still` puts Ember where it belongs at once, without motion. */
@@ -48,6 +48,8 @@ export function createPusher(options: {
   let sincePush = Infinity
   let leaveIn: number | null = null
   let backWaits = false
+  // Where home was, the last time the sidebar was over it.
+  let homeBefore = 0
   // The motion running now is ours (a skid or the hops home), so another may replace it.
   let mine: 'skid' | 'back' | null = null
   let setEyes = false
@@ -81,6 +83,18 @@ export function createPusher(options: {
     }
     backWaits = false
     hops.run(ours('back', hopBack(body, effects, unit())))
+  }
+
+  /** Pinned, the sidebar moves the message box and with it home: Ember stays where it is on screen, and goes from there. */
+  function keepPlace(): void {
+    const now = homeLeft()
+    const moved = now - homeBefore
+    homeBefore = now
+    if (body.shove === 0 || moved === 0) return
+    if (mine) hops.cancel()
+    // Pushed only a little so far, it would be left under the sidebar.
+    body.shove = Math.max(body.shove - moved, edge() - now)
+    hops.step(0)
   }
 
   function push(): void {
@@ -125,15 +139,18 @@ export function createPusher(options: {
         leaveIn = null
         watchLeft = watchMs
         pushedInWatch = false
+        homeBefore = homeLeft()
       } else if (next === 'leaving') {
         watchLeft = 0
         leaveIn = leaveDelay
       } else {
+        keepPlace()
         goBack()
       }
     },
     frame(ms) {
       if (still) return false
+      if (phase !== null) homeBefore = homeLeft()
       sincePush += ms
       if (phase === 'floating' && watchLeft > 0) {
         // Held or on a trip: nothing is pushed until it is home, and the watch starts then.

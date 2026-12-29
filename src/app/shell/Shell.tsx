@@ -7,7 +7,6 @@ import { TitleBar } from './TitleBar'
 import { useAppShortcuts } from './useAppShortcuts'
 import { useApplyMotion } from './useApplyMotion'
 import { useFloatingSidebar } from './useFloatingSidebar'
-import { useLightSlide } from './useLightSlide'
 import { usePanelChat } from './usePanelChat'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
@@ -17,7 +16,6 @@ import { selectRoute, selectSidebarOpen } from '@app/store/uiSlice'
 import { sidebarId } from './shortcuts'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
-import { useReducedMotion } from '@app/ui/useReducedMotion'
 
 export function Shell(): React.JSX.Element {
   useSidebarShortcut()
@@ -31,9 +29,6 @@ export function Shell(): React.JSX.Element {
   useSidePanelShortcut(panelChat)
   const panelToggle = useRef<HTMLButtonElement>(null)
   const expanded = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).expanded)
-  const panelOpen = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).open)
-  const row = useRef<HTMLDivElement>(null)
-  useLightSlide(row, `${sidebarOpen} ${panelOpen}`, useReducedMotion())
 
   // Ctrl+B can hide the sidebar while focus is in it; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
@@ -57,7 +52,8 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        {/* Clipped, not hidden: an element scrolled into view while its panel slides in must not scroll the whole app. */}
+        {/* Clipped, not hidden: the closed side panel and the leaving sidebar stand outside, and an element scrolled into
+            view there must not scroll the whole app. */}
         <div className="relative flex h-full overflow-clip">
           <TitleBar
             toggleRef={sidebarToggle}
@@ -67,7 +63,7 @@ export function Shell(): React.JSX.Element {
           />
           <Sidebar state={sidebar.state} overPanel={expanded} />
           {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
-          <div ref={row} className="relative flex min-w-0 flex-1">
+          <div className="relative flex min-w-0 flex-1">
             <main inert={expanded} className="relative min-w-0 flex-1">
               {/* A page that failed is tried again once the window goes elsewhere, so it doesn't follow you around. */}
               <ErrorBoundary place={route}>

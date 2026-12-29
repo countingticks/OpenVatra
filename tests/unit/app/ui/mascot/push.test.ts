@@ -48,7 +48,8 @@ describe('skid', () => {
 describe('hopBack', () => {
   it.each([
     [188.5, 4, 980],
-    [20, 1, 350]
+    [20, 1, 350],
+    [-35, 1, 350]
   ])('from %d px it makes %d hops in %d ms, landing with no lift', (from, hops, ms) => {
     const { body, start } = setup(3, from)
     const motion = start(hopBack)

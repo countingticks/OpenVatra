@@ -660,8 +660,8 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(pushed()).toBe(0)
   })
 
-  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`, at once on
-  // `pinning`. The `null` that follows must not start it again.
+  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`. The
+  // `null` that follows must not start it again.
   it('keeps hopping home when the panel is gone after sliding out', () => {
     const { rerender } = render(under(panel('floating')))
     advance(700)
@@ -677,19 +677,54 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(art().parentElement!.style.transform).toBe('')
   })
 
-  it('keeps hopping home when the panel is gone after pinning', () => {
-    const { rerender } = render(under(panel('floating')))
-    advance(700)
+  describe('in a chat whose width changes', () => {
+    /** The left of Ember's home in the window; it moves with the message box. */
+    let home = 0
+    const renderAt = (left: number, value: FloatingPanel): ReturnType<typeof render> => {
+      home = left
+      const rendered = render(under(panel(null)))
+      const element = art().parentElement!.parentElement!
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({ left: home, top: 0 }) as DOMRect)
+      rendered.rerender(under(value))
+      return rendered
+    }
 
-    rerender(under(panel('pinning')))
-    advance(240)
-    rerender(under(panel(null)))
-    // 700 ms in: the way home so far has left 85 px, a restart from 212 px would still be at 116.
-    advance(460)
-    expect(pushed()).toBeLessThan(100)
+    it('stays where it is when the sidebar is pinned, and hops to its new home', () => {
+      const { rerender } = renderAt(46, panel('floating'))
+      advance(700)
+      const before = home + pushed()
+      expect(before).toBeGreaterThan(224)
 
-    advance(600)
-    expect(art().parentElement!.style.transform).toBe('')
+      home = 270
+      rerender(under(panel(null)))
+      advance(16)
+      expect(Math.abs(home + pushed() - before)).toBeLessThanOrEqual(3)
+
+      advance(2000)
+      expect(art().parentElement!.style.transform).toBe('')
+    })
+
+    it("isn't left under the docked sidebar when it is pinned early", () => {
+      const { rerender } = renderAt(46, panel('floating', 100))
+      advance(50)
+      expect(pushed()).toBe(51)
+
+      home = 270
+      rerender(under(panel(null, 224)))
+      advance(16)
+
+      expect(home + pushed()).toBeGreaterThanOrEqual(223)
+    })
+
+    it("starts no push when only the chat's width changes", () => {
+      const { rerender } = renderAt(270, panel(null))
+
+      home = 46
+      rerender(under(panel(null)))
+      advance(700)
+
+      expect(art().parentElement!.style.transform).toBe('')
+    })
   })
 
   it('is pushed on from where it is when the panel floats again on its way back', () => {
