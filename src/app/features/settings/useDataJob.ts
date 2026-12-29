@@ -10,6 +10,7 @@ import {
 } from '@app/core/generated'
 import { ipcErrorText } from '@app/lib/ipcErrorText'
 import { useAppDispatch } from '@app/store/hooks'
+import { showMessage } from '@app/ui/messages'
 import type { DataApi } from '@shared/ipc'
 
 export type DataRow = 'backup' | 'restore' | 'import'
@@ -70,7 +71,10 @@ export function useDataJob(host: DataApi): DataJob {
     cancel() {
       cancelJob()
         .unwrap()
-        .catch((reason: unknown) => console.error('Could not cancel', reason))
+        .catch((reason: unknown) => {
+          console.error('Could not cancel', reason)
+          showMessage({ text: "Couldn't cancel. Try again.", error: true })
+        })
     },
     drop,
     async apply(action) {

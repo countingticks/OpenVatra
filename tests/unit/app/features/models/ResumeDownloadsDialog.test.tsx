@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Settings } from '@shared/settings'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites } from '../../../fakeCoreHttp'
@@ -102,6 +102,38 @@ describe('offer to resume unfinished downloads', () => {
         { method: 'POST', path: '/api/downloads/small-3b/resume', body: undefined }
       ])
     )
+  })
+
+  it('says once why two could not be continued', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { coreHttp } = start([paused('qwen3-8b'), paused('small-3b')])
+    for (const id of ['qwen3-8b', 'small-3b']) {
+      coreHttp.respond('POST', `/api/downloads/${id}/resume`, () => ({
+        status: 409,
+        body: { error: 'not_enough_space', message: 'not enough disk space' }
+      }))
+    }
+
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Resume all' }))
+
+    await waitFor(() => expect(logged).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('alert')).toHaveTextContent('Not enough disk space')
+    logged.mockRestore()
+  })
+
+  it('says nothing about one that runs already', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { coreHttp } = start([paused('qwen3-8b')])
+    coreHttp.respond('POST', '/api/downloads/qwen3-8b/resume', () => ({
+      status: 409,
+      body: { error: 'not_paused', message: 'only a paused or failed download can be resumed' }
+    }))
+
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Resume' }))
+
+    await waitFor(() => expect(logged).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).toBeNull()
+    logged.mockRestore()
   })
 
   it('"Not now" posts nothing and closes it', async () => {

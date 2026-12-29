@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { usePlatform } from '@app/platform/usePlatform'
+import { runAction } from './runAction'
 import { useMaximized } from './useMaximized'
 import { cn } from '@app/lib/utils'
 import { Hint } from '@app/ui/Hint'
@@ -8,11 +9,6 @@ import type { AppWindowApi } from '@shared/ipc'
 // Windows' own sizes (46×40) and thin glyphs, so the buttons feel native although the UI draws them.
 const button =
   'grid h-10 w-[46px] place-items-center text-foreground [-webkit-app-region:no-drag] hover:bg-accent focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden'
-
-/** A failed window action has nothing useful to show the user; log it (main copies it to main.log). */
-function run(action: () => Promise<void>): void {
-  action().catch((error) => console.error('Window action failed', error))
-}
 
 export const WindowControls = memo(function WindowControls(): React.JSX.Element | null {
   const { window: appWindow } = usePlatform()
@@ -30,7 +26,7 @@ function Controls({ appWindow }: { appWindow: AppWindowApi }): React.JSX.Element
           type="button"
           aria-label="Minimize"
           className={button}
-          onClick={() => run(appWindow.minimize)}
+          onClick={() => runAction(appWindow.minimize)}
         >
           <svg aria-hidden width="10" height="10" viewBox="0 0 10 10">
             <path d="M0 5.5h10" stroke="currentColor" strokeWidth="1" />
@@ -42,7 +38,7 @@ function Controls({ appWindow }: { appWindow: AppWindowApi }): React.JSX.Element
           type="button"
           aria-label={maximized ? 'Restore' : 'Maximize'}
           className={button}
-          onClick={() => run(appWindow.toggleMaximize)}
+          onClick={() => runAction(appWindow.toggleMaximize)}
         >
           {maximized ? (
             <svg
@@ -78,7 +74,7 @@ function Controls({ appWindow }: { appWindow: AppWindowApi }): React.JSX.Element
           aria-label="Close"
           // Windows' own close red, with a white glyph.
           className={cn(button, 'hover:bg-[#C42B1C] hover:text-white')}
-          onClick={() => run(appWindow.close)}
+          onClick={() => runAction(appWindow.close)}
         >
           <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1">
             <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />

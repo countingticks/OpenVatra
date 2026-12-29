@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ChatItem, DataBody, Event } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { SettingsDialog } from '@app/features/settings'
 import { Shell } from '@app/shell/Shell'
 import { routePath } from '@app/store/route'
+import { MessageRegion } from '@app/ui/MessageRegion'
 import { navigated, selectCanGoBack, selectRoute, settingsOpened } from '@app/store/uiSlice'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
@@ -62,7 +63,12 @@ async function emit(rendered: Rendered, body: DataBody): Promise<void> {
 
 /** Settings open on General, with core's data job as `body`. */
 async function show(body: DataBody = {}): Promise<Rendered> {
-  const rendered = renderWithStore(<SettingsDialog />)
+  const rendered = renderWithStore(
+    <>
+      <SettingsDialog />
+      <MessageRegion expanded={false} />
+    </>
+  )
   rendered.coreHttp.answer('/api/data', body)
   rendered.coreHttp.respond('DELETE', '/api/data/staged', () => ({ status: 204 }))
   rendered.coreHttp.respond('DELETE', '/api/data/job', () => ({ status: 204 }))
@@ -230,6 +236,21 @@ describe('Data settings', () => {
     await emit(rendered, { job: job('backup', 'cancelled') })
     await waitFor(() => expect(first).toHaveTextContent('Back up…'))
     expect(first).toHaveFocus()
+  })
+
+  it('says when the job could not be cancelled', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rendered = await show({ job: job('backup', 'running') })
+    rendered.coreHttp.respond('DELETE', '/api/data/job', () => ({
+      status: 500,
+      body: { error: 'internal', message: 'no' }
+    }))
+    await waitFor(() => expect(buttonNames()).toContain('Cancel'))
+
+    fireEvent.click(button('Cancel'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't cancel. Try again.")
+    logged.mockRestore()
   })
 
   it('is right after Settings was closed and opened again', async () => {

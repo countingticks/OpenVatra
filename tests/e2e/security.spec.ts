@@ -123,6 +123,8 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     // 071 (decision 24, approved 2026-11-21) adds exportChat: the window names a chat id, main picks the path.
     // 241 (audit slice 27b, approved 2026-12-22) adds linkSource (takes the picked File, never a path), openFile (main
     // shows Windows' dialog), openInOwnApp and showInFolder (an id; core checks the file before main uses its path).
+    // 326 (SPEC-ux decision 14, decided in /deliver 2026-12-29, not yet seen by the owner): no argument, main shows the
+    // last export it wrote
     files: [
       'exportChat',
       'linkSource',
@@ -131,6 +133,7 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
       'openFolder',
       'openInOwnApp',
       'pick',
+      'showExport',
       'showInFolder'
     ],
     filesFrozen: true,

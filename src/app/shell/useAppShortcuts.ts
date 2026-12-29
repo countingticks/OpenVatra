@@ -13,6 +13,7 @@ import {
   wentForward
 } from '@app/store/uiSlice'
 import { dialogOpen } from '@app/ui/dialogOpen'
+import { runAction } from './runAction'
 
 export function useAppShortcuts(): void {
   const dispatch = useAppDispatch()
@@ -51,9 +52,8 @@ export function useAppShortcuts(): void {
       } else if (key === ',') dispatch(settingsOpened())
       else if (key === 'n') {
         if (!dialogOpen()) dispatch(openNewChat())
-      } else if (key === 'w' && platform.window)
-        void platform.window.close().catch((error) => console.error(error))
-      else if (key === 'q' && platform.quit) void platform.quit().catch((error) => console.error(error))
+      } else if (key === 'w' && platform.window) runAction(platform.window.close)
+      else if (key === 'q' && platform.quit) runAction(platform.quit)
       else return
       event.preventDefault()
     }

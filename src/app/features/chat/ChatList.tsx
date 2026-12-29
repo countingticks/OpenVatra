@@ -25,6 +25,7 @@ import {
 import { ChatGroup, type GroupActions } from './ChatGroup'
 import { DeleteProjectDialog } from './DeleteProjectDialog'
 import { NewProjectDialog } from './NewProjectDialog'
+import { showFailure } from './showFailure'
 import { useFoldSlide } from './useFoldSlide'
 import { useProjectDrag } from './useProjectDrag'
 
@@ -220,6 +221,7 @@ export function ChatList(): React.JSX.Element {
       .catch((error: unknown) => {
         move(null)
         console.error('Could not move the chat to the project', error)
+        showFailure(error)
       })
   }
 

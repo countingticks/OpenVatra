@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
+import { TakesTop } from '@app/ui/TakesTop'
 import { findMatches, findMinLength, openCollapsed, textRanges, type FindMatch } from './findText'
 import type { TranscriptEntry } from './runView'
 
@@ -183,6 +184,7 @@ export function FindBar({ ref, entries, scroller, onReveal, onClose }: FindBarPr
       aria-label="Find in chat"
       className="flex items-center gap-1 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
     >
+      <TakesTop kind="find" />
       <input
         ref={input}
         type="text"

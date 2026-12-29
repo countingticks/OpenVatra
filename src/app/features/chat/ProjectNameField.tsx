@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { coreApi } from '@app/core/coreApi'
 import { useListProjectsQuery, useUpdateProjectMutation, type ProjectItem } from '@app/core/generated'
 import { useAppDispatch } from '@app/store/hooks'
+import { showMessage } from '@app/ui/messages'
+import { refusedWith, showFailure } from './showFailure'
 
 const inUse = 'There is already a project with this name.'
 
@@ -43,7 +45,10 @@ export function ProjectNameField({
     const lower = name.toLowerCase()
     if (projects?.some((other) => other.id !== project.id && other.name.toLowerCase() === lower)) {
       if (viaKey) setError(inUse)
-      else close(false)
+      else {
+        close(false)
+        showMessage({ text: inUse, error: true })
+      }
       return
     }
     // Left while core is still asked: its answer decides which name shows.
@@ -65,11 +70,12 @@ export function ProjectNameField({
       .catch((failure: unknown) => {
         sending.current = false
         patch.undo()
-        const taken =
-          typeof failure === 'object' && failure !== null && 'status' in failure && failure.status === 409
-        if (!taken) console.error('Could not rename the project', failure)
-        if (taken && viaKey && !done.current) setError(inUse)
-        else close(viaKey)
+        const taken = refusedWith(failure, 'project_exists')
+        if (taken && viaKey && !done.current) return setError(inUse)
+        close(viaKey)
+        if (taken) return showMessage({ text: inUse, error: true })
+        console.error('Could not rename the project', failure)
+        showFailure(failure)
       })
     if (!viaKey) close(false)
   }

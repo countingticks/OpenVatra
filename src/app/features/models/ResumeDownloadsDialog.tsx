@@ -3,11 +3,14 @@ import { Button } from '@app/ui/button'
 import { useResumeDownloadMutation } from '@app/core/generated'
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@app/ui/dialog'
 import { useCoreState } from '@app/core/useCoreState'
+import { capitalized } from '@app/lib/capitalized'
+import { showMessage } from '@app/ui/messages'
 import { useAppSelector } from '@app/store/hooks'
 import { selectRoute } from '@app/store/uiSlice'
 import { DownloadBar } from './DownloadBar'
 import { downloadName } from './downloadName'
 import { downloadPercent } from './hfText'
+import { failureCode, failureReason } from './modelText'
 import { progressText } from './setupText'
 import { useSetup } from './useSetup'
 import { useShowWelcome } from './useShowWelcome'
@@ -49,7 +52,12 @@ export function ResumeDownloadsDialog(): React.JSX.Element | null {
     for (const item of offered) {
       resumeDownload({ id: item.id })
         .unwrap()
-        .catch((error: unknown) => console.error('Could not resume a download', error))
+        .catch((error: unknown) => {
+          console.error('Could not resume a download', error)
+          // It runs already.
+          if (failureCode(error) === 'not_paused') return
+          showMessage({ text: capitalized(failureReason(error)), error: true })
+        })
     }
     setOffered([])
   }

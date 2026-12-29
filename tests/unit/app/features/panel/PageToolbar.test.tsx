@@ -1,10 +1,11 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SidePanel } from '@app/features/panel'
 import { pageOpened, panelClosed, selectChatPanel } from '@app/features/panel/panelSlice'
 import { DialogHost } from '@app/shell/DialogHost'
 import { settingsOpened } from '@app/store/uiSlice'
+import { MessageRegion } from '@app/ui/MessageRegion'
 import type { PageState } from '@shared/browser'
 import type { Settings } from '@shared/settings'
 import { coreWrites } from '../../../fakeCoreHttp'
@@ -27,6 +28,7 @@ function show(
     <>
       <SidePanel chat={chat} toggle={createRef()} />
       <DialogHost />
+      <MessageRegion expanded={false} />
     </>,
     saved,
     options
@@ -65,6 +67,8 @@ const choose = async (name: string): Promise<void> => {
   fireEvent.click(await screen.findByRole('menuitem', { name }))
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 }
+/** What the app's messages say, apart from the row under the page's address. */
+const messages = (): HTMLElement => screen.getByRole('status', { name: 'Messages' })
 const quiet = (): void => void vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
 afterEach(() => {
@@ -101,6 +105,22 @@ describe('the buttons of a web page', () => {
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
     fireEvent.click(button('Stop'))
     expect(browser.stop.mock.calls).toEqual([[1]])
+  })
+
+  it.each([
+    ['Back', 'back', "Couldn't go back"],
+    ['Forward', 'forward', "Couldn't go forward"],
+    ['Reload', 'reload', "Couldn't reload the page"],
+    ['Stop', 'stop', "Couldn't stop loading"]
+  ] as const)('%s says when it did not work', async (name, call, text) => {
+    quiet()
+    const shown = show()
+    say(shown, { canGoBack: true, canGoForward: true, loading: name === 'Stop' })
+    shown.platform.browser[call].mockRejectedValueOnce(new Error('no page'))
+
+    fireEvent.click(button(name))
+
+    expect(await within(messages()).findByRole('alert')).toHaveTextContent(text)
   })
 
   it('an empty tab has nothing to reload', () => {
@@ -314,11 +334,15 @@ describe('the menu of a web page', () => {
 
     await choose('Clear browsing data')
     expect(platform.browser.clearData).toHaveBeenCalledTimes(1)
+    expect(await within(messages()).findByText('Browsing data cleared')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(button('Close message'))
+    await waitFor(() => expect(messages()).toBeEmptyDOMElement())
 
     platform.browser.clearData.mockRejectedValueOnce(new Error('The data could not be cleared'))
     await choose('Clear browsing data')
     expect((await screen.findByRole('alert')).textContent).toBe("Couldn't clear the browsing data.")
+    expect(messages()).toBeEmptyDOMElement()
   })
 
   it('copies the link and opens it in the browser', async () => {
@@ -333,6 +357,18 @@ describe('the menu of a web page', () => {
     await choose('Open in your browser')
     expect(shown.platform.browser.openInBrowser.mock.calls).toEqual([[1]])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says when the link could not be copied, and nothing about the browser', async () => {
+    quiet()
+    say(show(), { url: b })
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValue(new Error('denied'))
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+
+    await choose('Copy link')
+
+    expect(await within(messages()).findByRole('alert')).toHaveTextContent("Couldn't copy")
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
   it('saves a screenshot, says nothing when cancelled and says when it fails', async () => {
@@ -377,13 +413,14 @@ describe('the menu of a web page', () => {
     }
 
     await press('Zoom in', 5)
-    expect(screen.getByRole('status')).toHaveTextContent('200%')
+    const value = within(screen.getByRole('menu')).getByRole('status')
+    expect(value).toHaveTextContent('200%')
     expect(zoom('Zoom in')).toHaveAttribute('aria-disabled', 'true')
     expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 2])
     expect(shown.platform.browser.setZoom).toHaveBeenCalledTimes(4)
 
     await press('Zoom out', 7)
-    expect(screen.getByRole('status')).toHaveTextContent('50%')
+    expect(value).toHaveTextContent('50%')
     expect(zoom('Zoom out')).toHaveAttribute('aria-disabled', 'true')
     expect(shown.platform.browser.setZoom.mock.calls.at(-1)).toEqual([1, 0.5])
     expect(screen.getByRole('menu')).toBeInTheDocument()
@@ -566,6 +603,17 @@ describe('where a web page would be', () => {
 
     say(shown, { loading: true })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says when Try again did not work', async () => {
+    quiet()
+    const shown = show()
+    say(shown, { url: 'https://gone.test/x', title: '', failure: 'unreachable' })
+    shown.platform.browser.reload.mockRejectedValueOnce(new Error('no page'))
+
+    fireEvent.click(button('Try again'))
+
+    expect(await within(messages()).findByRole('alert')).toHaveTextContent("Couldn't reload the page")
   })
 
   it('a file can be opened in the browser, which can fail too', async () => {

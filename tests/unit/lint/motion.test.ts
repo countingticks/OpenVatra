@@ -25,6 +25,7 @@ const mayFade = [
   'src/app/ui/tooltip.tsx', // 9
   'src/app/ui/preview-card.tsx', // 9
   'src/app/ui/SettingRow.tsx', // 9
+  'src/app/ui/MessageRegion.tsx', // 9
   'src/app/features/models/DownloadingGroup.tsx', // 9
   'src/app/features/chat/ChatScreen.tsx', // 9
   'src/app/features/runs/Transcript.tsx' // 3

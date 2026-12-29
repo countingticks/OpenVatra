@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, Event, ProjectItem, Transcript } from '@app/core/generated'
 import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
@@ -321,6 +321,10 @@ describe('NewProjectDialog', () => {
 })
 
 describe('project actions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   const openRowMenu = async (name: string): Promise<HTMLElement> => {
     await settledNav()
     const trigger = button(`Actions for ${name}`)
@@ -505,6 +509,31 @@ describe('project actions', () => {
     await waitFor(() => expect(headings()).toContain('Taxes'))
     expect(headings()).not.toContain('Garden')
     expect(within(sidebarNav()).queryByRole('alert')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('There is already a project with this name.')
+  })
+
+  it('says that the name is in use when the field is only left', async () => {
+    const { rendered, field } = await startRename()
+
+    fireEvent.change(field, { target: { value: 'kitchen' } })
+    fireEvent.blur(field)
+
+    await fieldGone()
+    expect(screen.getByRole('alert')).toHaveTextContent('There is already a project with this name.')
+    expect(patches(rendered)).toEqual([])
+  })
+
+  it('says why a rename failed after Enter, and closes the field', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { rendered, field } = await startRename()
+    rendered.coreHttp.respond('PATCH', '/api/projects/p1', () => ({ status: 500, body: failure }))
+
+    fireEvent.change(field, { target: { value: 'Garden' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full')
+    await fieldGone()
+    expect(headings()).toContain('Taxes')
   })
 
   it('leads to a new chat when the project is deleted from the menu while its page is open', async () => {

@@ -58,6 +58,15 @@ describe('a model’s page', () => {
       expect(rendered.platform.core.openCoreLog).toHaveBeenCalledOnce()
     })
 
+    it('says when the log could not be opened', async () => {
+      const rendered = await openModelPage({ ...qwen, state: 'error', error: 'out of memory' })
+      rendered.platform.core.openCoreLog.mockRejectedValue(new Error('no'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open log' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't open the log")
+    })
+
     it('shows neither the error nor Open log for a ready model', async () => {
       // Only the state decides: an error left from an earlier load is not shown.
       await openModelPage({ ...qwen, state: 'ready', error: 'out of memory' })
@@ -253,7 +262,8 @@ describe('a model’s page', () => {
       const open = (): HTMLElement => screen.getByRole('group', { name: `Options for ${qwen.name}` })
 
       rendered.core.emitState({ status: 'starting' })
-      await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+      const settings = within(screen.getByRole('dialog', { name: 'Settings' }))
+      await waitFor(() => expect(settings.queryByRole('status')).toBeNull())
       expect(open()).toBeInTheDocument()
 
       rendered.core.emitState(ready)

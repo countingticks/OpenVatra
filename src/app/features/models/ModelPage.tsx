@@ -8,6 +8,7 @@ import { useOpenModel } from './useOpenModel'
 import { Button } from '@app/ui/button'
 import { Fold } from '@app/ui/Fold'
 import { usePlatform } from '@app/platform/usePlatform'
+import { showMessage } from '@app/ui/messages'
 import { useUnloadModelMutation, type ModelOptions } from '@app/core/generated'
 
 /** A model's settings on a page of its own: its options as rows, and under them Reset, Unload and Remove. */
@@ -60,8 +61,13 @@ export function ModelPage({ id }: { id: string }): React.JSX.Element {
         <p className="mb-3 flex items-center gap-2 text-xs text-destructive">
           <span className="select-text">{model.error}</span>
           {core.openCoreLog && (
-            // A failure is already logged by main, which falls back to Explorer: nothing to show here.
-            <Button variant="ghost" size="sm" onClick={() => core.openCoreLog?.().catch(() => undefined)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                core.openCoreLog?.().catch(() => showMessage({ text: "Couldn't open the log", error: true }))
+              }
+            >
               Open log
             </Button>
           )}

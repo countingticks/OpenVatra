@@ -1,5 +1,6 @@
 import type { UnknownAction } from '@reduxjs/toolkit'
-import { describe, expect, it } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '@app/createApp'
 import { coreEvent } from '@app/core/events'
 import type { Event } from '@app/core/generated'
@@ -34,6 +35,7 @@ import {
 import type { Route } from '@app/store/route'
 import type { AppStore } from '@app/store/store'
 import { navigated, selectSidebarOpen, sidebarToggled, sidebarYieldsSet } from '@app/store/uiSlice'
+import { useMessages } from '@app/ui/messages'
 import type { PageState } from '@shared/browser'
 import { fakePlatform, type FakePlatform } from '../../../fakePlatform'
 
@@ -482,5 +484,51 @@ describe('in the app', () => {
     store.dispatch(sidebarToggled())
     await settle()
     expect(fake.prefs.update.mock.calls).toEqual([[{ sidebarOpen: true }]])
+  })
+
+  describe('a call to main that fails', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+    const shownMessages = (): string[] =>
+      renderHook(() => useMessages()).result.current.map(({ text }) => text)
+
+    it('says that the page could not be opened', async () => {
+      const { store, fake } = app()
+      fake.browser.open.mockRejectedValueOnce(new Error('Unknown page'))
+
+      store.dispatch(pageOpened({ chat, url: 'https://a.test/' }))
+      await settle()
+
+      expect(shownMessages()).toEqual(["Couldn't open the page"])
+    })
+
+    it('says that the page could not be changed', async () => {
+      const { store, fake } = app()
+      store.dispatch(pageOpened({ chat, url: 'https://a.test/' }))
+      const key = selectChatPanel(store.getState(), chat).active!
+      fake.browser.setZoom.mockRejectedValueOnce(new Error('Unknown page'))
+
+      store.dispatch(zoomed({ chat, key, zoom: 1.5 }))
+      await settle()
+
+      expect(shownMessages()).toEqual(["Couldn't change the page"])
+    })
+
+    it('only logs that the page of a closed tab could not be closed', async () => {
+      const { store, fake } = app()
+      store.dispatch(pageOpened({ chat, url: 'https://a.test/' }))
+      const key = selectChatPanel(store.getState(), chat).active!
+      fake.browser.close.mockRejectedValueOnce(new Error('Unknown page'))
+
+      store.dispatch(tabClosed({ chat, key }))
+      await settle()
+
+      expect(console.error).toHaveBeenCalledWith('Could not close a page', expect.any(Error))
+      expect(shownMessages()).toEqual([])
+    })
   })
 })

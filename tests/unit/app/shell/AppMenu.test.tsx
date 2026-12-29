@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { selectRoute } from '@app/store/uiSlice'
 import { renderWithStore } from '../../renderWithStore'
@@ -164,6 +164,40 @@ describe('app menu', () => {
     fireEvent.click(item(await openSubmenu('Help'), /Open logs folder/))
 
     expect(openFolder).toHaveBeenCalledWith('logs')
+  })
+
+  describe('when it fails', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+    const failed = "That didn't work. The log file has the details."
+
+    it.each([
+      ['File', /Close window/, failed],
+      ['File', /Quit OpenVatra/, failed],
+      ['Edit', /Copy/, failed],
+      ['Help', /Open logs folder/, "Couldn't open the logs folder"]
+    ])('%s: %s says so', async (menu, name, text) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { appWindow, quit, openFolder } = renderWithStore(<Shell />)
+      for (const call of [appWindow.close, appWindow.edit, quit, openFolder]) {
+        call.mockRejectedValue(new Error('no window'))
+      }
+
+      fireEvent.click(item(await openSubmenu(menu), name))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    })
+
+    it.each(['w', 'q'])('Ctrl+%s says so', async (key) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { appWindow, quit } = renderWithStore(<Shell />)
+      for (const call of [appWindow.close, quit]) call.mockRejectedValue(new Error('no window'))
+
+      fireEvent.keyDown(window, { key, ctrlKey: true })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(failed)
+    })
   })
 
   describe('Alt', () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { usePlatform } from '@app/platform/usePlatform'
 import { Button } from '@app/ui/button'
+import { showMessage } from '@app/ui/messages'
 import type { PageFailure } from '@shared/browser'
 import { focusContent } from './panelFocus'
 import type { PanelPage, PanelTab } from './panelSlice'
@@ -30,7 +31,10 @@ export function PageMessage({
   const { failure } = page
 
   const reload = (): void => {
-    browser?.reload(tab.id).catch((error: unknown) => console.error('Could not reload the page', error))
+    browser?.reload(tab.id).catch((error: unknown) => {
+      console.error('Could not reload the page', error)
+      showMessage({ text: "Couldn't reload the page", error: true })
+    })
     // The button goes as soon as the page loads.
     focusContent()
   }

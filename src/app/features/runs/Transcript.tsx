@@ -6,6 +6,7 @@ import { cn } from '@app/lib/utils'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
 import { usePlatform } from '@app/platform/usePlatform'
+import { showMessage } from '@app/ui/messages'
 import { AnswerActions } from './AnswerActions'
 import { AnswerBlock } from './AnswerBlock'
 import { AttachmentPreview } from './AttachmentPreview'
@@ -376,8 +377,15 @@ export function Transcript({
               </Button>
             )}
             {entry.error.code === 'model_load_failed' && core.openCoreLog && (
-              // A failure is already logged by main, which falls back to Explorer: nothing to show here.
-              <Button variant="outline" size="sm" onClick={() => core.openCoreLog?.().catch(() => undefined)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  core
+                    .openCoreLog?.()
+                    .catch(() => showMessage({ text: "Couldn't open the log", error: true }))
+                }
+              >
                 Open log
               </Button>
             )}

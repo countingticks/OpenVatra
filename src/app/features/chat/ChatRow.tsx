@@ -18,6 +18,8 @@ import {
   useUpdateChatMutation,
   type ChatItem
 } from '@app/core/generated'
+import { capitalized } from '@app/lib/capitalized'
+import { ipcErrorText } from '@app/lib/ipcErrorText'
 import { cn } from '@app/lib/utils'
 import { usePlatform } from '@app/platform/usePlatform'
 import {
@@ -35,11 +37,14 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
+import { showMessage } from '@app/ui/messages'
 import { sidebarCurrent } from '@app/ui/sidebarStyles'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
+import type { FilesApi } from '@shared/ipc'
 import { DeleteChatDialog } from './DeleteChatDialog'
 import { MoveToProject } from './MoveToProject'
+import { refusedWith, showFailure } from './showFailure'
 
 interface ChatRowProps {
   chat: ChatItem
@@ -137,6 +142,7 @@ export function ChatRow({
       .catch((error: unknown) => {
         setSaving(null)
         console.error('Could not rename the chat', error)
+        showFailure(error)
       })
   }
 
@@ -146,6 +152,25 @@ export function ChatRow({
       .then((result) => dispatch(navigated({ tab: 'chat', chatId: result.chatId })))
       .catch((error: unknown) => {
         console.error('Could not branch the chat', error)
+        showFailure(error)
+      })
+  }
+
+  function exportChat(files: FilesApi): void {
+    const show = (): void => {
+      files.showExport().catch((error: unknown) => {
+        console.error('Could not show the exported chat', error)
+        showMessage({ text: ipcErrorText(error), error: true })
+      })
+    }
+    files
+      .exportChat(chat.id)
+      .then((saved) => {
+        if (saved) showMessage({ text: 'Chat saved', action: { label: 'Show in folder', run: show } })
+      })
+      .catch((error: unknown) => {
+        console.error('Could not export the chat', error)
+        showMessage({ text: capitalized(ipcErrorText(error)), error: true })
       })
   }
 
@@ -157,6 +182,7 @@ export function ChatRow({
       .catch((error: unknown) => {
         onMove(null)
         console.error(failure, error)
+        showFailure(error)
       })
   }
 
@@ -187,9 +213,7 @@ export function ChatRow({
             label: 'Export…',
             icon: Download,
             run: () => {
-              platform.files?.exportChat(chat.id).catch((error: unknown) => {
-                console.error('Could not export the chat', error)
-              })
+              if (platform.files) exportChat(platform.files)
             }
           }
         ]
@@ -373,6 +397,8 @@ export function ChatRow({
             .catch((error: unknown) => {
               onMove(null)
               console.error('Could not delete the chat', error)
+              // Gone already, which is what was asked for.
+              if (!refusedWith(error, 'chat_not_found')) showFailure(error)
             })
         }}
       />

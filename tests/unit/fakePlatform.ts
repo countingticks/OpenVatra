@@ -67,6 +67,7 @@ export interface FakePlatform {
     openFolder: Mock<FilesApi['openFolder']>
     pick: Mock<FilesApi['pick']>
     exportChat: Mock<FilesApi['exportChat']>
+    showExport: Mock<FilesApi['showExport']>
     linkSource: Mock<FilesApi['linkSource']>
     openFile: Mock<FilesApi['openFile']>
     openInOwnApp: Mock<FilesApi['openInOwnApp']>
@@ -172,6 +173,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     openFolder: vi.fn<FilesApi['openFolder']>().mockResolvedValue(undefined),
     pick: vi.fn<FilesApi['pick']>().mockResolvedValue(false),
     exportChat: vi.fn<FilesApi['exportChat']>().mockResolvedValue(false),
+    showExport: vi.fn<FilesApi['showExport']>().mockResolvedValue(undefined),
     linkSource: vi.fn<FilesApi['linkSource']>().mockResolvedValue(true),
     openFile: vi.fn<FilesApi['openFile']>().mockResolvedValue(null),
     openInOwnApp: vi.fn<FilesApi['openInOwnApp']>().mockResolvedValue(undefined),

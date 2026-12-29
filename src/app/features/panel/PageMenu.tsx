@@ -14,7 +14,9 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { Hint } from '@app/ui/Hint'
+import { showMessage } from '@app/ui/messages'
 import { cookieKeeping, viewports, viewportSizes, type KeepCookies, type Viewport } from '@shared/browser'
+import { copyText } from './copyText'
 import { PageChoice } from './PageChoice'
 import { pageMuted, pageSized, zoomed, type PanelPage, type PanelTab } from './panelSlice'
 import { useOpenFile } from './useOpenFile'
@@ -70,10 +72,7 @@ export function PageMenu({
   const items: MenuAction[] = [
     address !== '' && {
       label: 'Copy link',
-      act: () =>
-        navigator.clipboard
-          .writeText(address)
-          .catch((error: unknown) => console.error('Could not copy', error))
+      act: () => copyText(address)
     },
     // A failed page leaves nothing on screen to save.
     address !== '' &&
@@ -156,7 +155,10 @@ export function PageMenu({
               className="h-7"
               onClick={() =>
                 run(
-                  () => browser.clearData(),
+                  async () => {
+                    await browser.clearData()
+                    showMessage({ text: 'Browsing data cleared' })
+                  },
                   () => "Couldn't clear the browsing data."
                 )
               }
