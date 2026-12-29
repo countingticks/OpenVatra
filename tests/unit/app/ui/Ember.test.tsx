@@ -677,6 +677,56 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(art().parentElement!.style.transform).toBe('')
   })
 
+  describe('in a chat whose width changes', () => {
+    /** The left of Ember's home in the window; it moves with the message box. */
+    let home = 0
+    const renderAt = (left: number, value: FloatingPanel): ReturnType<typeof render> => {
+      home = left
+      const rendered = render(under(panel(null)))
+      const element = art().parentElement!.parentElement!
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({ left: home, top: 0 }) as DOMRect)
+      rendered.rerender(under(value))
+      return rendered
+    }
+
+    it('stays where it is when the sidebar is pinned, and hops to its new home', () => {
+      const { rerender } = renderAt(46, panel('floating'))
+      advance(700)
+      const before = home + pushed()
+      expect(before).toBeGreaterThan(224)
+
+      home = 270
+      rerender(under(panel(null)))
+      advance(16)
+      expect(Math.abs(home + pushed() - before)).toBeLessThanOrEqual(3)
+
+      advance(2000)
+      expect(art().parentElement!.style.transform).toBe('')
+    })
+
+    it("isn't left under the docked sidebar when it is pinned early", () => {
+      const { rerender } = renderAt(46, panel('floating', 100))
+      advance(50)
+      expect(pushed()).toBe(51)
+
+      home = 270
+      rerender(under(panel(null, 224)))
+      advance(16)
+
+      expect(home + pushed()).toBeGreaterThanOrEqual(223)
+    })
+
+    it("starts no push when only the chat's width changes", () => {
+      const { rerender } = renderAt(270, panel(null))
+
+      home = 46
+      rerender(under(panel(null)))
+      advance(700)
+
+      expect(art().parentElement!.style.transform).toBe('')
+    })
+  })
+
   it('is pushed on from where it is when the panel floats again on its way back', () => {
     const floating = panel('floating')
     const { rerender } = render(under(floating))

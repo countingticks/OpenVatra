@@ -38,16 +38,17 @@ const hopsExtraMs = 140
 const hopLength = 52
 const hopHeight = 20
 
-/** The hops home: one for about every 52 px, at least one and at most five. */
+/** The hops home, from either side: one for about every 52 px, at least one and at most five. */
 export function* hopBack(body: Body, effects: Effects, unit: number): Motion {
   const from = body.shove
-  const n = clamp(Math.round(from / hopLength), 1, 5)
+  const tilt = from < 0 ? 5 : -5
+  const n = clamp(Math.round(Math.abs(from) / hopLength), 1, 5)
   let landed = 0
   yield* over(n * hopMs + hopsExtraMs, (k) => {
     const hops = k * n
     const h = hops % 1
     body.shove = from * (1 - inOut(k))
-    body.r = -5 * Math.sin(Math.PI * k)
+    body.r = tilt * Math.sin(Math.PI * k)
     body.lift = k < 1 ? hopHeight * unit * h * (1 - h) : 0
     if (Math.floor(hops) !== landed && k < 1) {
       landed = Math.floor(hops)
