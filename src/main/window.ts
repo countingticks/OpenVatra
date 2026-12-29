@@ -11,6 +11,7 @@ import { log } from './logger'
 import type { SettingsStore } from './settingsStore'
 import { followThemeBackground, windowBackground } from './theme'
 import { safeWindowBounds } from './windowBounds'
+import { zoomKey } from './zoom'
 
 /** How long the window must be still before its position is saved; a drag fires many move events. */
 const saveBoundsDelayMs = 500
@@ -67,10 +68,13 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Here, so the first frame already has it.
+      zoomFactor: store.get().zoomFactor
     }
   })
   const contents = view.webContents
+  keepZoom(contents, store, window)
   // A view is white until its page paints.
   view.setBackgroundColor(windowBackground())
   window.contentView.addChildView(view)
@@ -80,7 +84,7 @@ export function createMainWindow(appUrl: string, store: SettingsStore, show: boo
   if (isE2eRun()) window.setIgnoreMouseEvents(true)
   rememberBounds(window, store)
   followThemeBackground({ window, view })
-  watchShortcuts(contents)
+  watchShortcuts(contents, store)
   // The UI's maximize button shows Maximize or Restore. Maximizing can also happen without it (double-click on
   // the title bar, dragging to the top edge), so main tells the UI whenever the state changes.
   const sendMaximized = (): void => contents.send(ipcChannels.windowMaximizedChanged, window.isMaximized())
@@ -117,10 +121,31 @@ function fillWindow(window: BaseWindow, view: WebContentsView): void {
   window.contentView.on('bounds-changed', fill)
 }
 
-/** Development: F12 toggles DevTools. Production: the keys that would reload or zoom the page do nothing. */
-function watchShortcuts(contents: WebContents): void {
+/** Shows the page at the zoom in the settings, which is the only one it has. */
+function keepZoom(contents: WebContents, store: SettingsStore, window: BaseWindow): void {
+  // By itself Chromium remembers a zoom of its own in its profile.
+  contents.setZoomMode('isolated')
+  // In that mode a load forgets the factor.
+  contents.on('did-navigate', () => contents.setZoomFactor(store.get().zoomFactor))
+  const stop = store.onChange(({ zoomFactor }, previous) => {
+    if (zoomFactor !== previous.zoomFactor) contents.setZoomFactor(zoomFactor)
+  })
+  window.on('closed', stop)
+}
+
+/**
+ * The zoom keys zoom the app. Development: F12 toggles DevTools. Production: the key that would reload the page does
+ * nothing.
+ */
+function watchShortcuts(contents: WebContents, store: SettingsStore): void {
   contents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
+    const zoom = zoomKey(input)
+    if (zoom) {
+      event.preventDefault()
+      store.zoom(zoom).catch((error) => log.warn('The zoom could not be saved', error))
+      return
+    }
     if (is.dev) {
       if (input.key !== 'F12') return
       if (contents.isDevToolsOpened()) contents.closeDevTools()
@@ -129,7 +154,7 @@ function watchShortcuts(contents: WebContents): void {
     }
     // With Alt it is AltGr, which types characters on many keyboards.
     if (!input.control || input.alt) return
-    if (['r', '-', '=', '+'].includes(input.key.toLowerCase())) event.preventDefault()
+    if (input.key.toLowerCase() === 'r') event.preventDefault()
   })
 }
 

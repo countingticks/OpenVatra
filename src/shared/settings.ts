@@ -59,6 +59,8 @@ const topLevelShape = {
   closeAction: closeAction.default('tray'),
   sidebarOpen: sidebarOpen.default(true),
   motion: motion.default('system'),
+  /** The whole app's zoom. A wrong value in the file must not cost the other settings. */
+  zoomFactor: z.number().min(0.67).max(2).default(1).catch(1),
   /** The web pages of the side panel. */
   browser: z.object({ keepCookies }).default({ keepCookies: 'quit' }),
   window: windowBoundsSchema.optional(),

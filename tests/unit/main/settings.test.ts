@@ -58,6 +58,16 @@ describe('loadSettings', () => {
     expect(await readdir(dir)).toEqual(['settings.json'])
   })
 
+  it.each(['x', 3])('takes 1 for a zoomFactor of %j and keeps the rest of the file', async (zoomFactor) => {
+    await writeFile(filePath, JSON.stringify({ ...saved, zoomFactor }))
+
+    const { settings, outcome } = await loadSettings(filePath)
+
+    expect(settings).toEqual({ ...saved, zoomFactor: 1 })
+    expect(outcome).toEqual({ kind: 'loaded' })
+    expect(await readdir(dir)).toEqual(['settings.json'])
+  })
+
   it('returns a copy of the defaults that callers may change', async () => {
     const { settings } = await loadSettings(filePath)
     settings.theme = 'light'

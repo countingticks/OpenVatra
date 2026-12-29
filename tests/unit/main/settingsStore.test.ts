@@ -152,6 +152,23 @@ describe('createSettingsStore', () => {
     expect(idle).toBe(true)
   })
 
+  it('loses no step of zooms asked for at once', async () => {
+    const { store } = setUp()
+
+    await Promise.all([store.zoom('in'), store.zoom('in'), store.zoom('in')])
+
+    expect(store.get().zoomFactor).toBe(1.5)
+  })
+
+  it('keeps the zoom when saving it fails', async () => {
+    const save = vi.fn<Save>(async () => undefined).mockRejectedValueOnce(new Error('disk full'))
+    const { store } = setUp(save)
+
+    await expect(store.zoom('in')).rejects.toThrow('disk full')
+
+    expect(store.get().zoomFactor).toBe(1)
+  })
+
   it('hands out copies, so callers cannot change its state', () => {
     const { store } = setUp()
     store.get().theme = 'dark'

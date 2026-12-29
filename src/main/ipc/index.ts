@@ -1,5 +1,5 @@
 // IPC handlers: main's side of the contract in src/shared/ipc.ts. Every request is treated as untrusted.
-import type { FileLocations } from '../../shared/ipc'
+import type { FileLocations, ZoomAction } from '../../shared/ipc'
 import type { Pages } from '../browser/pages'
 import type { ChatExport } from '../core/chatExport'
 import type { ConfigClient } from '../core/configClient'
@@ -21,6 +21,8 @@ export type { CoreControl } from './core'
 
 export interface IpcDeps {
   settings: SettingsService
+  /** The app's zoom, which the window can't change through its settings. */
+  zoom(action: ZoomAction): Promise<unknown>
   appUrl: string
   /** A function, because the handlers are registered before the window exists. */
   appWindow: () => AppWindow | null
@@ -40,7 +42,7 @@ export function registerIpc(deps: IpcDeps): void {
   const sender = createSenderCheck(deps.appUrl, deps.appWindow)
   registerSettingsIpc(deps, sender)
   registerFilesIpc(deps, sender)
-  registerWindowIpc(sender)
+  registerWindowIpc(deps, sender)
   registerAppIpc(deps, sender)
   registerCoreIpc(deps, sender)
   registerBrowserIpc(deps, sender)

@@ -139,7 +139,9 @@ test('window.api offers exactly the reviewed functions, nothing more', async () 
     filesFrozen: true,
     // Added in T27 (approved 2026-11-02): the window buttons, acting only on the sender's own window.
     // T28 adds edit: one of six named Edit commands, checked against an allow-list in main.
-    appWindow: ['close', 'edit', 'isMaximized', 'minimize', 'onMaximizedChange', 'toggleMaximize'],
+    // 329, `private/SPEC-ux.md` slice 5, approved with SPEC-audit.md slice 37, adds zoom: one of three named steps,
+    // checked the same way.
+    appWindow: ['close', 'edit', 'isMaximized', 'minimize', 'onMaximizedChange', 'toggleMaximize', 'zoom'],
     appWindowFrozen: true,
     // Added in T28 (approved 2026-11-02): File → Quit and Ctrl+Q.
     // 222 (audit decision 101, approved 2026-12-17) adds apiKey: 'show' or 'new'; main asks core with its own token,

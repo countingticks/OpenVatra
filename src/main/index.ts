@@ -258,6 +258,7 @@ function start(): void {
     // Before the window, so the UI's first request always finds a handler.
     registerIpc({
       settings,
+      zoom: store.zoom,
       appUrl,
       appWindow: () => mainWindow,
       locations: { settingsFile: settingsPath, logsFolder: logsFolder() },

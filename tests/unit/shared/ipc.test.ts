@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ipcChannels } from '../../../src/shared/ipc'
 
 describe('ipcChannels', () => {
-  it('holds exactly the 50 reviewed channels', () => {
+  it('holds exactly the 51 reviewed channels', () => {
     expect(Object.values(ipcChannels).sort()).toEqual([
       'app:api-key',
       'app:quit',
@@ -54,7 +54,9 @@ describe('ipcChannels', () => {
       'window:is-maximized',
       'window:maximized-changed',
       'window:minimize',
-      'window:toggle-maximize'
+      'window:toggle-maximize',
+      // 329 (SPEC-ux slice 5, approved with SPEC-audit.md slice 37).
+      'window:zoom'
     ])
   })
 })

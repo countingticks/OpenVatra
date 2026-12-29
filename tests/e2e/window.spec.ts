@@ -133,3 +133,32 @@ test('the window reopens where it was left', async () => {
   const restored = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].getNormalBounds())
   expect(restored).toEqual(moved)
 })
+
+test('the zoom survives a restart', async () => {
+  // Through the app's own contents: main never sees Playwright's keyboard.
+  const press = (keyCode: string): Promise<void> =>
+    app.evaluate(
+      ({ webContents }, keyCode) =>
+        webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().startsWith('file:'))
+          ?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] }),
+      keyCode
+    )
+  const ratio = (): Promise<number> => mainWindow.evaluate(() => devicePixelRatio)
+  const before = await ratio()
+
+  await press('=')
+  await press('=')
+  await expect.poll(async () => (await ratio()) / before).toBeCloseTo(1.25)
+  await expect.poll(() => settingsOnDisk()).toMatchObject({ zoomFactor: 1.25 })
+
+  await app.close()
+  await launch()
+  await expect.poll(async () => (await ratio()) / before).toBeCloseTo(1.25)
+  expect(await settingsOnDisk()).toMatchObject({ zoomFactor: 1.25 })
+
+  await press('0')
+  await expect.poll(async () => (await ratio()) / before).toBeCloseTo(1)
+  await expect.poll(() => settingsOnDisk()).toMatchObject({ zoomFactor: 1 })
+})

@@ -28,6 +28,7 @@ export const ipcChannels = {
   /** Main → UI: sent with a boolean whenever the window is maximized or restored. */
   windowMaximizedChanged: 'window:maximized-changed',
   windowEdit: 'window:edit',
+  windowZoom: 'window:zoom',
   appQuit: 'app:quit',
   appApiKey: 'app:api-key',
   coreGetState: 'core:get-state',
@@ -70,6 +71,10 @@ export const ipcChannels = {
 export const editCommands = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'] as const
 export type EditCommand = (typeof editCommands)[number]
 
+/** The whole app's zoom: one step up or down, or back to 100%. */
+export const zoomActions = ['in', 'out', 'reset'] as const
+export type ZoomAction = (typeof zoomActions)[number]
+
 export const apiKeyActions = ['show', 'new'] as const
 export type ApiKeyAction = (typeof apiKeyActions)[number]
 
@@ -92,6 +97,8 @@ export interface AppWindowApi {
   onMaximizedChange(callback: (maximized: boolean) => void): () => void
   /** Runs an Edit menu command on the page's focused element; rejects for anything not in `editCommands`. */
   edit(command: EditCommand): Promise<void>
+  /** Zooms the whole window, which is kept; rejects when it can't be saved. */
+  zoom(action: ZoomAction): Promise<void>
 }
 
 /** The folders the UI may ask to open, by name. The UI never sends a path; main decides where each one is. */
