@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelInfo } from '@app/core/types'
 import { Shell } from '@app/shell/Shell'
 import { renderWithStore } from '../../renderWithStore'
@@ -24,6 +24,10 @@ const titleBar = (): HTMLElement => screen.getByRole('banner')
 const windowButton = (name: string): HTMLElement => within(titleBar()).getByRole('button', { name })
 
 describe('title bar', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('has the menu, the sidebar toggle, back, forward, the side panel and the three window buttons', () => {
     renderWithStore(<Shell />)
 
@@ -75,6 +79,22 @@ describe('title bar', () => {
     expect(appWindow.minimize).toHaveBeenCalledOnce()
     expect(appWindow.toggleMaximize).toHaveBeenCalledOnce()
     expect(appWindow.close).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Minimize', 'minimize'],
+    ['Maximize', 'toggleMaximize'],
+    ['Close', 'close']
+  ] as const)('says when %s did not work', async (name, call) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { appWindow } = renderWithStore(<Shell />)
+    appWindow[call].mockRejectedValue(new Error('no window'))
+
+    fireEvent.click(windowButton(name))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "That didn't work. The log file has the details."
+    )
   })
 
   it('shows Restore when the window opens maximized', async () => {

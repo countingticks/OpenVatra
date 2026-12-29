@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
+import { showMessage } from '@app/ui/messages'
 
 /**
  * Copies `text` (a function is read at click time); its icon turns to Check and its label to "Copied" for 1.5 s.
@@ -26,7 +27,10 @@ export function CopyButton({
     navigator.clipboard
       .writeText(typeof text === 'function' ? text() : text)
       .then(() => setCopied(true))
-      .catch((error: unknown) => console.error('Could not copy', error))
+      .catch((error: unknown) => {
+        console.error('Could not copy', error)
+        showMessage({ text: "Couldn't copy", error: true })
+      })
   }
 
   return (

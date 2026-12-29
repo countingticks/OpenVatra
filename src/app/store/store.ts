@@ -15,6 +15,7 @@ import { defaultSettings, type Settings, type SettingsPatch } from '@shared/sett
 import { connectionSlice } from '@app/core/connectionSlice'
 import { coreApi } from '@app/core/coreApi'
 import type { Platform } from '@app/platform/platform'
+import { showMessage } from '@app/ui/messages'
 import { settingsChanged, settingsReplaced, settingsSlice } from './settingsSlice'
 import { parseRoute, routePath, savedRoute } from './route'
 import {
@@ -111,6 +112,7 @@ export function createAppStore({ platform, initialSettings }: AppStoreOptions): 
         // The page already shows the change; put back what is really saved, so it never lies.
         console.error('Could not save settings', error)
         api.dispatch(settingsReplaced(previous))
+        showMessage({ text: "Couldn't save the setting. Try again.", error: true })
       }
     }
   })

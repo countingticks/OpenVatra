@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Blob as NodeBlob } from 'node:buffer'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -16,6 +16,7 @@ import type {
 import { runView, Transcript } from '@app/features/runs'
 import { textRanges } from '@app/features/runs/findText'
 import { PlatformProvider } from '@app/platform/PlatformProvider'
+import { MessageRegion } from '@app/ui/MessageRegion'
 import { applyMotion } from '@app/ui/motion'
 import { fullTime } from '@app/ui/relativeTime'
 import { endFakeFrames } from '../../../endFakeFrames'
@@ -878,6 +879,21 @@ describe('Transcript', () => {
     expect(screen.getByText("The earlier messages couldn't be summarised.")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Regenerate answer' })).toBeInTheDocument()
+  })
+
+  it('says when the log could not be opened', async () => {
+    render(<MessageRegion expanded={false} />)
+    const { platform } = show(
+      transcript(
+        [input(1, 'Hi')],
+        [run({ state: 'failed', error: { code: 'model_load_failed', message: 'The model could not load.' } })]
+      )
+    )
+    platform.core.openCoreLog.mockRejectedValue(new Error('no'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open log' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't open the log")
   })
 
   it('offers Continue for an interrupted run and model settings only for failures they fix', () => {

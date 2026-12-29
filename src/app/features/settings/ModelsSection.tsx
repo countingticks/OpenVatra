@@ -18,6 +18,7 @@ import {
 } from '@app/features/models'
 import { Dropdown } from '@app/ui/Dropdown'
 import { Fold } from '@app/ui/Fold'
+import { showMessage } from '@app/ui/messages'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { useGetEnginesQuery } from '@app/core/generated'
@@ -32,9 +33,11 @@ import { modelsPageOpened, selectModelsPage } from '@app/store/uiSlice'
 import type { LlamacppChange } from '@app/features/models'
 import type { PickTarget } from '@shared/ipc'
 
-/** A failed action has nothing useful to show here; log it (main copies page errors into main.log). */
-function run(action: () => Promise<void>): void {
-  action().catch((error) => console.error('Models service action failed', error))
+function run(action: () => Promise<void>, failure: string): void {
+  action().catch((error: unknown) => {
+    console.error('Models service action failed', error)
+    showMessage({ text: failure, error: true })
+  })
 }
 
 /** Settings → Models: the GPU, folder, unload timer, the models themselves, and behind Advanced the engine and service. */
@@ -262,12 +265,20 @@ export function ModelsSection(): React.JSX.Element {
                 <SettingRow label="Models service">
                   <div className="flex gap-1">
                     {core.openLog && (
-                      <Button variant="outline" size="sm" onClick={() => run(async () => core.openLog?.())}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => run(async () => core.openLog?.(), "Couldn't open the log")}
+                      >
                         Open log
                       </Button>
                     )}
                     {core.restart && (
-                      <Button variant="outline" size="sm" onClick={() => run(async () => core.restart?.())}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => run(async () => core.restart?.(), "Couldn't restart core")}
+                      >
                         Restart
                       </Button>
                     )}

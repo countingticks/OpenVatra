@@ -385,6 +385,20 @@ describe('Settings → Models', () => {
       expect(core.restart).toHaveBeenCalledOnce()
       expect(core.openLog).toHaveBeenCalledOnce()
     })
+
+    it.each([
+      ['Restart', 'restart', "Couldn't restart core"],
+      ['Open log', 'openLog', "Couldn't open the log"]
+    ] as const)('says when %s failed', async (name, call, text) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { core, section } = await openAdvanced()
+      core[call].mockRejectedValue(new Error('no'))
+
+      fireEvent.click(within(section).getByRole('button', { name }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text)
+      logged.mockRestore()
+    })
   })
 
   describe('the embedding model', () => {

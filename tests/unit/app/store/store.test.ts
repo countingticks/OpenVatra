@@ -1,3 +1,4 @@
+import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppStore } from '@app/store/store'
 import { selectSettings, settingsChanged } from '@app/store/settingsSlice'
@@ -10,11 +11,14 @@ import {
   wentBack
 } from '@app/store/uiSlice'
 import { selectConnection } from '@app/core/connectionSlice'
+import { useMessages } from '@app/ui/messages'
 import { defaultSettings, type Settings } from '@shared/settings'
 import { fakePlatform } from '../../fakePlatform'
 
 // Listener effects run after dispatch returns; one macrotask lets them finish.
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
+const shownMessages = (): string[] => renderHook(() => useMessages()).result.current.map(({ text }) => text)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -141,6 +145,7 @@ describe('app store', () => {
 
     expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'a' })
     expect(error).toHaveBeenCalledWith('Could not save the last route', expect.any(Error))
+    expect(shownMessages()).toEqual([])
   })
 })
 
@@ -164,6 +169,21 @@ describe('sidebar state', () => {
     await settle()
 
     expect(fake.prefs.update.mock.calls).toEqual([[{ sidebarOpen: false }], [{ sidebarOpen: true }]])
+  })
+})
+
+describe('a sidebar state that could not be saved', () => {
+  it('is only logged', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fake = fakePlatform()
+    fake.prefs.update.mockRejectedValue(new Error('disk full'))
+    const store = createAppStore({ platform: fake.platform }).store
+
+    store.dispatch(sidebarToggled())
+    await settle()
+
+    expect(error).toHaveBeenCalledWith('Could not save whether the sidebar is open', expect.any(Error))
+    expect(shownMessages()).toEqual([])
   })
 })
 
@@ -203,6 +223,7 @@ describe('changing settings', () => {
     await settle()
 
     expect(selectSettings(store.getState()).startWithWindows).toBe(false)
+    expect(shownMessages()).toEqual(["Couldn't save the setting. Try again."])
   })
 })
 

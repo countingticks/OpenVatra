@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import { openNewChat } from '@app/features/chat'
+import { runAction } from './runAction'
 import { useAltMenu, type MenuName } from './useAltMenu'
 import { Hint } from '@app/ui/Hint'
 import { usePlatform } from '@app/platform/usePlatform'
@@ -38,11 +39,6 @@ const editItems: readonly (readonly [EditCommand, string, string] | 'separator')
   ['paste', 'Paste', 'Ctrl+V'],
   ['selectAll', 'Select all', 'Ctrl+A']
 ]
-
-/** A failed menu action has nothing useful to show; log it (main copies page errors into main.log). */
-function run(action: () => Promise<void>): void {
-  action().catch((error) => console.error('Menu action failed', error))
-}
 
 /** "File" with its access key underlined: Alt+F opens it, as in any Windows app. */
 function AccessKey({ label }: { label: string }): React.JSX.Element {
@@ -87,7 +83,7 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
   }
 
   function edit(command: EditCommand): void {
-    const send = (): void => run(async () => platform.window?.edit(command))
+    const send = (): void => runAction(async () => platform.window?.edit(command))
     const target = lastFocused.current
     if (!target?.isConnected) return send()
     // Chromium runs the command on whatever is focused when it arrives. Closing the menu first drops focus to the
@@ -150,12 +146,12 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
                   </DropdownMenuItem>
                   {(platform.window || platform.quit) && <DropdownMenuSeparator />}
                   {platform.window && (
-                    <DropdownMenuItem onClick={() => run(async () => platform.window?.close())}>
+                    <DropdownMenuItem onClick={() => runAction(async () => platform.window?.close())}>
                       Close window <DropdownMenuShortcut>Ctrl+W</DropdownMenuShortcut>
                     </DropdownMenuItem>
                   )}
                   {platform.quit && (
-                    <DropdownMenuItem onClick={() => run(async () => platform.quit?.())}>
+                    <DropdownMenuItem onClick={() => runAction(async () => platform.quit?.())}>
                       Quit OpenVatra <DropdownMenuShortcut>Ctrl+Q</DropdownMenuShortcut>
                     </DropdownMenuItem>
                   )}
@@ -189,7 +185,14 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
               {name === 'Help' && (
                 <>
                   {platform.files && (
-                    <DropdownMenuItem onClick={() => run(async () => platform.files?.openFolder('logs'))}>
+                    <DropdownMenuItem
+                      onClick={() =>
+                        runAction(
+                          async () => platform.files?.openFolder('logs'),
+                          "Couldn't open the logs folder"
+                        )
+                      }
+                    >
                       Open logs folder
                     </DropdownMenuItem>
                   )}
