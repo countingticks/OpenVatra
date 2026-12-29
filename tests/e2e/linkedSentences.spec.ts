@@ -207,7 +207,7 @@ test('a sentence copied from a file is linked, and its pill opens the file at it
   await toggleSidebar()
   await panel.getByRole('tab', { name: 'New tab' }).press('Delete')
 
-  // Closed at once, out of the window; the chat has all the room.
+  // Closed at once: clear, and the mouse reaches the chat through it. The chat has all the room.
   const passage = panel.locator('[data-place]').first()
   await expect(passage).toBeVisible()
   const { y: passageTop } = await box(passage)
@@ -215,13 +215,25 @@ test('a sentence copied from a file is linked, and its pill opens the file at it
   expect(closing.first).toEqual(closing.later)
   const windowWidth = await mainWindow.evaluate(() => innerWidth)
   expect(closing.first.right).toBe(windowWidth)
-  expect(closing.first.edge).toBeGreaterThanOrEqual(windowWidth)
+  await expect(mainWindow.locator('#side-panel > div')).toHaveCSS('opacity', '0')
+  expect(
+    await mainWindow.evaluate(
+      ([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('main')),
+      [half.x + half.width / 2, half.y + half.height / 2]
+    )
+  ).toBe(true)
   await expect(pill).toBeFocused()
 
   // Opened again, the file is drawn where it was in the first frame.
   const reopened = await mainWindow.evaluate(async () => {
     document.querySelector<HTMLElement>('button[aria-label="Side panel"]')?.click()
     await new Promise(requestAnimationFrame)
+    // What the frame showed is known once it is painted: before that, the browser still says what it was before.
+    await new Promise<void>((resolve) => {
+      const { port1, port2 } = new MessageChannel()
+      port1.onmessage = () => resolve()
+      port2.postMessage(null)
+    })
     const place = document.querySelector('#side-panel [data-place]')!
     return {
       top: place.getBoundingClientRect().top,
