@@ -5,7 +5,6 @@ import { failureReason } from './modelText'
 import { joinBatches, searchRows, type Sort } from './searchRows'
 import { useListPages } from './useListPages'
 import { useSearchBatches } from './useSearchBatches'
-import { cn } from '@app/lib/utils'
 
 interface HfResultsProps {
   query: string
@@ -87,10 +86,11 @@ export function HfResults({ query, sort }: HfResultsProps): React.JSX.Element {
       <ul
         ref={listRef}
         aria-label="Search results"
-        // A new page fades in; while a pager shows the list keeps a full page of height, so the arrows stay put.
+        // A new element for each page, so useListPages measures its room again at each turn, which a list whose top
+        // has moved needs. While a pager shows the list keeps a full page of height, so the arrows stay put.
         key={page}
         style={pages > 1 ? { minHeight: perPage * rowHeight } : undefined}
-        className={cn('flex flex-col', pages > 1 && 'animate-in duration-150 fade-in-0')}
+        className="flex flex-col"
       >
         {rows.map((repo) => (
           <HfRepoRow

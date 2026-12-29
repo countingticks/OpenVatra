@@ -124,9 +124,9 @@ export function LocalApiSettings(): React.JSX.Element | null {
             }
           >
             <div
-              // Keyed by what it shows, so the controls fade in with the row's message.
+              // Keyed by what it shows: else React would turn the pressed New key into Cancel, with the focus on it.
               key={confirming ? 'confirm' : key !== null ? 'key' : 'buttons'}
-              className="flex animate-in items-center gap-1 duration-150 fade-in-0"
+              className="flex items-center gap-1"
             >
               {confirming ? (
                 <div className="flex gap-2">

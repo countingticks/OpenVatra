@@ -62,6 +62,62 @@ test('Animations On: the sidebar slides (60 ms in, it is still on its way)', asy
   expect(width).toBeLessThan(224)
 })
 
+test('Animations On: menus and settings pages are there at once, a dialog only fades', async () => {
+  await mainWindow.keyboard.press('Control+,')
+  const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
+  await chooseMotion('On')
+  await mainWindow.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
+
+  // Events, not getAnimations() after a click: an animation of 100 ms can be over before Playwright looks.
+  const recorded = await mainWindow.evaluateHandle(() => {
+    const starts: { slot: string | null; transform: string }[] = []
+    const listener = (event: AnimationEvent): void => {
+      const target = event.target as Element
+      // Popups and dialogs are portals beside #root. A tooltip under the pointer may fade, and a cut text's fade
+      // follows the scroll, so it isn't motion.
+      if (target.closest('#root, [data-hint], [data-slot="tooltip-content"]')) return
+      if (event.animationName === 'fade-cut') return
+      starts.push({ slot: target.getAttribute('data-slot'), transform: getComputedStyle(target).transform })
+    }
+    document.addEventListener('animationstart', listener)
+    return { starts, stop: () => document.removeEventListener('animationstart', listener) }
+  })
+
+  await mainWindow.keyboard.press('Control+,')
+  await expect
+    .poll(() => recorded.evaluate(({ starts }) => starts.map(({ slot }) => slot).sort()))
+    .toEqual(['dialog-content', 'dialog-overlay'])
+  const transforms = await recorded.evaluate(({ starts }) => starts.map(({ transform }) => transform))
+  for (const transform of transforms) expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(transform)
+  await recorded.evaluate(({ starts }) => void starts.splice(0))
+
+  const body = settings.getByRole('region', { name: 'Settings body' })
+  for (const [button, heading] of [
+    ['Models', 'Models'],
+    ['Get more models', 'Get more models'],
+    ['Back to Models', 'Models'],
+    ['Prompts', 'Prompts'],
+    ['New prompt', 'New prompt'],
+    ['Back to Prompts', 'Prompts'],
+    ['General', 'General']
+  ]) {
+    await settings.getByRole('button', { name: button, exact: true }).click()
+    await expect(settings.getByRole('heading', { level: 2, name: heading, exact: true })).toBeVisible()
+    // Nothing leaned on the clip around the section: the body has nothing to scroll sideways.
+    expect(await body.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+  }
+  await settings.getByRole('combobox', { name: 'Theme' }).click()
+  await expect(mainWindow.getByRole('listbox')).toBeVisible()
+  await mainWindow.keyboard.press('Escape')
+  await expect(mainWindow.getByRole('listbox')).toHaveCount(0)
+  expect(await recorded.evaluate(({ starts }) => starts)).toEqual([])
+
+  await mainWindow.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
+  await recorded.evaluate(({ stop }) => stop())
+})
+
 test('System with Windows asking for less motion: Settings opens without animating', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })

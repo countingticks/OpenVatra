@@ -142,7 +142,7 @@ export function ChatScreen({ showWelcome }: { showWelcome: boolean }): React.JSX
   const projectId = !route.chatId && !route.newChat ? route.projectId || undefined : undefined
   const saved = !!route.chatId
   const { shown, finished } = useHeldWelcome(showWelcome && !saved)
-  // The chat that takes the page's place fades its greeting and message box in; one that was there from the start doesn't.
+  // The chat that takes the page's place gives its message box the focus; one that was there from the start doesn't.
   const [wasShown, setWasShown] = useState(shown)
   const [afterWelcome, setAfterWelcome] = useState(false)
   if (shown !== wasShown) {
@@ -237,10 +237,6 @@ function ChatView({
   const [branchChat] = useBranchChatMutation()
   const [updateChat] = useUpdateChatMutation()
   const composer = useRef<ComposerHandle>(null)
-  // The first new chat after the welcome page fades in once; opening a chat ends it, so later new chats don't.
-  const [fading, setFading] = useState(afterWelcome)
-  if (fading && chatId !== undefined) setFading(false)
-  const fadeIn = fading ? 'animate-in duration-150 fade-in-0' : undefined
   // Ember's dust and sparks, painted on one canvas over the chat.
   const [particles] = useState(createParticles)
   const dustCanvas = useRef<HTMLCanvasElement>(null)
@@ -618,7 +614,7 @@ function ChatView({
                     aria-label="Scroll to latest"
                     data-glide=""
                     onClick={jumpToLatest}
-                    className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-160 fade-in slide-in-from-bottom-1"
+                    className="absolute bottom-3.5 left-1/2 size-[34px] -translate-x-1/2 animate-in rounded-full bg-background dark:bg-background duration-150 fade-in"
                   >
                     <ArrowDown aria-hidden className="size-4" />
                   </Button>
@@ -664,7 +660,7 @@ function ChatView({
         <div ref={dock} className="px-7 pb-4">
           <div ref={ground} data-glide="" className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
-              <div className={cn('absolute inset-x-0 bottom-full mb-[52px]', fadeIn)}>
+              <div className="absolute inset-x-0 bottom-full mb-[52px]">
                 <Greeting ref={greeting} />
                 {temporary && (
                   // Out of the flow, so the greeting stays where it is.
@@ -693,104 +689,101 @@ function ChatView({
                 roam={chatId === undefined ? roam : undefined}
               />
             </div>
-            <div className={fadeIn}>
-              <Composer
-                yieldFocus={afterWelcome}
-                ref={composer}
-                chatId={chatId}
-                projectId={newIn}
-                temporary={temporary}
-                answering={answering}
-                imageWarning={imageWarning}
-                problem={refused === null ? undefined : noChatModel}
-                onSend={send}
-                onStop={stop}
-                onSending={setSending}
-                menuItems={<WebSearchItem chatId={chatId} model={model} />}
-                prompts={offered}
-                onSlash={() => void readPrompts()}
-                onNewPrompt={() =>
-                  dispatch(settingsOpened({ section: 'prompts', page: { page: 'new', persona: false } }))
-                }
-                commands={
-                  chatId !== undefined && view !== null
-                    ? [
-                        {
-                          name: 'compact',
-                          description: compactDescription(compactState(view)),
-                          hint: '[focus]',
-                          disabled: compactReason(compactState(view)),
-                          checkArgs: (args) =>
-                            Array.from(args.trim()).length > 1000 ? 'Focus is too long' : null,
-                          run: (args) => compact(args)
-                        },
-                        ...(temporary
-                          ? []
-                          : [
-                              {
-                                name: 'branch' as const,
-                                description: 'Continue in a new chat from the last answer',
-                                disabled:
-                                  lastAnswerSeq(view) === null ? 'No answer to branch from yet' : null,
-                                checkArgs: (args: string) => (args.trim() !== '' ? 'Takes no text' : null),
-                                run: () => {
-                                  const seq = lastAnswerSeq(view)
-                                  if (seq !== null) void branch(seq)
-                                }
+            <Composer
+              yieldFocus={afterWelcome}
+              ref={composer}
+              chatId={chatId}
+              projectId={newIn}
+              temporary={temporary}
+              answering={answering}
+              imageWarning={imageWarning}
+              problem={refused === null ? undefined : noChatModel}
+              onSend={send}
+              onStop={stop}
+              onSending={setSending}
+              menuItems={<WebSearchItem chatId={chatId} model={model} />}
+              prompts={offered}
+              onSlash={() => void readPrompts()}
+              onNewPrompt={() =>
+                dispatch(settingsOpened({ section: 'prompts', page: { page: 'new', persona: false } }))
+              }
+              commands={
+                chatId !== undefined && view !== null
+                  ? [
+                      {
+                        name: 'compact',
+                        description: compactDescription(compactState(view)),
+                        hint: '[focus]',
+                        disabled: compactReason(compactState(view)),
+                        checkArgs: (args) =>
+                          Array.from(args.trim()).length > 1000 ? 'Focus is too long' : null,
+                        run: (args) => compact(args)
+                      },
+                      ...(temporary
+                        ? []
+                        : [
+                            {
+                              name: 'branch' as const,
+                              description: 'Continue in a new chat from the last answer',
+                              disabled: lastAnswerSeq(view) === null ? 'No answer to branch from yet' : null,
+                              checkArgs: (args: string) => (args.trim() !== '' ? 'Takes no text' : null),
+                              run: () => {
+                                const seq = lastAnswerSeq(view)
+                                if (seq !== null) void branch(seq)
                               }
-                            ])
-                      ]
-                    : undefined
-                }
-                notice={
-                  <PersonaGone
-                    // Keyed: a refused Remove belongs to its chat.
+                            }
+                          ])
+                    ]
+                  : undefined
+              }
+              notice={
+                <PersonaGone
+                  // Keyed: a refused Remove belongs to its chat.
+                  key={chatId ?? newChatKey}
+                  chatId={chatId}
+                  model={model}
+                  onRemoved={() => composer.current?.focus()}
+                />
+              }
+              picker={
+                // A temporary chat can't be in a project.
+                temporary ? undefined : (
+                  <ProjectPicker
                     key={chatId ?? newChatKey}
-                    chatId={chatId}
-                    model={model}
-                    onRemoved={() => composer.current?.focus()}
+                    project={project}
+                    disabled={projects.data === undefined || (chatId === undefined && sending)}
+                    onChoose={chooseProject}
                   />
-                }
-                picker={
-                  // A temporary chat can't be in a project.
-                  temporary ? undefined : (
-                    <ProjectPicker
-                      key={chatId ?? newChatKey}
-                      project={project}
-                      disabled={projects.data === undefined || (chatId === undefined && sending)}
-                      onChoose={chooseProject}
-                    />
-                  )
-                }
-                footer={
-                  <div className="flex items-center justify-end px-1.5">
-                    <ModelButton
-                      model={noModel ? null : model}
-                      onPick={pick}
-                      effort={modelEffort === null ? undefined : effortLabels[modelEffort]}
-                      options={(close) => (
-                        <AnswerOptions
-                          chatId={chatId}
-                          model={model}
-                          onCustom={() => {
-                            close()
-                            setCustomOpen(true)
-                          }}
-                          onPersonas={(create) => {
-                            close()
-                            const page = create
-                              ? ({ page: 'new', persona: true } as const)
-                              : ({ page: 'list' } as const)
-                            dispatch(settingsOpened({ section: 'prompts', page }))
-                          }}
-                        />
-                      )}
-                    />
-                    <LiveContextPopover context={context} view={view} />
-                  </div>
-                }
-              />
-            </div>
+                )
+              }
+              footer={
+                <div className="flex items-center justify-end px-1.5">
+                  <ModelButton
+                    model={noModel ? null : model}
+                    onPick={pick}
+                    effort={modelEffort === null ? undefined : effortLabels[modelEffort]}
+                    options={(close) => (
+                      <AnswerOptions
+                        chatId={chatId}
+                        model={model}
+                        onCustom={() => {
+                          close()
+                          setCustomOpen(true)
+                        }}
+                        onPersonas={(create) => {
+                          close()
+                          const page = create
+                            ? ({ page: 'new', persona: true } as const)
+                            : ({ page: 'list' } as const)
+                          dispatch(settingsOpened({ section: 'prompts', page }))
+                        }}
+                      />
+                    )}
+                  />
+                  <LiveContextPopover context={context} view={view} />
+                </div>
+              }
+            />
           </div>
         </div>
       </div>

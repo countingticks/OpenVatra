@@ -5,7 +5,6 @@ import { useListPages } from './useListPages'
 import { formatSize, wholeGigabytes } from './modelText'
 import { offeredModels, type ModelWord } from './offeredModels'
 import { SettingGroup } from '@app/ui/SettingGroup'
-import { cn } from '@app/lib/utils'
 import type { DownloadItem } from '@app/core/types'
 import type { CatalogView } from './catalogView'
 
@@ -48,10 +47,11 @@ export function SuggestedList({
       <ul
         ref={listRef}
         aria-label="Suggested models"
-        // A new page fades in; with more than one the list keeps a full page of height, so the arrows stay put.
+        // A new element for each page, so useListPages measures its room again at each turn, which a list whose top
+        // has moved needs. With more than one page the list keeps a full page of height, so the arrows stay put.
         key={page}
         style={pages > 1 ? { minHeight: perPage * rowHeight } : undefined}
-        className={cn('flex flex-col', pages > 1 && 'animate-in duration-150 fade-in-0')}
+        className="flex flex-col"
       >
         {rows.map((entry) => (
           <SuggestedRow

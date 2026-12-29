@@ -11,7 +11,6 @@ import { useListPromptsQuery, type PromptItem } from '@app/core/generated'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { promptsPageOpened, selectPromptsPage } from '@app/store/uiSlice'
-import { cn } from '@app/lib/utils'
 
 const groups = [
   {
@@ -49,12 +48,6 @@ export function PromptsSection(): React.JSX.Element {
   const page = useAppSelector(selectPromptsPage)
   // Files change outside the app, so a kept answer is only what to show while core is asked again.
   const { data, isError, refetch } = useListPromptsQuery(undefined, { refetchOnMountOrArgChange: true })
-  // Which way the page last moved; null for the page the section first shows, which only fades in with the section.
-  const [seen, setSeen] = useState<{ page: typeof page; slide: 'right' | 'left' | null }>({
-    page,
-    slide: null
-  })
-  if (seen.page !== page) setSeen({ page, slide: page.page === 'list' ? 'left' : 'right' })
   const drafts = useAppSelector(selectPromptDrafts)
   const prompts = withLostDrafts(data?.prompts ?? [], drafts)
 
@@ -91,17 +84,10 @@ export function PromptsSection(): React.JSX.Element {
     focusRow({ name, persona })
   })
 
-  const slide =
-    seen.slide === 'right'
-      ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-right-3'
-      : seen.slide === 'left'
-        ? 'animate-in duration-180 ease-(--panel-ease) fade-in-0 slide-in-from-left-3'
-        : undefined
-
   // A saved file's editor needs the list; a new one doesn't.
   if (page.page === 'new' || (page.page === 'edit' && data)) {
     return (
-      <div key="editor" className={cn('flex flex-col', slide)}>
+      <div className="flex flex-col">
         <PromptEditor
           key={draftKey(page)}
           page={page}
@@ -119,7 +105,7 @@ export function PromptsSection(): React.JSX.Element {
   if (!data && !isError) return <div className="flex flex-col" />
 
   return (
-    <div key="list" ref={list} className={cn('flex flex-col', slide)}>
+    <div ref={list} className="flex flex-col">
       {data ? (
         groups.map((group) => (
           <PromptGroup
