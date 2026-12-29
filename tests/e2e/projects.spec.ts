@@ -414,14 +414,6 @@ async function insideWindow(target: Locator): Promise<Box> {
   return found
 }
 
-/** The menu once it has stopped growing into place. */
-async function opened(menu: Locator): Promise<Locator> {
-  await menu.evaluate((element) =>
-    Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
-  )
-  return menu
-}
-
 /** It takes a click at its middle, and the title bar's drag region doesn't have it: 'none' is below that region. */
 async function clickable(target: Locator, region = 'no-drag'): Promise<void> {
   const found = await target.evaluate((element) => {
@@ -523,9 +515,6 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     const create = mainWindow.getByRole('menuitem', { name: 'New project…' })
     await expect(create).toBeVisible()
     const submenu = mainWindow.getByRole('menu').last()
-    await submenu.evaluate((element) =>
-      Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
-    )
     const [menuBox, createBox] = [await insideWindow(submenu), await insideWindow(create)]
     const names = mainWindow.getByRole('menuitemradio').nth(1).locator('..')
     const scroll = await names.evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }))
@@ -541,7 +530,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
 
     // The menu of the sidebar's lowest heading.
     await rowActions('Archived').click()
-    await insideWindow(await opened(mainWindow.getByRole('menu')))
+    await insideWindow(mainWindow.getByRole('menu'))
     await mainWindow.keyboard.press('Escape')
     await expect(mainWindow.getByRole('menu')).toHaveCount(0)
 
@@ -553,7 +542,7 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     await rowActions(longName).click()
     await mainWindow.getByRole('menuitem', { name: /^Sort by/ }).click()
     await expect(mainWindow.getByRole('menuitemradio')).toHaveCount(3)
-    const sorts = await insideWindow(await opened(mainWindow.getByRole('menu').last()))
+    const sorts = await insideWindow(mainWindow.getByRole('menu').last())
     console.log(`${at} sort submenu ${JSON.stringify(rounded(sorts))}`)
     await mainWindow.keyboard.press('Escape')
     await mainWindow.keyboard.press('Escape')
