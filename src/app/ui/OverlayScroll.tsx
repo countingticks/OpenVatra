@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { ScrollArea } from '@base-ui/react/scroll-area'
 import { cn } from '@app/lib/utils'
 
@@ -27,18 +27,29 @@ export function OverlayScroll({
   viewport,
   overlay
 }: OverlayScrollProps): React.JSX.Element {
-  const root = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLDivElement | null>(null)
+  const shown = useRef(false)
   const hovered = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  // The attribute is set on the DOM directly: scrolling must not re-render the conversation.
+  // The attribute is set on the DOM directly: scrolling must not re-render the conversation. On the scrollbar, not the
+  // root: there the browser would restyle the whole conversation at each change.
+  const mark = (visible: boolean): void => {
+    shown.current = visible
+    bar.current?.toggleAttribute('data-visible', visible)
+  }
+  /** The scrollbar is there only while the content doesn't fit: one that comes shows at once if it would by now. */
+  const barRef = useCallback((element: HTMLDivElement | null): void => {
+    bar.current = element
+    element?.toggleAttribute('data-visible', shown.current)
+  }, [])
   const show = (): void => {
     clearTimeout(timer.current)
-    root.current?.setAttribute('data-visible', '')
+    mark(true)
   }
   const hideSoon = (): void => {
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => root.current?.removeAttribute('data-visible'), lingerMs)
+    timer.current = setTimeout(() => mark(false), lingerMs)
   }
 
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -47,8 +58,7 @@ export function OverlayScroll({
 
   return (
     <ScrollArea.Root
-      ref={root}
-      className={cn('group/scroll relative', className)}
+      className={cn('relative', className)}
       onPointerEnter={() => {
         hovered.current = true
         show()
@@ -73,10 +83,11 @@ export function OverlayScroll({
         <ScrollArea.Content style={{ minWidth: 0 }}>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollArea.Scrollbar
+        ref={barRef}
         orientation="vertical"
         data-glide=""
         style={{ top: insetTop, bottom: insetBottom }}
-        className="group/bar absolute right-[3px] flex w-3 justify-center opacity-0 transition-opacity duration-150 group-data-visible/scroll:opacity-100"
+        className="group/bar absolute right-[3px] flex w-3 justify-center opacity-0 transition-opacity duration-150 data-visible:opacity-100"
       >
         <ScrollArea.Thumb className="min-h-8 w-[5px] rounded-full bg-border-strong transition-[width,background-color] duration-150 group-hover/bar:w-2 group-hover/bar:bg-muted-foreground group-active/bar:w-2 group-active/bar:bg-muted-foreground" />
       </ScrollArea.Scrollbar>
