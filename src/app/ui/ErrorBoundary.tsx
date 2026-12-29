@@ -5,6 +5,8 @@ interface ErrorBoundaryProps {
   children: ReactNode
   /** Where the window is: once a page has failed, going elsewhere tries again. Left out, only the button does. */
   place?: unknown
+  /** Shown instead of the page's message, by a part of the window that has its own. */
+  fallback?: ReactNode
 }
 
 interface ErrorBoundaryState {
@@ -36,6 +38,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children
+    if (this.props.fallback !== undefined) return this.props.fallback
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
         <h1 className="text-xl font-semibold tracking-tight">Something went wrong here</h1>

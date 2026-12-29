@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ErrorBoundary } from '@app/shell/ErrorBoundary'
+import { ErrorBoundary } from '@app/ui/ErrorBoundary'
 
 let broken = true
 function Page(): React.JSX.Element {
@@ -69,6 +69,28 @@ describe('ErrorBoundary', () => {
     rerender(<ErrorBoundary place="a">{<Page />}</ErrorBoundary>)
 
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here')
+  })
+
+  it('shows the fallback instead of its message, and its content again elsewhere', () => {
+    const fallback = <p>Own message</p>
+    const { rerender } = render(
+      <ErrorBoundary place="a" fallback={fallback}>
+        <Page />
+      </ErrorBoundary>
+    )
+
+    expect(screen.getByText('Own message')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    broken = false
+    rerender(
+      <ErrorBoundary place="b" fallback={fallback}>
+        <Page />
+      </ErrorBoundary>
+    )
+
+    expect(screen.getByText('Page content')).toBeInTheDocument()
+    expect(screen.queryByText('Own message')).not.toBeInTheDocument()
   })
 
   it('leaves a page that works as it was when the window goes elsewhere', () => {
