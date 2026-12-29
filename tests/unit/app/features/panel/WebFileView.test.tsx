@@ -99,7 +99,8 @@ describe('a PDF from the web at a page', () => {
   // As wide as the view less the space around the pages, each 1.5 times as high.
   const { tops } = layOut(5, 600, () => 1.5)
   const pages = Array.from({ length: 5 }, () => [])
-  const scrolled = (): number => screen.getByRole('tabpanel').scrollTop
+  // A browser rounds it; jsdom keeps what is left when a place is worked out again from the page and the part of it.
+  const scrolled = (): number => Math.round(screen.getByRole('tabpanel').scrollTop * 100) / 100
   const drawn = (): Promise<HTMLElement> => screen.findByRole('group', { name: 'Page 1 of 5' })
 
   it('opens at the page its address names, and at another one asked for later', async () => {

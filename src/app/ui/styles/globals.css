@@ -372,16 +372,17 @@
     left: 0;
   }
   /*
-   * Closed: what is in it isn't drawn, but keeps its layout. Laying a long file out again would hold up the next opening.
-   * Not by `visibility`, which is inherited: it would restyle every word of the file. The sheet itself is still painted, so
-   * it stands outside the window.
+   * Closed: it stays where it was, clear and inert, so the chat under it gets the mouse. Hidden or outside the window, the
+   * browser would skip the blocks of its file (`content-visibility: auto`), and the file would come back a frame after the
+   * panel. Not by `visibility`, which is inherited: it would restyle every word of the file. As far down as the title bar
+   * is high: its tabs would take that part of the title bar from dragging the window.
    */
   .side-panel[data-rest] {
     width: 0;
   }
   .side-panel[data-rest] > .side-panel-sheet {
-    transform: translateX(100%);
-    content-visibility: hidden;
+    transform: translateY(2.5rem);
+    opacity: 0;
   }
 }
 
