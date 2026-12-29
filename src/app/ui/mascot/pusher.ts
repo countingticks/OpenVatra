@@ -5,7 +5,7 @@ import type { Look } from './animation'
 import type { Motion } from './body'
 import { hopBack, pushedBy, skid } from './push'
 
-export type PanelPhase = 'floating' | 'leaving' | 'pinning' | null
+export type PanelPhase = 'floating' | 'leaving' | null
 
 export interface Pusher {
   /** The panel's phase; `still` puts Ember where it belongs at once, without motion. */

@@ -12,7 +12,10 @@ const focusFill = 'focus-visible:bg-focus-fill focus-visible:text-foreground foc
 const rowClass = cn('flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left', focusFill)
 const rowIdle = 'text-sidebar-foreground hover:bg-sidebar-accent/60'
 
-/** What the sidebar holds. Memo: it stays the same while the sidebar slides, and rendering every chat delays the slide. */
+/**
+ * What the sidebar holds. Memo: it stays the same when the sidebar opens or closes, and rendering every chat takes longer
+ * than a frame.
+ */
 export const SidebarColumn = memo(function SidebarColumn(): React.JSX.Element {
   // A yes or no, not the route: the column must not render at each move between two chats.
   const newChatOpen = useAppSelector((state) => {

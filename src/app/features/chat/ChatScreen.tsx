@@ -565,7 +565,7 @@ function ChatView({
       />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
-        {/* Keyed: another chat's title is simply there, only the slides ease its sides. */}
+        {/* Keyed: what is open in a title (its menu, the name being changed) belongs to its chat. */}
         <ChatTitle
           key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}

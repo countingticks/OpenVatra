@@ -287,34 +287,23 @@
 }
 
 /*
- * Collapsible sidebar (design decision: 200ms, fast start, gentle stop). Only the width animates; the content
- * keeps its own width, so nothing reflows mid-slide. `visibility` waits for the slide to finish before hiding,
- * and flips back at once when opening. The closed width and border are Tailwind utilities on the element (data-[state=closed]:w-0): this layer
- * loses to utilities, so a width set here would be overridden by w-56.
+ * Collapsible sidebar: it opens and closes at once. The closed width and border are Tailwind utilities on the element
+ * (data-[state=closed]:w-0): this layer loses to utilities, so a width set here would be overridden by w-56.
  */
 @layer components {
-  .sidebar-panel {
-    transition:
-      width 200ms var(--panel-ease),
-      visibility 0s linear 0s;
-  }
   .sidebar-panel[data-state='closed'] {
     visibility: hidden;
-    transition:
-      width 200ms var(--panel-ease),
-      visibility 0s linear 200ms;
   }
 }
 
 /*
  * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
  * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, not a
- * transition: from `closed` there is no painted start to transition from. `pinning` grows the width (above) under the
- * column, which stays put, and the panel's own border and background take over when it is `open`.
+ * transition: from `closed` there is no painted start to transition from. Pinned, it is `open` at once: the column stays
+ * put, and the panel's own width, border and background take over.
  */
 @layer components {
-  .sidebar-panel:is([data-state='floating'], [data-state='leaving'], [data-state='pinning'])
-    > .sidebar-column {
+  .sidebar-panel:is([data-state='floating'], [data-state='leaving']) > .sidebar-column {
     background: var(--sidebar);
     border-right: 1px solid var(--sidebar-border);
     box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);

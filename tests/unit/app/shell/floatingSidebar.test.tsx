@@ -299,30 +299,39 @@ describe('floating sidebar', () => {
   })
 
   describe('pinning', () => {
-    it('pins with a click: pinning for 200 ms, then open', () => {
+    it('pins with a click, at once', () => {
       fakeTimers()
       const { store } = show()
       float()
 
       fireEvent.click(toggle())
-      expectState('pinning', false)
+      expectState('open', false)
       expect(selectSidebarOpen(store.getState())).toBe(true)
 
-      advance(199)
-      expectState('pinning', false)
-      advance(1)
+      advance(1000)
       expectState('open', false)
     })
 
     it('pins with Ctrl+B', () => {
       fakeTimers()
-      show()
+      const { store } = show()
       float()
 
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
-      expectState('pinning', false)
+      expectState('open', false)
+      expect(selectSidebarOpen(store.getState())).toBe(true)
+    })
 
-      advance(200)
+    it('pins at once while it slides out', () => {
+      fakeTimers()
+      show()
+      float()
+      moveTo(400)
+      advance(220)
+      expectState('leaving', true)
+
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+
       expectState('open', false)
     })
 
@@ -358,7 +367,6 @@ describe('floating sidebar', () => {
       float()
 
       fireEvent.click(toggle())
-      advance(0)
 
       expectState('open', false)
     })
