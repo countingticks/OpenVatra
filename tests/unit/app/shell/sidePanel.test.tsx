@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
@@ -419,10 +419,14 @@ describe('side panel', () => {
       ],
       runs: [{ id: 'r1', chatId: 'c1', state: 'done', profile: 'chat', model: 'tiny', seq: 1, error: null }]
     }
-    const showChat = async (response: { status?: number; body: unknown }): Promise<void> => {
-      const { coreHttp } = await show({ lastRoute: 'chat/c1' }, withFile)
-      coreHttp.respond('GET', '/api/attachments/a1/content', () => response)
+    const showChat = async (response: {
+      status?: number
+      body: unknown
+    }): Promise<Awaited<ReturnType<typeof show>>> => {
+      const shown = await show({ lastRoute: 'chat/c1' }, withFile)
+      shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => response)
       await screen.findByRole('button', { name: 'Preview tower.txt' })
+      return shown
     }
     const sentence = (): HTMLElement =>
       document.querySelector<HTMLElement>('[aria-description="Closest passage: tower.txt"]')!
@@ -486,6 +490,64 @@ describe('side panel', () => {
       fireEvent.click(button('Preview tower.txt'))
 
       expect(await screen.findByText("Couldn't load this file.")).toBeInTheDocument()
+    })
+
+    describe("when the tab can't be drawn", () => {
+      beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+      })
+
+      afterEach(() => {
+        vi.restoreAllMocks()
+      })
+
+      /** A path that is no string: drawing the toolbar throws. */
+      const showBroken = async (): Promise<Awaited<ReturnType<typeof show>>> => {
+        const shown = await showChat({ body })
+        shown.coreHttp.answer('/api/sources/a1', { path: 5, state: 'ok' })
+        fireEvent.click(button('Preview tower.txt'))
+        await screen.findByRole('heading', { name: 'Something went wrong here' })
+        return shown
+      }
+
+      it('keeps the rest of the window, with the message and the focus in the panel', async () => {
+        await showBroken()
+
+        expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
+        expect(sidebar()).toBeInTheDocument()
+        expect(panel()).toContainElement(screen.getByRole('alert'))
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          "This tab couldn't be shown. The rest of the app still works, and the details are in the log file."
+        )
+        expect(content()).toHaveFocus()
+      })
+
+      it('tries again on another tab, and on the file once core answers well', async () => {
+        const { coreHttp, store } = await showBroken()
+
+        fireEvent.click(button('New tab'))
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Open a web page' })).toBeInTheDocument()
+
+        const source = { id: 'a1', name: 'tower.txt', path: 'C:\\files\\tower.txt', state: 'ok' as const }
+        coreHttp.answer('/api/sources/a1', source)
+        await act(async () => {
+          await store.dispatch(coreApi.util.upsertQueryData('getSource', { id: 'a1' }, source))
+        })
+        fireEvent.click(screen.getByRole('tab', { name: 'tower.txt' }))
+
+        await waitFor(() => expect(content().textContent).toBe(body))
+        expect(screen.queryByRole('alert')).toBeNull()
+      })
+
+      it('closes the panel with Close, and the chip gets the focus', async () => {
+        await showBroken()
+
+        fireEvent.click(within(panel()!).getByRole('button', { name: 'Close' }))
+
+        expect(panel()).toBeNull()
+        expect(button('Preview tower.txt')).toHaveFocus()
+      })
     })
   })
 

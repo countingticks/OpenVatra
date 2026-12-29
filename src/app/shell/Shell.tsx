@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { DialogHost } from './DialogHost'
-import { ErrorBoundary } from './ErrorBoundary'
+import { ErrorBoundary } from '@app/ui/ErrorBoundary'
 import { Sidebar } from './Sidebar'
 import { Routes } from './Routes'
 import { TitleBar } from './TitleBar'

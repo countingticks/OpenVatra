@@ -42,7 +42,7 @@ export function MarkdownView(props: FileViewProps): React.JSX.Element {
       const marked = drawsMarks(text, passage ? [passage] : [])
       return place === null || marked
     } catch (error) {
-      // Nested too deep for the parser. The panel has no error boundary, so this would take the whole window down.
+      // Nested too deep for the parser. Plain text is better than the panel's message for a tab it couldn't draw.
       console.error('Could not format a Markdown file', error)
       return false
     }

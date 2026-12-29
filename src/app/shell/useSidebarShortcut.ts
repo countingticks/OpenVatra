@@ -2,6 +2,7 @@
 import { useEffect } from 'react'
 import { useAppDispatch } from '@app/store/hooks'
 import { sidebarToggled } from '@app/store/uiSlice'
+import { dialogOpen } from '@app/ui/dialogOpen'
 
 export function useSidebarShortcut(): void {
   const dispatch = useAppDispatch()
@@ -10,7 +11,7 @@ export function useSidebarShortcut(): void {
     function onKeyDown(event: KeyboardEvent): void {
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
       // By letter, not key position, so it's Ctrl+B on any keyboard layout.
-      if (event.key.toLowerCase() !== 'b') return
+      if (event.key.toLowerCase() !== 'b' || dialogOpen()) return
       event.preventDefault()
       dispatch(sidebarToggled())
     }

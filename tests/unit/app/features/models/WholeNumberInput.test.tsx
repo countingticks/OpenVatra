@@ -70,6 +70,44 @@ describe('WholeNumberInput', () => {
     expect(box).not.toHaveAttribute('aria-invalid')
   })
 
+  it('says so when it lowers a number to the maximum, without calling it invalid', () => {
+    const { box, onProblem } = setup()
+
+    fireEvent.change(box, { target: { value: '99999' } })
+
+    expect(onProblem).toHaveBeenLastCalledWith('At most 40,960')
+    expect(box).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('has no note for the maximum itself', () => {
+    const { box, onProblem } = setup()
+
+    fireEvent.change(box, { target: { value: '40960' } })
+
+    expect(onProblem).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it.each([
+    ['the next change', (box: HTMLElement) => fireEvent.change(box, { target: { value: '5000' } })],
+    ['Escape', (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Escape' })],
+    ['Enter', (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' })]
+  ])('clears that note with %s', (_, act) => {
+    const { box, onProblem } = setup()
+    fireEvent.change(box, { target: { value: '99999' } })
+
+    act(box)
+
+    expect(onProblem).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('reports nothing when an untouched box is left', () => {
+    const { box, onProblem } = setup()
+
+    fireEvent.blur(box)
+
+    expect(onProblem).not.toHaveBeenCalled()
+  })
+
   it('shows the starting number again when emptied and left, saving nothing', () => {
     const { box, onCommit } = setup()
 

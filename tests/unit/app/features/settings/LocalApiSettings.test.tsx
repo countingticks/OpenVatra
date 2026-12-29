@@ -70,6 +70,33 @@ describe('LocalApiSettings', () => {
     await waitFor(() => expect(puts(coreHttp)).toEqual([{ rev: 3, value: { enabled: false, port: 12000 } }]))
   })
 
+  it('says a port is too low, also to the box, and saves nothing', async () => {
+    const { coreHttp } = show()
+
+    const port = await screen.findByRole('textbox', { name: 'Port' })
+    fireEvent.change(port, { target: { value: '80' } })
+    fireEvent.keyDown(port, { key: 'Enter' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('At least 1,024')
+    expect(port).toHaveAccessibleDescription('At least 1,024')
+    expect(puts(coreHttp)).toEqual([])
+  })
+
+  it('says it lowered a port to the maximum, and saves that on Enter', async () => {
+    const { coreHttp } = show()
+
+    const port = await screen.findByRole('textbox', { name: 'Port' })
+    fireEvent.change(port, { target: { value: '99999' } })
+
+    expect(port).toHaveValue('65535')
+    expect(screen.getByRole('alert')).toHaveTextContent('At most 65,535')
+
+    fireEvent.keyDown(port, { key: 'Enter' })
+
+    expect(screen.queryByText('At most 65,535')).not.toBeInTheDocument()
+    await waitFor(() => expect(puts(coreHttp)).toEqual([{ rev: 3, value: { enabled: false, port: 65535 } }]))
+  })
+
   it('shows the key on request and hides it again', async () => {
     const { platform } = show({ enabled: true, listening: true })
 

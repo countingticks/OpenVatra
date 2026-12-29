@@ -1,6 +1,7 @@
 // Alt opens the app menu, as in any Windows app: Alt pressed and released on its own opens the ≡ list, and
 // Alt plus a menu's first letter opens that menu (Alt+F → File). Alt+← / Alt+→ are left for Back / Forward.
 import { useEffect, useRef } from 'react'
+import { dialogOpen } from '@app/ui/dialogOpen'
 
 export type MenuName = 'File' | 'Edit' | 'View' | 'Go' | 'Help'
 
@@ -19,6 +20,10 @@ export function useAltMenu(open: (menu?: MenuName) => void): void {
     let altAlone = false
 
     function onKeyDown(event: KeyboardEvent): void {
+      if (dialogOpen()) {
+        altAlone = false
+        return
+      }
       if (event.key === 'Alt') {
         altAlone = !event.repeat || altAlone
         return

@@ -55,6 +55,7 @@ import { AnswerOptions } from './AnswerOptions'
 import { CustomStyleDialog } from './CustomStyleDialog'
 import { BranchedFrom } from './BranchedFrom'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
+import { dialogOpen } from '@app/ui/dialogOpen'
 import { ChatTitle } from './ChatTitle'
 import { ProjectPage } from './ProjectPage'
 import { ProjectPicker } from './ProjectPicker'
@@ -287,7 +288,7 @@ function ChatView({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
-      if (event.key.toLowerCase() !== 'f' || !hasView) return
+      if (event.key.toLowerCase() !== 'f' || !hasView || dialogOpen()) return
       if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
       event.preventDefault()
       openFind()

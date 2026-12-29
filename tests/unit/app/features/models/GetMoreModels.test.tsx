@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '@app/shell/Shell'
 import { coreWrites, type FakeCoreHttp } from '../../../fakeCoreHttp'
-import { exampleConnection, renderWithStore } from '../../../renderWithStore'
+import { exampleCatalogEntry, exampleConnection, renderWithStore } from '../../../renderWithStore'
 import { layoutRoom } from './layoutRoom'
 import { choose } from './openModelsSection'
 import { settingsOpened } from '@app/store/uiSlice'
@@ -953,5 +953,56 @@ describe('Get more models: pages of results', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Hugging Face is busy. Try again in 12 seconds.'
     )
+  })
+})
+
+describe('Get more models: a list that can not be read', () => {
+  async function openFailed(): Promise<ReturnType<typeof renderWithStore> & { dialog: HTMLElement }> {
+    const rendered = renderWithStore(<Shell />, {}, { coreState: { status: 'starting' } })
+    rendered.coreHttp.answer('/api/catalog', { error: 'internal', message: 'down' }, { status: 500 })
+    rendered.core.emitState(ready)
+    act(() => {
+      rendered.store.dispatch(settingsOpened({ section: 'models', page: 'more' }))
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    // Before core is asked, the alert can show the failure of the query sent while it was starting.
+    await waitFor(() =>
+      expect(rendered.coreHttp.requests.some((request) => request.url.endsWith('/api/catalog'))).toBe(true)
+    )
+    await within(dialog).findByRole('alert')
+    return { ...rendered, dialog }
+  }
+
+  it('says so in place of the loading text', async () => {
+    const { dialog } = await openFailed()
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent("Couldn't load the suggestions.")
+    expect(within(dialog).queryByText('Loading the list…')).not.toBeInTheDocument()
+  })
+
+  it('shows the models after Try again, with the focus in the search box', async () => {
+    const { coreHttp, dialog } = await openFailed()
+    coreHttp.answer('/api/catalog', {
+      entries: [exampleCatalogEntry({ id: qwen.id, name: qwen.name })],
+      diskFreeBytes: 100 * GB,
+      recommended: qwen.id
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+
+    expect(within(dialog).getByRole('searchbox', { name: 'Search Hugging Face' })).toHaveFocus()
+    expect(await within(dialog).findByRole('button', { name: 'Download Qwen3 8B' })).toBeInTheDocument()
+  })
+
+  it('gives its place to the results of a search', async () => {
+    const { coreHttp, dialog } = await openFailed()
+    coreHttp.answer('/api/hf/search', { repos: [], page: 0, hasMore: false })
+
+    const box = within(dialog).getByRole('searchbox', { name: 'Search Hugging Face' })
+    fireEvent.change(box, { target: { value: 'qwen' } })
+    fireEvent.submit(box)
+
+    expect(await within(dialog).findByRole('heading', { name: 'Results' })).toBeInTheDocument()
+    expect(within(dialog).queryByText("Couldn't load the suggestions.")).not.toBeInTheDocument()
   })
 })

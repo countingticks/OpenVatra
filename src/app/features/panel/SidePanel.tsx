@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { ErrorBoundary } from '@app/ui/ErrorBoundary'
 import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
@@ -19,6 +20,7 @@ import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
 import { ResizeEdge } from './ResizeEdge'
 import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
+import { TabError } from './TabError'
 import { TabStrip } from './TabStrip'
 import { Toolbar } from './Toolbar'
 import { WebFileView } from './WebFileView'
@@ -153,70 +155,73 @@ export function SidePanel({
             <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
           </div>
         </div>
-        {tab.file && (
-          <div className="shrink-0">
-            {/* Keyed by tab: what it says about an action is that tab's. */}
-            <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
-          </div>
-        )}
-        {tab.page && (
-          // Filled, like the row above: the sheet is clear while a page is in its place.
-          <div className="shrink-0 bg-background">
-            <PageToolbar key={tab.id} chat={chat} tab={tab} page={tab.page} />
-          </div>
-        )}
-        {/* Keyed by tab, so each scrolls on its own. No width of its own: the browser keeps the reader's place in a file
+        {/* Another tab, another chat, another passage and opening the panel again each try once more. */}
+        <ErrorBoundary place={`${tab.id} ${tab.asked} ${open}`} fallback={<TabError chat={chat} tab={tab} />}>
+          {tab.file && (
+            <div className="shrink-0">
+              {/* Keyed by tab: what it says about an action is that tab's. */}
+              <Toolbar key={tab.id} chat={chat} tab={tab} file={tab.file} />
+            </div>
+          )}
+          {tab.page && (
+            // Filled, like the row above: the sheet is clear while a page is in its place.
+            <div className="shrink-0 bg-background">
+              <PageToolbar key={tab.id} chat={chat} tab={tab} page={tab.page} />
+            </div>
+          )}
+          {/* Keyed by tab, so each scrolls on its own. No width of its own: the browser keeps the reader's place in a file
             (scroll anchoring) only while nothing from the text up to what scrolls has its `width` changed. */}
-        <div
-          key={tab.id}
-          id={contentId}
-          role="tabpanel"
-          aria-labelledby={tabId(tab.key)}
-          tabIndex={0}
-          // Out of view its blocks are skipped, and the browser would move the text a pixel or two for that.
-          style={{ overflowAnchor: open ? undefined : 'none' }}
-          onScroll={(event) => {
-            // Only a PDF that was taken away scrolls it then.
-            if (!open) return
-            const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
-            // While a file loads again there is nothing to scroll: that isn't where the reader left it.
-            if (scrollTop === 0 && scrollHeight <= clientHeight) return
-            scrolls.current.set(tab.id, { asked: tab.asked, top: scrollTop })
-          }}
-          className={cn(
-            'relative min-h-0 flex-1 overflow-auto',
-            !tab.file && !tab.page && 'p-3',
-            // A container, so a page of a device's size can be fitted to it.
-            tab.page && !webFile && 'overflow-hidden [container-type:size]',
-            // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
-            // own the bar would come and go without end where only the narrower page fits.
-            (tab.file?.pdf || webFile) && '[scrollbar-gutter:stable]'
-          )}
-        >
-          {tab.file ? (
-            // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
-            (open || !tab.file.pdf) && <FileView tab={tab} file={tab.file} scrolls={scrolls} />
-          ) : tab.page && webFile ? (
-            open && <WebFileView key={tab.page.url} tab={tab} page={tab.page} scrolls={scrolls} />
-          ) : tab.page ? (
-            tab.page.failure !== null || tab.page.opened === '' ? (
-              <PageMessage tab={tab} page={tab.page} />
-            ) : (
-              open && (
-                <PageView
-                  tab={tab.id}
-                  // Between two commits: the sidebar yields or comes back only in the next.
-                  held={yields !== sidebarYields}
-                  expanded={wide}
-                  resizing={resizing}
-                  viewport={tab.page.viewport}
-                />
+          <div
+            key={tab.id}
+            id={contentId}
+            role="tabpanel"
+            aria-labelledby={tabId(tab.key)}
+            tabIndex={0}
+            // Out of view its blocks are skipped, and the browser would move the text a pixel or two for that.
+            style={{ overflowAnchor: open ? undefined : 'none' }}
+            onScroll={(event) => {
+              // Only a PDF that was taken away scrolls it then.
+              if (!open) return
+              const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+              // While a file loads again there is nothing to scroll: that isn't where the reader left it.
+              if (scrollTop === 0 && scrollHeight <= clientHeight) return
+              scrolls.current.set(tab.id, { asked: tab.asked, top: scrollTop })
+            }}
+            className={cn(
+              'relative min-h-0 flex-1 overflow-auto',
+              !tab.file && !tab.page && 'p-3',
+              // A container, so a page of a device's size can be fitted to it.
+              tab.page && !webFile && 'overflow-hidden [container-type:size]',
+              // A page is as wide as the room beside the scroll bar, and as high as that makes it: without a place of its
+              // own the bar would come and go without end where only the narrower page fits.
+              (tab.file?.pdf || webFile) && '[scrollbar-gutter:stable]'
+            )}
+          >
+            {tab.file ? (
+              // Closed, a PDF goes, and with it its worker and canvases; it is read again from the disk.
+              (open || !tab.file.pdf) && <FileView tab={tab} file={tab.file} scrolls={scrolls} />
+            ) : tab.page && webFile ? (
+              open && <WebFileView key={tab.page.url} tab={tab} page={tab.page} scrolls={scrolls} />
+            ) : tab.page ? (
+              tab.page.failure !== null || tab.page.opened === '' ? (
+                <PageMessage tab={tab} page={tab.page} />
+              ) : (
+                open && (
+                  <PageView
+                    tab={tab.id}
+                    // Between two commits: the sidebar yields or comes back only in the next.
+                    held={yields !== sidebarYields}
+                    expanded={wide}
+                    resizing={resizing}
+                    viewport={tab.page.viewport}
+                  />
+                )
               )
-            )
-          ) : (
-            <StartPage chat={chat} />
-          )}
-        </div>
+            ) : (
+              <StartPage chat={chat} />
+            )}
+          </div>
+        </ErrorBoundary>
       </div>
     </section>
   )

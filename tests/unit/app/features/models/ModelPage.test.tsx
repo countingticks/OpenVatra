@@ -707,10 +707,12 @@ describe('a model’s page', () => {
 
         fireEvent.change(input, { target: { value: '99999' } })
         expect(input).toHaveValue('40960')
+        expect(within(group).getByRole('alert')).toHaveTextContent('At most 40,960')
         fireEvent.keyDown(input, { key: 'Enter' })
 
         await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
         expect(putValues(coreHttp)[0]?.options).toEqual({ [qwen.id]: { context: 40960 } })
+        expect(within(group).queryByRole('alert')).not.toBeInTheDocument()
       })
 
       it('shows a stored size above it as Custom at the maximum, without saving', async () => {
