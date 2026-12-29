@@ -458,6 +458,7 @@ describe('groups', () => {
     show(chats)
 
     expect(await screen.findByText('No chats yet')).toBeInTheDocument()
+    expect(within(sidebarNav()).queryByRole('button', { name: /^Try again/ })).not.toBeInTheDocument()
     expect(headings()).toContain('Chats')
     expect(screen.queryByRole('list', { name: 'Chats' })).not.toBeInTheDocument()
   })
@@ -606,6 +607,80 @@ describe('groups', () => {
     if (noProjects && !noChats) {
       expect(within(chatList()).getByTitle('Taxed')).toBeInTheDocument()
     }
+  })
+
+  it.each([
+    ['the chats', 'chats', false],
+    ['the projects', 'projects', false],
+    ['the chats, with the projects failed too', 'chats', true],
+    ['the projects, with the chats failed too', 'projects', true]
+  ] as const)('asks again on Try again: %s', async (_, list, both) => {
+    const rendered = showWith([chat('c1', 'Taxed', { projectId: 'p1' })], [taxes])
+    const path = `/api/${list}`
+    const other = list === 'chats' ? 'projects' : 'chats'
+    const down = { error: 'internal', message: 'disk full' }
+    const good =
+      list === 'chats'
+        ? { seq: 1, chats: [chat('c1', 'Taxed', { projectId: 'p1' })] }
+        : { seq: 1, projects: [taxes] }
+    rendered.coreHttp.answer(path, down, { status: 500 })
+    if (both) rendered.coreHttp.answer(`/api/${other}`, down, { status: 500 })
+    await settledNav()
+    const sentence = list === 'chats' ? "Chats couldn't be loaded" : "Projects couldn't be loaded"
+    const otherList = (): HTMLElement => {
+      if (both)
+        return screen.getByText(
+          other === 'chats' ? "Chats couldn't be loaded" : "Projects couldn't be loaded"
+        )
+      return other === 'chats'
+        ? within(chatList()).getByTitle('Taxed')
+        : within(sidebarNav()).getByRole('heading', { name: 'Taxes' })
+    }
+    const retry = within(sidebarNav()).getByRole('button', { name: `Try again: ${list}` })
+
+    let asked = false
+    let release = (): void => {}
+    const opened = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reach = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (new URL(url).pathname === path) {
+        asked = true
+        await opened
+      }
+      return reach(input, init)
+    })
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(asked).toBe(true))
+
+    expect(retry).toHaveFocus()
+    expect(screen.getByText(sentence)).toBeInTheDocument()
+    expect(otherList()).toBeInTheDocument()
+
+    const requests = (): number =>
+      rendered.coreHttp.requests.filter(({ url }) => new URL(url).pathname === path).length
+    const before = requests()
+    await act(async () => release())
+    const query = (): { isError: boolean } =>
+      list === 'chats'
+        ? coreApi.endpoints.listChats.select({})(rendered.store.getState())
+        : coreApi.endpoints.listProjects.select()(rendered.store.getState())
+    await waitFor(() => expect(query().isError).toBe(true))
+
+    expect(requests()).toBe(before + 1)
+    expect(screen.getByText(sentence)).toBeInTheDocument()
+    expect(retry).toHaveFocus()
+
+    rendered.coreHttp.answer(path, good)
+    fireEvent.click(retry)
+
+    await waitFor(() => expect(screen.queryByText(sentence)).not.toBeInTheDocument())
+    if (list === 'projects')
+      expect(within(sidebarNav()).getByRole('heading', { name: 'Taxes' })).toBeInTheDocument()
+    else if (!both) expect(within(sidebarNav()).getByTitle('Taxed')).toBeInTheDocument()
   })
 
   it('keeps what is drawn when a later load fails', async () => {

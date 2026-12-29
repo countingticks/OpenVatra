@@ -14,6 +14,7 @@ import {
 import { defaultSettings, type Settings, type SettingsPatch } from '@shared/settings'
 import { connectionSlice } from '@app/core/connectionSlice'
 import { coreApi } from '@app/core/coreApi'
+import { streamSlice } from '@app/core/streamSlice'
 import type { Platform } from '@app/platform/platform'
 import { showMessage } from '@app/ui/messages'
 import { settingsChanged, settingsReplaced, settingsSlice } from './settingsSlice'
@@ -36,6 +37,7 @@ export const rootReducer = combineSlices(
   uiSlice,
   settingsSlice,
   connectionSlice,
+  streamSlice,
   coreApi
 ).withLazyLoadedSlices<LazySlices>()
 

@@ -8,6 +8,7 @@ import {
   type ProjectItem
 } from '@app/core/generated'
 import { useAppSelector } from '@app/store/hooks'
+import { Button } from '@app/ui/button'
 import { selectRoute } from '@app/store/uiSlice'
 import { usePlatform } from '@app/platform/usePlatform'
 import {
@@ -81,9 +82,13 @@ export function ChatList(): React.JSX.Element {
 
   // Nothing is drawn until both lists are here or have failed, so that no chat is drawn in Chats first and then moves
   // under its project. Before core is there, nothing has failed yet.
-  const settled = [all, projects].every(
+  const answered = [all, projects].every(
     (list) => list.data !== undefined || (list.isError && !isCoreUnavailable(list.error))
   )
+  // For good: a list that failed counts as unanswered while it is asked again, which would take the whole sidebar away,
+  // and the focus with it.
+  const [settled, setSettled] = useState(answered)
+  if (answered && !settled) setSettled(true)
   const chats = all.data?.chats ?? noChats
   const listed = projects.data?.projects ?? noProjects
   const groups = useMemo(() => sidebarGroups(chats, listed, sorts, order), [chats, listed, sorts, order])
@@ -374,9 +379,18 @@ export function ChatList(): React.JSX.Element {
               <Fragment key={group.id}>
                 {group === groups.chats && projects.data === undefined && (
                   <li>
-                    <p data-slide="projects" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
-                      Projects couldn&apos;t be loaded
-                    </p>
+                    <div data-slide="projects" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                      <p>Projects couldn&apos;t be loaded</p>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        aria-label="Try again: projects"
+                        className="mt-1.5"
+                        onClick={() => void projects.refetch()}
+                      >
+                        Try again
+                      </Button>
+                    </div>
                   </li>
                 )}
                 <ChatGroup
@@ -399,6 +413,7 @@ export function ChatList(): React.JSX.Element {
                         ? "Chats couldn't be loaded"
                         : 'No chats yet'
                   }
+                  onRetry={group === groups.chats && all.data === undefined ? all.refetch : undefined}
                   on={actions}
                 />
               </Fragment>

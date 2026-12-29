@@ -2,6 +2,7 @@ import { memo, useId } from 'react'
 import type { ChatItem, ProjectItem } from '@app/core/generated'
 import { useAppDispatch } from '@app/store/hooks'
 import { navigated } from '@app/store/uiSlice'
+import { Button } from '@app/ui/button'
 import {
   hidesAnswer,
   holdsChat,
@@ -47,6 +48,7 @@ export const ChatGroup = memo(function ChatGroup({
   ordered,
   page,
   message,
+  onRetry,
   on
 }: {
   group: SidebarGroup
@@ -71,6 +73,8 @@ export const ChatGroup = memo(function ChatGroup({
   page: boolean
   /** Said in place of its chats. */
   message?: string
+  /** Asks for the chats again, when the message says they couldn't be loaded. */
+  onRetry?: () => void
   on: GroupActions
 }): React.JSX.Element {
   const listId = useId()
@@ -145,9 +149,20 @@ export const ChatGroup = memo(function ChatGroup({
         onDelete={project ? () => on.askDelete(project) : undefined}
       />
       {message !== undefined && (
-        <p data-slide="message" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
-          {message}
-        </p>
+        <div data-slide="message" className="px-2.5 py-1.5 text-[13px] text-muted-foreground">
+          <p>{message}</p>
+          {onRetry && (
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="Try again: chats"
+              className="mt-1.5"
+              onClick={() => onRetry()}
+            >
+              Try again
+            </Button>
+          )}
+        </div>
       )}
       {rows.length > 0 && (
         <ul id={listId} aria-label={group.label} className="flex flex-col gap-0.5">

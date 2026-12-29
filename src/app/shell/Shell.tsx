@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { CoreBanner } from './CoreBanner'
 import { DialogHost } from './DialogHost'
 import { ErrorBoundary } from '@app/ui/ErrorBoundary'
 import { MessageRegion } from '@app/ui/MessageRegion'
@@ -54,31 +55,34 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        {/* Clipped, not hidden: the closed side panel and the leaving sidebar reach outside, and an element scrolled into
-            view there must not scroll the whole app. */}
-        <div className="relative flex h-full overflow-clip">
-          <TitleBar
-            toggleRef={sidebarToggle}
-            sidebar={sidebar}
-            panelChat={panelChat}
-            panelToggleRef={panelToggle}
-          />
-          <Sidebar state={sidebar.state} overPanel={expanded} />
-          {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
-          <div className="relative flex min-w-0 flex-1">
-            {/* Expanded, the messages stand over the panel's rows: not positioned, it leaves them to the row. */}
-            <div className={cn('min-w-0 flex-1', !expanded && 'relative')}>
-              <main inert={expanded} className="relative h-full">
-                {/* A page that failed is tried again once the window goes elsewhere, so it doesn't follow you around. */}
-                <ErrorBoundary place={route}>
-                  <Routes />
-                </ErrorBoundary>
-              </main>
-              <MessageRegion expanded={expanded} />
+        <div className="flex h-full flex-col">
+          {/* Clipped, not hidden: the closed side panel and the leaving sidebar reach outside, and an element scrolled into
+              view there must not scroll the whole app. */}
+          <div className="relative flex min-h-0 flex-1 overflow-clip">
+            <TitleBar
+              toggleRef={sidebarToggle}
+              sidebar={sidebar}
+              panelChat={panelChat}
+              panelToggleRef={panelToggle}
+            />
+            <Sidebar state={sidebar.state} overPanel={expanded} />
+            {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
+            <div className="relative flex min-w-0 flex-1">
+              {/* Expanded, the messages stand over the panel's rows: not positioned, it leaves them to the row. */}
+              <div className={cn('min-w-0 flex-1', !expanded && 'relative')}>
+                <main inert={expanded} className="relative h-full">
+                  {/* A page that failed is tried again once the window goes elsewhere, so it doesn't follow you around. */}
+                  <ErrorBoundary place={route}>
+                    <Routes />
+                  </ErrorBoundary>
+                </main>
+                <MessageRegion expanded={expanded} />
+              </div>
+              {panelChat !== null && <SidePanel chat={panelChat} toggle={panelToggle} />}
             </div>
-            {panelChat !== null && <SidePanel chat={panelChat} toggle={panelToggle} />}
+            <DialogHost />
           </div>
-          <DialogHost />
+          <CoreBanner />
         </div>
       </FloatingPanelProvider>
     </CommandsProvider>

@@ -112,6 +112,10 @@ it('the red icon of a message has 3:1', () => {
   expectContrast('--destructive', '--popover', 3)
 })
 
+it("the red icon of core's line has 3:1", () => {
+  expectContrast('--destructive', '--card', 3)
+})
+
 describe('the edge of a field and of a switch that is off has 3:1', () => {
   it.each([
     ['--input', '--popover'],
