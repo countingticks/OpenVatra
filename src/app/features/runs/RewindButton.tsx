@@ -21,7 +21,7 @@ export function RewindButton({
   }
 
   return (
-    <Hint label={blocked ? 'Stop the answer first' : 'Rewind'} describe={blocked}>
+    <Hint label={blocked ? 'Stop the answer first' : 'Go back to here, removes what follows'} describe>
       <Button
         variant="ghost"
         size="icon-sm"

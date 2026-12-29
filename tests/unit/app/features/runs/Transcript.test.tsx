@@ -1888,6 +1888,13 @@ describe('Transcript', () => {
       )
     const rewinds = (): HTMLElement[] => screen.getAllByRole('button', { name: 'Rewind message' })
 
+    it('says that it removes what follows', async () => {
+      show(twoRuns())
+
+      expect(rewinds()[0]).toHaveAttribute('aria-description', 'Go back to here, removes what follows')
+      expect(await showHint(rewinds()[0])).toHaveTextContent('Go back to here, removes what follows')
+    })
+
     it('rewinds on the click, with no confirm', async () => {
       const shown = show(twoRuns())
 

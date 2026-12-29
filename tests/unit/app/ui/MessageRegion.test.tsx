@@ -24,8 +24,7 @@ afterEach(() => {
 describe('messages', () => {
   it.each([
     ['a message', { text: 'Done' }, 5],
-    ['an error', { text: 'Done', error: true }, 10],
-    ['one with its own time', { text: 'Done', seconds: 10 }, 10]
+    ['an error', { text: 'Done', error: true }, 10]
   ])('%s goes after its time and the fade', (_, message, shown) => {
     say(message)
     seconds(shown - 0.001)

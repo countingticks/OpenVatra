@@ -43,13 +43,11 @@ function cutToNewest(): void {
 export function showMessage({
   text,
   error = false,
-  action,
-  seconds = error ? 10 : 5
+  action
 }: {
   text: string
   error?: boolean
   action?: Action
-  seconds?: number
 }): void {
   const same = messages.find((message) => !message.leaving && message.text === text)
   const message: Message = {
@@ -57,7 +55,7 @@ export function showMessage({
     text,
     error,
     action,
-    ms: seconds * 1000,
+    ms: error ? 10_000 : 5_000,
     round: same ? same.round + 1 : 0,
     leaving: false
   }
