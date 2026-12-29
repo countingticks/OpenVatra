@@ -7,32 +7,36 @@ import { createSenderCheck } from '../../../src/main/ipc/sender'
 import type { AppWindow } from '../../../src/main/window'
 import { ipcChannels } from '../../../src/shared/ipc'
 
-const { handlers, openPath, mkdir, writeFile, showSaveDialog, calls } = vi.hoisted(() => ({
-  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
-  openPath: vi.fn<(path: string) => Promise<string>>(),
-  mkdir: vi.fn<(path: string, options: { recursive: boolean }) => Promise<void>>(),
-  writeFile: vi.fn<(path: string, text: string, encoding: string) => Promise<void>>(),
-  showSaveDialog:
-    vi.fn<
-      (
-        window: unknown,
-        options: { defaultPath: string; filters: unknown[] }
-      ) => Promise<{ canceled: boolean; filePath: string }>
-    >(),
-  calls: [] as string[]
-}))
+const { handlers, openPath, showItemInFolder, access, mkdir, writeFile, showSaveDialog, log, calls } =
+  vi.hoisted(() => ({
+    handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+    openPath: vi.fn<(path: string) => Promise<string>>(),
+    showItemInFolder: vi.fn<(path: string) => void>(),
+    access: vi.fn<(path: string) => Promise<void>>(),
+    log: { warn: vi.fn<(...args: unknown[]) => void>(), info: vi.fn<(...args: unknown[]) => void>() },
+    mkdir: vi.fn<(path: string, options: { recursive: boolean }) => Promise<void>>(),
+    writeFile: vi.fn<(path: string, text: string, encoding: string) => Promise<void>>(),
+    showSaveDialog:
+      vi.fn<
+        (
+          window: unknown,
+          options: { defaultPath: string; filters: unknown[] }
+        ) => Promise<{ canceled: boolean; filePath: string }>
+      >(),
+    calls: [] as string[]
+  }))
 // Electron isn't there in a unit test, and electron-log needs it.
 vi.mock('electron', () => ({
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) =>
       void handlers.set(channel, handler)
   },
-  shell: { openPath },
+  shell: { openPath, showItemInFolder },
   app: { getPath: () => 'C:\\Users\\ana\\Documents' },
   dialog: { showSaveDialog }
 }))
-vi.mock('fs/promises', () => ({ mkdir, writeFile }))
-vi.mock('../../../src/main/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }))
+vi.mock('fs/promises', () => ({ access, mkdir, writeFile }))
+vi.mock('../../../src/main/logger', () => ({ log }))
 vi.mock('../../../src/main/window', () => ({ isE2eRun: () => false }))
 
 const appUrl = 'file:///C:/OpenVatra/index.html'
@@ -167,5 +171,82 @@ describe('exporting a chat', () => {
     writeFile.mockRejectedValue(new Error('EPERM'))
 
     await expect(exportChat()).rejects.toThrow('The file could not be saved')
+  })
+
+  describe('showing the last export', () => {
+    const showExport = async (...args: unknown[]): Promise<unknown> =>
+      handlers.get(ipcChannels.filesShowExport)?.({ senderFrame: appFrame }, ...args)
+
+    beforeEach(() => {
+      showItemInFolder.mockReset()
+      access.mockReset().mockResolvedValue(undefined)
+      log.warn.mockReset()
+      log.info.mockReset()
+    })
+
+    it('shows the file saved last, whatever the window sends along', async () => {
+      await exportChat()
+      saveAs('C:\\out\\Second.md')
+      await exportChat()
+
+      await showExport('C:\\Windows\\win.ini')
+
+      expect(showItemInFolder.mock.calls).toEqual([['C:\\out\\Second.md']])
+    })
+
+    it('still shows the one before after a cancelled and after a failed export', async () => {
+      await exportChat()
+
+      showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: 'C:\\out\\Other.md' })
+      expect(await exportChat()).toBe(false)
+      await showExport()
+
+      saveAs('C:\\out\\Other.md')
+      writeFile.mockRejectedValueOnce(new Error('EPERM'))
+      await expect(exportChat()).rejects.toThrow('The file could not be saved')
+      await showExport()
+
+      expect(showItemInFolder.mock.calls).toEqual([['C:\\out\\Trip.md'], ['C:\\out\\Trip.md']])
+    })
+
+    it('has nothing to show before the first export', async () => {
+      await expect(showExport()).rejects.toThrow('There is nothing to show')
+
+      expect(showItemInFolder).not.toHaveBeenCalled()
+    })
+
+    it('says that the file is gone, without its path', async () => {
+      await exportChat()
+      access.mockRejectedValue(new Error("ENOENT: no such file or directory, access 'C:\\out\\Trip.md'"))
+
+      await expect(showExport()).rejects.toThrow(/^The saved file isn't there anymore$/)
+
+      expect(showItemInFolder).not.toHaveBeenCalled()
+    })
+
+    it('refuses another sender', async () => {
+      await exportChat()
+
+      await expect(
+        (async () =>
+          handlers.get(ipcChannels.filesShowExport)?.({ senderFrame: { url: 'https://example.com/' } }))()
+      ).rejects.toThrow()
+
+      expect(showItemInFolder).not.toHaveBeenCalled()
+    })
+
+    it('never logs the path', async () => {
+      await exportChat()
+      await showExport()
+      writeFile.mockRejectedValueOnce(
+        Object.assign(new Error("EPERM, open 'C:\\out\\Trip.md'"), { code: 'EPERM' })
+      )
+      await expect(exportChat()).rejects.toThrow('The file could not be saved')
+      access.mockRejectedValue(new Error("ENOENT, access 'C:\\out\\Trip.md'"))
+      await expect(showExport()).rejects.toThrow()
+
+      expect(log.warn.mock.calls).toEqual([['Could not save the chat export', 'EPERM']])
+      expect(log.info).not.toHaveBeenCalled()
+    })
   })
 })

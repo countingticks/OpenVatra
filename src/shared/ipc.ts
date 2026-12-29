@@ -15,6 +15,7 @@ export const ipcChannels = {
   filesOpenFolder: 'files:open-folder',
   filesPick: 'files:pick',
   filesExportChat: 'files:export-chat',
+  filesShowExport: 'files:show-export',
   /** Carries (attachmentId, path, sha256): the preload reads the path, the UI never sends one. */
   filesLinkSource: 'files:link-source',
   filesOpenFile: 'files:open-file',
@@ -131,6 +132,8 @@ export interface FilesApi {
    * window names only the chat. true: saved; false: the user cancelled.
    */
   exportChat(chatId: string): Promise<boolean>
+  /** Shows the file of the last exportChat that saved one in File Explorer. Main keeps where that is. */
+  showExport(): Promise<void>
   /** Tells core where an attached file is. The preload reads the path from the File itself. true: core stored it. */
   linkSource(attachmentId: string, file: File, sha256: string): Promise<boolean>
   /** Windows' Open dialog for one file that can be attached, images left out. null: cancelled. */

@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, shell } from 'electron'
-import { mkdir, writeFile } from 'fs/promises'
+import { access, mkdir, writeFile } from 'fs/promises'
 import { dirname, extname, join } from 'path'
 import { z } from 'zod'
 import { attachableExtensions, opensInOwnApp } from '../../shared/fileTypes'
@@ -96,6 +96,9 @@ export function registerFilesIpc(
     }
   })
 
+  /** Where the last chat export was saved. It stays here: the window never gets a path. */
+  let lastExport: string | null = null
+
   // The UI names only the chat: main reads its text from core and the path comes from Windows' own Save dialog.
   ipcMain.handle(ipcChannels.filesExportChat, async (event, chatId: unknown): Promise<boolean> => {
     const window = sender.senderWindow(event)
@@ -119,11 +122,30 @@ export function registerFilesIpc(
     const text = await chats.read(parsed.data, format)
     try {
       await writeFile(result.filePath, text, 'utf8')
+      lastExport = result.filePath
       return true
     } catch (error) {
-      log.warn('Could not save the chat export', error)
+      // Its code only: the message names the path.
+      log.warn('Could not save the chat export', (error as NodeJS.ErrnoException).code)
       throw new Error('The file could not be saved', { cause: error })
     }
+  })
+
+  ipcMain.handle(ipcChannels.filesShowExport, async (event): Promise<void> => {
+    sender.assertFromApp(event)
+    const path = lastExport
+    if (path === null) throw new Error('There is nothing to show')
+    try {
+      await access(path)
+    } catch {
+      // Without its cause, which names the path.
+      throw new Error("The saved file isn't there anymore")
+    }
+    if (isE2eRun()) {
+      log.info('skipped in tests: show the export')
+      return
+    }
+    shell.showItemInFolder(path)
   })
 
   // No path is logged by the handlers below: where the user's files are is nobody else's business.

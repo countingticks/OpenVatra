@@ -294,6 +294,46 @@ test('messages can be selected, the text around them cannot', async () => {
   expect(await selected()).toBe('')
 })
 
+test('an exported chat can be shown in its folder, also over Settings', async () => {
+  const cdp = await mainWindow.context().newCDPSession(mainWindow)
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const file = join(workDir, 'a-private-trip.md')
+  await app.evaluate(
+    ({ app, dialog }, { filePath, documents }) => {
+      // An e2e run's home folder is its profile, which has no Documents.
+      app.setPath('documents', documents)
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog
+    },
+    { filePath: file, documents: workDir }
+  )
+  const title = (await mainWindow.getByRole('heading', { level: 1 }).textContent()) ?? ''
+  await mainWindow
+    .getByRole('list', { name: 'Chats' })
+    .getByRole('button', { name: `Actions for ${title}` })
+    .click()
+  await mainWindow.getByRole('menuitem', { name: 'Export…' }).click()
+
+  const messages = mainWindow.getByRole('status', { name: 'Messages' })
+  // Under the mouse it waits, however long Settings takes to open.
+  await messages.getByText('Chat saved').hover()
+  expect(await readFile(file, 'utf8')).toContain('First')
+  await mainWindow.keyboard.press('Control+,')
+  const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
+  await expect(settings).toBeVisible()
+  await mainWindow.keyboard.press('F6')
+  await expect(messages.getByRole('button', { name: 'Show in folder' })).toBeFocused()
+  await mainWindow.keyboard.press('Enter')
+
+  await expect(messages.getByText('Chat saved')).toHaveCount(0)
+  await expect(settings).toBeVisible()
+  const log = (): Promise<string> => readFile(join(userDataDir, 'logs', 'main.log'), 'utf8')
+  await expect.poll(log).toContain('skipped in tests: show the export')
+  expect(await log()).not.toContain('a-private-trip')
+
+  await mainWindow.keyboard.press('Escape')
+  await expect(settings).toHaveCount(0)
+})
+
 test("a message's actions fade in under the pointer, and a key press outlines nothing that scrolls", async () => {
   const cdp = await mainWindow.context().newCDPSession(mainWindow)
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })

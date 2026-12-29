@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ipcChannels } from '../../../src/shared/ipc'
 
 describe('ipcChannels', () => {
-  it('holds exactly the 49 reviewed channels', () => {
+  it('holds exactly the 50 reviewed channels', () => {
     expect(Object.values(ipcChannels).sort()).toEqual([
       'app:api-key',
       'app:quit',
@@ -43,6 +43,8 @@ describe('ipcChannels', () => {
       'files:open-folder',
       'files:open-in-own-app',
       'files:pick',
+      // 326 (SPEC-ux decision 14, decided in /deliver 2026-12-29, not yet seen by the owner).
+      'files:show-export',
       'files:show-in-folder',
       'settings:changed',
       'settings:get',

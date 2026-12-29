@@ -59,6 +59,7 @@ const api: Api = {
     openFolder: (folder) => ipcRenderer.invoke(ipcChannels.filesOpenFolder, folder),
     pick: (target) => ipcRenderer.invoke(ipcChannels.filesPick, target),
     exportChat: (chatId) => ipcRenderer.invoke(ipcChannels.filesExportChat, chatId),
+    showExport: () => ipcRenderer.invoke(ipcChannels.filesShowExport),
     // The page hands over the File, never a path, so it can only name a file the user gave it.
     linkSource: async (attachmentId, file, sha256) => {
       const path = pathOf(file)

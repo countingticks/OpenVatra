@@ -1004,6 +1004,62 @@ describe('chat actions', () => {
     expect(rendered.platform.files.exportChat).toHaveBeenCalledWith('c1')
   })
 
+  describe('the end of an export', () => {
+    const ipcError = (channel: string, message: string): Error =>
+      new Error(`Error invoking remote method '${channel}': Error: ${message}`)
+    const messages = (): HTMLElement => screen.getByRole('status', { name: 'Messages' })
+    const exported = async (
+      set: (files: ReturnType<typeof renderWithStore>['platform']['files']) => void
+    ): Promise<ReturnType<typeof renderWithStore>> => {
+      const rendered = show([chat('c1', 'Trip to Cluj')])
+      set(rendered.platform.files)
+      await choose('Trip to Cluj', 'Export…')
+      return rendered
+    }
+
+    it('says that the chat is saved, and shows its file', async () => {
+      const { platform } = await exported((files) => files.exportChat.mockResolvedValue(true))
+
+      expect(await within(messages()).findByText('Chat saved')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.click(within(messages()).getByRole('button', { name: 'Show in folder' }))
+
+      expect(platform.files.showExport).toHaveBeenCalledExactlyOnceWith()
+      await waitFor(() => expect(messages()).toBeEmptyDOMElement())
+    })
+
+    it('says nothing when it was cancelled', async () => {
+      const { platform } = await exported((files) => files.exportChat.mockResolvedValue(false))
+
+      await waitFor(() => expect(platform.files.exportChat).toHaveBeenCalled())
+      await act(async () => {})
+      expect(messages()).toBeEmptyDOMElement()
+    })
+
+    it('says why it failed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await exported((files) =>
+        files.exportChat.mockRejectedValue(ipcError('files:export-chat', 'the chat is gone'))
+      )
+
+      expect((await screen.findByRole('alert')).textContent).toBe('The chat is gone')
+    })
+
+    it('says why its file could not be shown', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await exported((files) => {
+        files.exportChat.mockResolvedValue(true)
+        files.showExport.mockRejectedValue(
+          ipcError('files:show-export', "The saved file isn't there anymore")
+        )
+      })
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Show in folder' }))
+
+      expect((await screen.findByRole('alert')).textContent).toBe("The saved file isn't there anymore")
+    })
+  })
+
   it('leaves Export out on a host without files', async () => {
     show([chat('c1', 'Trip to Cluj')], {}, ['files'])
 

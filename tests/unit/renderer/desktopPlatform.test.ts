@@ -32,6 +32,7 @@ function buildApi(): Api {
       openFolder: vi.fn().mockResolvedValue('opened'),
       pick: vi.fn().mockResolvedValue(true),
       exportChat: vi.fn().mockResolvedValue(true),
+      showExport: vi.fn().mockResolvedValue('export-shown'),
       linkSource: vi.fn().mockResolvedValue(true),
       openFile: vi.fn().mockResolvedValue('file'),
       openInOwnApp: vi.fn().mockResolvedValue('own-app'),
@@ -82,6 +83,7 @@ describe('desktopPlatform', () => {
     expect(api.files.pick).toHaveBeenCalledWith('modelsDir')
     expect(await platform.files?.exportChat('c1')).toBe(true)
     expect(api.files.exportChat).toHaveBeenCalledWith('c1')
+    expect(await platform.files?.showExport()).toBe('export-shown')
     const picked = new File(['a'], 'a.txt')
     expect(await platform.files?.linkSource('a1', picked, 'hash')).toBe(true)
     expect(api.files.linkSource).toHaveBeenCalledWith('a1', picked, 'hash')
