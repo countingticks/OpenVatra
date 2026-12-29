@@ -7,6 +7,11 @@ const root = path.resolve(__dirname, '../../..')
 
 const zoomsOrSlides = /\b(?:slide|zoom)-(?:in|out)-/
 const fades = /\banimate-(?:in|out)\b/
+const sizeOrPlace = String.raw`\b(?:width|height|left|right|top|bottom|inset|padding|margin|flex)\b`
+/** Tailwind's `transition-[…]`, and the CSS property up to its semicolon. */
+const easesSizeOrPlace = new RegExp(
+  String.raw`\btransition-\[[^\]]*${sizeOrPlace}|\btransition(?:-property)?:[^;]*${sizeOrPlace}`
+)
 
 /** The files that may zoom or slide, each with its reason. */
 const mayZoomOrSlide = [
@@ -23,6 +28,16 @@ const mayFade = [
   'src/app/features/models/DownloadingGroup.tsx', // 9
   'src/app/features/chat/ChatScreen.tsx', // 9
   'src/app/features/runs/Transcript.tsx' // 3
+]
+
+/** The files that may ease a size or a place, each with its row of "Motion" in AGENTS.md. */
+const mayEaseSizeOrPlace = [
+  'src/app/ui/Fold.tsx', // 4
+  'src/app/ui/OverlayScroll.tsx', // 6
+  'src/app/ui/slider.tsx', // 6
+  'src/app/features/models/DownloadBar.tsx', // 7
+  'src/app/features/models/MemoryLine.tsx', // 7
+  'src/app/features/settings/DataSettings.tsx' // 7
 ]
 
 function matching(pattern: RegExp): string[] {
@@ -42,6 +57,21 @@ describe('motion', () => {
 
   it('nothing in src/app fades in or out, but the files on the list', () => {
     expect(matching(fades), help).toEqual([...mayFade].sort())
+  })
+
+  it('nothing in src/app eases a size or a place, but the files on the list', () => {
+    expect(matching(easesSizeOrPlace), help).toEqual([...mayEaseSizeOrPlace].sort())
+  })
+
+  it.each([
+    ['transition-[padding]', true],
+    ['transition-[left,border-color]', true],
+    ['transition: width 200ms', true],
+    ['transition-[background-color]', false],
+    ['transition-colors', false],
+    ['transition-duration: 0s', false]
+  ])('the pattern for a size or a place: %s is found: %s', (text, found) => {
+    expect(easesSizeOrPlace.test(text)).toBe(found)
   })
 
   it.each([

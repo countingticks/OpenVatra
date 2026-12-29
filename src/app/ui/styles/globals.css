@@ -298,9 +298,9 @@
 
 /*
  * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
- * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, not a
- * transition: from `closed` there is no painted start to transition from. Pinned, it is `open` at once: the column stays
- * put, and the panel's own width, border and background take over.
+ * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, as
+ * `closed` has no painted start for a transition. Pinned, it is `open` at once: the column stays put, and the panel's own
+ * width, border and background take over.
  */
 @layer components {
   .sidebar-panel:is([data-state='floating'], [data-state='leaving']) > .sidebar-column {
