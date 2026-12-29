@@ -52,7 +52,7 @@ export function Shell(): React.JSX.Element {
   return (
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
-        {/* Clipped, not hidden: the closed side panel and the leaving sidebar stand outside, and an element scrolled into
+        {/* Clipped, not hidden: the closed side panel and the leaving sidebar reach outside, and an element scrolled into
             view there must not scroll the whole app. */}
         <div className="relative flex h-full overflow-clip">
           <TitleBar
