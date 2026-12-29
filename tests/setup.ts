@@ -1,6 +1,6 @@
 // Runs before every test file.
 import '@testing-library/jest-dom/vitest'
-import { cleanup, configure } from '@testing-library/react'
+import { act, cleanup, configure, getConfig } from '@testing-library/react'
 import { afterAll, afterEach, vi } from 'vitest'
 import { clearMessages } from '@app/ui/messages'
 
@@ -15,6 +15,18 @@ const shortElementError = (message: string | null): Error => {
   return error
 }
 if (process.env.CHECK_QUIET) configure({ getElementError: shortElementError })
+
+// findBy and waitFor answer once an element is drawn, which on a busy PC is before its effects ran. Base UI's menus and
+// tooltips listen from an effect on, so a test's next click went unheard (twice on `main`). No hand is that quick: let
+// the effects run first.
+const { asyncWrapper } = getConfig()
+configure({
+  asyncWrapper: async (wait) => {
+    const found = await asyncWrapper(wait)
+    if (typeof document !== 'undefined') await act(async () => {})
+    return found
+  }
+})
 
 // jsdom can't draw on a canvas: getContext returns null after logging a "Not implemented" error. Return null
 // quietly instead, so components with a canvas (imageFile.ts) render without noise. Tests that need
