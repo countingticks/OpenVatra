@@ -32,7 +32,7 @@ export function LocalApiSettings(): React.JSX.Element | null {
   const [key, setKey] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [errors, setErrors] = useState<{ enabled?: string; port?: string; key?: string }>({})
-  const ids = { enabled: useId(), hint: useId() }
+  const ids = { enabled: useId(), hint: useId(), port: useId() }
 
   if (!section || !status) return null
   const { enabled, port } = section.value
@@ -87,7 +87,11 @@ export function LocalApiSettings(): React.JSX.Element | null {
         />
       </SettingRow>
 
-      <SettingRow label="Port" message={errors.port === undefined ? undefined : alertOf(errors.port)}>
+      <SettingRow
+        label="Port"
+        hintId={ids.port}
+        message={errors.port === undefined ? undefined : alertOf(errors.port)}
+      >
         <WholeNumberInput
           key={port}
           label="Port"
@@ -96,6 +100,8 @@ export function LocalApiSettings(): React.JSX.Element | null {
           stored={port}
           initial={port}
           onCommit={(next) => save({ port: next })}
+          onProblem={(problem) => setErrors((now) => ({ ...now, port: problem }))}
+          describedBy={ids.port}
         />
       </SettingRow>
 

@@ -15,7 +15,10 @@ interface WholeNumberInputProps {
   onCommit: (next: number) => void
   /** Called as the box changes, with the typed number when it is valid, so a note can follow before it is saved. */
   onDraft?: (next: number | undefined) => void
-  /** "At least 2,048" when a commit is refused, undefined when that no longer holds; the user of the box shows it. */
+  /**
+   * "At least 2,048" when a commit is refused, "At most 40,960" when a typed number is lowered to the maximum,
+   * undefined when that no longer holds; the user of the box shows it.
+   */
   onProblem?: (problem: string | undefined) => void
   /** The id of the element that shows the problem. */
   describedBy?: string
@@ -24,7 +27,7 @@ interface WholeNumberInputProps {
 /**
  * A box for a whole number inside a range, saved when it commits (blur when changed, or Enter), so typing "4096" does
  * not save "4" first. It takes digits only, stops at its maximum, and Escape undoes the typing without closing the
- * dialog.
+ * dialog. It says "At least …" for a number it refuses and "At most …" for one it lowers.
  */
 export function WholeNumberInput({
   label,
@@ -43,6 +46,8 @@ export function WholeNumberInput({
   const [start] = useState(initial)
   const [draft, setDraft] = useState(String(start))
   const [invalid, setInvalid] = useState(false)
+  // A typed number was lowered to the maximum, and the note saying so is up.
+  const [lowered, setLowered] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -55,10 +60,12 @@ export function WholeNumberInput({
     const trimmed = text.trim()
     // Anything but digits is refused whole, so a pasted "1,024" changes nothing.
     if (!/^\d*$/.test(trimmed)) return
-    const capped = trimmed !== '' && Number(trimmed) > max ? String(max) : trimmed
+    const over = trimmed !== '' && Number(trimmed) > max
+    const capped = over ? String(max) : trimmed
     setDraft(capped)
     setInvalid(false)
-    onProblem?.(undefined)
+    setLowered(over)
+    onProblem?.(over ? `At most ${max.toLocaleString('en-US')}` : undefined)
     const size = capped === '' ? undefined : Number(capped)
     onDraft?.(size !== undefined && size >= min ? size : undefined)
   }
@@ -68,6 +75,7 @@ export function WholeNumberInput({
     if (draft === '') {
       setDraft(String(start))
       setInvalid(false)
+      setLowered(false)
       onProblem?.(undefined)
       onDraft?.(start)
       return
@@ -77,6 +85,11 @@ export function WholeNumberInput({
       setInvalid(true)
       onProblem?.(`At least ${min.toLocaleString('en-US')}`)
       return
+    }
+    // Only then: a refused save's message must not go when the box is only left.
+    if (lowered) {
+      setLowered(false)
+      onProblem?.(undefined)
     }
     if (size === stored) return
     if (explicit || size !== start) onCommit(size)
@@ -99,12 +112,13 @@ export function WholeNumberInput({
             event.stopPropagation()
             setDraft(String(start))
             setInvalid(false)
+            setLowered(false)
             onProblem?.(undefined)
             onDraft?.(start)
           }
         }}
         aria-invalid={invalid ? true : undefined}
-        aria-describedby={invalid ? describedBy : undefined}
+        aria-describedby={invalid || lowered ? describedBy : undefined}
         className="h-8 max-w-[120px] min-w-[74px] rounded-md border border-input bg-transparent px-2.5 text-right text-[13px] font-medium tabular-nums outline-none field-sizing-content aria-invalid:border-destructive"
       />
       {unit && <span className="text-[12.5px] text-muted-foreground">{unit}</span>}
