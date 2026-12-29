@@ -4,6 +4,7 @@ import { HfResults } from './HfResults'
 import { SuggestedList } from './SuggestedList'
 import { useSetup } from './useSetup'
 import type { Sort } from './searchRows'
+import { Button } from '@app/ui/button'
 import { Dropdown } from '@app/ui/Dropdown'
 import { SettingGroup } from '@app/ui/SettingGroup'
 
@@ -23,7 +24,7 @@ const sorts: readonly { value: Sort; label: string }[] = [
  * and reset with it.
  */
 export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }): React.JSX.Element {
-  const { catalog, downloads } = useSetup()
+  const { catalog, downloads, failed, retry } = useSetup()
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('trending')
@@ -53,6 +54,12 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
     } else if (trimmed.length >= minQuery && trimmed.length <= maxQuery) {
       timer.current = setTimeout(() => setQuery(trimmed), debounceMs)
     }
+  }
+
+  function tryAgain(): void {
+    // The button goes while core is asked again.
+    field.current?.focus()
+    retry()
   }
 
   function submit(event: React.FormEvent): void {
@@ -109,6 +116,13 @@ export function GetMoreModels({ focusSearch = false }: { focusSearch?: boolean }
         >
           <HfResults key={`${attempt}:${sort}:${query}`} query={query} sort={sort} />
         </SettingGroup>
+      ) : !catalog && failed ? (
+        <div role="alert" className="flex items-center justify-center gap-2 py-6 text-sm">
+          <span className="text-muted-foreground">Couldn&apos;t load the suggestions.</span>
+          <Button variant="outline" size="sm" onClick={tryAgain}>
+            Try again
+          </Button>
+        </div>
       ) : !catalog ? (
         <p role="status" className="py-6 text-center text-[13px] text-muted-foreground">
           Loading the list…
