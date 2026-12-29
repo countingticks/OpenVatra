@@ -75,3 +75,32 @@ describe('text reaches 4.5:1 in both themes', () => {
     expectContrast(text, surface, 4.5)
   })
 })
+
+const redTint: Surface = ['color-mix(in oklch, var(--destructive) 10%, transparent)', '--popover']
+
+describe('filled buttons and red menu items', () => {
+  it.each<[string, Surface]>([
+    ['white', '--primary'],
+    ['white', '--primary-hover'],
+    ['white', '--primary-focus'],
+    ['white', '--destructive-fill'],
+    ['white', '--destructive-fill-hover'],
+    ['white', '--destructive-fill-focus'],
+    ['--destructive-on-tint', redTint]
+  ])('%s on %s has 4.5:1', (text, surface) => {
+    expectContrast(text, surface, 4.5)
+  })
+
+  it.each([
+    ['--primary-hover', '--primary'],
+    ['--destructive-fill-hover', '--destructive-fill']
+  ])('%s is darker than %s', (hover, rest) => {
+    for (const theme of themes) {
+      // The darker a colour, the more contrast it has with white.
+      const white = colour(theme, 'white')
+      expect(contrast(colour(theme, hover), white), theme).toBeGreaterThan(
+        contrast(colour(theme, rest), white)
+      )
+    }
+  })
+})

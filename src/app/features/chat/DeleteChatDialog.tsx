@@ -40,11 +40,7 @@ export function DeleteChatDialog({
           <DialogClose ref={cancel} render={<Button variant="outline" />}>
             Cancel
           </DialogClose>
-          <Button
-            variant="destructive"
-            className="bg-destructive text-white hover:bg-destructive/90 focus-visible:bg-[color-mix(in_oklch,var(--destructive),black_25%)] dark:bg-destructive/60 dark:focus-visible:bg-destructive/40"
-            onClick={onConfirm}
-          >
+          <Button variant="destructive" onClick={onConfirm}>
             Delete
           </Button>
         </DialogFooter>
