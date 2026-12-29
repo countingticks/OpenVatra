@@ -4,7 +4,7 @@ import { is } from '@electron-toolkit/utils'
 import { app, BaseWindow, screen, WebContentsView, type WebContents } from 'electron'
 import { join } from 'path'
 import icon from '../../resources/icon.png?asset'
-import { ipcChannels } from '../shared/ipc'
+import { ipcChannels, type ZoomAction } from '../shared/ipc'
 import { windowMinSize } from '../shared/settings'
 import { debounce } from './debounce'
 import { log } from './logger'
@@ -121,6 +121,11 @@ function fillWindow(window: BaseWindow, view: WebContentsView): void {
   window.contentView.on('bounds-changed', fill)
 }
 
+/** A zoom key's step, also one pressed in a web page: there is nobody to tell of a failed save but the log. */
+export function zoomByKey(store: SettingsStore, action: ZoomAction): void {
+  store.zoom(action).catch((error) => log.warn('The zoom could not be saved', error))
+}
+
 /** Shows the page at the zoom in the settings, which is the only one it has. */
 function keepZoom(contents: WebContents, store: SettingsStore, window: BaseWindow): void {
   // By itself Chromium remembers a zoom of its own in its profile.
@@ -143,7 +148,7 @@ function watchShortcuts(contents: WebContents, store: SettingsStore): void {
     const zoom = zoomKey(input)
     if (zoom) {
       event.preventDefault()
-      store.zoom(zoom).catch((error) => log.warn('The zoom could not be saved', error))
+      zoomByKey(store, zoom)
       return
     }
     if (is.dev) {

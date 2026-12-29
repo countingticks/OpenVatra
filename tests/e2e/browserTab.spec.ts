@@ -297,6 +297,8 @@ test('a web page opens in the side panel, is steered from there and goes under t
     }, `${site}/a`)
   })
 
+  const ratioBefore = await mainWindow.evaluate(() => devicePixelRatio)
+
   await test.step('shortcuts pressed in the page are the app’s', async () => {
     await pressIn(`${site}/a`, 'k', 'control')
     const palette = mainWindow.getByRole('dialog', { name: 'Command palette' })
@@ -307,6 +309,25 @@ test('a web page opens in the side panel, is steered from there and goes under t
     await mainWindow.getByRole('textbox', { name: 'Message' }).focus()
     await pressIn(`${site}/a`, 'l', 'control')
     await expect(address).toBeFocused()
+  })
+
+  await test.step('zoomed in with the keys in the page, it keeps its place and grows along', async () => {
+    const zoomedBy = (factor: number) => async (): Promise<number> => {
+      const { place } = await boxes()
+      const scaled = {
+        x: place.x * factor,
+        y: place.y * factor,
+        width: place.width * factor,
+        height: place.height * factor
+      }
+      return apart(await boundsOf(`${site}/a`), scaled)
+    }
+    await pressIn(`${site}/a`, '=', 'control')
+    await expect.poll(() => mainWindow.evaluate(() => devicePixelRatio)).not.toBe(ratioBefore)
+    await expect.poll(zoomedBy(1.1)).toBeLessThanOrEqual(1)
+    await pressIn(`${site}/a`, '0', 'control')
+    await expect.poll(() => mainWindow.evaluate(() => devicePixelRatio)).toBe(ratioBefore)
+    await expect.poll(zoomedBy(1)).toBeLessThanOrEqual(1)
   })
 
   const item = (name: RegExp): ReturnType<Page['getByRole']> => mainWindow.getByRole('menuitem', { name })

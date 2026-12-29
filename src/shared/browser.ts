@@ -1,6 +1,6 @@
 // The web pages of the side panel, as main tells the UI about them.
 
-/** In the window's own pixels, from its top left corner. */
+/** In the app's own px, which its zoom makes larger or smaller, from the window's top left corner. */
 export interface PageRect {
   x: number
   y: number

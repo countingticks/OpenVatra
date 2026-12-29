@@ -51,6 +51,7 @@ function fakePages(): Pages {
     setMuted: vi.fn<Pages['setMuted']>(),
     setZoom: vi.fn<Pages['setZoom']>(),
     setViewport: vi.fn<Pages['setViewport']>(),
+    appZoomed: vi.fn<Pages['appZoomed']>(),
     capture: vi.fn<Pages['capture']>(async () => Buffer.from('png')),
     keepCookies: vi.fn<Pages['keepCookies']>(async () => undefined),
     clearData: vi.fn<Pages['clearData']>(async () => undefined),

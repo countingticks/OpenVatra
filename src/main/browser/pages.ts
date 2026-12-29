@@ -21,9 +21,11 @@ import {
   type PageState,
   type Viewport
 } from '../../shared/browser'
+import type { ZoomAction } from '../../shared/ipc'
 import { isPageUrl, looksLocal, shownAddress } from '../../shared/webAddress'
 import { clearLayer } from '../theme'
 import type { AppWindow } from '../window'
+import { zoomKey } from '../zoom'
 import { pageKey } from './pageKeys'
 import { createPopupTurn } from './popupTurn'
 import type { BrowserSession } from './session'
@@ -58,6 +60,8 @@ export interface Pages {
   setMuted(tab: number, muted: boolean): void
   setZoom(tab: number, factor: number): void
   setViewport(tab: number, viewport: Viewport): void
+  /** The app has another zoom, and so has every page that fills its place. */
+  appZoomed(): void
   /** What is visible of the page on screen, as a PNG. Rejects for every other tab, and after 5 s without an answer. */
   capture(tab: number): Promise<Buffer>
   /** BrowserSession.use and .clear, with every page put away meanwhile. */
@@ -81,6 +85,8 @@ interface PagesDeps {
   onNewTab(opened: NewTab): void
   /** One of the app's shortcuts was pressed in a page; the app has the focus by then. */
   onShortcut(keys: AppShortcut): void
+  /** One of the app's zoom keys was pressed in a page. */
+  onZoom(action: ZoomAction): void
   /** e2e runs: neither a page nor the app ever takes the focus. */
   quiet: boolean
   now?: () => number
@@ -226,7 +232,11 @@ export function createPages(deps: PagesDeps): Pages {
   const applySound = ({ tab, view, muted }: Page): void =>
     view?.webContents.setAudioMuted(muted || !heard.has(tab))
 
-  const applyZoom = ({ view, zoom }: Page): void => view?.webContents.setZoomFactor(zoom)
+  /** A device's size is zoomed by its tab alone: its box grows with the app, and the page is scaled to the box. */
+  const applyZoom = ({ view, zoom, viewport }: Page): void =>
+    view?.webContents.setZoomFactor(
+      viewport === 'responsive' ? zoom * appWindow.contents.getZoomFactor() : zoom
+    )
 
   /** Lays the placed page out for its viewport, scaled to its place. Chromium forgets it at every load. */
   const applyViewport = ({ tab, view, running, viewport }: Page): void => {
@@ -395,6 +405,13 @@ export function createPages(deps: PagesDeps): Pages {
     contents.on(
       'before-input-event',
       whileOpen((event: Event, input: Input) => {
+        // Before the page's own keys, and prevented, so no page can take them.
+        const zoom = zoomKey(input)
+        if (zoom) {
+          event.preventDefault()
+          deps.onZoom(zoom)
+          return
+        }
         const keys = pageKey(input)
         if (!keys) return
         event.preventDefault()
@@ -543,7 +560,11 @@ export function createPages(deps: PagesDeps): Pages {
         return
       }
       const page = pages.get(tab)
-      const bounds = placeInWindow(rect, appWindow.window.contentView.getBounds())
+      const bounds = placeInWindow(
+        rect,
+        appWindow.window.contentView.getBounds(),
+        appWindow.contents.getZoomFactor()
+      )
       if (!page || !bounds) return hide()
       if (placed?.page === page && isSamePlace(placed.bounds, bounds)) return
       page.used = ++uses
@@ -648,8 +669,13 @@ export function createPages(deps: PagesDeps): Pages {
       const page = pages.get(tab)
       if (!page) return
       page.viewport = viewport
+      applyZoom(page)
       if (viewport !== 'responsive') applyViewport(page)
       else if (page.running) page.view?.webContents.disableDeviceEmulation()
+    },
+
+    appZoomed() {
+      for (const page of pages.values()) applyZoom(page)
     },
 
     async capture(tab) {
@@ -777,12 +803,19 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }
 
-/** The rectangle in whole pixels, cut to the window and to below the app's bars; null when nothing is left of it. */
-function placeInWindow({ x, y, width, height }: PageRect, content: Rectangle): Rectangle | null {
-  const left = Math.max(Math.round(x), 0)
-  const top = Math.max(Math.round(y), barsHeight)
-  const right = Math.min(Math.round(x + width), content.width)
-  const bottom = Math.min(Math.round(y + height), content.height)
+/**
+ * The rectangle, given in the app's px, in whole pixels of the window: cut to the window and to below the app's bars;
+ * null when nothing is left of it.
+ */
+function placeInWindow(
+  { x, y, width, height }: PageRect,
+  content: Rectangle,
+  zoom: number
+): Rectangle | null {
+  const left = Math.max(Math.round(x * zoom), 0)
+  const top = Math.max(Math.round(y * zoom), Math.round(barsHeight * zoom))
+  const right = Math.min(Math.round((x + width) * zoom), content.width)
+  const bottom = Math.min(Math.round((y + height) * zoom), content.height)
   // Written so that numbers that aren't any hide it too.
   if (!(right - left >= 1 && bottom - top >= 1)) return null
   return { x: left, y: top, width: right - left, height: bottom - top }
