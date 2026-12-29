@@ -4,6 +4,7 @@ import type { Event, Model } from '@app/core/generated'
 import { coreEvent, liveDeltas, type DeltaEvent } from '@app/core/events'
 import { followCoreState } from '@app/core/followCoreState'
 import { followCoreStream } from '@app/core/stream'
+import { selectStreamLive, streamLiveChanged } from '@app/core/streamSlice'
 import { createApp } from '@app/createApp'
 import { createAppStore, type AppStore } from '@app/store/store'
 import type { CoreConnection, CoreState } from '@shared/core'
@@ -259,6 +260,89 @@ describe('followCoreStream', () => {
     await until(() => changes().length === 2)
     expect(changes()).toEqual([durable(1), durable(2)])
     stop()
+  })
+
+  describe('whether events arrive', () => {
+    it('is false at the start and while connecting, and true after the hello', async () => {
+      const { store, http, push } = setup()
+      let answer = (): void => {}
+      const held = new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input instanceof Request ? input.url : input).includes('/api/events')) await held
+        return http.fetch(input, init)
+      })
+      expect(selectStreamLive(store.getState())).toBe(false)
+
+      push(ready(first))
+      await settle()
+      expect(selectStreamLive(store.getState())).toBe(false)
+
+      answer()
+      await until(() => selectStreamLive(store.getState()))
+    })
+
+    it("is false when the response ends, and true again after the retry's hello", async () => {
+      const { store, http, push } = setup()
+      push(ready(first))
+      await until(() => selectStreamLive(store.getState()))
+
+      http.endStreams()
+      await until(() => !selectStreamLive(store.getState()))
+      await vi.advanceTimersByTimeAsync(500)
+
+      await until(() => selectStreamLive(store.getState()))
+    })
+
+    it('is false when core stops being ready', async () => {
+      const { store, push } = setup()
+      push(ready(first))
+      await until(() => selectStreamLive(store.getState()))
+
+      push({ status: 'starting' })
+
+      await until(() => !selectStreamLive(store.getState()))
+    })
+
+    it('is dispatched once for a hundred events', async () => {
+      const http = createFakeCoreHttp()
+      vi.stubGlobal('fetch', http.fetch)
+      const fake = fakePlatform()
+      const { store, startListening } = createAppStore({ platform: fake.platform })
+      const changes: boolean[] = []
+      const seen: Event[] = []
+      startListening({
+        actionCreator: streamLiveChanged,
+        effect: (action) => void changes.push(action.payload)
+      })
+      startListening({ actionCreator: coreEvent, effect: (action) => void seen.push(action.payload) })
+      const stop = followCoreStream({
+        dispatch: store.dispatch,
+        getState: store.getState,
+        subscribe: store.subscribe
+      })
+      followCoreState(fake.platform.core, store.dispatch)
+      fake.core.emit(ready(first))
+      await until(() => http.openStreams() === 1)
+
+      for (let seq = 1; seq <= 100; seq++) {
+        http.push({
+          data: {
+            seq,
+            time: 1,
+            stream: 'system',
+            type: 'config.changed',
+            v: 1,
+            data: { section: 'models', rev: seq }
+          }
+        })
+      }
+      await until(() => seen.filter((event) => event.type === 'config.changed').length === 100)
+
+      expect(changes).toEqual([true])
+      stop()
+    })
   })
 
   describe('answer deltas', () => {

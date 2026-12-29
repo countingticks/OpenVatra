@@ -12,6 +12,7 @@ import {
   type StreamInput,
   type StreamState
 } from './streamMachine'
+import { streamLiveChanged } from './streamSlice'
 import { allTags, coreApi } from './coreApi'
 import { coreEvent, isDeltaEvent, liveDeltas, logReplaced, type DeltaEvent } from './events'
 
@@ -75,7 +76,10 @@ export function followCoreStream({ dispatch, getState, subscribe }: StreamDeps):
   function feed(input: StreamInput): void {
     if (stopped) return
     const step = transition(state, input)
+    const wasLive = state.name === 'live'
     state = step.state
+    const live = state.name === 'live'
+    if (live !== wasLive) dispatch(streamLiveChanged(live))
     step.effects.forEach(run)
   }
 
