@@ -37,6 +37,9 @@
   --popover-foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --primary: oklch(0.538 0.159 32.6); /* #B8402A ember */
   --primary-foreground: oklch(1 0 0); /* #FFFFFF, 5.5:1 on primary */
+  /* A filled button darkens under the mouse and with the focus, in both themes. It never fades. */
+  --primary-hover: color-mix(in oklch, var(--primary), black 12%); /* #9B3522 */
+  --primary-focus: color-mix(in oklch, var(--primary), black 25%); /* #7C2919 */
   --secondary: oklch(0.967 0.001 286.4); /* #F4F4F5 */
   --secondary-foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --muted: oklch(0.967 0.001 286.4); /* #F4F4F5 */
@@ -47,16 +50,25 @@
   --accent: oklch(0.92 0.004 286.3); /* #E4E4E7 */
   --accent-foreground: oklch(0.21 0.006 285.9); /* #18181B */
   --destructive: oklch(0.577 0.245 27.325);
+  /* The red button's surface, under white text. */
+  --destructive-fill: var(--destructive);
+  --destructive-fill-hover: color-mix(in oklch, var(--destructive-fill), black 12%);
+  --destructive-fill-focus: color-mix(in oklch, var(--destructive-fill), black 25%);
+  /* Red text on a red tint: a highlighted red menu item. */
+  --destructive-on-tint: color-mix(in oklch, var(--destructive), black 12%); /* #C30007 */
   /* Green for "loaded": ember reads as an error next to red. Text on white needs the deep value. */
   --success: oklch(0.527 0.154 150); /* #15803D, 5.0:1 on white */
   --border: oklch(0.92 0.004 286.3); /* #E4E4E7 */
   --border-strong: oklch(0.871 0.006 286.3); /* #D4D4D8 */
   --subtle: oklch(0.552 0.014 285.9); /* #71717A */
   --warning: oklch(0.554 0.121 66.4); /* #A16207 */
-  --input: oklch(0.92 0.004 286.3); /* #E4E4E7 */
+  /* The edge of a text field, 3:1 on popover and on the page. Never a fill: that is --border. */
+  --input: oklch(0.66 0.012 286); /* #919199 */
   --ring: oklch(0.442 0.015 285.8); /* #52525B */
   /* Small ember highlights, e.g. the model status dot. Not for text on white. */
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
+  /* Links. Deeper than --primary, to stay readable on a lit sentence and on the focus fill. */
+  --link: oklch(0.48 0.159 32.6); /* #A42D17 */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -91,20 +103,23 @@
   --muted: oklch(0.274 0.005 286); /* #27272A */
   --bubble: oklch(0.241 0.008 285.8); /* #1F1F23 */
   --find: oklch(0.45 0.09 95);
-  --find-current: oklch(0.62 0.15 70);
+  --find-current: oklch(0.555 0.15 70); /* #A95F00 */
   --muted-foreground: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --accent: oklch(0.274 0.005 286); /* #27272A */
   --accent-foreground: oklch(0.985 0 0); /* #FAFAFA */
   --destructive: oklch(0.704 0.191 22.216);
+  --destructive-fill: oklch(0.52 0.125 20); /* #A5464A */
+  --destructive-on-tint: var(--destructive);
   --success: oklch(0.723 0.19 149.6); /* #22C55E, bright enough on near-black */
   --border: oklch(0.303 0.009 285.9); /* #2E2E33 */
   --border-strong: oklch(0.37 0.013 285.8); /* #3F3F46 */
   --subtle: oklch(0.64 0.013 286); /* #8B8B94 */
   --warning: oklch(0.837 0.164 84.4); /* #FBBF24 */
-  --input: oklch(0.303 0.009 285.9); /* #2E2E33 */
+  --input: oklch(0.53 0.012 286); /* #6B6B73 */
   /* The deep ember is too faint on near-black; the brighter orange keeps focus and highlights visible. */
   --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
+  --link: var(--brand);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -138,6 +153,7 @@
 /* Turns the tokens above into Tailwind classes: --color-background → bg-background, text-background... */
 @theme inline {
   --color-brand: var(--brand);
+  --color-link: var(--link);
   --color-background: var(--background);
   --color-code-block: var(--code-block);
   --color-focus-fill: var(--focus-fill);
@@ -152,6 +168,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-focus: var(--primary-focus);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -161,6 +179,10 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-destructive-fill-hover: var(--destructive-fill-hover);
+  --color-destructive-fill-focus: var(--destructive-fill-focus);
+  --color-destructive-on-tint: var(--destructive-on-tint);
   --color-success: var(--success);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
@@ -588,10 +610,13 @@
   white-space: normal;
 }
 
+/* A match may lie in a link, in code or in grey text, which would fail on these colours. */
 ::highlight(find) {
+  color: var(--foreground);
   background-color: var(--find);
 }
 
 ::highlight(find-current) {
+  color: var(--foreground);
   background-color: var(--find-current);
 }

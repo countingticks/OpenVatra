@@ -23,11 +23,9 @@ const presets = [
   { value: 'custom', label: 'Custom' }
 ] as const
 
-// Focus fills the row, so the switch needs no ring; off, its usual track would vanish into that fill. The dark:
-// copy is needed because the switch's own dark:data-unchecked: is more specific than a plain focus-visible:.
-// Written out in full: Tailwind finds classes by scanning for whole strings.
+// Focus fills the row, so the switch needs no ring, and off it keeps the edge it has at rest.
 const switchFocus =
-  'focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-hidden focus-visible:data-unchecked:bg-[color-mix(in_oklch,var(--border-strong),var(--foreground)_20%)] dark:focus-visible:data-unchecked:bg-[color-mix(in_oklch,var(--border-strong),var(--foreground)_20%)]'
+  'focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-hidden focus-visible:data-unchecked:border-subtle'
 const row = 'flex h-7 w-full items-center justify-between gap-3 rounded-sm px-2.5 text-[13px]'
 // Geist's glyphs sit high in their line box: trimming to cap height and baseline centres them optically.
 const trim = '[text-box:trim-both_cap_alphabetic]'

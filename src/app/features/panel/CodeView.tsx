@@ -31,7 +31,7 @@ export function CodeView({
       {/* It reaches over the space around the file, or code scrolled sideways would show left of it. */}
       <div
         aria-hidden
-        className="sticky left-0 z-[1] -ml-3 shrink-0 bg-background pr-3.5 pl-4 text-right text-muted-foreground/60 select-none"
+        className="sticky left-0 z-[1] -ml-3 shrink-0 bg-background pr-3.5 pl-4 text-right text-subtle select-none"
       >
         {numbers}
       </div>
