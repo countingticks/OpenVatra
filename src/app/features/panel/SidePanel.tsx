@@ -43,12 +43,15 @@ function onWindowResize(onChange: () => void): () => void {
  */
 export function SidePanel({
   chat,
-  toggle
+  toggle,
+  besideRing
 }: {
   /** The chat's id, newChatKey or a project page's key. */
   chat: string
   /** The title bar's button, which gets the focus when what opened the panel is gone. */
   toggle: React.RefObject<HTMLButtonElement | null>
+  /** The title bar has the download ring too. */
+  besideRing: boolean
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const panel = useAppSelector((state) => selectChatPanel(state, chat))
@@ -152,7 +155,12 @@ export function SidePanel({
         {/* It ends where the title bar's Side panel button and the window's begin. */}
         <div className="shrink-0 bg-background">
           <div style={{ marginRight: buttonsWidth }}>
-            <TabStrip chat={chat} panel={shown.panel} besideButtons={shown.besideButtons} />
+            <TabStrip
+              chat={chat}
+              panel={shown.panel}
+              besideButtons={shown.besideButtons}
+              besideRing={besideRing}
+            />
           </div>
         </div>
         {/* Another tab, another chat, another passage and opening the panel again each try once more. */}

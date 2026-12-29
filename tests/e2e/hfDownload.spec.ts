@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { createServer, type Server } from 'http'
-import { access, mkdir, mkdtemp, rm } from 'fs/promises'
+import { access, mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import type { AddressInfo } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -25,6 +25,8 @@ let modelsDir: string
 const requests: string[] = []
 /** Each request's path with the Range header it carried ('' when none). */
 const ranges: { path: string; range: string }[] = []
+/** Sends the model file the fake is holding back. */
+let sendModel: (() => void) | undefined
 
 const sha = 'b'.repeat(40)
 const fileName = 'tiny-Q4_K_M.gguf'
@@ -76,7 +78,10 @@ test.beforeAll(async () => {
       json([treeEntry(fileName, modelFile)])
     } else if (url.pathname === `/test/tiny-GGUF/resolve/${sha}/${fileName}`) {
       response.writeHead(200, { 'Content-Length': modelFile.length })
-      response.end(modelFile)
+      // The download itself, not core's look at the header, waits for the test: a file this small is otherwise done
+      // before the window has seen it run, and then nothing says that it is ready.
+      if (request.headers.range) response.end(modelFile)
+      else sendModel = () => response.end(modelFile)
     } else if (url.pathname === '/api/models/test/draft-GGUF') {
       json({ id: 'test/draft-GGUF', private: false, tags: ['gguf'], sha, gated: false })
     } else if (url.pathname === `/api/models/test/draft-GGUF/tree/${sha}`) {
@@ -93,6 +98,8 @@ test.beforeAll(async () => {
 
   modelsDir = join(workDir, 'models')
   await mkdir(modelsDir)
+  // With no chat model the welcome page is up, and what it shows says nothing when it ends.
+  await writeFile(join(modelsDir, 'seeded.gguf'), modelFile)
   userDataDir = await createUserDataDir()
   app = await electron.launch({
     args: appArgs(userDataDir),
@@ -129,9 +136,15 @@ test('search → expand → Download → the model is in Installed', async () =>
   await field.press('Enter')
   await dialog.getByRole('button', { name: 'Files in test/tiny-GGUF' }).click()
   await dialog.getByRole('button', { name: 'Download test/tiny-GGUF Q4_K_M' }).click()
+  // Behind the dialog, so hidden from role queries.
+  await expect(mainWindow.getByRole('button', { name: /^Downloads,/, includeHidden: true })).toBeVisible()
+  await expect.poll(() => sendModel).toBeDefined()
+  sendModel?.()
 
   const line = dialog.getByRole('listitem').filter({ hasText: 'Q4_K_M' })
   await expect(line.getByText('Installed')).toBeVisible({ timeout: 30_000 })
+  const messages = mainWindow.getByRole('status', { name: 'Messages' })
+  await expect(messages.getByText('test/tiny-GGUF · Q4_K_M is ready')).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Back to Models' }).click()
   await expect(dialog.getByRole('button', { name: /tiny.*Settings$/i })).toBeVisible()

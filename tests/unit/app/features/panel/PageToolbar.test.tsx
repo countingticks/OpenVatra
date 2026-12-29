@@ -26,7 +26,7 @@ function show(
 ): Shown {
   const shown = renderWithStore(
     <>
-      <SidePanel chat={chat} toggle={createRef()} />
+      <SidePanel chat={chat} toggle={createRef()} besideRing={false} />
       <DialogHost />
       <MessageRegion expanded={false} />
     </>,

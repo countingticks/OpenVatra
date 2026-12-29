@@ -429,7 +429,7 @@ describe('welcome page, a download', () => {
     )
 
     expect(await screen.findByRole('button', { name: 'Pause o/r · Q4_K_M' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Download/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Download / })).not.toBeInTheDocument()
   })
 
   it('goes back to the choice with the cancelled model chosen', async () => {
