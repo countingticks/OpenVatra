@@ -95,7 +95,7 @@ export function MessageRegion({ expanded }: { expanded: boolean }): React.JSX.El
       aria-atomic="false"
       aria-label="Messages"
       className={cn(
-        'pointer-events-none inset-x-0 mx-auto flex w-fit max-w-[min(400px,calc(100%-24px))] flex-col gap-1.5',
+        'pointer-events-none inset-x-0 mx-auto flex w-fit max-w-[min(380px,calc(100%-24px))] flex-col gap-1.5',
         dialog
           ? 'fixed top-1.5 z-[60]'
           : expanded
