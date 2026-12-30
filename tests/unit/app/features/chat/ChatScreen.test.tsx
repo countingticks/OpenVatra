@@ -3171,10 +3171,9 @@ describe('ChatScreen with a temporary chat', () => {
 
   describe('its toggle and its title row', () => {
     const toggle = (): HTMLElement | null => screen.queryByRole('button', { name: 'Temporary chat' })
-    const save = (): HTMLElement | null => screen.queryByRole('button', { name: 'Save this chat' })
+    const save = (): HTMLElement | null => screen.queryByRole('button', { name: 'Save chat' })
     const underGreeting = (): HTMLElement | null =>
       screen.queryByText('Temporary chat. Not saved. Deleted when you leave it.')
-    const beside = (): HTMLElement | null => screen.queryByText('Not saved. Deleted when you leave it.')
     const heading = (name: string): HTMLElement | null => screen.queryByRole('heading', { level: 1, name })
 
     /** A temporary chat with a question and an answer. */
@@ -3251,17 +3250,18 @@ describe('ChatScreen with a temporary chat', () => {
       expect(toggle()).toHaveAttribute('aria-pressed', 'false')
     })
 
-    it('with messages says "Temporary chat" in place of the title, that it is not saved, and Save', async () => {
+    it('with messages has "Temporary chat" in place of the title, and Save chat under the box', async () => {
       await showOpen()
 
       expect(heading('Temporary chat')).toBeInTheDocument()
       expect(heading('Quantization formats')).not.toBeInTheDocument()
-      expect(beside()).toBeInTheDocument()
       expect(save()).toBeEnabled()
+      const project = await screen.findByRole('button', { name: 'Project: No project' })
+      expect(project.nextElementSibling).toBe(save())
       expect(document.body.textContent).not.toMatch(/never written|erased/i)
     })
 
-    it('Save keeps the chat: its title comes, the notice goes and the box takes the focus', async () => {
+    it('Save keeps the chat: its title comes, Save goes and the box takes the focus', async () => {
       const { coreHttp, store } = await showOpen()
       coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: chatBody() }))
       const release = holdSave()
@@ -3276,7 +3276,6 @@ describe('ChatScreen with a temporary chat', () => {
         { method: 'PATCH', path: '/api/chats/c1', body: { temporary: false } }
       ])
       expect(save()).not.toBeInTheDocument()
-      expect(beside()).not.toBeInTheDocument()
       await waitFor(() => expect(message()).toHaveFocus())
       expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1' })
     })
@@ -3293,7 +3292,6 @@ describe('ChatScreen with a temporary chat', () => {
       fireEvent.click(save() as HTMLElement)
 
       expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
-      expect(beside()).not.toBeInTheDocument()
       expect(heading('Temporary chat')).toBeInTheDocument()
       expect(save()).toBeEnabled()
       expect(save()).toHaveFocus()
