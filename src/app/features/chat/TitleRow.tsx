@@ -10,10 +10,13 @@ import { selectSidebarOpen } from '@app/store/uiSlice'
  */
 export function TitleRow({
   panel,
+  endsInButton = false,
   children
 }: {
   /** The side panel's key for the page: whose panel is beside it. */
   panel: string
+  /** Its last child is an icon button, at the row's right end. */
+  endsInButton?: boolean
   children?: React.ReactNode
 }): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
@@ -29,8 +32,9 @@ export function TitleRow({
         '@container/title flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px] data-[sidebar=closed]:data-beside-ring:pl-[196px]',
         // Without Back and Forward.
         'max-[624px]:data-[sidebar=closed]:pl-[82px] max-[624px]:data-[sidebar=closed]:data-beside-ring:pl-[128px]',
-        // The title bar's buttons on the right are over the side panel while it is open.
-        panelOpen ? 'pr-5' : 'pr-44'
+        // The title bar's buttons on the right are over the side panel while it is open. A button here can stay filled, so
+        // it keeps 4px to its neighbour or the panel's edge, as it has above it: fills that touch read as one.
+        panelOpen ? (endsInButton ? 'pr-1' : 'pr-5') : 'pr-44'
       )}
     >
       {children}

@@ -206,8 +206,25 @@ test('Save chat fits beside the project under the message box, and keeps the cha
     await resize(size)
     const [button, bar] = [await edges(toggle()), await edges(panelButton)]
     console.log('toggle', size.width, JSON.stringify({ button, bar }))
-    expect(button.right).toBeLessThanOrEqual(bar.left)
+    expect(bar.left - button.right).toBe(4)
   }
+  await resize(usual)
+
+  // With the side panel open: as far from its edge as from the window's top. The panel's own button touches the title bar's.
+  const sidePanel = page.getByRole('region', { name: 'Side panel' })
+  await panelButton.click()
+  await expect(sidePanel).toBeVisible()
+  const [button, panelAt, expand] = [
+    await edges(toggle()),
+    await edges(sidePanel),
+    await edges(sidePanel.getByRole('button', { name: 'Expand side panel' }))
+  ]
+  console.log('panel open', JSON.stringify({ button, panelAt, expand }))
+  expect(panelAt.left - button.right).toBe(4)
+  expect((await toggle().boundingBox())?.y).toBe(4)
+  expect(expand.right).toBe((await edges(panelButton)).left)
+  await panelButton.click()
+  await expect(sidePanel).toHaveCount(0)
 
   const chatId = await ask('an okapi question')
   for (const panelOpen of [false, true]) {
