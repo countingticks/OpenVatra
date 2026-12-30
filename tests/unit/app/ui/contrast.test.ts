@@ -116,15 +116,20 @@ it("the red icon of core's line has 3:1", () => {
   expectContrast('--destructive', '--card', 3)
 })
 
-describe('the edge of a field and of a switch that is off has 3:1', () => {
+describe('the edge of a field and of a switch that is off', () => {
   it.each([
     ['--input', '--popover'],
     ['--input', '--background'],
-    ['--subtle', '--popover'],
-    ['--subtle', '--accent'],
-    ['--subtle', '--focus-fill']
-  ])('%s on %s', (edge, surface) => {
-    expectContrast(edge, surface, 3)
+    ['--switch-edge', '--popover'],
+    ['--switch-edge', '--accent'],
+    ['--switch-edge', '--focus-fill']
+  ])('%s on %s has 3:1 in light', (edge, surface) => {
+    expectContrast(edge, surface, 3, ['light'])
+  })
+
+  it('stays quiet in dark: a field has the line everything has, a switch none', () => {
+    expect(colour('dark', '--input')).toEqual(colour('dark', '--border'))
+    expect(colour('dark', '--switch-edge')[3]).toBe(0)
   })
 
   it('the knob of a switch that is off can be seen: its outline in light, itself in dark', () => {

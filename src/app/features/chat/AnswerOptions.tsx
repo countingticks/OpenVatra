@@ -23,9 +23,10 @@ const presets = [
   { value: 'custom', label: 'Custom' }
 ] as const
 
-// Focus fills the row, so the switch needs no ring, and off it keeps the edge it has at rest.
+// Focus fills the row, so the switch needs no ring, and off it keeps the edge it has at rest. In dark that is none, so
+// its track gets lighter instead, or it would vanish into the fill.
 const switchFocus =
-  'focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-hidden focus-visible:data-unchecked:border-subtle'
+  'focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-hidden focus-visible:data-unchecked:border-switch-edge dark:focus-visible:data-unchecked:bg-[color-mix(in_oklch,var(--border-strong),var(--foreground)_20%)]'
 const row = 'flex h-7 w-full items-center justify-between gap-3 rounded-sm px-2.5 text-[13px]'
 // Geist's glyphs sit high in their line box: trimming to cap height and baseline centres them optically.
 const trim = '[text-box:trim-both_cap_alphabetic]'
