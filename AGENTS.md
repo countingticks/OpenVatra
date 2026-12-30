@@ -78,11 +78,12 @@ they land in `src/app/ui/` and are ours to edit.
 src/main/        Electron main process: windows, tray, settings, starting services, IPC handlers; the main window is a
                  `BaseWindow` with the app as a layer (`WebContentsView`) in it
   browser/       the side panel's web pages: a view for each, their session and what guards both
+  zoom.ts        the whole app's zoom: its steps and keys; `window.ts` applies it, `settings.json` keeps it (`zoomFactor`)
 src/preload/     the only bridge between UI and main; exposes a typed window.api
 src/shared/      types shared by main and the UI (IPC contract, settings schema)
 src/renderer/    the desktop host: main.tsx and desktopPlatform.ts (the only code that reads window.api)
 src/app/         the UI, host-independent; imported as @app/* (and @shared/* for src/shared)
-  lib/           small helpers (cn)
+  lib/           small helpers (cn; keepPlaceOnZoom keeps what is read in its place when the app zooms)
   ui/            shadcn components, shared widgets, theme, motion, mascot and assets
   platform/      the Platform type (what the UI needs from its host) and its provider
   core/          generated core client (RTK Query), base query and the event stream
@@ -138,20 +139,27 @@ By default it doesn't move. An animation needs one of these reasons:
 1. Ember, the mascot: freely.
 2. Work in progress: a loop, only while the work runs.
 3. New content in the chat: once, as it arrives.
-4. A fold: up to 300 ms, moving what is below along.
-5. Something that shows without a click, as the sidebar on hover: up to 200 ms.
-6. A control's answer to the hand (hover, focus, a switch's knob, a chevron): up to 200 ms, on the control itself.
-7. A value that changes while it is watched: up to 250 ms.
-8. A scroll the app does for the user: smooth.
-9. What lies over the app and isn't a menu (dialogs, tooltips), and a short text that shows by itself: a fade only,
+4. Something that shows without a click, as the sidebar on hover: up to 200 ms.
+5. A control's answer to the hand (hover, focus, a switch's knob, a chevron): up to 200 ms, on the control itself.
+6. A value that changes while it is watched: up to 250 ms.
+7. A scroll the app does for the user: smooth.
+8. What lies over the app and isn't a menu (dialogs, tooltips), and a short text that shows by itself: a fade only,
    up to 150 ms.
 
-- Never: menus, dropdowns, popovers and context menus; pages and tabs; the layout (docked sidebar, side panel).
+- Never: menus, dropdowns, popovers and context menus; folds (only their chevron turns);
+  pages and tabs; the layout (docked sidebar, side panel).
 - Always: Animations Off stops all of it, through the rule in `globals.css` and `useReducedMotion`; nothing waits for
   an animation; no animation resizes the chat.
 - A component added from shadcn/ui loses its `zoom-*` and `slide-*` classes, a menu or popover its fade too
   (`tests/unit/lint/motion.test.ts` holds the list of files that may use either, and of those that may ease a size or a
   place).
+
+### Contrast
+
+- Text has at least 4.5:1 on every surface it is used on, hovered and focused too, in both themes. In the light theme
+  the edge of a text field, a radio circle and a switch that is off has 3:1; in the dark theme it stays quiet, on purpose.
+- Links take `text-link`, never `text-primary`. A filled button darkens under the mouse and never fades.
+- `tests/unit/app/ui/contrast.test.ts` computes the ratios from the tokens in `globals.css`.
 
 ## Security rules
 
@@ -159,6 +167,8 @@ By default it doesn't move. An animation needs one of these reasons:
   `connect-src 'self' http://127.0.0.1:*` is narrowed to core's port by main's request filter; core checks the
   Origin header and answers CORS only for the dev server's origin.
 - IPC is answered only for the main frame of the app's own view, compared by object, while it is at the app's URL.
+- `window:zoom` carries only `in`, `out` or `reset`, checked in main. `files:show-export` carries nothing: main keeps the
+  path of the last chat it exported and shows that file; the window never gets the path.
 - The window may write to the clipboard (`clipboard-sanitized-write`, from the app's own URL only); every other
   permission, reading the clipboard included, is denied.
 - Never load remote web pages inside the app; open external links in the default browser (http/https only). The one
