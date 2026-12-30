@@ -313,6 +313,55 @@ describe('side panel', () => {
     })
   })
 
+  it('in a window of 700px covers the chat until Esc; at 1200px it is beside it', async () => {
+    window.innerWidth = 700
+    const { store } = await show()
+
+    fireEvent.click(toggle())
+    expect(panel()).toHaveAttribute('data-expanded')
+    expect(main()).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: /(Expand|Shrink) side panel/ })).toBeNull()
+
+    setWidth(1200)
+    expect(panel()).not.toHaveAttribute('data-expanded')
+    expect(main()).not.toHaveAttribute('inert')
+    expect(button('Expand side panel')).toBeInTheDocument()
+    expect(edge()).toBeInTheDocument()
+
+    setWidth(700)
+    expect(focusInPanel()).toBe(true)
+    press('Escape', {}, document.activeElement!)
+    expect(panel()).toBeNull()
+    expect(main()).not.toHaveAttribute('inert')
+    expect(store.getState().panel?.chats.new.expanded).toBe(false)
+  })
+
+  it('in a window of 600px the sidebar yields without a panel, until Ctrl+B and again with another page', async () => {
+    window.innerWidth = 600
+    const { coreHttp, saveSettings } = renderWithStore(<Shell />, {}, { models: [tiny] })
+    const chat = { id: 'c1', title: 'A chat', titleSource: 'auto', model: 'tiny', updatedAt: 0 }
+    coreHttp.answer('/api/chats', { seq: 1, chats: [{ ...chat, createdAt: 0, activeRun: null }] })
+    coreHttp.answer('/api/chats/c1', { seq: 1, chat })
+    coreHttp.answer('/api/chats/c1/messages', transcript)
+    const row = await screen.findByTitle('A chat')
+    expect(sidebar()).toHaveAttribute('data-state', 'closed')
+
+    press('b', { ctrlKey: true })
+    expect(sidebar()).toHaveAttribute('data-state', 'open')
+    // New chat on the new chat page shows no other page.
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'New chat' })
+    )
+    expect(sidebar()).toHaveAttribute('data-state', 'open')
+
+    fireEvent.click(row)
+    expect(sidebar()).toHaveAttribute('data-state', 'closed')
+
+    setWidth(1200)
+    expect(sidebar()).toHaveAttribute('data-state', 'open')
+    expect(saveSettings).not.toHaveBeenCalledWith(expect.objectContaining({ sidebarOpen: false }))
+  })
+
   it('has the expand button in its own row of tabs', async () => {
     await show()
     fireEvent.click(toggle())

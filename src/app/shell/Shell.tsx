@@ -11,11 +11,13 @@ import { useAppShortcuts } from './useAppShortcuts'
 import { useApplyMotion } from './useApplyMotion'
 import { useFloatingSidebar } from './useFloatingSidebar'
 import { usePanelChat } from './usePanelChat'
+import { useSidebarYields } from './useSidebarYields'
 import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
 import { useZoomMessage } from './useZoomMessage'
 import { useDownloadsRunning } from '@app/features/models'
-import { selectChatPanel, SidePanel } from '@app/features/panel'
+import { panelAlone, selectChatPanel, SidePanel } from '@app/features/panel'
+import { useWindowWidth } from '@app/lib/useWindowWidth'
 import { useAppSelector } from '@app/store/hooks'
 import { selectRoute, selectSidebarOpen } from '@app/store/uiSlice'
 import { sidebarId } from './shortcuts'
@@ -35,7 +37,12 @@ export function Shell(): React.JSX.Element {
   useSidePanelShortcut(panelChat)
   const panelToggle = useRef<HTMLButtonElement>(null)
   const besideRing = useDownloadsRunning()
-  const expanded = useAppSelector((state) => panelChat !== null && selectChatPanel(state, panelChat).expanded)
+  const panel = useAppSelector((state) => (panelChat === null ? null : selectChatPanel(state, panelChat)))
+  const alone = useWindowWidth(panelAlone)
+  const panelOpen = panel?.open === true
+  // It covers the chat.
+  const expanded = panelOpen && (panel.expanded || alone)
+  useSidebarYields(panelOpen, route)
 
   // Ctrl+B can hide the sidebar while focus is in it; focus would then fall back to the page and
   // keyboard users would lose their place. Hand it to the sidebar toggle, which is always visible.
