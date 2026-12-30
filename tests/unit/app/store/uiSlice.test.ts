@@ -279,6 +279,8 @@ describe('back and forward', () => {
     const empty: Route = { tab: 'chat', temporary: true }
     const started = reduce(go(empty, chat('a')), temporaryChatStarted('t'))
     const temporary: Route = { ...empty, chatId: 't' }
+    const inProject: Route = { ...empty, projectId: 'p', newChat: true }
+    expect(reduce(go(inProject), temporaryChatStarted('t')).route).toEqual(temporary)
     expect(started).toMatchObject({ route: chat('a'), back: [{ tab: 'chat' }, temporary], forward: [] })
 
     const kept = reduce(started, chatKept('t'))

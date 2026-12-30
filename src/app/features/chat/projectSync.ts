@@ -4,6 +4,7 @@
 import type { AttachmentIndexing, Event, ProjectFiles, ProjectList } from '@app/core/generated'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
+import { newChatRoute } from '@app/store/route'
 import type { AppStartListening } from '@app/store/store'
 import { routeReplaced, selectRoute } from '@app/store/uiSlice'
 
@@ -57,11 +58,11 @@ export function registerProjects(startListening: AppStartListening): void {
       const event = action.payload
       const id = projectIdOf(event)
       if (id === null) return
-      // The page that is open, or a new chat in the project, has nothing left to show.
+      // The page that is open, or a new chat in the project, has nothing left to show. A temporary one stays temporary.
       if (event.type === 'project.deleted') {
         const route = selectRoute(api.getState())
         if (!route.chatId && route.projectId === id) {
-          api.dispatch(routeReplaced({ tab: 'chat' }))
+          api.dispatch(routeReplaced(newChatRoute(undefined, route.temporary)))
         }
       }
       const entry = listProjects.select()(api.getState())

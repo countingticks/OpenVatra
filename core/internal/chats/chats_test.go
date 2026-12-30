@@ -2611,20 +2611,37 @@ func (f *fixture) useWriter(log event.Log, w run.Writer) *strings.Builder {
 	return &logged
 }
 
-func TestOnlyANewChatOutsideAProjectCanBeTemporary(t *testing.T) {
+func TestOnlyANewChatCanBeTemporary(t *testing.T) {
 	f := newFixture(t, installed)
-	existing, project := f.seedChat("Trip"), f.seedProject("Trip")
+	existing := f.seedChat("Trip")
 	before := f.logLen()
-	for name, in := range map[string]SendInput{
-		"an existing chat": {RequestID: "r1", ChatID: existing, Text: "hello", Temporary: true},
-		"in a project":     {RequestID: "r2", ProjectID: project, Text: "hello", Temporary: true},
-	} {
-		if _, err := f.svc.Send(bg, in); !errors.Is(err, run.ErrBadTemporary) {
-			t.Errorf("%s: Send = %v, want ErrBadTemporary", name, err)
-		}
+	in := SendInput{RequestID: "r1", ChatID: existing, Text: "hello", Temporary: true}
+	if _, err := f.svc.Send(bg, in); !errors.Is(err, run.ErrBadTemporary) {
+		t.Errorf("Send = %v, want ErrBadTemporary", err)
 	}
 	if n := f.logLen(); n != before {
 		t.Errorf("%d events written, want none", n-before)
+	}
+}
+
+func TestATemporaryChatInAProject(t *testing.T) {
+	f := newFixture(t, installed, providertest.Turn{Text: []string{"hi"}})
+	trip, taxes := f.seedProject("Trip"), f.seedProject("Taxes")
+	ref := f.send(SendInput{RequestID: "r1", ProjectID: trip, Text: "hello", Temporary: true})
+	if chat := f.chat(ref.ChatID); !chat.Temporary || chat.ProjectID != trip {
+		t.Errorf("chat = %+v, want it temporary in its project", chat)
+	}
+	if rows, _, err := f.svc.List(bg); err != nil || len(rows) != 0 {
+		t.Errorf("List = %+v, %v, want no chat", rows, err)
+	}
+
+	chat, _, err := f.svc.Update(bg, ref.ChatID, ChatChange{ProjectID: &taxes})
+	if err != nil || !chat.Temporary || chat.ProjectID != taxes {
+		t.Errorf("Update = %+v, %v, want it in the other project and still temporary", chat, err)
+	}
+	if chat, _, err = f.svc.Update(bg, ref.ChatID, ChatChange{Temporary: ptr(false)}); err != nil ||
+		chat.Temporary || chat.ProjectID != taxes {
+		t.Errorf("Update to keep it = %+v, %v, want it kept in its project", chat, err)
 	}
 }
 
@@ -2691,13 +2708,12 @@ func TestTwoTemporarySendsAtOnceLeaveOne(t *testing.T) {
 
 func TestATemporaryChatMustBeKeptFirst(t *testing.T) {
 	f := newFixture(t, installed)
-	id, project := f.seedTemporary("one"), f.seedProject("Trip")
+	id := f.seedTemporary("one")
 	before := f.logLen()
 	for name, c := range map[string]ChatChange{
 		"pinned":       {Pinned: ptr(true)},
 		"unpinned":     {Pinned: ptr(false)},
 		"archived":     {Archived: ptr(true)},
-		"in a project": {ProjectID: &project},
 		"with a title": {Title: ptr("Trip"), Pinned: ptr(true)},
 	} {
 		if _, _, err := f.svc.Update(bg, id, c); !errors.Is(err, ErrKeepFirst) {
@@ -2714,9 +2730,9 @@ func TestATemporaryChatMustBeKeptFirst(t *testing.T) {
 	if _, _, err := f.svc.Update(bg, id, ChatChange{Temporary: ptr(false)}); err != nil {
 		t.Fatal(err)
 	}
-	if chat, _, err := f.svc.Update(bg, id, ChatChange{Pinned: ptr(true), ProjectID: &project}); err != nil ||
-		chat.PinnedAt == 0 || chat.ProjectID != project {
-		t.Errorf("Update once kept = %+v, %v, want it pinned in the project", chat, err)
+	if chat, _, err := f.svc.Update(bg, id, ChatChange{Pinned: ptr(true)}); err != nil ||
+		chat.PinnedAt == 0 {
+		t.Errorf("Update once kept = %+v, %v, want it pinned", chat, err)
 	}
 	if _, _, err := f.svc.Branch(bg, id, 0); err != nil {
 		t.Errorf("Branch once kept = %v", err)

@@ -193,7 +193,7 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
       label: 'New temporary chat',
       shortcut: 'Control+Shift+N',
       disabled: null,
-      run: () => dispatch(navigated({ tab: 'chat', temporary: true }))
+      run: () => dispatch(openNewChat(true))
     },
     {
       key: 'toggle-sidebar',

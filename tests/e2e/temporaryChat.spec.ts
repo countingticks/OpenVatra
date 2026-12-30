@@ -251,3 +251,26 @@ test('its notice and Save fit the title row, and Save keeps the chat', async () 
   await expect(heading()).toHaveCount(0)
   expect(await statusOf(chatId)).toBe(200)
 })
+
+test('one in a project is not in its list, and Save keeps it there', async () => {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Taxes')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  const project = page.getByRole('button', { name: 'Project: Taxes', exact: true })
+  await expect(project).toBeVisible()
+
+  await toggle().click()
+  await expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+  await expect(project).toBeVisible()
+  await ask('a narwhal question')
+  await expect(heading()).toBeVisible()
+  await expect(project).toBeVisible()
+  const inProject = page.getByRole('list', { name: 'Taxes', exact: true }).getByTitle('a narwhal question')
+  await expect(inProject).toHaveCount(0)
+
+  await save().click()
+
+  await expect(heading()).toHaveCount(0)
+  await expect(inProject).toBeVisible()
+})

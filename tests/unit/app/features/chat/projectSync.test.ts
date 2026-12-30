@@ -3,7 +3,9 @@ import { createApp } from '@app/createApp'
 import { coreApi } from '@app/core/coreApi'
 import type { Event, ProjectFiles, ProjectItem, ProjectList, SchedState } from '@app/core/generated'
 import { selectSched } from '@app/features/runs'
+import { newChatRoute } from '@app/store/route'
 import type { AppStore } from '@app/store/store'
+import { navigated, selectRoute } from '@app/store/uiSlice'
 import { createFakeCoreHttp, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import { fakePlatform } from '../../../fakePlatform'
 
@@ -119,6 +121,17 @@ describe('registerProjects', () => {
     await flush()
 
     expect(list()?.projects).toEqual([project('p2', 'Kitchen')])
+  })
+
+  it.each([false, true])('takes a new chat out of a deleted project, temporary: %s', async (temporary) => {
+    const { store, push, flush, load } = await connect({ seq: 1, projects: [project('p1', 'Taxes')] })
+    await load()
+    store.dispatch(navigated(newChatRoute('p1', temporary)))
+
+    push(deleted(2, 'p1'))
+    await flush()
+
+    expect(selectRoute(store.getState())).toEqual(newChatRoute(undefined, temporary))
   })
 
   it('applies an event that arrived while the list loaded, except one the list already holds', async () => {

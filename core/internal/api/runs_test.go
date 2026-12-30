@@ -626,10 +626,9 @@ func TestATemporaryChatOverTheAPI(t *testing.T) {
 	}
 	lists(ref.ChatID, false)
 
-	const onlyNew = "only a new chat outside a project can be temporary"
+	const onlyNew = "only a new chat can be temporary"
 	wantMessage(f.call(http.MethodPost, "/api/runs", `{"requestId":"r2","chatId":"`+ref.ChatID+`","text":"hi","temporary":true}`), onlyNew)
-	wantMessage(f.call(http.MethodPost, "/api/runs", `{"requestId":"r2","projectId":"p","text":"hi","temporary":true}`), onlyNew)
-	for _, patch := range []string{`{"pinned":true}`, `{"archived":true}`, `{"projectId":"p"}`} {
+	for _, patch := range []string{`{"pinned":true}`, `{"archived":true}`} {
 		wantMessage(f.call(http.MethodPatch, chat, patch), "keep the chat first")
 	}
 	wantMessage(f.call(http.MethodPost, chat+"/branch", `{}`), "keep the chat first")

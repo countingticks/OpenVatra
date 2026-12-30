@@ -29,7 +29,7 @@ type StartRun struct {
 	Options     *event.ChatOptions `json:"options,omitempty" doc:"a new chat's answer options; ignored with chatId"`
 	Search      string             `json:"search,omitempty" enum:"always" doc:"always: search the web for this message, whatever the chat's options say; with replace: last, for the turn's last message"`
 	ProjectID   string             `json:"projectId,omitempty" doc:"a new chat's project; not with chatId"`
-	Temporary   bool               `json:"temporary,omitempty" doc:"the new chat is in no list and is deleted when another one starts or core stops; not with chatId or projectId"`
+	Temporary   bool               `json:"temporary,omitempty" doc:"the new chat is in no list and is deleted when another one starts or core stops; not with chatId"`
 }
 
 type RewindChat struct {

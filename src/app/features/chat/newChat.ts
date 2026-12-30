@@ -1,12 +1,12 @@
 // Where New chat leads: into the project of what is open, so a chat started there belongs with it.
 import { coreApi } from '@app/core/coreApi'
+import { newChatRoute } from '@app/store/route'
 import type { AppDispatch, RootState } from '@app/store/store'
 import { navigated } from '@app/store/uiSlice'
 
-/** The project of what is open; none for a temporary chat, and none for a project that isn't in the list. */
+/** The project of what is open; none for a project that isn't in the list. */
 function openProject(state: RootState): string | undefined {
   const route = state.ui.route
-  if (route.temporary) return undefined
   const { chatId } = route
   let { projectId } = route
   if (chatId) {
@@ -19,9 +19,8 @@ function openProject(state: RootState): string | undefined {
   return projects?.find(({ id }) => id === projectId)?.id
 }
 
-export function openNewChat(): (dispatch: AppDispatch, getState: () => RootState) => void {
+export function openNewChat(temporary = false): (dispatch: AppDispatch, getState: () => RootState) => void {
   return (dispatch, getState) => {
-    const projectId = openProject(getState())
-    dispatch(navigated(projectId ? { tab: 'chat', projectId, newChat: true } : { tab: 'chat' }))
+    dispatch(navigated(newChatRoute(openProject(getState()), temporary)))
   }
 }

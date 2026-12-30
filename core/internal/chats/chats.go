@@ -208,7 +208,7 @@ type SendInput struct {
 	Options                        *event.ChatOptions // a new chat's options; ignored with ChatID; nil = from lastOptions
 	Search                         string             // "always" = search the web for this message; "" = as the options say
 	ProjectID                      string             // a new chat's project; "" = none; with ChatID it is run.ErrBadInput
-	// Temporary makes the new chat temporary and then deletes every other temporary chat; with ChatID or ProjectID it is
+	// Temporary makes the new chat temporary and then deletes every other temporary chat; with ChatID it is
 	// run.ErrBadTemporary.
 	Temporary bool
 }
@@ -664,7 +664,7 @@ type ChatChange struct {
 // ErrNoProject is a chat put in a project that doesn't exist.
 var ErrNoProject = errors.New("no project with that id")
 
-// ErrKeepFirst is a temporary chat pinned, archived, moved to a project or branched: only a kept chat can be.
+// ErrKeepFirst is a temporary chat pinned, archived or branched: only a kept chat can be.
 var ErrKeepFirst = errors.New("keep the chat first")
 
 // ErrOnlyKeep is a change that would make an existing chat temporary.
@@ -700,7 +700,7 @@ func (s *Service) Update(ctx context.Context, id string, c ChatChange) (store.Ch
 	if c.Temporary != nil && *c.Temporary {
 		return store.ChatRow{}, 0, ErrOnlyKeep
 	}
-	if chat.Temporary && (c.Pinned != nil || c.Archived != nil || c.ProjectID != nil) {
+	if chat.Temporary && (c.Pinned != nil || c.Archived != nil) {
 		return store.ChatRow{}, 0, ErrKeepFirst
 	}
 	pin := c.Pinned != nil && *c.Pinned

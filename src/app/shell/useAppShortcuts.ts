@@ -4,14 +4,7 @@ import { useEffect } from 'react'
 import { openNewChat } from '@app/features/chat'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
-import {
-  navigated,
-  paletteToggled,
-  selectPaletteOpen,
-  settingsOpened,
-  wentBack,
-  wentForward
-} from '@app/store/uiSlice'
+import { paletteToggled, selectPaletteOpen, settingsOpened, wentBack, wentForward } from '@app/store/uiSlice'
 import { dialogOpen } from '@app/ui/dialogOpen'
 import { runAction } from './runAction'
 
@@ -26,7 +19,7 @@ export function useAppShortcuts(): void {
 
       if (event.shiftKey) {
         if (!event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'n') return
-        if (!dialogOpen()) dispatch(navigated({ tab: 'chat', temporary: true }))
+        if (!dialogOpen()) dispatch(openNewChat(true))
         event.preventDefault()
         return
       }

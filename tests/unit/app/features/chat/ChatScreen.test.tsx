@@ -3236,7 +3236,7 @@ describe('ChatScreen with a temporary chat', () => {
       await waitFor(() => expect(toggle()).not.toBeInTheDocument())
     })
 
-    it("is not on a project's new chat, nor on a chat with messages", async () => {
+    it("is on a project's new chat, and not on a chat with messages", async () => {
       const { coreHttp, store } = show({ open: {} })
       coreHttp.answer('/api/projects', {
         seq: 1,
@@ -3248,7 +3248,7 @@ describe('ChatScreen with a temporary chat', () => {
       go(store, { tab: 'chat', projectId: 'p1', newChat: true })
 
       await screen.findByRole('button', { name: 'Project: Taxes' })
-      expect(toggle()).not.toBeInTheDocument()
+      expect(toggle()).toHaveAttribute('aria-pressed', 'false')
     })
 
     it('with messages says "Temporary chat" in place of the title, that it is not saved, and Save', async () => {
@@ -3405,6 +3405,50 @@ describe('ChatScreen in a project', () => {
       ])
     )
     await waitFor(() => expect(selectRoute(rendered.store.getState())).toEqual({ tab: 'chat', chatId: 'c1' }))
+  })
+
+  it('makes a temporary chat in the project, which can be moved before and after its first message', async () => {
+    const rendered = showIn({ lastRoute: 'chat/project/p1/new' })
+    const { coreHttp, store } = rendered
+    await crumb('Taxes')
+    await screen.findByRole('button', { name: /^Model: tiny,/ })
+    const pick = async (from: string, to: string): Promise<void> => {
+      fireEvent.click(await crumb(from))
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: to }))
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporary chat', pressed: false }))
+    expect(selectRoute(store.getState())).toEqual({
+      tab: 'chat',
+      projectId: 'p1',
+      newChat: true,
+      temporary: true
+    })
+    await pick('Taxes', 'Kitchen')
+    await crumb('Kitchen')
+    expect(screen.getByRole('button', { name: 'Temporary chat', pressed: true })).toBeInTheDocument()
+
+    coreHttp.answer('/api/chats/c1', inProject('p2'))
+    coreHttp.respond('PATCH', '/api/chats/c1', () => ({ body: inProject('p1') }))
+    await type('hi')
+    enter()
+
+    await waitFor(() =>
+      expect(runPosts(coreHttp)).toEqual([
+        { requestId: expect.any(String), text: 'hi', model: 'tiny', projectId: 'p2', temporary: true }
+      ])
+    )
+    await waitFor(() =>
+      expect(selectRoute(store.getState())).toEqual({ tab: 'chat', chatId: 'c1', temporary: true })
+    )
+    await pick('Kitchen', 'Taxes')
+    await waitFor(() =>
+      expect(coreWrites(coreHttp)).toContainEqual({
+        method: 'PATCH',
+        path: '/api/chats/c1',
+        body: { projectId: 'p1' }
+      })
+    )
   })
 
   it('sends no project for a new chat outside one', async () => {
@@ -3621,7 +3665,7 @@ describe('ChatScreen in a project', () => {
       await waitFor(() => expect(patches(rendered)).toEqual([patch('p2')]))
     })
 
-    it('is not there on a temporary chat, new or with messages', async () => {
+    it('is there on a temporary chat too, new or with messages', async () => {
       const rendered = showIn()
       rendered.coreHttp.answer('/api/chats/c1/messages', transcript({ items: [input(1, 'q')], seq: 1 }))
       await ready()
@@ -3629,12 +3673,12 @@ describe('ChatScreen in a project', () => {
       act(() => void rendered.store.dispatch(navigated({ tab: 'chat', temporary: true })))
 
       await screen.findByText('Temporary chat. Not saved. Deleted when you leave it.')
-      expect(anyPicker()).not.toBeInTheDocument()
+      expect(anyPicker()).toBeEnabled()
 
       act(() => void rendered.store.dispatch(navigated({ tab: 'chat', chatId: 'c1', temporary: true })))
 
       await screen.findByText('q')
-      expect(anyPicker()).not.toBeInTheDocument()
+      expect(anyPicker()).toBeEnabled()
     })
 
     it('waits for the projects', async () => {

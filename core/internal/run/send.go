@@ -16,7 +16,7 @@ import (
 // CheckSpec is s with the default profile and its quotes trimmed, or ErrBadInput or ErrBadTemporary when s can't be
 // sent whatever the chat holds. It reads no store; Start calls it first.
 func (e *Engine) CheckSpec(s Spec) (Spec, error) {
-	if s.Temporary && (s.ChatID != "" || s.ProjectID != "") {
+	if s.Temporary && s.ChatID != "" {
 		return Spec{}, ErrBadTemporary
 	}
 	if s.Profile == "" {

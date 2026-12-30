@@ -4955,7 +4955,7 @@
             "type": "string"
           },
           "temporary": {
-            "description": "the new chat is in no list and is deleted when another one starts or core stops; not with chatId or projectId",
+            "description": "the new chat is in no list and is deleted when another one starts or core stops; not with chatId",
             "type": "boolean"
           },
           "text": {
