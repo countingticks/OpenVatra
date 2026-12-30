@@ -204,6 +204,77 @@ test('the view stays at the end of a fast answer until the reader scrolls up', a
   expect((await grow(true)).moved).toBe(0)
 })
 
+test('a zoom keeps what is read in its place, and the end at the end', async () => {
+  const ratio = (): Promise<number> => mainWindow.evaluate(() => devicePixelRatio)
+  const unzoomed = await ratio()
+  // Through the app's own contents: main never sees Playwright's keyboard.
+  const zoom = async (keyCode: string, factor: number): Promise<void> => {
+    await app.evaluate(
+      ({ webContents }, keyCode) =>
+        webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().startsWith('file:'))
+          ?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] }),
+      keyCode
+    )
+    await expect.poll(async () => (await ratio()) / unzoomed).toBeCloseTo(factor)
+  }
+  /** The paragraph at the top of the view, how far it starts from there, and how far away the end is. */
+  const place = (): Promise<{ at: number; from: number; toEnd: number }> =>
+    mainWindow.evaluate(async () => {
+      // Longer than the scrolling has to rest, and than the place is corrected.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const log = document.querySelector('[role="log"]')!
+      const view = log.getBoundingClientRect()
+      const all = Array.from(log.querySelectorAll('[data-filler] p'), (p) => p.getBoundingClientRect())
+      const at = all.findIndex(({ bottom }) => bottom > view.top + 1)
+      return {
+        at,
+        from: (all[at]?.top ?? NaN) - view.top,
+        toEnd: log.scrollHeight - log.scrollTop - log.clientHeight
+      }
+    })
+  await mainWindow.evaluate(async () => {
+    const log = document.querySelector('[role="log"]')!
+    const filler = document.createElement('div')
+    filler.setAttribute('data-filler', '')
+    for (let i = 0; i < 80; i++) {
+      const text = document.createElement('p')
+      text.textContent = `${i} ${'some words to wrap '.repeat(30)}`
+      filler.append(text)
+    }
+    log.querySelector('[data-entry]')!.parentElement!.append(filler)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    log.scrollTop = log.scrollHeight
+  })
+
+  expect((await place()).toEnd).toBeLessThanOrEqual(1)
+  const steps = [1.1, 1.25, 1.5, 1.75, 2]
+  for (const factor of steps) await zoom('=', factor)
+  expect((await place()).toEnd).toBeLessThanOrEqual(1)
+  await zoom('0', 1)
+  expect((await place()).toEnd).toBeLessThanOrEqual(1)
+
+  await mainWindow.evaluate(() => {
+    const view = document.querySelector('[role="log"]')!
+    view.scrollTop += view.querySelectorAll('[data-filler] p')[40].getBoundingClientRect().top - 200
+  })
+  const before = await place()
+  // What is read is drawn anew, as an answer is when it is done.
+  await mainWindow.evaluate(() => {
+    for (const p of document.querySelectorAll('[data-filler] p')) p.replaceWith(p.cloneNode(true))
+  })
+  expect(await place()).toEqual(before)
+  for (const factor of steps) await zoom('=', factor)
+  expect((await place()).at).toBe(before.at)
+  await zoom('0', 1)
+  const after = await place()
+  expect(after.at).toBe(before.at)
+  expect(Math.abs(after.from - before.from)).toBeLessThanOrEqual(2)
+
+  await mainWindow.evaluate(() => document.querySelector('[data-filler]')?.remove())
+})
+
 test('a chat keeps its model-made title across a restart and opens from the sidebar', async () => {
   // The fake server answers the title call with its reply's first words.
   const row = (page: Page): Locator =>
