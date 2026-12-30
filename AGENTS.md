@@ -156,8 +156,8 @@ By default it doesn't move. An animation needs one of these reasons:
 
 ### Contrast
 
-- Text has at least 4.5:1 on every surface it is used on, hovered and focused too, in both themes. In the light theme
-  the edge of a text field, a radio circle and a switch that is off has 3:1; in the dark theme it stays quiet, on purpose.
+- Text has at least 4.5:1 on every surface it is used on, hovered and focused too, in both themes. The edge of a text
+  field, a radio circle and a switch that is off stays quiet, on purpose: never a stronger outline to reach 3:1.
 - Links take `text-link`, never `text-primary`. A filled button darkens under the mouse and never fades.
 - `tests/unit/app/ui/contrast.test.ts` computes the ratios from the tokens in `globals.css`.
 
