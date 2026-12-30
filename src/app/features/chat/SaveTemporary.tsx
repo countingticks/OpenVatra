@@ -3,8 +3,10 @@ import { useUpdateChatMutation } from '@app/core/generated'
 import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
 
-/** What stands beside "Temporary chat" in the title row: that the chat isn't saved, and Save. */
-export function TemporaryNotice({ chatId, onSaved }: { chatId: string; onSaved(): void }): React.JSX.Element {
+const failed = "Couldn't save. Try again."
+
+/** Save beside "Temporary chat" in the title row, and that it failed. */
+export function SaveTemporary({ chatId, onSaved }: { chatId: string; onSaved(): void }): React.JSX.Element {
   const [updateChat, { isLoading, isError }] = useUpdateChatMutation()
   const button = useRef<HTMLButtonElement>(null)
 
@@ -27,39 +29,30 @@ export function TemporaryNotice({ chatId, onSaved }: { chatId: string; onSaved()
       )
   }
 
-  const text = isError ? "Couldn't save. Try again." : 'Not saved. Deleted when you leave it.'
-  // The row is part of the title bar's drag region, where Windows would take the mouse from the hint and the button.
+  // The row is part of the title bar's drag region, where Windows would take the mouse from the button and the hint.
   return (
     <>
-      <Hint label={text} side="bottom">
-        {isError ? (
-          <p
-            key="error"
-            role="alert"
-            className="ml-2 min-w-0 fade-cut text-xs text-destructive [-webkit-app-region:no-drag]"
-          >
-            {text}
-          </p>
-        ) : (
-          <p
-            key="notice"
-            className="ml-2 min-w-0 fade-cut text-xs text-muted-foreground [-webkit-app-region:no-drag]"
-          >
-            {text}
-          </p>
-        )}
-      </Hint>
       <Button
         ref={button}
-        variant="ghost"
+        variant="outline"
         size="xs"
         aria-label="Save this chat"
         disabled={isLoading}
-        className="ml-1 shrink-0 [-webkit-app-region:no-drag]"
+        className="ml-2.5 shrink-0 [-webkit-app-region:no-drag]"
         onClick={save}
       >
         Save
       </Button>
+      {isError && (
+        <Hint label={failed} side="bottom">
+          <p
+            role="alert"
+            className="ml-2 min-w-0 fade-cut text-xs text-destructive [-webkit-app-region:no-drag]"
+          >
+            {failed}
+          </p>
+        </Hint>
+      )}
     </>
   )
 }

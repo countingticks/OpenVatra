@@ -195,7 +195,7 @@ test('one that is open when the app closes leaves none of its words, and the nex
   await expect(rows()).toHaveCount(1, { timeout: 20_000 })
 })
 
-test('its notice and Save fit the title row, and Save keeps the chat', async () => {
+test('Save stands beside its title, fits the title row, and Save keeps the chat', async () => {
   // The model button has the model again once core has listed them.
   await expect(page.getByRole('button', { name: /^Model: tiny/ })).toBeVisible({ timeout: 20_000 })
   await toggle().click()
@@ -210,7 +210,6 @@ test('its notice and Save fit the title row, and Save keeps the chat', async () 
   }
 
   const chatId = await ask('an okapi question')
-  const notice = page.getByText('Not saved. Deleted when you leave it.', { exact: true })
   for (const panelOpen of [false, true]) {
     if (panelOpen) await panelButton.click()
     await expect(page.getByRole('region', { name: 'Side panel' })).toHaveCount(panelOpen ? 1 : 0)
@@ -221,14 +220,13 @@ test('its notice and Save fit the title row, and Save keeps the chat', async () 
         save: saveAt,
         bar: await edges(panelButton),
         panel: panelOpen ? await edges(page.getByRole('region', { name: 'Side panel' })) : null,
-        notice: await notice.evaluate((e) => ({ width: e.clientWidth, content: e.scrollWidth }))
+        title: await edges(heading())
       }
-      console.log('notice', size.width, JSON.stringify(found))
+      console.log('save', size.width, JSON.stringify(found))
       expect(saveAt.right).toBeLessThanOrEqual(found.panel?.left ?? found.bar.left)
       await expect(save()).toBeInViewport({ ratio: 0.99 })
       expect(await save().evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
-      // Beside the side panel, the smallest window has no room for all of it.
-      if (!panelOpen || size === usual) expect(found.notice.content).toBeLessThanOrEqual(found.notice.width)
+      expect(saveAt.left - found.title.right).toBe(10)
     }
   }
   await panelButton.click()

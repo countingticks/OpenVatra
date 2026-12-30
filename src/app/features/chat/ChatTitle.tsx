@@ -1,5 +1,5 @@
 import { Button } from '@app/ui/button'
-import { TemporaryNotice } from './TemporaryNotice'
+import { SaveTemporary } from './SaveTemporary'
 import { TitleRow } from './TitleRow'
 
 /** The open chat's title row. */
@@ -26,7 +26,7 @@ export function ChatTitle({
       {temporary ? (
         <>
           <h1 className="shrink-0 text-sm font-medium">Temporary chat</h1>
-          <TemporaryNotice chatId={temporary.chatId} onSaved={temporary.onSaved} />
+          <SaveTemporary chatId={temporary.chatId} onSaved={temporary.onSaved} />
         </>
       ) : (
         title !== null && <h1 className="min-w-20 fade-cut text-sm font-medium">{title}</h1>
