@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
+import { Bookmark } from 'lucide-react'
 import { useUpdateChatMutation } from '@app/core/generated'
-import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
 
 const failed = "Couldn't save. Try again."
 
-/** Save beside "Temporary chat" in the title row, and that it failed. */
+/** Save chat, beside the project under a temporary chat's message box, and that it failed. */
 export function SaveTemporary({ chatId, onSaved }: { chatId: string; onSaved(): void }): React.JSX.Element {
   const [updateChat, { isLoading, isError }] = useUpdateChatMutation()
   const button = useRef<HTMLButtonElement>(null)
@@ -29,26 +29,22 @@ export function SaveTemporary({ chatId, onSaved }: { chatId: string; onSaved(): 
       )
   }
 
-  // The row is part of the title bar's drag region, where Windows would take the mouse from the button and the hint.
   return (
     <>
-      <Button
+      <button
         ref={button}
-        variant="outline"
-        size="xs"
-        aria-label="Save this chat"
+        type="button"
         disabled={isLoading}
-        className="ml-2.5 shrink-0 [-webkit-app-region:no-drag]"
+        className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
         onClick={save}
       >
-        Save
-      </Button>
+        <Bookmark aria-hidden className="size-3.5 shrink-0" />
+        Save chat
+      </button>
       {isError && (
-        <Hint label={failed} side="bottom">
-          <p
-            role="alert"
-            className="ml-2 min-w-0 fade-cut text-xs text-destructive [-webkit-app-region:no-drag]"
-          >
+        <Hint label={failed}>
+          {/* Gives way long before the project does. */}
+          <p role="alert" className="min-w-0 shrink-[999] fade-cut pl-2 text-xs text-destructive">
             {failed}
           </p>
         </Hint>

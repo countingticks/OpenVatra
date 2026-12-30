@@ -56,7 +56,7 @@ test.afterAll(async () => {
 const box = (): Locator => page.getByRole('textbox', { name: 'Message' })
 const toggle = (): Locator => page.getByRole('button', { name: 'Temporary chat', exact: true })
 const heading = (): Locator => page.getByRole('heading', { level: 1, name: 'Temporary chat' })
-const save = (): Locator => page.getByRole('button', { name: 'Save this chat' })
+const save = (): Locator => page.getByRole('button', { name: 'Save chat' })
 const log = (): Locator => page.getByRole('log', { name: 'Conversation' })
 /**
  * The sidebar's chats, the headers of their groups left out: one is named by its question ("an ordinary question"), then
@@ -195,7 +195,7 @@ test('one that is open when the app closes leaves none of its words, and the nex
   await expect(rows()).toHaveCount(1, { timeout: 20_000 })
 })
 
-test('Save stands beside its title, fits the title row, and Save keeps the chat', async () => {
+test('Save chat fits beside the project under the message box, and keeps the chat', async () => {
   // The model button has the model again once core has listed them.
   await expect(page.getByRole('button', { name: /^Model: tiny/ })).toBeVisible({ timeout: 20_000 })
   await toggle().click()
@@ -215,18 +215,16 @@ test('Save stands beside its title, fits the title row, and Save keeps the chat'
     await expect(page.getByRole('region', { name: 'Side panel' })).toHaveCount(panelOpen ? 1 : 0)
     for (const size of [usual, windowMinSize]) {
       await resize(size)
-      const saveAt = await edges(save())
-      const found = {
-        save: saveAt,
-        bar: await edges(panelButton),
-        panel: panelOpen ? await edges(page.getByRole('region', { name: 'Side panel' })) : null,
-        title: await edges(heading())
-      }
-      console.log('save', size.width, JSON.stringify(found))
-      expect(saveAt.right).toBeLessThanOrEqual(found.panel?.left ?? found.bar.left)
+      const [project, saveAt, model] = [
+        await edges(page.getByRole('button', { name: 'Project: No project' })),
+        await edges(save()),
+        await edges(page.getByRole('button', { name: /^Model: tiny/ }))
+      ]
+      console.log('save', size.width, JSON.stringify({ project, saveAt, model }))
+      expect(saveAt.left - project.right).toBe(4)
+      expect(saveAt.right).toBeLessThanOrEqual(model.left)
       await expect(save()).toBeInViewport({ ratio: 0.99 })
       expect(await save().evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
-      expect(saveAt.left - found.title.right).toBe(10)
     }
   }
   await panelButton.click()
@@ -251,11 +249,12 @@ test('Save stands beside its title, fits the title row, and Save keeps the chat'
 })
 
 test('one in a project is not in its list, and Save keeps it there', async () => {
+  const longName = 'Taxes and invoices of the last three years'
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New project' }).click()
   const dialog = page.getByRole('dialog', { name: 'New project' })
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Taxes')
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(longName)
   await dialog.getByRole('button', { name: 'Create' }).click()
-  const project = page.getByRole('button', { name: 'Project: Taxes', exact: true })
+  const project = page.getByRole('button', { name: `Project: ${longName}`, exact: true })
   await expect(project).toBeVisible()
 
   await toggle().click()
@@ -264,8 +263,24 @@ test('one in a project is not in its list, and Save keeps it there', async () =>
   await ask('a narwhal question')
   await expect(heading()).toBeVisible()
   await expect(project).toBeVisible()
-  const inProject = page.getByRole('list', { name: 'Taxes', exact: true }).getByTitle('a narwhal question')
+  const inProject = page.getByRole('list', { name: longName, exact: true }).getByTitle('a narwhal question')
   await expect(inProject).toHaveCount(0)
+
+  // A long name gives way to Save chat, and neither reaches the model button.
+  const panelButton = page.getByRole('banner').getByRole('button', { name: 'Side panel' })
+  await panelButton.click()
+  await resize(windowMinSize)
+  const [projectAt, saveAt, model] = [
+    await edges(project),
+    await edges(save()),
+    await edges(page.getByRole('button', { name: /^Model: tiny/ }))
+  ]
+  console.log('long name', JSON.stringify({ projectAt, saveAt, model }))
+  expect(projectAt.right - projectAt.left).toBeGreaterThanOrEqual(60)
+  expect(saveAt.left).toBeGreaterThanOrEqual(projectAt.right)
+  expect(saveAt.right).toBeLessThanOrEqual(model.left)
+  await panelButton.click()
+  await resize(usual)
 
   await save().click()
 

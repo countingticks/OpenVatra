@@ -60,6 +60,7 @@ import { dialogOpen } from '@app/ui/dialogOpen'
 import { ChatTitle } from './ChatTitle'
 import { ProjectPage } from './ProjectPage'
 import { ProjectPicker } from './ProjectPicker'
+import { SaveTemporary } from './SaveTemporary'
 import { Composer, type ComposerHandle } from './Composer'
 import { sendErrorMessage } from './composerMachine'
 import { refusedWith, showFailure } from './showFailure'
@@ -596,16 +597,9 @@ function ChatView({
       />
       <QuoteButton container={scroller} onQuote={(quote) => composer.current?.quote(chatId, quote)} />
       <div className="relative flex h-full flex-col">
-        {/* Keyed: what is open in a title (what a temporary chat says about itself) belongs to its chat. */}
         <ChatTitle
-          key={`title ${chatId ?? newChatKey}`}
           panel={chatId ?? newChatKey}
-          title={chatId === undefined ? null : (chat?.chat.title ?? '')}
-          temporary={
-            temporary && chatId !== undefined
-              ? { chatId, onSaved: () => composer.current?.focus() }
-              : undefined
-          }
+          title={chatId === undefined ? null : temporary ? 'Temporary chat' : (chat?.chat.title ?? '')}
           toggle={
             chatId === undefined ? (
               <TemporaryToggle
@@ -775,12 +769,22 @@ function ChatView({
                 />
               }
               picker={
-                <ProjectPicker
-                  key={chatId ?? newChatKey}
-                  project={project}
-                  disabled={projects.data === undefined || (chatId === undefined && sending)}
-                  onChoose={chooseProject}
-                />
+                <>
+                  <ProjectPicker
+                    key={chatId ?? newChatKey}
+                    project={project}
+                    disabled={projects.data === undefined || (chatId === undefined && sending)}
+                    onChoose={chooseProject}
+                  />
+                  {temporary && chatId !== undefined && (
+                    // Keyed: a refused save belongs to its chat.
+                    <SaveTemporary
+                      key={`save ${chatId}`}
+                      chatId={chatId}
+                      onSaved={() => composer.current?.focus()}
+                    />
+                  )}
+                </>
               }
               footer={
                 <div className="flex items-center justify-end px-1.5">

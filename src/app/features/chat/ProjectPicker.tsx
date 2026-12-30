@@ -45,7 +45,7 @@ export function ProjectPicker({
         <DropdownMenuTrigger
           disabled={disabled}
           aria-label={`Project: ${name}`}
-          className="flex h-7 max-w-[220px] items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
+          className="flex h-7 max-w-[220px] min-w-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-accent data-popup-open:text-foreground focus-visible:data-popup-open:bg-focus-fill"
         >
           <Folder aria-hidden className="size-3.5 shrink-0 -translate-y-px" />
           <span className="min-w-0 fade-cut" title={name}>

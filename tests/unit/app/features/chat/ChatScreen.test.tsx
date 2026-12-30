@@ -3171,7 +3171,7 @@ describe('ChatScreen with a temporary chat', () => {
 
   describe('its toggle and its title row', () => {
     const toggle = (): HTMLElement | null => screen.queryByRole('button', { name: 'Temporary chat' })
-    const save = (): HTMLElement | null => screen.queryByRole('button', { name: 'Save this chat' })
+    const save = (): HTMLElement | null => screen.queryByRole('button', { name: 'Save chat' })
     const underGreeting = (): HTMLElement | null =>
       screen.queryByText('Temporary chat. Not saved. Deleted when you leave it.')
     const heading = (name: string): HTMLElement | null => screen.queryByRole('heading', { level: 1, name })
@@ -3250,12 +3250,14 @@ describe('ChatScreen with a temporary chat', () => {
       expect(toggle()).toHaveAttribute('aria-pressed', 'false')
     })
 
-    it('with messages has "Temporary chat" in place of the title, and Save', async () => {
+    it('with messages has "Temporary chat" in place of the title, and Save chat under the box', async () => {
       await showOpen()
 
       expect(heading('Temporary chat')).toBeInTheDocument()
       expect(heading('Quantization formats')).not.toBeInTheDocument()
       expect(save()).toBeEnabled()
+      const project = await screen.findByRole('button', { name: 'Project: No project' })
+      expect(project.nextElementSibling).toBe(save())
       expect(document.body.textContent).not.toMatch(/never written|erased/i)
     })
 
