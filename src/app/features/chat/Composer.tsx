@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
-import { FileChip, SlashMenu, useSlashMenu, type SlashCommand } from '@app/features/runs'
+import { AttachmentPreview, FileChip, SlashMenu, useSlashMenu, type SlashCommand } from '@app/features/runs'
 import { useComposerFiles } from './useComposerFiles'
 import { composerReducer, sendErrorMessage, type ComposerEvent, type ComposerState } from './composerMachine'
 import { draftKey, isLeft, quotesKey, sameBox, useComposerStorage, type Box } from './composerStorage'
@@ -135,6 +135,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null)
   const composerFiles = useComposerFiles(chatId, storage)
   const { files } = composerFiles
+  const [previewing, setPreviewing] = useState<Attachment | null>(null)
 
   const slash = useSlashMenu({ text, field, commands, prompts, onChange: change, onNewPrompt, onSlash })
   const promptNames = prompts?.map((prompt) => prompt.name) ?? []
@@ -155,6 +156,7 @@ export function Composer({
     setText(storage.get(key) ?? '')
     setQuotes(parseQuotes(storage.get(quotesKey(chatId))))
     slash.close()
+    setPreviewing(null)
   }
   const shown = sameBox(machine.box, box) ? machine.state : idle
   const isSending = shown.status === 'sending'
@@ -328,6 +330,11 @@ export function Composer({
                         : undefined
                   }
                   onRemove={() => removeFile(file.key)}
+                  onOpen={
+                    file.image && file.status === 'done' && file.attachment
+                      ? () => setPreviewing(file.attachment ?? null)
+                      : undefined
+                  }
                 />
               </li>
             ))}
@@ -453,6 +460,7 @@ export function Composer({
         )}
         <div className="ml-auto shrink-0">{footer}</div>
       </div>
+      <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { Button } from '@app/ui/button'
 import { Hint } from '@app/ui/Hint'
 import { markedLine } from '@app/ui/markedLine'
 import { MarkedField } from '@app/ui/MarkedField'
+import { AttachmentPreview } from './AttachmentPreview'
 import { FileChip } from './FileChip'
 import { QuoteBlock } from './QuoteBlock'
 import { SlashMenu } from './SlashMenu'
@@ -40,6 +41,7 @@ export function InputEditor({
   const [value, setValue] = useState(text)
   const [kept, setKept] = useState(quotes)
   const [files, setFiles] = useState(attachments)
+  const [previewing, setPreviewing] = useState<Attachment | null>(null)
   const [pending, setPending] = useState(false)
   /** Why it wasn't sent, until the text changes or it is sent again. */
   const [problem, setProblem] = useState<string | null>(null)
@@ -94,6 +96,7 @@ export function InputEditor({
                 attachment={file}
                 name={file.name}
                 status="done"
+                onOpen={file.kind === 'image' ? () => setPreviewing(file) : undefined}
                 onRemove={pending ? undefined : () => setFiles(files.filter((x) => x.id !== file.id))}
               />
             </li>
@@ -181,6 +184,7 @@ export function InputEditor({
           Send
         </Button>
       </div>
+      <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
     </div>
   )
 }

@@ -1766,6 +1766,20 @@ describe('Transcript', () => {
         expect(screen.getByRole('button', { name: 'Remove photo.png' })).toBeInTheDocument()
       })
 
+      it('opens the picture from the editor, and Esc closes only the preview', async () => {
+        const shown = show(withFiles('Look', [photo]))
+        shown.coreHttp.respond('GET', '/api/attachments/p1/content', () => ({ status: 200, body: pixels() }))
+        await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
+        fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+
+        fireEvent.click(screen.getByRole('button', { name: 'Preview photo.png' }))
+
+        const dialog = await screen.findByRole('dialog', { name: 'photo.png' })
+        fireEvent.keyDown(dialog, { key: 'Escape' })
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        expect(screen.getByRole('textbox', { name: 'Edit message' })).toBeInTheDocument()
+      })
+
       it('opens the whole picture in the preview, and Esc closes it', async () => {
         const shown = show(withFiles('Look', [photo]))
         shown.coreHttp.respond('GET', '/api/attachments/p1/content', (request) => ({
