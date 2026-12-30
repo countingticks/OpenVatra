@@ -106,4 +106,25 @@ test('a chat picked by its text opens with Find on it', async () => {
   await mainWindow.waitForTimeout(500)
   await expect(first).toBeInViewport({ timeout: 0 })
   await expect(status).toHaveText('1 of 1')
+
+  await mainWindow.keyboard.press('Escape')
+  await expect(mainWindow.getByRole('textbox', { name: 'Message' })).toBeFocused()
+})
+
+test('a match in a paragraph taller than the window is scrolled to', async () => {
+  await mainWindow.keyboard.press('Control+f')
+  const search = mainWindow.getByRole('search', { name: 'Find in chat' })
+  for (const word of ['word1690', 'word1009']) {
+    await search.getByRole('textbox', { name: 'Find in chat' }).fill(word)
+    await expect(search.getByRole('status')).toHaveText(/^3 of 3$/)
+    await expect
+      .poll(() =>
+        mainWindow.evaluate(() => {
+          const [range] = CSS.highlights.get('find-current') as unknown as Set<Range>
+          const { top, bottom } = range.getBoundingClientRect()
+          return top > 0 && bottom < window.innerHeight * 0.75
+        })
+      )
+      .toBe(true)
+  }
 })

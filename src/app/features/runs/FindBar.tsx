@@ -33,6 +33,15 @@ const entryElement = (scroller: HTMLElement, key: string): Element | undefined =
 
 const sameMatch = (a: FindMatch, b: FindMatch): boolean => a.key === b.key && a.index === b.index
 
+/** Centres the match: its element, or the match's own line where the element is too tall for its middle to show it. */
+function scrollToMatch(scroller: HTMLElement, element: Element, match: Range): void {
+  element.scrollIntoView({ block: 'center' })
+  if (element.getBoundingClientRect().height <= scroller.clientHeight / 2) return
+  const line = match.getBoundingClientRect()
+  const view = scroller.getBoundingClientRect()
+  scroller.scrollTop += line.top + line.height / 2 - (view.top + view.height / 2)
+}
+
 /** Find in the open chat: counts matches over every entry, moves between them and highlights what is rendered. */
 export function FindBar({
   ref,
@@ -162,8 +171,9 @@ export function FindBar({
       // An opened block re-renders after this commit; the scroll waits for its new height.
       const opening = start.closest('[data-state="collapsed"]') !== null
       openCollapsed(range.startContainer, holder)
-      if (opening) queueMicrotask(() => start.scrollIntoView({ block: 'center' }))
-      else start.scrollIntoView({ block: 'center' })
+      const show = (): void => scrollToMatch(el, start, range)
+      if (opening) queueMicrotask(show)
+      else show()
     } else {
       entryElement(el, target.key)?.scrollIntoView({ block: 'center' })
     }

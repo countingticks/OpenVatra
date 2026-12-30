@@ -17,6 +17,15 @@ describe('foundText', () => {
     ['a part of a word', zebra, 'zeb', 'zeb'],
     ['another case', zebra, 'ZEBRA', 'ZEBRA'],
     ['words in another order', zebra, 'crossing zebra', 'zebra'],
+    [
+      'a phrase that runs over a bold word',
+      [
+        { text: 'use ', match: false },
+        { text: '**bold** text', match: true }
+      ],
+      'bold text',
+      'bold text'
+    ],
     ['a word without its diacritics', marked('mașina'), 'masina', 'mașina'],
     [
       'the longest marked part, the first of equals',
