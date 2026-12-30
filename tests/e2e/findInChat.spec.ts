@@ -85,3 +85,25 @@ test('Ctrl+F finds a word in the first turn of a long chat', async () => {
   await expect(search).toHaveCount(0)
   expect(await mainWindow.evaluate(() => CSS.highlights.get('find'))).toBeUndefined()
 })
+
+test('a chat picked by its text opens with Find on it', async () => {
+  const conversation = mainWindow.getByRole('log', { name: 'Conversation' })
+  const first = conversation.getByText('find the zebra here')
+
+  await mainWindow.keyboard.press('Control+n')
+  await expect(first).toHaveCount(0)
+  await mainWindow.keyboard.press('Control+k')
+  const commands = mainWindow.getByRole('dialog', { name: 'Command palette' })
+  await commands.getByRole('combobox', { name: 'Search commands' }).fill('zebra')
+  // The row with the matching text: until core answers, titles stand in.
+  await expect(commands.locator('mark', { hasText: 'zebra' })).toBeVisible()
+  await mainWindow.keyboard.press('Enter')
+
+  const status = mainWindow.getByRole('search', { name: 'Find in chat' }).getByRole('status')
+  await expect(status).toHaveText('1 of 1')
+  await expect(first).toBeInViewport()
+  // The chat opens at its end and Find scrolls up: following the end must not pull it back.
+  await mainWindow.waitForTimeout(500)
+  await expect(first).toBeInViewport({ timeout: 0 })
+  await expect(status).toHaveText('1 of 1')
+})

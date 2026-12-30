@@ -38,8 +38,10 @@ import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { newChatRoute } from '@app/store/route'
 import {
+  foundTextTaken,
   navigated,
   routeReplaced,
+  selectFoundText,
   selectRoute,
   settingsOpened,
   temporaryChatStarted
@@ -258,11 +260,12 @@ function ChatView({
   const { storage } = usePlatform()
   const boxStorage = useComposerStorage(temporary)
   const [sending, setSending] = useState(false)
-  const { showLatest, jumpToLatest, followLatest } = useFollowEnd(scroller, chatId)
+  const { showLatest, jumpToLatest, followLatest, leaveEnd } = useFollowEnd(scroller, chatId)
   const { dock, ember, greeting, start: startSlide } = useSendSlide(chatId)
 
   // Find belongs to the chat it was opened in: another chat closes it (focus stays where the switch put it).
-  const [find, setFind] = useState<{ chatId: string | undefined } | null>(null)
+  // `text`: what a search hit opened it on. `opened` counts, so another hit starts a new bar.
+  const [find, setFind] = useState<{ chatId: string | undefined; text?: string; opened: number } | null>(null)
   const [reveal, setReveal] = useState<string | null>(null)
   if (find !== null && find.chatId !== chatId) {
     setFind(null)
@@ -284,7 +287,7 @@ function ChatView({
     if (findOpen) findBar.current?.focus()
     else {
       beforeFind.current = document.activeElement
-      setFind({ chatId })
+      setFind({ chatId, opened: 0 })
     }
   }, [chatId, findOpen])
 
@@ -300,9 +303,23 @@ function ChatView({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [hasView, openFind])
 
+  // In an effect, not during render: the message box takes the focus when another chat is shown, and Find must
+  // get it after that.
+  const found = useAppSelector(selectFoundText)
+  useEffect(() => {
+    if (found === null || found.chatId !== chatId || !hasView) return
+    // Once per hit, and only after the message box has taken the focus.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFind((open) => ({ chatId, text: found.text, opened: (open?.opened ?? 0) + 1 }))
+    setReveal(null)
+    dispatch(foundTextTaken())
+  }, [found, chatId, hasView, dispatch])
+
   function closeFind(): void {
     setFind(null)
     setReveal(null)
+    // A search hit opened it: nothing had the focus before in this chat.
+    if (find?.text !== undefined) return composer.current?.focus()
     const back = beforeFind.current
     if (back instanceof HTMLElement && back.isConnected) back.focus()
   }
@@ -582,10 +599,16 @@ function ChatView({
       {find !== null && view !== null && (
         <div className="absolute top-11 right-7 z-10">
           <FindBar
+            key={find.opened}
+            initialText={find.text}
             ref={findBar}
             entries={view.entries}
             scroller={scroller}
-            onReveal={setReveal}
+            onReveal={(key) => {
+              // A search hit's chat is still being measured when Find scrolls up: it must not be taken back.
+              if (find.text !== undefined) leaveEnd()
+              setReveal(key)
+            }}
             onClose={closeFind}
           />
         </div>

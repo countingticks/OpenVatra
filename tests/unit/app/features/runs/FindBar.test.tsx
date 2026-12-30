@@ -29,8 +29,10 @@ let highlights = new Map<string, Set<Range>>()
 function Harness({
   entries,
   shown,
-  rendered
+  rendered,
+  initialText
 }: {
+  initialText?: string
   entries: TranscriptEntry[]
   shown?: string[]
   rendered?: (entry: TranscriptEntry) => string
@@ -44,6 +46,7 @@ function Harness({
     <>
       <FindBar
         entries={entries}
+        initialText={initialText}
         scroller={scroller}
         onReveal={(key) => {
           onReveal(key)
@@ -130,6 +133,14 @@ describe('FindBar', () => {
 
     fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true })
     expect(status()).toBe('3 of 3')
+  })
+
+  it('counts a text it is given at once, the newest match being current', () => {
+    render(<Harness entries={three} initialText="zebra" />)
+
+    expect(field()).toHaveValue('zebra')
+    expect(status()).toBe('3 of 3')
+    expect(onReveal).toHaveBeenCalledWith('e3')
   })
 
   it('finds a phrase that runs over bold text', () => {
