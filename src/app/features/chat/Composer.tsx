@@ -439,7 +439,7 @@ export function Composer({
       </div>
       {/* An error shares the footer's row, so it never moves the model button; a long one is cut, whole in its hint. */}
       <div className="flex items-center gap-2">
-        {picker && <div className="flex min-w-0 items-center gap-1 pl-1.5">{picker}</div>}
+        {picker && <div className="flex min-w-0 items-center pl-1.5">{picker}</div>}
         {error !== undefined ? (
           <Hint label={error}>
             {/* Gives way long before the picker does. */}

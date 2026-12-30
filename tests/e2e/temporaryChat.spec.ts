@@ -221,7 +221,7 @@ test('Save chat fits beside the project under the message box, and keeps the cha
         await edges(page.getByRole('button', { name: /^Model: tiny/ }))
       ]
       console.log('save', size.width, JSON.stringify({ project, saveAt, model }))
-      expect(saveAt.left - project.right).toBe(4)
+      expect(saveAt.left - project.right).toBe(0)
       expect(saveAt.right).toBeLessThanOrEqual(model.left)
       await expect(save()).toBeInViewport({ ratio: 0.99 })
       expect(await save().evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
