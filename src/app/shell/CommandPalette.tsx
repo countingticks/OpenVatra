@@ -6,6 +6,7 @@ import { useListChatsQuery, useListProjectsQuery, type ChatItem, type SnippetPar
 import { openNewChat, Snippet } from '@app/features/chat'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import {
+  chatFound,
   navigated,
   paletteClosed,
   selectPaletteOpen,
@@ -28,6 +29,7 @@ import {
 import { Dialog, DialogContent } from '@app/ui/dialog'
 import { shortcutLabel } from '@app/ui/Hint'
 import { cn } from 'cn'
+import { foundText } from './foundText'
 
 /** How long typing pauses before core is asked to search. */
 const searchDelayMs = 200
@@ -175,7 +177,12 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
         .join(' · ') || undefined,
     snippet,
     disabled: null,
-    run: () => dispatch(navigated({ tab: 'chat', chatId: chat.id }))
+    run: () => {
+      const text = foundText(snippet, query)
+      dispatch(
+        text === null ? navigated({ tab: 'chat', chatId: chat.id }) : chatFound({ chatId: chat.id, text })
+      )
+    }
   }))
   const all: Row[] = [
     ...chatRows,

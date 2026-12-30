@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { act } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ChatBody, ChatItem, Transcript, TranscriptItem } from '@app/core/generated'
 import { coreWrites } from '../../fakeCoreHttp'
 import { routePath } from '@app/store/route'
@@ -509,6 +509,69 @@ describe('CommandPalette chat rows', () => {
     await waitFor(() => expect(box).toHaveFocus())
     fireEvent.keyDown(box, { key: 'Escape' })
     await waitFor(() => expect(message()).toHaveFocus())
+  })
+
+  const find = (): HTMLElement => screen.getByRole('textbox', { name: 'Find in chat' })
+  const hit = {
+    ...chatBody.chat,
+    activeRun: null,
+    snippet: [
+      { text: 'and ', match: false },
+      { text: 'a1', match: true }
+    ]
+  }
+
+  async function chooseHit(
+    rendered: ReturnType<typeof renderWithStore>,
+    found: ChatItem = hit
+  ): Promise<void> {
+    rendered.coreHttp.respond('GET', '/api/chats', (request) => ({
+      body: { seq: 1, chats: new URL(request.url).searchParams.has('q') ? [found] : [] }
+    }))
+    press('k')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+    type('a1')
+    await within(palette()).findByRole('option', { name: /^Quantization formats/ })
+    fireEvent.keyDown(search(), { key: 'Enter' })
+  }
+
+  it.each([
+    ['another chat is', 'chat'],
+    ['it is already', 'chat/c1']
+  ])('opens a hit with Find on its text while %s open', async (_name, lastRoute) => {
+    // jsdom has none, and Find scrolls to its match.
+    Element.prototype.scrollIntoView = vi.fn()
+    onTestFinished(() => {
+      // @ts-expect-error the stub is removed again.
+      delete Element.prototype.scrollIntoView
+    })
+    const rendered = showChat({ lastRoute })
+    await screen.findByRole('textbox', { name: 'Message' })
+    if (lastRoute === 'chat/c1') await screen.findByRole('button', { name: /^Context: / })
+    message().focus()
+
+    await chooseHit(rendered)
+
+    await waitFor(() => expect(routePath(selectRoute(rendered.store.getState()))).toBe('chat/c1'))
+    await waitFor(() => expect(screen.getByRole('search', { name: 'Find in chat' })).toBeInTheDocument())
+    await waitFor(() => expect(find()).toHaveFocus())
+    expect(find()).toHaveValue('a1')
+    expect(
+      within(screen.getByRole('search', { name: 'Find in chat' })).getByRole('status')
+    ).toHaveTextContent('1 of 1')
+
+    fireEvent.keyDown(find(), { key: 'Escape' })
+    await waitFor(() => expect(message()).toHaveFocus())
+  })
+
+  it('opens a hit without a snippet without a find bar', async () => {
+    const rendered = showChat({ lastRoute: 'chat' })
+    await screen.findByRole('textbox', { name: 'Message' })
+
+    await chooseHit(rendered, { ...chatBody.chat, activeRun: null })
+
+    await screen.findByRole('button', { name: /^Context: / })
+    expect(screen.queryByRole('textbox', { name: 'Find in chat' })).not.toBeInTheDocument()
   })
 
   it('dims Compact now with its reason, and Enter leaves the palette open', async () => {

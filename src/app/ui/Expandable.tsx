@@ -93,6 +93,7 @@ export function Expandable({
       {over && (
         <Button
           ref={button}
+          data-find-ignore
           variant="ghost"
           size="xs"
           className="select-none text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:text-foreground dark:hover:bg-transparent"
