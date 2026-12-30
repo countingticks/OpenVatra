@@ -27,6 +27,8 @@ export function TitleRow({
       data-beside-ring={(ring && !sidebarOpen) || undefined}
       className={cn(
         '@container/title flex h-10 shrink-0 items-center pl-5 data-[sidebar=closed]:pl-[150px] data-[sidebar=closed]:data-beside-ring:pl-[196px]',
+        // Without Back and Forward.
+        'max-[624px]:data-[sidebar=closed]:pl-[82px] max-[624px]:data-[sidebar=closed]:data-beside-ring:pl-[128px]',
         // The title bar's buttons on the right are over the side panel while it is open.
         panelOpen ? 'pr-5' : 'pr-44'
       )}

@@ -14,11 +14,14 @@ import { useStripScroll } from './useStripScroll'
 export const TabStrip = memo(function TabStrip({
   chat,
   panel,
+  alone,
   besideButtons,
   besideRing
 }: {
   chat: string
   panel: ChatPanel
+  /** The panel has the window to itself: nothing to expand or shrink. */
+  alone: boolean
   /** It starts at the window's left edge, where the title bar's buttons are. */
   besideButtons: boolean
   /** One of those is the download ring. */
@@ -58,7 +61,7 @@ export const TabStrip = memo(function TabStrip({
     <div
       data-beside-buttons={besideButtons || undefined}
       data-beside-ring={(besideButtons && besideRing) || undefined}
-      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px] data-beside-buttons:data-beside-ring:pl-[195px]"
+      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px] data-beside-buttons:data-beside-ring:pl-[195px] max-[624px]:data-beside-buttons:pl-[81px] max-[624px]:data-beside-buttons:data-beside-ring:pl-[127px]"
     >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div
@@ -155,21 +158,23 @@ export const TabStrip = memo(function TabStrip({
           <Plus aria-hidden className="size-4" />
         </button>
       </Hint>
-      <Hint label={resize} side="bottom">
-        <button
-          id={expandButtonId}
-          type="button"
-          aria-label={resize}
-          onClick={() => dispatch(panelExpanded({ chat, expanded: !expanded }))}
-          className={cn(iconButton, 'ml-auto shrink-0')}
-        >
-          {expanded ? (
-            <Minimize2 aria-hidden className="size-4" />
-          ) : (
-            <Maximize2 aria-hidden className="size-4" />
-          )}
-        </button>
-      </Hint>
+      {!alone && (
+        <Hint label={resize} side="bottom">
+          <button
+            id={expandButtonId}
+            type="button"
+            aria-label={resize}
+            onClick={() => dispatch(panelExpanded({ chat, expanded: !expanded }))}
+            className={cn(iconButton, 'ml-auto shrink-0')}
+          >
+            {expanded ? (
+              <Minimize2 aria-hidden className="size-4" />
+            ) : (
+              <Maximize2 aria-hidden className="size-4" />
+            )}
+          </button>
+        </Hint>
+      )}
     </div>
   )
 })

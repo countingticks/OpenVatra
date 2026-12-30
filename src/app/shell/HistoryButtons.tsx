@@ -4,6 +4,7 @@ import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectCanGoBack, selectCanGoForward, wentBack, wentForward } from '@app/store/uiSlice'
 import { Hint } from '@app/ui/Hint'
 import { iconButton } from '@app/ui/iconButton'
+import { cn } from '@app/lib/utils'
 
 /** The title bar's Back and Forward. */
 export const HistoryButtons = memo(function HistoryButtons(): React.JSX.Element {
@@ -21,7 +22,7 @@ export const HistoryButtons = memo(function HistoryButtons(): React.JSX.Element 
           aria-keyshortcuts="Alt+ArrowLeft"
           disabled={!canGoBack}
           onClick={() => dispatch(wentBack())}
-          className={iconButton}
+          className={cn(iconButton, 'max-[624px]:hidden')}
         >
           <ArrowLeft aria-hidden className="size-[18px]" />
         </button>
@@ -33,7 +34,7 @@ export const HistoryButtons = memo(function HistoryButtons(): React.JSX.Element 
           aria-keyshortcuts="Alt+ArrowRight"
           disabled={!canGoForward}
           onClick={() => dispatch(wentForward())}
-          className={iconButton}
+          className={cn(iconButton, 'max-[624px]:hidden')}
         >
           <ArrowRight aria-hidden className="size-[18px]" />
         </button>

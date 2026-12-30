@@ -9,6 +9,7 @@ export {
   selectChatPanel,
   selectShownChat
 } from './panelSlice'
+export { panelAlone, yieldsSidebar } from './panelWidth'
 export { SidePanel } from './SidePanel'
 export { useShowFile } from './useShowFile'
 export { useShowPage } from './useShowPage'

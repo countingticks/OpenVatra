@@ -111,7 +111,7 @@ export function WelcomePage({
       <div className="shrink grow-0 basis-[calc(42%-40px)]" />
       <div className="px-7 pb-4">
         <div className="relative mx-auto w-full max-w-[720px]">
-          <div className="absolute inset-x-0 bottom-full mb-[52px]">
+          <div className="pointer-events-none absolute inset-x-0 bottom-full mb-[52px] [@media(max-height:359px)]:sr-only">
             <PageTitle id="welcome-title">Let&apos;s get you a model</PageTitle>
           </div>
           <div className="absolute -top-[45px] left-[18px] z-[6]">
@@ -123,7 +123,7 @@ export function WelcomePage({
           >
             <div
               key={state}
-              className="flex h-11 items-center"
+              className="flex h-11 items-center max-[624px]:h-auto max-[624px]:flex-wrap max-[624px]:justify-end"
               {...(state === 'loading'
                 ? { role: 'group', 'aria-label': 'Looking at your PC', 'aria-busy': true }
                 : {})}

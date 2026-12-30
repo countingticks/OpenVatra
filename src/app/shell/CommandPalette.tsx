@@ -262,7 +262,7 @@ function PaletteBody({ onChoose }: { onChoose: (row: Row) => void }): React.JSX.
       <ComboboxInput aria-label="Search commands" placeholder="Type a command or search chats…" />
       <ComboboxList
         aria-label="Commands"
-        className="max-h-[360px] border-t"
+        className="max-h-[min(360px,calc(85vh-64px))] border-t"
         onScroll={(event) => {
           const list = event.currentTarget
           if (list.scrollHeight - list.clientHeight - list.scrollTop <= 400) drawMore()

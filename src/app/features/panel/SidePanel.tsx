@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { ErrorBoundary } from '@app/ui/ErrorBoundary'
-import { selectSidebarOpen, sidebarYieldsSet } from '@app/store/uiSlice'
+import { useWindowWidth } from '@app/lib/useWindowWidth'
+import { selectSidebarOpen } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
 import { contentId, expandButtonId, focusContent, focusLost, returnFocus } from './panelFocus'
 import { PageMessage } from './PageMessage'
@@ -16,7 +17,7 @@ import {
   selectChatPanels,
   selectPanelWidth
 } from './panelSlice'
-import { panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
+import { panelAlone, panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
 import { ResizeEdge } from './ResizeEdge'
 import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
@@ -29,11 +30,6 @@ const panelId = 'side-panel'
 
 /** The title bar's Side panel button and the window's three, with their gaps. */
 const buttonsWidth = 174
-
-function onWindowResize(onChange: () => void): () => void {
-  window.addEventListener('resize', onChange)
-  return () => window.removeEventListener('resize', onChange)
-}
 
 /**
  * The column to the right of the chat. Closed, it stays with its tab, hidden and inert, until another chat is shown:
@@ -55,30 +51,24 @@ export function SidePanel({
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const panel = useAppSelector((state) => selectChatPanel(state, chat))
-  const { open, expanded } = panel
+  const { open } = panel
   const wanted = useAppSelector(selectPanelWidth)
   const sidebarOpen = useAppSelector(selectSidebarOpen)
-  const windowWidth = useSyncExternalStore(onWindowResize, () => window.innerWidth)
-  const yields = open && yieldsSidebar(windowWidth)
+  const windowWidth = useWindowWidth((width) => width)
+  const alone = panelAlone(windowWidth)
+  // Where it has the window to itself it is expanded, whatever the chat's panel says for a wider one.
+  const expanded = panel.expanded || alone
+  const yields = open && yieldsSidebar(windowWidth, open)
   const sidebarYields = useAppSelector((state) => state.ui.sidebarYields)
   // Without the sidebar from the first render on, or the panel would open narrower and grow.
   const room = windowWidth - (sidebarOpen && !yields ? sidebarWidth : 0)
   const width = panelWidth(room, wanted)
 
-  // Before the paint, so no frame has three columns.
-  useLayoutEffect(() => {
-    if (!yields) return
-    dispatch(sidebarYieldsSet(true))
-    return () => {
-      dispatch(sidebarYieldsSet(false))
-    }
-  }, [yields, dispatch])
-
   /** Where each tab of every chat was left, by the tab's id; also while the panel is closed. */
   const scrolls = useRef(new Map<number, KeptScroll>())
   const chats = useAppSelector(selectChatPanels)
   const view = useMemo(
-    () => ({ chat, panel, width, room, besideButtons: expanded && !sidebarOpen }),
+    () => ({ chat, panel, width, room, wide: expanded, besideButtons: expanded && !sidebarOpen }),
     [chat, panel, width, room, expanded, sidebarOpen]
   )
   /** What it showed last, at that width: closed, it still holds that. Gone with its chat. */
@@ -111,7 +101,7 @@ export function SidePanel({
   const webFile = tab.page?.failure === 'file'
   // Its tab was closed too: nothing to come back to.
   if (!open && !panel.tabs.some(({ id }) => id === tab.id)) return null
-  const wide = shown.panel.expanded
+  const { wide } = shown
   const widthStyle = { '--panel-width': `${shown.width}px` } as React.CSSProperties
   return (
     // Its Esc is a shortcut for the title bar's buttons, not a control of its own.
@@ -130,7 +120,7 @@ export function SidePanel({
         // A menu opened from here is drawn elsewhere, and its Esc is its own.
         if (!event.currentTarget.contains(event.target as Node)) return
         event.preventDefault()
-        if (expanded) {
+        if (panel.expanded && !alone) {
           dispatch(panelExpanded({ chat, expanded: false }))
           document.getElementById(expandButtonId)?.focus()
         } else dispatch(panelClosed({ chat }))
@@ -158,6 +148,7 @@ export function SidePanel({
             <TabStrip
               chat={chat}
               panel={shown.panel}
+              alone={alone}
               besideButtons={shown.besideButtons}
               besideRing={besideRing}
             />

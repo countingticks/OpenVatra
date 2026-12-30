@@ -47,7 +47,7 @@ export function SettingRow({
   children
 }: SettingRowProps): React.JSX.Element {
   return (
-    <div className="flex min-h-[52px] items-center justify-between gap-5 border-b border-border py-2">
+    <div className="flex min-h-[52px] items-center justify-between gap-x-5 gap-y-1.5 border-b border-border py-2 max-[640px]:flex-wrap">
       <div className="flex min-w-0 flex-col">
         {controlId ? (
           <Label htmlFor={controlId} className="text-sm">
@@ -86,7 +86,7 @@ export function SettingRow({
         )}
         {below}
       </div>
-      <div className="flex shrink-0 items-center">{children}</div>
+      <div className="flex shrink-0 items-center max-[640px]:max-w-full max-[640px]:shrink">{children}</div>
     </div>
   )
 }

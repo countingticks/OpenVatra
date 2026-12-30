@@ -99,6 +99,15 @@ describe('Settings dialog', () => {
       expect(within(open).getByRole('button', { name: 'Close settings' })).toBeInTheDocument()
     })
 
+    it('names each section’s button, and says the name in its title too', async () => {
+      renderWithStore(<Shell />)
+      const sections = within(await openSettings()).getByRole('navigation', { name: 'Settings sections' })
+
+      for (const name of ['General', 'Models', 'Chat', 'Prompts']) {
+        expect(within(sections).getByRole('button', { name })).toHaveAttribute('title', name)
+      }
+    })
+
     it('starts a section at its top when switching from a scrolled one', async () => {
       renderWithStore(<Shell />)
       const open = await openSettings()

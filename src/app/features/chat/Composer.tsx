@@ -332,7 +332,7 @@ export function Composer({
           </ul>
         )}
         {quotes.length > 0 && (
-          <div className="flex max-h-[148px] flex-col gap-1 overflow-y-auto">
+          <div className="flex max-h-[min(148px,calc(100vh-230px))] flex-col gap-1 overflow-y-auto">
             {quotes.map((quote, index) => (
               <QuoteCard
                 key={index}
@@ -400,7 +400,7 @@ export function Composer({
               attachFiles(pasted)
             }}
             // Grows with its text up to 8 lines of 24 px (plus padding), then scrolls. One line is 34 px, as high as the buttons beside it.
-            className="block field-sizing-content max-h-[204px] w-full resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
+            className="block field-sizing-content max-h-[min(204px,calc(100vh-180px))] w-full resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
             frameClassName="min-w-0 flex-1"
           />
           {answering ? (

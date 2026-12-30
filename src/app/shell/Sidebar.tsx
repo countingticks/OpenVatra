@@ -21,6 +21,8 @@ export function Sidebar({
       inert={state === 'closed' || state === 'leaving'}
       className={cn(
         'sidebar-panel relative w-56 shrink-0 bg-sidebar text-sidebar-foreground data-[state=closed]:w-0 data-[state=closed]:overflow-hidden data-[state=floating]:w-0 data-[state=leaving]:w-0 data-[state=open]:overflow-hidden data-[state=open]:border-r data-[state=open]:border-sidebar-border',
+        // Beside it the chat would be too narrow: it lies over the chat instead.
+        'max-[624px]:data-[state=open]:absolute max-[624px]:data-[state=open]:inset-y-0 max-[624px]:data-[state=open]:left-0',
         overPanel ? 'z-[18]' : 'z-[15]'
       )}
     >

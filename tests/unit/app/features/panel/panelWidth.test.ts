@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { panelWidth, yieldsSidebar } from '@app/features/panel/panelWidth'
+import { panelAlone, panelWidth, yieldsSidebar } from '@app/features/panel/panelWidth'
 
 describe('yieldsSidebar', () => {
   it.each([
-    [983, true],
-    [984, false]
-  ])('in a window of %i px: %s', (windowWidth, yields) => {
-    expect(yieldsSidebar(windowWidth)).toBe(yields)
+    [983, true, true],
+    [984, true, false],
+    [623, false, true],
+    [624, false, false]
+  ])('in a window of %i px, panel open %s: %s', (windowWidth, panelOpen, yields) => {
+    expect(yieldsSidebar(windowWidth, panelOpen)).toBe(yields)
+  })
+})
+
+describe('panelAlone', () => {
+  it.each([
+    [759, true],
+    [760, false]
+  ])('in a window of %i px: %s', (windowWidth, alone) => {
+    expect(panelAlone(windowWidth)).toBe(alone)
   })
 })
 
