@@ -186,12 +186,14 @@ describe('ChatList', () => {
       expect(route()).toBe('chat/c1')
     })
 
-    it('stops indenting after the third level', async () => {
+    it('indents only branches, down to the third level', async () => {
       show(chain(5))
       await screen.findByRole('list', { name: 'Chats' })
 
       // The row is the box around the title's button.
       const padding = (title: string): string => row(title).parentElement!.style.paddingLeft
+      expect(padding('Level 1')).toBe('10px')
+      expect(padding('Level 2')).not.toBe(padding('Level 1'))
       expect(padding('Level 3')).not.toBe(padding('Level 2'))
       expect(padding('Level 4')).not.toBe(padding('Level 3'))
       expect(padding('Level 5')).toBe(padding('Level 4'))

@@ -116,8 +116,8 @@ export function ChatRow({
   const refocusRow = useRef(false)
   const state = chat.activeRun?.state
   const answering = state === 'queued' || state === 'running'
-  // The text starts 24px in, plus 12px per branch level.
-  const gutter = 24 + 12 * depth
+  // A chat starts under the name of its group (`pl-2.5` in GroupHeading); only branches are indented.
+  const gutter = 10 + 12 * depth
   const title = saving !== null && saving.over === chat.title ? saving.title : chat.title
 
   useEffect(() => {

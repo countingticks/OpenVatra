@@ -240,10 +240,10 @@ for (const size of [{ width: 1200, height: 800 }, windowMinSize]) {
     const project = await nameBox(projectRow('Taxes 2026'), 'Taxes 2026')
     const nested = await nameBox(projects().getByTitle('Standard deduction'), 'Standard deduction')
     const other = await nameBox(chats().getByTitle('Trip to Lisbon'), 'Trip to Lisbon')
-    // Headings start 10px in, rows 24px.
+    // A chat's name starts where its group's name does.
     expect(project.x).toBe(left + 10)
-    expect(nested.x).toBe(left + 24)
-    expect(other.x).toBe(left + 24)
+    expect(nested.x).toBe(project.x)
+    expect(other.x).toBe(project.x)
 
     for (const name of ['Taxes 2026', longName]) {
       expect(right(await box(headingOf(name)))).toBeLessThanOrEqual(sidebarWidth)
