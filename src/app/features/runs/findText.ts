@@ -1,3 +1,4 @@
+import { markdownText } from '@app/ui/markdownText'
 import type { TranscriptEntry } from './runView'
 
 export interface FindMatch {
@@ -9,19 +10,23 @@ export interface FindMatch {
 
 export const findMinLength = 2
 
-/** The text a find searches in an entry, as written (reasoning and everything but inputs and answers left out). */
+/** The text a find searches in an entry, as it is shown (reasoning and everything but inputs and answers left out). */
 function entryText(entry: TranscriptEntry): string {
   switch (entry.kind) {
     case 'input':
+      // Joined as the bubble's text nodes follow each other; a blank text isn't drawn.
       return [
         ...entry.quotes.flatMap((quote) => (quote.reply ? [quote.text, quote.reply] : [quote.text])),
-        entry.text
-      ].join('\n')
+        ...(entry.text.trim() !== '' ? [entry.text] : [])
+      ].join('')
     case 'answer':
-      return entry.parts
-        .filter((part) => part.kind === 'text')
-        .map((part) => part.text)
-        .join('')
+      // A bubble shows its input as typed; an answer is drawn from its Markdown.
+      return markdownText(
+        entry.parts
+          .filter((part) => part.kind === 'text')
+          .map((part) => part.text)
+          .join('')
+      )
     default:
       return ''
   }
@@ -54,7 +59,8 @@ export function textRanges(root: Element, query: string): Range[] {
   let text = ''
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('.katex')) continue
+    // Formulas, and what the app itself wrote into the message.
+    if (node.parentElement?.closest('.katex, .katex-error, [data-find-ignore]')) continue
     nodes.push({ node: node as Text, from: text.length })
     text += node.nodeValue ?? ''
   }

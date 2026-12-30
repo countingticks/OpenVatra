@@ -14,13 +14,12 @@ import {
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeKatex, { type Options as RehypeKatexOptions } from 'rehype-katex'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
 import { CopyButton } from '@app/ui/CopyButton'
 import { Expandable } from '@app/ui/Expandable'
 import { FreshParts } from '@app/ui/FreshParts'
 import type { FreshText, TextPart } from '@app/ui/freshText'
+import { remarkPlugins } from '@app/ui/markdownText'
 import { mapMath, normalizeMath } from '@app/ui/normalizeMath'
 import { freshTag, rehypeFresh } from '@app/ui/rehypeFresh'
 import {
@@ -86,7 +85,10 @@ function CodeBlock({ children }: ComponentProps<'pre'>): React.JSX.Element {
   )
   return (
     <div className="my-3 overflow-hidden rounded-lg border bg-code-block">
-      <div className="flex items-center justify-between border-b px-3 py-1 text-xs text-muted-foreground">
+      <div
+        data-find-ignore
+        className="flex items-center justify-between border-b px-3 py-1 text-xs text-muted-foreground"
+      >
         <span className="select-none">{languageOf(children)}</span>
         {/* Read the text from the DOM: the highlighted code is many nested spans, the DOM already joins them. */}
         <CopyButton text={() => pre.current?.textContent ?? ''} label="Copy code" />
@@ -185,12 +187,6 @@ const markComponents = { ...components, [markTag]: MarkNode, [markEndTag]: MarkE
 // Components is typed by HTML's own tags; the cast lets ours in.
 const freshComponents = { ...components, [freshTag]: FreshNode } as Components
 
-// Module-level so the arrays aren't new objects on every streamed word.
-// normalizeMath leaves only `$$…$$` as math, so remark-math's single-dollar form stays off (prices are text).
-const remarkPlugins: NonNullable<Options['remarkPlugins']> = [
-  remarkGfm,
-  [remarkMath, { singleDollarTextMath: false }]
-]
 // rehype-katex never throws on bad TeX (its own default). trust: false keeps \href, \url and \includegraphics from making links or images out of model text.
 const katexOptions: RehypeKatexOptions = {
   strict: 'ignore',

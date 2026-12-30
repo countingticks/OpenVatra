@@ -132,6 +132,15 @@ describe('FindBar', () => {
     expect(status()).toBe('3 of 3')
   })
 
+  it('finds a phrase that runs over bold text', () => {
+    render(<Harness entries={[entry('e1', 'Use **bold** text')]} rendered={() => 'Use bold text'} />)
+
+    type('bold text')
+
+    expect(status()).toBe('1 of 1')
+    expect(highlights.get('find-current')?.size).toBe(1)
+  })
+
   it('reveals the entry of a match that is not rendered and scrolls once it is', () => {
     render(<Harness entries={three} shown={['e1', 'e2']} />)
 
