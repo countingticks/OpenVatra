@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { keepPlaceOnZoom } from '@app/lib/keepPlaceOnZoom'
 import { CodeView } from './CodeView'
 import { fileKind, type FileKind } from './fileKind'
 import type { KeptScroll } from './FileView'
@@ -51,6 +52,12 @@ export function FileText({
       frame = requestAnimationFrame(() => root.current?.setAttribute('data-drawn', ''))
     })
     return () => cancelAnimationFrame(frame)
+  }, [ready])
+
+  // Rows of code keep their place by themselves, wrapped text doesn't.
+  useEffect(() => {
+    const content = document.getElementById(contentId)
+    return ready && content ? keepPlaceOnZoom(content) : undefined
   }, [ready])
 
   if (text === null)

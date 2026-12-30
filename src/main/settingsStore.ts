@@ -2,8 +2,10 @@
 // first by the settings service) or the main-only setters, which save them and only then make them current.
 // The model settings core owns are not here (src/main/settingsService.ts composes them in).
 // No Electron imports, so it's unit-testable.
+import type { ZoomAction } from '../shared/ipc'
 import { type SettingsFile, windowBoundsSchema } from '../shared/settings'
 import { saveSettings } from './settings'
+import { zoomed } from './zoom'
 
 /** The file keys a window's change may touch; checked by the service (settingsPatchSchema) before it gets here. */
 export type FilePatch = Partial<
@@ -26,6 +28,8 @@ export interface SettingsStore {
   update(patch: FilePatch): Promise<SettingsFile>
   /** Main process only; the UI can't reach this, so it can't move or resize the window through settings. */
   setWindowBounds(bounds: unknown): Promise<SettingsFile>
+  /** Main process only: one step of the app's zoom, counted from the value the changes before it leave. */
+  zoom(action: ZoomAction): Promise<SettingsFile>
   /** Main process only: the one-time close-to-tray notice has been shown. */
   markCloseToTrayNoticeShown(): Promise<SettingsFile>
   /** Resolves once every save asked for so far has finished, so quitting doesn't cut one off. */
@@ -79,6 +83,8 @@ export function createSettingsStore(
     get: () => structuredClone(current),
     update: (patch) => enqueue((settings) => ({ ...settings, ...defined(patch) })),
     setWindowBounds,
+    zoom: (action) =>
+      enqueue((settings) => ({ ...settings, zoomFactor: zoomed(settings.zoomFactor, action) })),
     markCloseToTrayNoticeShown: () => enqueue((settings) => ({ ...settings, closeToTrayNoticeShown: true })),
     whenIdle: () => queue.then(() => undefined),
     onChange: (listener) => {

@@ -10,6 +10,8 @@ export interface PageJob {
   /** The page's width in px. */
   width: number
   zoom: number
+  /** Screen pixels for each px. */
+  density: number
 }
 
 interface PageText {
@@ -131,7 +133,7 @@ export const PdfPage = memo(function PdfPage({
       const size = read.getViewport({ scale: 1 })
       const ratio = size.height / size.width
       onSize(index, ratio)
-      const pixels = job.width * canvasScale(job.width, job.width * ratio, window.devicePixelRatio)
+      const pixels = job.width * canvasScale(job.width, job.width * ratio, job.density)
       const viewport = read.getViewport({ scale: pixels / size.width })
       canvas.width = Math.max(1, Math.round(viewport.width))
       canvas.height = Math.max(1, Math.round(viewport.height))

@@ -84,7 +84,8 @@ const api: Api = {
         ipcRenderer.removeListener(ipcChannels.windowMaximizedChanged, listener)
       }
     },
-    edit: (command) => ipcRenderer.invoke(ipcChannels.windowEdit, command)
+    edit: (command) => ipcRenderer.invoke(ipcChannels.windowEdit, command),
+    zoom: (action) => ipcRenderer.invoke(ipcChannels.windowZoom, action)
   }),
   app: Object.freeze({
     quit: () => ipcRenderer.invoke(ipcChannels.appQuit),

@@ -16,6 +16,7 @@ import type { RelayClient } from '../../../src/main/core/relayClient'
 import { followThemeBackground } from '../../../src/main/theme'
 import type { AppWindow } from '../../../src/main/window'
 import type { AppShortcut, KeepCookies, PageState } from '../../../src/shared/browser'
+import type { ZoomAction } from '../../../src/shared/ipc'
 import { createFakeSession, type FakeSession } from '../fakeSession'
 
 // Electron isn't there in a unit test; the theme's background needs this much of it.
@@ -88,6 +89,9 @@ class FakeContents extends EventEmitter {
   setAudioMuted = (muted: boolean): void => void (this.muted = muted)
   setZoomMode = (mode: string): void => void this.zooms.push(mode)
   setZoomFactor = (factor: number): void => void this.zooms.push(factor)
+  /** The zoom of the app's page, set by a test. */
+  zoomFactor = 1
+  getZoomFactor = (): number => this.zoomFactor
   /** Whether a page runs in it. */
   running = false
   private emulate(what: FakeContents['emulated'][number]): void {
@@ -174,6 +178,7 @@ interface Setup {
   readFile: ReturnType<typeof vi.fn<ReadFile>>
   onNewTab: ReturnType<typeof vi.fn<(opened: { tab: number; url: string }) => void>>
   onShortcut: ReturnType<typeof vi.fn<(keys: AppShortcut) => void>>
+  onZoom: ReturnType<typeof vi.fn<(action: ZoomAction) => void>>
   /** The app's own page. */
   app: FakeContents
   start: ReturnType<typeof vi.fn<RelayClient['start']>>
@@ -224,6 +229,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
   })
   const onNewTab = vi.fn<(opened: { tab: number; url: string }) => void>()
   const onShortcut = vi.fn<(keys: AppShortcut) => void>()
+  const onZoom = vi.fn<(action: ZoomAction) => void>()
   const readFile = vi.fn<ReadFile>(async () => new ArrayBuffer(3))
   let time = 5000
   const pages = createPages({
@@ -239,6 +245,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
     readFile,
     onNewTab,
     onShortcut,
+    onZoom,
     quiet,
     now: () => time
   })
@@ -259,6 +266,7 @@ function setup({ quiet = false, height = 700 } = {}): Setup {
     readFile,
     onNewTab,
     onShortcut,
+    onZoom,
     app,
     start,
     stop,
@@ -777,6 +785,27 @@ describe('place', () => {
     expect(layers()).toEqual(['app'])
   })
 
+  it.each([
+    { name: 'is as much larger', zoom: 1.5, given: [100, 78, 300, 200], bounds: [150, 117, 450, 300] },
+    {
+      name: 'stays below the larger bars',
+      zoom: 1.5,
+      given: [100, 0, 300, 200],
+      bounds: [150, 117, 450, 183]
+    },
+    { name: 'is cut to the window', zoom: 2, given: [300, 200, 300, 300], bounds: [600, 400, 400, 300] }
+  ])('of a zoomed app $name', async ({ zoom, given, bounds }) => {
+    const { pages, views, opened, app } = setup()
+    app.zoomFactor = zoom
+    await opened(1, a)
+
+    const [x = 0, y = 0, width = 0, height = 0] = given
+    pages.place(1, { x, y, width, height })
+
+    const [left, top, across, down] = bounds
+    expect(views[0]?.bounds).toEqual({ x: left, y: top, width: across, height: down })
+  })
+
   it('shows one page at a time, and none for a tab without one', async () => {
     const { pages, opened, layers } = setup()
     await opened(1, a)
@@ -984,6 +1013,34 @@ it('zooms each page by itself', async () => {
   first.zooms = []
   first.arrive(b)
   expect(first.zooms).toEqual([0.5, 0.5])
+})
+
+describe("the app's zoom", () => {
+  it('zooms a page that fills its place along with the app, and a device by its tab alone', async () => {
+    const { pages, opened, app } = setup()
+    const page = await opened(1, a)
+    pages.setZoom(1, 1.25)
+
+    app.zoomFactor = 1.5
+    pages.appZoomed()
+    expect(page.zooms.at(-1)).toBe(1.875)
+    pages.setViewport(1, 'phone')
+    expect(page.zooms.at(-1)).toBe(1.25)
+    pages.setViewport(1, 'responsive')
+    expect(page.zooms.at(-1)).toBe(1.875)
+  })
+
+  it('reaches a page that is not placed', async () => {
+    const { pages, opened, app } = setup()
+    const first = await opened(1, a)
+    const second = await opened(2, b)
+    pages.place(2, rect)
+
+    app.zoomFactor = 1.5
+    pages.appZoomed()
+
+    expect([first.zooms.at(-1), second.zooms.at(-1)]).toEqual([1.5, 1.5])
+  })
 })
 
 describe('viewport', () => {
@@ -1198,6 +1255,20 @@ describe('keys', () => {
     expect(event.prevented).toBe(true)
     expect(onShortcut).toHaveBeenCalledExactlyOnceWith({ key: 'k', ctrl: true, shift: false, alt: false })
     expect(app.focused).toBe(focused)
+    expect(page.asked).toEqual([a])
+  })
+
+  it('zoom the app, which no page can take, and leave the page its focus', async () => {
+    const { opened, onZoom, onShortcut, app } = setup()
+    const page = await opened(1, a)
+
+    const event = guardEvent()
+    page.emit('before-input-event', event, { ...bare, key: '=', code: 'Equal', control: true })
+
+    expect(event.prevented).toBe(true)
+    expect(onZoom).toHaveBeenCalledExactlyOnceWith('in')
+    expect(onShortcut).not.toHaveBeenCalled()
+    expect([app.focused, page.focused]).toEqual([0, 0])
     expect(page.asked).toEqual([a])
   })
 

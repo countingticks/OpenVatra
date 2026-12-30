@@ -26,7 +26,7 @@ import { createSettingsStore } from './settingsStore'
 import { applyTheme } from './theme'
 import { type AppTray, createTray } from './tray'
 import { devServerOrigin, isAppUrl } from './urlPolicy'
-import { type AppWindow, createMainWindow, hideOnClose, isE2eRun, showWindow } from './window'
+import { type AppWindow, createMainWindow, hideOnClose, isE2eRun, showWindow, zoomByKey } from './window'
 
 // The only URL the app window may show: the dev server while developing, the bundled index.html otherwise.
 const appUrl =
@@ -258,6 +258,7 @@ function start(): void {
     // Before the window, so the UI's first request always finds a handler.
     registerIpc({
       settings,
+      zoom: store.zoom,
       appUrl,
       appWindow: () => mainWindow,
       locations: { settingsFile: settingsPath, logsFolder: logsFolder() },
@@ -306,7 +307,12 @@ function start(): void {
       onState: (state) => sendToWindow(ipcChannels.browserState, state),
       onNewTab: (opened) => sendToWindow(ipcChannels.browserNewTab, opened),
       onShortcut: (keys) => sendToWindow(ipcChannels.browserShortcut, keys),
+      onZoom: (action) => zoomByKey(store, action),
       quiet: isE2eRun()
+    })
+    // After the window's own listener, so the app has its new zoom when the pages ask for it.
+    store.onChange((settings, previous) => {
+      if (settings.zoomFactor !== previous.zoomFactor) pages?.appZoomed()
     })
     // A reloaded window numbers its tabs from the start again. A link to elsewhere starts loading too, before the
     // guards stop it, and must not end the pages.

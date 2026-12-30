@@ -58,6 +58,7 @@ export interface FakePlatform {
     close: Mock<AppWindowApi['close']>
     isMaximized: Mock<AppWindowApi['isMaximized']>
     edit: Mock<AppWindowApi['edit']>
+    zoom: Mock<AppWindowApi['zoom']>
     emitMaximized(maximized: boolean): void
     /** How many onMaximizedChange subscribers are live. */
     listeners(): number
@@ -164,6 +165,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
     close: vi.fn<AppWindowApi['close']>().mockResolvedValue(undefined),
     isMaximized: vi.fn<AppWindowApi['isMaximized']>().mockResolvedValue(options.maximized ?? false),
     edit: vi.fn<AppWindowApi['edit']>().mockResolvedValue(undefined),
+    zoom: vi.fn<AppWindowApi['zoom']>().mockResolvedValue(undefined),
     emitMaximized: (maximized) => maximizedPushes.emit(maximized),
     listeners: () => maximizedPushes.size()
   }
@@ -250,6 +252,7 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
             close: windowFake.close,
             isMaximized: windowFake.isMaximized,
             edit: windowFake.edit,
+            zoom: windowFake.zoom,
             onMaximizedChange: maximizedPushes.add
           }
         }),

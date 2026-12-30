@@ -1,6 +1,7 @@
 // "Follow the end" for a growing conversation: while the reader is at the bottom, new content keeps the view there;
 // once they scroll up to read, it stops pulling them down and offers a way back instead.
 import { useEffect, useRef, useState } from 'react'
+import { keepPlaceOnZoom } from '@app/lib/keepPlaceOnZoom'
 import { useReducedMotion } from '@app/ui/useReducedMotion'
 
 /** How close to the bottom scrolling down must come to follow again. */
@@ -65,14 +66,17 @@ export function useFollowEnd(
     if (!el) return
     const onScroll = (): void => {
       const moved = el.scrollTop - lastTop.current
-      lastTop.current = el.scrollTop
+      // Rounding at a zoom moves the view up by less than a px; a slow scroll adds up.
+      if (Math.abs(moved) >= 1) lastTop.current = el.scrollTop
       // At the very end first: content that got shorter moves the view up without the reader.
       if (toEnd(el) <= 1) followingRef.current = true
-      else if (moved < 0) followingRef.current = false
+      else if (moved <= -1) followingRef.current = false
       else if (moved > 0 && toEnd(el) <= nearEnd) followingRef.current = true
       setFollowing(followingRef.current)
       setShowLatest(!followingRef.current && farAway(el))
     }
+    // Before the scroll listener below, which then sees the place it was put back to.
+    const stopKeeping = keepPlaceOnZoom(el)
     el.addEventListener('scroll', onScroll)
     const content = el.firstElementChild
     const observer =
@@ -89,6 +93,7 @@ export function useFollowEnd(
     // The view gets shorter when the message box grows.
     observer?.observe(el)
     return () => {
+      stopKeeping()
       el.removeEventListener('scroll', onScroll)
       observer?.disconnect()
     }

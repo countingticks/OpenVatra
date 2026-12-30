@@ -20,6 +20,7 @@ describe('defaultSettings', () => {
       closeAction: 'tray',
       sidebarOpen: true,
       motion: 'system',
+      zoomFactor: 1,
       browser: { keepCookies: 'quit' },
       showAdvancedModels: false,
       closeToTrayNoticeShown: false
@@ -41,6 +42,7 @@ describe('settingsFileSchema', () => {
       closeAction: 'tray',
       sidebarOpen: true,
       motion: 'system',
+      zoomFactor: 1,
       browser: { keepCookies: 'quit' },
       closeToTrayNoticeShown: false,
       showAdvancedModels: false
@@ -70,6 +72,10 @@ describe('the window settings', () => {
 })
 
 describe('settingsPatchSchema', () => {
+  it('refuses the zoom, which the window changes only through window:zoom', () => {
+    expect(settingsPatchSchema.safeParse({ zoomFactor: 1.5 }).success).toBe(false)
+  })
+
   it('accepts a route path as lastRoute', () => {
     expect(settingsPatchSchema.safeParse({ lastRoute: 'chat/abc' }).success).toBe(true)
   })

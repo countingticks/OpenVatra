@@ -176,6 +176,32 @@ describe('a PDF in the panel', () => {
     expect(old).toHaveProperty('width', 0)
   })
 
+  it("draws again when the screen's pixels change, and not at a resize that leaves them", async () => {
+    const ratio = window.devicePixelRatio
+    const become = (value: number): void => {
+      Object.defineProperty(window, 'devicePixelRatio', { value, configurable: true })
+      act(() => void window.dispatchEvent(new Event('resize')))
+    }
+    try {
+      await show()
+      await pass(500)
+      expect(page(1).querySelector('canvas')).toHaveProperty('width', 600)
+
+      become(1.5)
+      await pass(100)
+      expect(page(1).querySelector('canvas')).toHaveProperty('width', 600)
+      await pass(500)
+      expect(page(1).querySelector('canvas')).toHaveProperty('width', 900)
+
+      const before = pdf.current.drawings.length
+      become(1.5)
+      await pass(500)
+      expect(pdf.current.drawings).toHaveLength(before)
+    } finally {
+      become(ratio)
+    }
+  })
+
   it('a new width of the panel is on the pages at once', async () => {
     const watching = new Set<() => void>()
     vi.stubGlobal(

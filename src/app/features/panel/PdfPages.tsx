@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { flushSync } from 'react-dom'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { KeptScroll } from './FileView'
@@ -18,7 +26,7 @@ import { PdfPage, type PageJob } from './PdfPage'
 import { pagePassages, type PagePassage } from './pdfPassage'
 import { scrollerOf } from './usePlaceInView'
 
-/** After the last change of the zoom or the width. */
+/** After the last change of the zoom, the width or the screen's pixels. */
 const redrawDelay = 150
 
 /** The first and the last page (from 0) of a stretch. */
@@ -31,6 +39,12 @@ interface Ranges {
   kept: Pages
 }
 type DoneJob = PageJob & { ok: boolean }
+
+/** A zoom of the app, or a move to another screen, changes the pixels for each px; every such change resizes. */
+function watchResize(changed: () => void): () => void {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
 
 const within = ([first, last]: Pages, page: number): boolean => first <= page && page <= last
 const samePages = (a: Pages, b: Pages): boolean => a[0] === b[0] && a[1] === b[1]
@@ -79,7 +93,9 @@ export function PdfPages({
   const [done, setDone] = useState<Partial<Record<number, DoneJob>>>({})
   const [turn, setTurn] = useState<number | null>(null)
   /** The size pages are drawn at; it follows the shown one. */
-  const [drawAs, setDrawAs] = useState<{ width: number; zoom: number } | null>(null)
+  const [drawAs, setDrawAs] = useState<{ width: number; zoom: number; density: number } | null>(null)
+  /** Screen pixels for each px. */
+  const density = useSyncExternalStore(watchResize, () => window.devicePixelRatio)
   /** Where a passage starts on its page, as a part of the height; null when the page hasn't got it. */
   const [found, setFound] = useState<{ passage: PagePassage; top: number | null } | null>(null)
   /** The part of the passage to go to: on the page that was named, or else its first. Undefined while the text loads. */
@@ -242,15 +258,16 @@ export function PdfPages({
   useLayoutEffect(look, [look, box])
 
   useEffect(() => {
-    if (width === 0 || (drawAs?.width === width && drawAs.zoom === zoom)) return
-    const timer = setTimeout(() => setDrawAs({ width, zoom }), drawAs === null ? 0 : redrawDelay)
+    if (width === 0 || (drawAs?.width === width && drawAs.zoom === zoom && drawAs.density === density)) return
+    const timer = setTimeout(() => setDrawAs({ width, zoom, density }), drawAs === null ? 0 : redrawDelay)
     return () => clearTimeout(timer)
-  }, [width, zoom, drawAs])
+  }, [width, zoom, density, drawAs])
 
   const open = (page: number): boolean => {
     const last = done[page]
     if (last?.doc !== doc || page >= count) return page < count
-    return last.ok ? last.width !== drawAs?.width : last.zoom !== drawAs?.zoom
+    if (!last.ok) return last.zoom !== drawAs?.zoom
+    return last.width !== drawAs?.width || last.density !== drawAs.density
   }
   let next: number | null = null
   if (ranges && drawAs && !paused) {

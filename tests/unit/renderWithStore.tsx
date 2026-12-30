@@ -93,6 +93,7 @@ export interface FakeAppWindow {
   toggleMaximize: Mock<AppWindowApi['toggleMaximize']>
   close: Mock<AppWindowApi['close']>
   edit: Mock<AppWindowApi['edit']>
+  zoom: Mock<AppWindowApi['zoom']>
   /** Report a new maximized state, as main does on maximize / restore. */
   emitMaximized(maximized: boolean): void
   /** How many components are listening right now. */
@@ -203,6 +204,7 @@ export function renderWithStore(
       toggleMaximize: fake.window.toggleMaximize,
       close: fake.window.close,
       edit: fake.window.edit,
+      zoom: fake.window.zoom,
       emitMaximized: (maximized) => act(() => fake.window.emitMaximized(maximized)),
       listeners: fake.window.listeners
     },
