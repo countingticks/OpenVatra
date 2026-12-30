@@ -1,4 +1,13 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 import { Profiler } from 'react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -287,6 +296,40 @@ describe('ChatScreen', () => {
       expect(screen.getByText('Drop to attach')).toBeInTheDocument()
 
       fireEvent.dragLeave(root, dragging('Files'))
+      expect(screen.queryByText('Drop to attach')).toBeNull()
+    })
+
+    // jsdom has no DragEvent, so `relatedTarget` is set by hand.
+    const leave = (element: Element, to: EventTarget | null): void => {
+      const event = createEvent.dragLeave(element, dragging('Files'))
+      Object.defineProperty(event, 'relatedTarget', { value: to })
+      fireEvent(element, event)
+    }
+
+    it('hides the frame on leaving, also after an element under the pointer was removed', async () => {
+      show()
+      const root = (await screen.findByRole('log', { name: 'Conversation' })).closest('div.relative')
+      if (!(root instanceof HTMLElement)) throw new Error('no chat root')
+      const child = root.appendChild(document.createElement('div'))
+      fireEvent.dragEnter(root, dragging('Files'))
+      fireEvent.dragEnter(child, dragging('Files'))
+      child.remove()
+
+      leave(root, null)
+
+      expect(screen.queryByText('Drop to attach')).toBeNull()
+    })
+
+    it('keeps the frame on a leave to an element inside, and hides it on one to outside', async () => {
+      show()
+      const root = (await screen.findByRole('log', { name: 'Conversation' })).closest('div.relative')
+      if (!(root instanceof HTMLElement)) throw new Error('no chat root')
+      fireEvent.dragEnter(root, dragging('Files'))
+
+      leave(root, screen.getByRole('log', { name: 'Conversation' }))
+      expect(screen.getByText('Drop to attach')).toBeInTheDocument()
+
+      leave(root, document.body)
       expect(screen.queryByText('Drop to attach')).toBeNull()
     })
 
