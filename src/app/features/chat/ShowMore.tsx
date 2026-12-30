@@ -16,7 +16,7 @@ export function ShowMore({
         data-more=""
         aria-label={label}
         onClick={(event) => onPress(event.currentTarget)}
-        className="w-full rounded-sm py-1.5 pr-8 pl-6 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
+        className="w-full rounded-sm py-1.5 pr-8 pl-2.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden"
       >
         {children}
       </button>
