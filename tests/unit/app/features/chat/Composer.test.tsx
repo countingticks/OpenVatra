@@ -799,6 +799,32 @@ describe('Composer prompts', () => {
     )
   })
 
+  it('shows Queue left of Stop only while there is something to send', () => {
+    showPrompts({ prompts: [summary], answering: true })
+    expect(screen.getByRole('button', { name: 'Stop (Esc)' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Queue/ })).toBeNull()
+
+    type('more')
+
+    const queue = screen.getByRole('button', { name: 'Queue (Enter)' })
+    const stop = screen.getByRole('button', { name: 'Stop (Esc)' })
+    expect(queue.parentElement).toBe(stop.parentElement)
+    expect(queue.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(stop.parentElement!.lastElementChild).toBe(stop)
+  })
+
+  it('queues with a click on Queue, hinted with Enter, without stopping the answer', async () => {
+    const { onSend, onStop } = showPrompts({ prompts: [summary], answering: true })
+    type('more')
+    const queue = screen.getByRole('button', { name: 'Queue (Enter)' })
+    expect(await showHint(queue)).toHaveTextContent('QueueEnter')
+
+    fireEvent.click(queue)
+
+    await waitFor(() => expect(onSend).toHaveBeenCalledExactlyOnceWith('more', expect.any(String), [], []))
+    expect(onStop).not.toHaveBeenCalled()
+  })
+
   it('does nothing while an input method composes, by key or by click', () => {
     const { onSend } = showPrompts({ prompts: [summary, prompt('tutor')] })
     type('/')
@@ -1082,6 +1108,29 @@ describe('Composer attachments', () => {
       fireEvent.click(send)
       expect(onSend).not.toHaveBeenCalled()
       expect(await showHint(send)).toHaveTextContent("This model can't see images")
+    })
+
+    it('holds Queue too while answering', async () => {
+      const onSend = vi.fn().mockResolvedValue(undefined)
+      renderWithStore(
+        <Composer
+          chatId="c1"
+          answering
+          imageWarning={warning}
+          onSend={onSend}
+          onStop={vi.fn()}
+          footer={null}
+        />,
+        {},
+        { storage: imageStored() }
+      )
+      const queue = screen.getByRole('button', { name: 'Queue' })
+      expect(queue).toHaveAttribute('aria-disabled', 'true')
+
+      fireEvent.click(queue)
+
+      expect(onSend).not.toHaveBeenCalled()
+      expect(await showHint(queue)).toHaveTextContent("This model can't see images")
     })
 
     it('sends once the image chip is removed', async () => {
