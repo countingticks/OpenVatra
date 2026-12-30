@@ -21,23 +21,23 @@ const mayZoomOrSlide = [
 
 /** The files that may fade, each with its row of "Motion" in AGENTS.md. */
 const mayFade = [
-  'src/app/ui/dialog.tsx', // 9
-  'src/app/ui/tooltip.tsx', // 9
-  'src/app/ui/preview-card.tsx', // 9
-  'src/app/ui/SettingRow.tsx', // 9
-  'src/app/ui/MessageRegion.tsx', // 9
-  'src/app/features/models/DownloadingGroup.tsx', // 9
-  'src/app/features/chat/ChatScreen.tsx', // 9
+  'src/app/ui/dialog.tsx', // 8
+  'src/app/ui/tooltip.tsx', // 8
+  'src/app/ui/preview-card.tsx', // 8
+  'src/app/ui/SettingRow.tsx', // 8
+  'src/app/ui/MessageRegion.tsx', // 8
+  'src/app/features/models/DownloadingGroup.tsx', // 8
+  'src/app/features/chat/ChatScreen.tsx', // 8
   'src/app/features/runs/Transcript.tsx' // 3
 ]
 
 /** The files that may ease a size or a place, each with its row of "Motion" in AGENTS.md. */
 const mayEaseSizeOrPlace = [
-  'src/app/ui/OverlayScroll.tsx', // 6
-  'src/app/ui/slider.tsx', // 6
-  'src/app/features/models/DownloadBar.tsx', // 7
-  'src/app/features/models/MemoryLine.tsx', // 7
-  'src/app/features/settings/DataSettings.tsx' // 7
+  'src/app/ui/OverlayScroll.tsx', // 5
+  'src/app/ui/slider.tsx', // 5
+  'src/app/features/models/DownloadBar.tsx', // 6
+  'src/app/features/models/MemoryLine.tsx', // 6
+  'src/app/features/settings/DataSettings.tsx' // 6
 ]
 
 function matching(pattern: RegExp): string[] {
