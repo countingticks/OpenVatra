@@ -19,6 +19,8 @@ interface FindBarProps {
   /** Asks the transcript to render this entry (it may be older than its window). */
   onReveal(key: string): void
   onClose(): void
+  /** What to find from the start. */
+  initialText?: string
 }
 
 /** How long after the last keystroke the matches are counted. */
@@ -31,10 +33,26 @@ const entryElement = (scroller: HTMLElement, key: string): Element | undefined =
 
 const sameMatch = (a: FindMatch, b: FindMatch): boolean => a.key === b.key && a.index === b.index
 
+/** Centres the match: its element, or the match's own line where the element is too tall for its middle to show it. */
+function scrollToMatch(scroller: HTMLElement, element: Element, match: Range): void {
+  element.scrollIntoView({ block: 'center' })
+  if (element.getBoundingClientRect().height <= scroller.clientHeight / 2) return
+  const line = match.getBoundingClientRect()
+  const view = scroller.getBoundingClientRect()
+  scroller.scrollTop += line.top + line.height / 2 - (view.top + view.height / 2)
+}
+
 /** Find in the open chat: counts matches over every entry, moves between them and highlights what is rendered. */
-export function FindBar({ ref, entries, scroller, onReveal, onClose }: FindBarProps): React.JSX.Element {
+export function FindBar({
+  ref,
+  entries,
+  scroller,
+  onReveal,
+  onClose,
+  initialText
+}: FindBarProps): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText ?? '')
   // The trimmed text the matches are counted for: `text` after the debounce.
   const [query, setQuery] = useState('')
   const [current, setCurrent] = useState<FindMatch | null>(null)
@@ -57,10 +75,6 @@ export function FindBar({ ref, entries, scroller, onReveal, onClose }: FindBarPr
       input.current?.select()
     }
   }))
-
-  useEffect(() => {
-    input.current?.focus()
-  }, [])
 
   // Esc closes from the input and from the buttons; the handler sits on the bar, which is not itself interactive.
   const bar = useRef<HTMLDivElement>(null)
@@ -98,6 +112,12 @@ export function FindBar({ ref, entries, scroller, onReveal, onClose }: FindBarPr
       setCurrent(null)
     }
   }
+
+  useEffect(() => {
+    input.current?.focus()
+    // At once: a text that was given isn't being typed.
+    if (initialText !== undefined) commit(initialText)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const typed = (value: string): void => {
@@ -151,8 +171,9 @@ export function FindBar({ ref, entries, scroller, onReveal, onClose }: FindBarPr
       // An opened block re-renders after this commit; the scroll waits for its new height.
       const opening = start.closest('[data-state="collapsed"]') !== null
       openCollapsed(range.startContainer, holder)
-      if (opening) queueMicrotask(() => start.scrollIntoView({ block: 'center' }))
-      else start.scrollIntoView({ block: 'center' })
+      const show = (): void => scrollToMatch(el, start, range)
+      if (opening) queueMicrotask(show)
+      else show()
     } else {
       entryElement(el, target.key)?.scrollIntoView({ block: 'center' })
     }

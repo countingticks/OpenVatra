@@ -69,6 +69,24 @@ describe('findMatches', () => {
     expect(findMatches(entries, 'two')).toHaveLength(1)
   })
 
+  it.each([
+    ['bold text', 'Some **bold** text here.', 1],
+    ['the docs with', 'Read [the docs](https://example.com/a) with care.', 1],
+    ['npm run now', 'Type `npm run` now.', 1],
+    ['example.com', 'Read [the docs](https://example.com/a) with care.', 0],
+    ['**', 'Some **bold** text here.', 0]
+  ])('counts "%s" in an answer as it is shown', (query, text, count) => {
+    expect(findMatches([answer('a', [{ kind: 'text', text }])], query)).toHaveLength(count)
+  })
+
+  it('counts the quote only for a blank input text with a quote', () => {
+    const entries = [input('a', '   ', [{ text: 'zebra one' }])]
+
+    expect(findMatches(entries, 'zebra')).toEqual([{ key: 'a', index: 0 }])
+    expect(findMatches(entries, 'one  ')).toHaveLength(1)
+    expect(findMatches(entries, '  ')).toEqual([])
+  })
+
   it('does not search reasoning, summaries, notices or the live entry', () => {
     const entries: TranscriptEntry[] = [
       answer('a', [
@@ -118,6 +136,18 @@ describe('textRanges', () => {
   it('gives no range for text inside .katex', () => {
     const root = document.createElement('div')
     root.innerHTML = '<p>x <span class="katex">zebra</span> y</p>'
+
+    expect(textRanges(root, 'zebra')).toEqual([])
+  })
+})
+
+describe('textRanges, what is not the message', () => {
+  it.each([
+    ['a formula KaTeX could not read', '<span class="katex-error">zebra</span>'],
+    ['what the app added', '<div data-find-ignore><span>zebra</span></div>']
+  ])('gives no range for text inside %s', (_, html) => {
+    const root = document.createElement('div')
+    root.innerHTML = `<p>x y</p>${html}`
 
     expect(textRanges(root, 'zebra')).toEqual([])
   })

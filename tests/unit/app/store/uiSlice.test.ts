@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   chatForgotten,
+  chatFound,
   chatKept,
+  foundTextTaken,
   historyLimit,
   initialUiState,
   navigated,
   routeReplaced,
   selectCanGoBack,
   selectCanGoForward,
+  selectFoundText,
   selectRoute,
   selectSidebarOpen,
   settingsClosed,
@@ -48,7 +51,8 @@ describe('ui slice', () => {
       settingsSection: 'general',
       modelsPage: { page: 'list' },
       promptsPage: { page: 'list' },
-      paletteOpen: false
+      paletteOpen: false,
+      foundText: null
     })
   })
 
@@ -232,6 +236,36 @@ describe('back and forward', () => {
     const many = Array.from({ length: historyLimit + 10 }, (_, i) => chat(String(i)))
 
     expect(go(...many).back).toHaveLength(historyLimit)
+  })
+
+  it('goes to the chat found by its text and keeps the text until it is taken', () => {
+    const found = { chatId: 'b', text: 'zebra' }
+    const state = reduce(go(chat('a')), chatFound(found))
+
+    expect(state).toMatchObject({ route: chat('b'), back: [{ tab: 'chat' }, chat('a')] })
+    expect(selectFoundText({ ui: state })).toEqual(found)
+    expect(reduce(state, foundTextTaken()).foundText).toBeNull()
+  })
+
+  it('gives the open chat its text without a history entry', () => {
+    const before = go(chat('a'))
+    const state = reduce(before, chatFound({ chatId: 'a', text: 'zebra' }))
+
+    expect(state.back).toEqual(before.back)
+    expect(state.foundText).toEqual({ chatId: 'a', text: 'zebra' })
+  })
+
+  it.each([
+    ['navigating', navigated(chat('c'))],
+    ['navigating to the same place', navigated(chat('b'))],
+    ['replacing the route', routeReplaced(chat('c'))],
+    ['going back', wentBack()],
+    ['going forward', wentForward()]
+  ])('drops the text on %s', (_name, action) => {
+    const ahead = reduce(go(chat('a'), chat('b'), chat('c')), wentBack())
+    const state = reduce(ahead, chatFound({ chatId: 'b', text: 'zebra' }))
+
+    expect(reduce(state, action).foundText).toBeNull()
   })
 
   describe('forgetting a chat', () => {

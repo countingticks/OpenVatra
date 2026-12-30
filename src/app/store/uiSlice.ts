@@ -44,6 +44,8 @@ export interface UiState {
   promptsPage: PromptsPage
   /** The command palette (Ctrl+K) is open. Not saved. */
   paletteOpen: boolean
+  /** A chat picked for its text, and that text, until the chat has opened Find on it. Not saved. */
+  foundText: { chatId: string; text: string } | null
 }
 
 /** Enough to go back a long way, small enough that the history never grows without bound. */
@@ -59,11 +61,14 @@ export const initialUiState: UiState = {
   settingsSection: 'general',
   modelsPage: { page: 'list' },
   promptsPage: { page: 'list' },
-  paletteOpen: false
+  paletteOpen: false,
+  foundText: null
 }
 
 /** Moves to a route: the old one goes on the Back stack. */
 function navigate(state: UiState, route: Route): void {
+  // A chat left before it had loaded doesn't open with Find later.
+  state.foundText = null
   if (sameRoute(route, state.route)) return
   state.back.push(state.route)
   if (state.back.length > historyLimit) state.back.shift()
@@ -108,20 +113,31 @@ export const uiSlice = createSlice({
     },
     /** Changes what is open without a history entry: a new chat that got its id is still the same place. */
     routeReplaced(state, action: PayloadAction<Route>) {
+      state.foundText = null
       if (sameRoute(action.payload, state.route)) return
       state.route = action.payload
     },
     wentBack(state) {
+      state.foundText = null
       const previous = state.back.pop()
       if (previous === undefined) return
       state.forward.push(state.route)
       state.route = previous
     },
     wentForward(state) {
+      state.foundText = null
       const next = state.forward.pop()
       if (next === undefined) return
       state.back.push(state.route)
       state.route = next
+    },
+    /** A chat picked for what it says: it is opened, and told what to find, also when it is open already. */
+    chatFound(state, action: PayloadAction<{ chatId: string; text: string }>) {
+      navigate(state, { tab: 'chat', chatId: action.payload.chatId })
+      state.foundText = action.payload
+    },
+    foundTextTaken(state) {
+      state.foundText = null
     },
     /** Takes a deleted chat out of the history: Back and Forward never lead to it. */
     chatForgotten(state, action: PayloadAction<string>) {
@@ -197,7 +213,8 @@ export const uiSlice = createSlice({
     selectSettingsSection: (state) => state.settingsSection,
     selectModelsPage: (state) => state.modelsPage,
     selectPromptsPage: (state) => state.promptsPage,
-    selectPaletteOpen: (state) => state.paletteOpen
+    selectPaletteOpen: (state) => state.paletteOpen,
+    selectFoundText: (state) => state.foundText
   }
 })
 
@@ -206,6 +223,8 @@ export const {
   routeReplaced,
   wentBack,
   wentForward,
+  chatFound,
+  foundTextTaken,
   chatForgotten,
   historyCleared,
   temporaryChatStarted,
@@ -229,5 +248,6 @@ export const {
   selectSettingsSection,
   selectModelsPage,
   selectPromptsPage,
-  selectPaletteOpen
+  selectPaletteOpen,
+  selectFoundText
 } = uiSlice.selectors

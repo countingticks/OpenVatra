@@ -32,6 +32,8 @@ export function useFollowEnd(
   jumpToLatest(): void
   /** Goes to the end at once and follows it. */
   followLatest(): void
+  /** Stops following before the app scrolls up itself: the content's growth can be seen before that scroll is. */
+  leaveEnd(): void
 } {
   const [following, setFollowing] = useState(true)
   const [showLatest, setShowLatest] = useState(false)
@@ -113,5 +115,5 @@ export function useFollowEnd(
     goToEnd(smooth ? 'smooth' : undefined)
   }
 
-  return { following, showLatest, jumpToLatest, followLatest: () => goToEnd() }
+  return { following, showLatest, jumpToLatest, followLatest: () => goToEnd(), leaveEnd: () => follow(false) }
 }
