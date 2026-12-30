@@ -41,7 +41,7 @@ export function SuggestedRow({ entry, word, item, asking, onAsking }: SuggestedR
         <span className="min-w-0 fade-cut" title={entry.name}>
           {entry.name}
         </span>
-        {tags && <span className="shrink-0 text-xs text-muted-foreground">{tags}</span>}
+        {tags && <span className="shrink-0 text-xs text-muted-foreground max-[640px]:hidden">{tags}</span>}
         <span aria-hidden className="min-w-0 flex-1" />
         <span className="min-w-[52px] shrink-0 text-right text-[12.5px] tabular-nums text-muted-foreground">
           {formatSize(entry.sizeBytes)}

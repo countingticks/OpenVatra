@@ -109,13 +109,16 @@ export function SettingsDialog(): React.JSX.Element {
         finalFocus={() => (opener?.isConnected && opener !== document.body ? opener : true)}
         className="flex h-[640px] max-h-[calc(100%-48px)] w-[900px] gap-0 overflow-hidden rounded-[14px] bg-popover p-0 text-popover-foreground shadow-2xl ring-border sm:max-w-[calc(100%-48px)]"
       >
-        <div className="flex w-[196px] shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar px-2.5 py-4">
-          <DialogTitle className="px-2.5 pb-3.5 text-[15px] font-semibold">Settings</DialogTitle>
+        <div className="flex w-[196px] shrink-0 flex-col gap-0.5 overflow-y-auto max-[640px]:w-[53px] border-r border-border bg-sidebar px-2.5 py-4">
+          <DialogTitle className="px-2.5 pb-3.5 text-[15px] font-semibold max-[640px]:sr-only">
+            Settings
+          </DialogTitle>
           <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
             {sections.map(({ id, title, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
+                title={title}
                 aria-current={id === section.id ? 'page' : undefined}
                 onClick={() => dispatch(settingsSectionSelected(id))}
                 className={cn(
@@ -126,7 +129,7 @@ export function SettingsDialog(): React.JSX.Element {
                 )}
               >
                 <Icon aria-hidden className="size-4 shrink-0" />
-                {title}
+                <span className="max-[640px]:sr-only">{title}</span>
               </button>
             ))}
           </nav>

@@ -61,7 +61,7 @@ export const TabStrip = memo(function TabStrip({
     <div
       data-beside-buttons={besideButtons || undefined}
       data-beside-ring={(besideButtons && besideRing) || undefined}
-      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px] data-beside-buttons:data-beside-ring:pl-[195px]"
+      className="flex h-10 shrink-0 items-center gap-0.5 pl-2 data-beside-buttons:pl-[149px] data-beside-buttons:data-beside-ring:pl-[195px] max-[624px]:data-beside-buttons:pl-[81px] max-[624px]:data-beside-buttons:data-beside-ring:pl-[127px]"
     >
       <div className="group/strip relative flex h-10 min-w-0 items-center [-webkit-app-region:no-drag]">
         <div
