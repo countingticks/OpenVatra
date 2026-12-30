@@ -36,6 +36,7 @@ import {
 } from '@app/features/runs'
 import { usePlatform } from '@app/platform/usePlatform'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
+import { newChatRoute } from '@app/store/route'
 import {
   navigated,
   routeReplaced,
@@ -212,8 +213,8 @@ function ChatView({
   const noProject =
     newIn !== undefined && projects.data !== undefined && !projects.isFetching && project === undefined
   useEffect(() => {
-    if (noProject) dispatch(routeReplaced({ tab: 'chat' }))
-  }, [noProject, dispatch])
+    if (noProject) dispatch(routeReplaced(newChatRoute(undefined, temporary)))
+  }, [noProject, temporary, dispatch])
   const { model, loading, pick: pickModel } = useChatModel(chatId)
   const { options: chatOptions, modelPicked } = useChatOptions(chatId, model)
   const modelEffort = shownEffort(useModels().find((entry) => entry.id === model)?.thinking, chatOptions)
@@ -548,7 +549,7 @@ function ChatView({
   function chooseProject(projectId: string): void {
     if (chatId === undefined) {
       // The same new chat, somewhere else: no step in the history.
-      dispatch(routeReplaced(projectId ? { tab: 'chat', projectId, newChat: true } : { tab: 'chat' }))
+      dispatch(routeReplaced(newChatRoute(projectId, temporary)))
       return
     }
     updateChat({ id: chatId, body: { projectId } })
@@ -605,13 +606,12 @@ function ChatView({
               ? { chatId, onSaved: () => composer.current?.focus() }
               : undefined
           }
-          // A chat in a project is always a saved one.
           toggle={
-            chatId === undefined && newIn === undefined ? (
+            chatId === undefined ? (
               <TemporaryToggle
                 on={temporary}
                 disabled={sending}
-                onChange={(on) => setTemporary(on, storage, dispatch)}
+                onChange={(on) => setTemporary(on, newIn, storage, dispatch)}
               />
             ) : undefined
           }
@@ -775,15 +775,12 @@ function ChatView({
                 />
               }
               picker={
-                // A temporary chat can't be in a project.
-                temporary ? undefined : (
-                  <ProjectPicker
-                    key={chatId ?? newChatKey}
-                    project={project}
-                    disabled={projects.data === undefined || (chatId === undefined && sending)}
-                    onChoose={chooseProject}
-                  />
-                )
+                <ProjectPicker
+                  key={chatId ?? newChatKey}
+                  project={project}
+                  disabled={projects.data === undefined || (chatId === undefined && sending)}
+                  onChoose={chooseProject}
+                />
               }
               footer={
                 <div className="flex items-center justify-end px-1.5">

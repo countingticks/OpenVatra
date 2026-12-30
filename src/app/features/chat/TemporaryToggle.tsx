@@ -22,9 +22,10 @@ export function TemporaryToggle({
         aria-pressed={on}
         disabled={disabled}
         onClick={() => onChange(!on)}
-        className={cn(iconButton, 'ml-auto shrink-0', on && 'bg-accent text-foreground')}
+        className={cn(iconButton, 'ml-auto shrink-0', on && 'text-foreground')}
       >
-        <MessageCircleDashed aria-hidden className="size-[18px]" />
+        {/* On is a bolder icon: the fill would look like the mouse being on it. */}
+        <MessageCircleDashed aria-hidden strokeWidth={on ? 3 : undefined} className="size-[18px]" />
       </button>
     </Hint>
   )

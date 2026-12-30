@@ -4,7 +4,7 @@ import { connectionChanged } from '@app/core/connectionSlice'
 import { coreApi } from '@app/core/coreApi'
 import { coreEvent } from '@app/core/events'
 import type { PlatformStorage } from '@app/platform/platform'
-import type { Route } from '@app/store/route'
+import { newChatRoute, type Route } from '@app/store/route'
 import type { AppDispatch, AppStartListening, RootState } from '@app/store/store'
 import { chatForgotten, chatKept, routeReplaced } from '@app/store/uiSlice'
 import { chatIdOf } from '@app/features/runs'
@@ -33,12 +33,20 @@ export function deleteUploads(ids: string[], dispatch: AppDispatch): void {
   }
 }
 
-/** Makes the empty new chat on screen a temporary one, or an ordinary one again; what is in its message box stays there. */
-export function setTemporary(on: boolean, storage: PlatformStorage, dispatch: AppDispatch): void {
+/**
+ * Makes the empty new chat on screen a temporary one, or an ordinary one again; what is in its message box and its
+ * project stay.
+ */
+export function setTemporary(
+  on: boolean,
+  projectId: string | undefined,
+  storage: PlatformStorage,
+  dispatch: AppDispatch
+): void {
   // The content first: the message box looks for it where the route says.
   if (on) takeNewChat(storage)
   else endTemporary(storage)?.keep(undefined)
-  dispatch(routeReplaced(on ? { tab: 'chat', temporary: true } : { tab: 'chat' }))
+  dispatch(routeReplaced(newChatRoute(projectId, on)))
 }
 
 /** A Save on its way: `left` once the user has left the chat, with what its message box held. */

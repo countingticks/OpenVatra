@@ -141,8 +141,8 @@ export const uiSlice = createSlice({
     },
     /** A new temporary chat got its id: wherever the window would lead to the new one, it leads to the chat. */
     temporaryChatStarted(state, action: PayloadAction<string>) {
-      const empty: Route = { tab: 'chat', temporary: true }
-      replaceRoutes(state, (route) => sameRoute(route, empty), { ...empty, chatId: action.payload })
+      const isNew = (route: Route): boolean => route.temporary === true && !route.chatId
+      replaceRoutes(state, isNew, { tab: 'chat', chatId: action.payload, temporary: true })
     },
     /** A temporary chat is kept: an ordinary one now in the history too, where leaving it would still delete it. */
     chatKept(state, action: PayloadAction<string>) {

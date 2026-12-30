@@ -7,7 +7,8 @@ const shapes: Route[] = [
   { tab: 'chat', projectId: 'p' },
   { tab: 'chat', projectId: 'p', newChat: true },
   { tab: 'chat', temporary: true },
-  { tab: 'chat', chatId: 'a', temporary: true }
+  { tab: 'chat', chatId: 'a', temporary: true },
+  { tab: 'chat', projectId: 'p', newChat: true, temporary: true }
 ]
 
 describe('routes', () => {
@@ -39,6 +40,7 @@ describe('routes', () => {
     'chat/project/',
     'chat/project/p/old',
     'chat/project/p/new/x',
+    'chat/project/p/temporary/x',
     'chat/temporary/',
     'chat/temporary/a/b',
     'code',
@@ -65,6 +67,9 @@ describe('routes', () => {
   it('writes the paths of a temporary chat', () => {
     expect(routePath({ tab: 'chat', temporary: true })).toBe('chat/temporary')
     expect(routePath({ tab: 'chat', chatId: 'a/b', temporary: true })).toBe('chat/temporary/a%2Fb')
+    expect(routePath({ tab: 'chat', projectId: 'p', newChat: true, temporary: true })).toBe(
+      'chat/project/p/temporary'
+    )
   })
 
   it('compares routes by path', () => {

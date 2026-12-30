@@ -56,21 +56,24 @@ describe('openNewChat', () => {
     ["a project's page", { tab: 'chat', projectId: 'p' }, inProject],
     ['a new chat in a project', inProject, inProject],
     ['a new chat without a project', nowhere, nowhere],
-    ['a new temporary chat', { tab: 'chat', temporary: true }, nowhere]
+    ['a new temporary chat', { tab: 'chat', temporary: true }, nowhere],
+    ['a new temporary chat in a project', { ...inProject, temporary: true }, inProject]
   ])('from %s', async (_from, from, expected) => {
     const store = await start()
 
     expect(newChatFrom(store, from)).toEqual(expected)
   })
 
-  it('from a temporary chat with messages, starts in no project', async () => {
+  it('from a temporary chat with messages, starts in its project, temporary or not', async () => {
     const store = await start()
     store.dispatch(navigated({ tab: 'chat', temporary: true }))
     store.dispatch(temporaryChatStarted('in'))
 
-    store.dispatch(openNewChat())
+    store.dispatch(openNewChat(true))
+    expect(selectRoute(store.getState())).toEqual({ ...inProject, temporary: true })
 
-    expect(selectRoute(store.getState())).toEqual(nowhere)
+    store.dispatch(openNewChat())
+    expect(selectRoute(store.getState())).toEqual(inProject)
   })
 
   it('without the list of projects, starts in none', async () => {

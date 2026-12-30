@@ -21,7 +21,6 @@ import { selectSettings } from '@app/store/settingsSlice'
 import {
   selectCanGoBack,
   selectCanGoForward,
-  navigated,
   sidebarToggled,
   settingsOpened,
   wentBack,
@@ -143,7 +142,7 @@ export const AppMenu = memo(function AppMenu(): React.JSX.Element {
                   <DropdownMenuItem onClick={() => dispatch(openNewChat())}>
                     New chat <DropdownMenuShortcut>Ctrl+N</DropdownMenuShortcut>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => dispatch(navigated({ tab: 'chat', temporary: true }))}>
+                  <DropdownMenuItem onClick={() => dispatch(openNewChat(true))}>
                     New temporary chat <DropdownMenuShortcut>Ctrl+Shift+N</DropdownMenuShortcut>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => dispatch(settingsOpened())}>

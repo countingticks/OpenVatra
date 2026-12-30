@@ -2218,7 +2218,7 @@ export type StartRun = {
   requestId: string
   /** always: search the web for this message, whatever the chat's options say; with replace: last, for the turn's last message */
   search?: 'always'
-  /** the new chat is in no list and is deleted when another one starts or core stops; not with chatId or projectId */
+  /** the new chat is in no list and is deleted when another one starts or core stops; not with chatId */
   temporary?: boolean
   text?: string
 }
