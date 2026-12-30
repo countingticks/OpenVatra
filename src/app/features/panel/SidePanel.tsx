@@ -28,8 +28,8 @@ import { WebFileView } from './WebFileView'
 
 const panelId = 'side-panel'
 
-/** The title bar's Side panel button and the window's three, with their gaps. */
-const buttonsWidth = 174
+/** The title bar's Side panel button and the window's three, with the gap between them. */
+const buttonsWidth = 172
 
 /**
  * The column to the right of the chat. Closed, it stays with its tab, hidden and inert, until another chat is shown:

@@ -18,7 +18,7 @@ export function ChatTitle({
   onUnarchive?(): void
 }): React.JSX.Element {
   return (
-    <TitleRow panel={panel}>
+    <TitleRow panel={panel} endsInButton={toggle !== undefined}>
       {title !== null && <h1 className="min-w-20 fade-cut text-sm font-medium">{title}</h1>}
       {onUnarchive && (
         <>
