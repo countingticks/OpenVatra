@@ -36,7 +36,7 @@ export function ModelChoice({
       aria-label="Model"
       value={chosenId}
       onValueChange={(value) => onChoose(String(value))}
-      className="flex min-w-0 flex-1 gap-1"
+      className="flex min-w-0 flex-1 gap-1 max-[624px]:basis-full"
     >
       {offered.map((offeredModel) => {
         const { entry, word } = offeredModel
@@ -45,7 +45,7 @@ export function ModelChoice({
             key={entry.id}
             value={entry.id}
             aria-label={`${entry.name}, ${word}, ${size(offeredModel)}`}
-            className="group/choice flex h-11 min-w-0 flex-1 cursor-default flex-col items-start justify-center rounded-[10px] px-2.5 text-left not-data-checked:hover:bg-hover-fill not-data-checked:focus-visible:bg-focus-fill data-checked:bg-accent data-checked:focus-visible:bg-focus-fill dark:data-checked:bg-foreground/9 dark:data-checked:focus-visible:bg-focus-fill"
+            className="group/choice flex min-h-11 min-w-0 flex-1 cursor-default flex-col items-start justify-center rounded-[10px] px-2.5 text-left not-data-checked:hover:bg-hover-fill not-data-checked:focus-visible:bg-focus-fill data-checked:bg-accent data-checked:focus-visible:bg-focus-fill dark:data-checked:bg-foreground/9 dark:data-checked:focus-visible:bg-focus-fill"
           >
             <span
               className="max-w-full fade-cut text-[13.5px] leading-[19px] font-medium text-muted-foreground group-data-checked/choice:text-foreground"

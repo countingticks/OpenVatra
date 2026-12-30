@@ -689,7 +689,7 @@ function ChatView({
         <div ref={dock} className="px-7 pb-4">
           <div ref={ground} className="relative mx-auto w-full max-w-[720px]">
             {chatId === undefined && (
-              <div className="absolute inset-x-0 bottom-full mb-[52px]">
+              <div className="pointer-events-none absolute inset-x-0 bottom-full mb-[52px] [@media(max-height:359px)]:sr-only">
                 <Greeting ref={greeting} />
                 {temporary && (
                   // Out of the flow, so the greeting stays where it is.
