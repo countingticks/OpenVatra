@@ -116,27 +116,13 @@ it("the red icon of core's line has 3:1", () => {
   expectContrast('--destructive', '--card', 3)
 })
 
-describe('the edge of a field and of a switch that is off', () => {
-  it.each([
-    ['--input', '--popover'],
-    ['--input', '--background'],
-    ['--switch-edge', '--popover'],
-    ['--switch-edge', '--accent'],
-    ['--switch-edge', '--focus-fill']
-  ])('%s on %s has 3:1 in light', (edge, surface) => {
-    expectContrast(edge, surface, 3, ['light'])
-  })
+it('the edge of a text field is as quiet as every other line, in both themes', () => {
+  for (const theme of themes) expect(colour(theme, '--input'), theme).toEqual(colour(theme, '--border'))
+})
 
-  it('stays quiet in dark: a field has the line everything has, a switch none', () => {
-    expect(colour('dark', '--input')).toEqual(colour('dark', '--border'))
-    expect(colour('dark', '--switch-edge')[3]).toBe(0)
-  })
-
-  it('the knob of a switch that is off can be seen: its outline in light, itself in dark', () => {
-    expectContrast('--subtle', '--border', 3, ['light'])
-    const track: Surface = ['color-mix(in oklch, var(--border) 80%, transparent)', '--popover']
-    expectContrast('--foreground', track, 3, ['dark'])
-  })
+it('the knob of a switch that is off can be seen in dark', () => {
+  const track: Surface = ['color-mix(in oklch, var(--border) 80%, transparent)', '--popover']
+  expectContrast('--foreground', track, 3, ['dark'])
 })
 
 const sources = path.resolve(__dirname, '../../../../src/app')

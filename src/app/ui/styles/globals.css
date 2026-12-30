@@ -62,10 +62,8 @@
   --border-strong: oklch(0.871 0.006 286.3); /* #D4D4D8 */
   --subtle: oklch(0.552 0.014 285.9); /* #71717A */
   --warning: oklch(0.554 0.121 66.4); /* #A16207 */
-  /* The edge of a text field, 3:1 on popover and on the page. Never a fill: that is --border. */
-  --input: oklch(0.66 0.012 286); /* #919199 */
-  /* The edge of a switch that is off. */
-  --switch-edge: var(--subtle);
+  /* The edge of a text field, in both themes. Quiet on purpose: a stronger one looks wrong. */
+  --input: var(--border);
   --ring: oklch(0.442 0.015 285.8); /* #52525B */
   /* Small ember highlights, e.g. the model status dot. Not for text on white. */
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
@@ -117,9 +115,6 @@
   --border-strong: oklch(0.37 0.013 285.8); /* #3F3F46 */
   --subtle: oklch(0.64 0.013 286); /* #8B8B94 */
   --warning: oklch(0.837 0.164 84.4); /* #FBBF24 */
-  /* Quiet on purpose: a brighter edge around fields and switches looks wrong on near-black. */
-  --input: var(--border);
-  --switch-edge: transparent;
   /* The deep ember is too faint on near-black; the brighter orange keeps focus and highlights visible. */
   --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
@@ -193,7 +188,6 @@
   --color-subtle: var(--subtle);
   --color-warning: var(--warning);
   --color-input: var(--input);
-  --color-switch-edge: var(--switch-edge);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
