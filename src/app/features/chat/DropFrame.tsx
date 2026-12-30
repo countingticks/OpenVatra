@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 
 const carriesFiles = (event: React.DragEvent): boolean => event.dataTransfer.types.includes('Files')
 
@@ -17,8 +17,6 @@ export function DropFrame({
   ref?: React.Ref<HTMLDivElement>
   children: React.ReactNode
 }): React.JSX.Element {
-  // Enters minus leaves, as children fire their own.
-  const depth = useRef(0)
   const [dropping, setDropping] = useState(false)
 
   function dragOver(event: React.DragEvent): void {
@@ -32,21 +30,18 @@ export function DropFrame({
     <div
       ref={ref}
       className={className}
-      onDragEnter={(event) => {
-        if (!carriesFiles(event)) return
-        depth.current += 1
-        dragOver(event)
-      }}
+      onDragEnter={dragOver}
       onDragOver={dragOver}
       onDragLeave={(event) => {
         if (!carriesFiles(event)) return
-        depth.current = Math.max(0, depth.current - 1)
-        if (depth.current === 0) setDropping(false)
+        // Where the pointer went, not a count of enters and leaves: an element removed under it never says it was left.
+        const to = event.relatedTarget
+        if (to instanceof Node && event.currentTarget.contains(to)) return
+        setDropping(false)
       }}
       onDrop={(event) => {
         if (!carriesFiles(event)) return
         event.preventDefault()
-        depth.current = 0
         setDropping(false)
         onDrop(Array.from(event.dataTransfer.files))
       }}

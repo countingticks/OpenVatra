@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger
 } from '@app/ui/dropdown-menu'
 import type { ChipWarning } from '@app/ui/AttachmentChip'
-import { FileChip, SlashMenu, useSlashMenu, type SlashCommand } from '@app/features/runs'
+import { AttachmentPreview, FileChip, SlashMenu, useSlashMenu, type SlashCommand } from '@app/features/runs'
 import { useComposerFiles } from './useComposerFiles'
 import { composerReducer, sendErrorMessage, type ComposerEvent, type ComposerState } from './composerMachine'
 import { draftKey, isLeft, quotesKey, sameBox, useComposerStorage, type Box } from './composerStorage'
@@ -73,7 +73,7 @@ interface ComposerProps {
   projectId?: string
   /** The chat is a temporary one: nothing in the box is written to disk. */
   temporary?: boolean
-  /** The chat's active run is queued or running: the button stops it, and Enter queues the message. */
+  /** The chat's active run is queued or running: Stop ends it, and Enter or the Queue button left of it queues the message. */
   answering: boolean
   onSend(text: string, requestId: string, quotes: Quote[], attachments: string[]): Promise<void>
   onStop(): void
@@ -99,7 +99,7 @@ interface ComposerProps {
   yieldFocus?: boolean
 }
 
-/** The message box: a growing textarea with Send (or Stop while answering), its draft kept per chat. */
+/** The message box: a growing textarea with Send (while answering: Queue and Stop), its draft kept per chat. */
 export function Composer({
   ref,
   chatId,
@@ -135,6 +135,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null)
   const composerFiles = useComposerFiles(chatId, storage)
   const { files } = composerFiles
+  const [previewing, setPreviewing] = useState<Attachment | null>(null)
 
   const slash = useSlashMenu({ text, field, commands, prompts, onChange: change, onNewPrompt, onSlash })
   const promptNames = prompts?.map((prompt) => prompt.name) ?? []
@@ -155,6 +156,7 @@ export function Composer({
     setText(storage.get(key) ?? '')
     setQuotes(parseQuotes(storage.get(quotesKey(chatId))))
     slash.close()
+    setPreviewing(null)
   }
   const shown = sameBox(machine.box, box) ? machine.state : idle
   const isSending = shown.status === 'sending'
@@ -303,6 +305,8 @@ export function Composer({
   }
 
   const sending = shown.status === 'sending'
+  // The same button both ways: while an answer is written, what it sends waits in the queue.
+  const sendName = answering ? 'Queue' : 'Send'
   return (
     <div className="relative flex flex-col gap-2">
       {slash.menu && <SlashMenu {...slash.menu} />}
@@ -326,6 +330,11 @@ export function Composer({
                         : undefined
                   }
                   onRemove={() => removeFile(file.key)}
+                  onOpen={
+                    file.image && file.status === 'done' && file.attachment
+                      ? () => setPreviewing(file.attachment ?? null)
+                      : undefined
+                  }
                 />
               </li>
             ))}
@@ -403,7 +412,26 @@ export function Composer({
             className="block field-sizing-content max-h-[min(204px,calc(100vh-180px))] w-full resize-none overflow-y-auto bg-transparent px-1 py-[5px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
             frameClassName="min-w-0 flex-1"
           />
-          {answering ? (
+          {sendable && (
+            <Hint
+              label={blocked ? "This model can't see images" : sendName}
+              shortcut={blocked ? undefined : 'Enter'}
+            >
+              <button
+                type="button"
+                aria-label={blocked ? sendName : `${sendName} (Enter)`}
+                aria-disabled={blocked ? true : undefined}
+                disabled={sending}
+                onClick={() => {
+                  if (!slash.runCommand()) void send()
+                }}
+                className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:opacity-50 aria-disabled:opacity-50"
+              >
+                <ArrowUp aria-hidden className="size-5" strokeWidth={2.4} />
+              </button>
+            </Hint>
+          )}
+          {answering && (
             <Hint label="Stop" shortcut="Escape">
               <button
                 type="button"
@@ -414,26 +442,6 @@ export function Composer({
                 <Square aria-hidden className="size-4 fill-current" />
               </button>
             </Hint>
-          ) : (
-            sendable && (
-              <Hint
-                label={blocked ? "This model can't see images" : 'Send'}
-                shortcut={blocked ? undefined : 'Enter'}
-              >
-                <button
-                  type="button"
-                  aria-label={blocked ? 'Send' : 'Send (Enter)'}
-                  aria-disabled={blocked ? true : undefined}
-                  disabled={sending}
-                  onClick={() => {
-                    if (!slash.runCommand()) void send()
-                  }}
-                  className="grid size-[34px] shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-focus-fill focus-visible:text-foreground focus-visible:outline-hidden disabled:opacity-50 aria-disabled:opacity-50"
-                >
-                  <ArrowUp aria-hidden className="size-5" strokeWidth={2.4} />
-                </button>
-              </Hint>
-            )
           )}
         </div>
       </div>
@@ -452,6 +460,7 @@ export function Composer({
         )}
         <div className="ml-auto shrink-0">{footer}</div>
       </div>
+      <AttachmentPreview image={previewing} onClose={() => setPreviewing(null)} />
     </div>
   )
 }

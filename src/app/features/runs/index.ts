@@ -18,6 +18,7 @@ export {
   type RunView,
   type TranscriptEntry
 } from './runView'
+export { AttachmentPreview } from './AttachmentPreview'
 export { FileChip } from './FileChip'
 export { FindBar, type FindBarHandle } from './FindBar'
 export { selectEndedAnswer, selectSched } from './liveSlice'

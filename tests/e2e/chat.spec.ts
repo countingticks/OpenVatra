@@ -699,6 +699,29 @@ test('an attached picture reaches the model as an image part, scaled and re-enco
     timeout: 20_000
   })
   await expect(mainWindow.getByRole('list', { name: 'Attached files' }).locator('img')).toBeVisible()
+
+  // The stored picture is wider than a plain dialog: it opens as large as the window allows.
+  await mainWindow.getByRole('button', { name: 'Preview photo.png' }).click()
+  const dialog = mainWindow.getByRole('dialog', { name: 'photo.png' })
+  const picture = dialog.getByRole('img', { name: 'photo.png' })
+  await expect(picture).toBeVisible()
+  await expect
+    .poll(() => picture.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
+    .toEqual([1568, 784])
+  const drawn = (await picture.boundingBox())!
+  expect(drawn.width).toBeGreaterThan(640)
+  expect(Math.abs(drawn.height - drawn.width / 2)).toBeLessThanOrEqual(1)
+  const around = await dialog.evaluate((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect()
+    return {
+      inside: left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight,
+      scrolls: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
+    }
+  })
+  expect(around).toEqual({ inside: true, scrolls: false })
+  await mainWindow.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
   await box.fill('describe')
   await box.press('Enter')
   await expect(copies).toHaveCount(1, { timeout: 20_000 })
