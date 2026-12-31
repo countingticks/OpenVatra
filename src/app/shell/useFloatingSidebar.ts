@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { selectSidebarOpen, sidebarToggled } from '@app/store/uiSlice'
-import { useReducedMotion } from '@app/ui/useReducedMotion'
 import { sidebarId } from './shortcuts'
 
-export type SidebarState = 'closed' | 'floating' | 'leaving' | 'open'
+export type SidebarState = 'closed' | 'floating' | 'open'
 
 export interface FloatingSidebar {
   state: SidebarState
@@ -16,12 +15,12 @@ export interface FloatingSidebar {
   onClick(): void
 }
 
-export const floatDelays = { open: 300, close: 220, slide: 200 } // ms
+export const floatDelays = { open: 300, close: 220 } // ms
 
 /** This far past the panel's side still counts as on it. */
 const slack = 8 // px
 
-type Phase = 'closed' | 'floating' | 'leaving'
+type Phase = 'closed' | 'floating'
 
 /** A menu, dialog or the rename field in the panel keeps it up: closing under them would lose their state. */
 function panelInUse(): boolean {
@@ -37,7 +36,6 @@ export function useFloatingSidebar(
 ): FloatingSidebar {
   const dispatch = useAppDispatch()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
-  const reduced = useReducedMotion()
   const [phase, setPhase] = useState<Phase>('closed')
   const [wasOpen, setWasOpen] = useState(sidebarOpen)
   const openTimer = useRef<number | undefined>(undefined)
@@ -62,7 +60,7 @@ export function useFloatingSidebar(
     function leave(): void {
       const panel = document.getElementById(sidebarId)
       if (panel?.contains(document.activeElement)) toggle.current?.focus()
-      setPhase(reduced ? 'closed' : 'leaving')
+      setPhase('closed')
     }
     function startWait(): void {
       if (wait !== undefined) return
@@ -96,15 +94,7 @@ export function useFloatingSidebar(
       window.removeEventListener('keydown', onKeyDown)
       document.documentElement.removeEventListener('mouseleave', startWait)
     }
-  }, [floating, reduced, toggle, width])
-
-  // Leaving: slides out, then closed.
-  const leaving = phase === 'leaving' && !sidebarOpen
-  useEffect(() => {
-    if (!leaving) return
-    const timer = window.setTimeout(() => setPhase('closed'), floatDelays.slide)
-    return () => window.clearTimeout(timer)
-  }, [leaving])
+  }, [floating, toggle, width])
 
   // Ctrl+B, the menu or the palette can change the pinned state while the 300 ms run: a late float would flip it.
   useEffect(() => cancelOpen, [cancelOpen, sidebarOpen])

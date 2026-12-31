@@ -137,7 +137,7 @@ describe('floating sidebar', () => {
   })
 
   describe('leaving', () => {
-    it('closes 220 ms after the mouse went outside, and slides out for 200 ms more', () => {
+    it('closes 220 ms after the mouse went outside, at once', () => {
       fakeTimers()
       show()
       float()
@@ -146,11 +146,6 @@ describe('floating sidebar', () => {
       advance(219)
       expectState('floating', false)
 
-      advance(1)
-      expectState('leaving', true)
-
-      advance(199)
-      expectState('leaving', true)
       advance(1)
       expectState('closed', true)
     })
@@ -168,7 +163,7 @@ describe('floating sidebar', () => {
       advance(219)
       expectState('floating', false)
       advance(1)
-      expectState('leaving', true)
+      expectState('closed', true)
     })
 
     it('stays when the mouse comes back over the panel', () => {
@@ -202,8 +197,6 @@ describe('floating sidebar', () => {
 
       fireEvent.mouseLeave(document.documentElement)
       advance(220)
-      expectState('leaving', true)
-      advance(200)
       expectState('closed', true)
     })
 
@@ -220,17 +213,6 @@ describe('floating sidebar', () => {
       expectState('floating', false)
 
       fireEvent.keyDown(window, { key: 'Escape' })
-      expectState('leaving', true)
-    })
-
-    it('goes straight to closed with animations off', () => {
-      fakeTimers()
-      show({ motion: 'off' })
-      float()
-
-      moveTo(400)
-      advance(220)
-
       expectState('closed', true)
     })
 
@@ -246,20 +228,6 @@ describe('floating sidebar', () => {
       advance(220)
 
       expect(toggle()).toHaveFocus()
-    })
-
-    it('floats again when the mouse returns to the button while it slides out', () => {
-      fakeTimers()
-      show()
-      float()
-      moveTo(400)
-      advance(220)
-      expectState('leaving', true)
-
-      hover()
-      advance(300)
-
-      expectState('floating', false)
     })
   })
 
@@ -291,7 +259,7 @@ describe('floating sidebar', () => {
       )
       moveTo(410)
       advance(220)
-      expectState('leaving', true)
+      expectState('closed', true)
     })
 
     it('stays with a chat menu open, until the next move outside', async () => {
@@ -313,7 +281,7 @@ describe('floating sidebar', () => {
       await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
       moveTo(410)
       advance(220)
-      expectState('leaving', true)
+      expectState('closed', true)
     })
   })
 
@@ -339,19 +307,6 @@ describe('floating sidebar', () => {
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
       expectState('open', false)
       expect(selectSidebarOpen(store.getState())).toBe(true)
-    })
-
-    it('pins at once while it slides out', () => {
-      fakeTimers()
-      show()
-      float()
-      moveTo(400)
-      advance(220)
-      expectState('leaving', true)
-
-      fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
-
-      expectState('open', false)
     })
 
     it('opens directly when Ctrl+B comes before the 300 ms are over, and stays open', () => {
@@ -438,14 +393,14 @@ describe('floating panel context', () => {
 
   it("gives the provider's value to what stands under it", () => {
     fakeTimers()
-    const value: FloatingPanel = { phase: 'leaving', edge: () => 224 }
+    const value: FloatingPanel = { phase: 'floating', edge: () => 224 }
     render(
       <FloatingPanelProvider value={value}>
         <Probe />
       </FloatingPanelProvider>
     )
 
-    expect(screen.getByText('leaving:224')).toBeInTheDocument()
+    expect(screen.getByText('floating:224')).toBeInTheDocument()
   })
 
   it('has no phase and an edge of 0 without a provider', () => {

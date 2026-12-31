@@ -80,7 +80,7 @@ describe('motion', () => {
     ['zoom-out-95', true],
     ['ZoomRow', false],
     ['fade-in-0', false],
-    ['sidebar-in', false]
+    ['fresh-in', false]
   ])('the pattern for zoom and slide: %s is found: %s', (text, found) => {
     expect(zoomsOrSlides.test(text)).toBe(found)
   })

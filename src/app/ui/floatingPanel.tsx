@@ -3,8 +3,8 @@
 import { createContext, useContext } from 'react'
 
 export interface FloatingPanel {
-  phase: 'floating' | 'leaving' | null
-  /** Its right edge now, in window px, also in the middle of its slide. */
+  phase: 'floating' | null
+  /** Its right edge now, in window px. */
   edge(): number
 }
 

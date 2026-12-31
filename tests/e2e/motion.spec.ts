@@ -64,7 +64,7 @@ const firstFrame = (): Promise<{ width: number; left: number }> =>
       })
   )
 
-test('Animations On: the sidebar is there and gone at once, and only the one on hover slides', async () => {
+test('Animations On: the sidebar is there and gone at once, the one on hover too', async () => {
   await mainWindow.keyboard.press('Control+,')
   const settings = mainWindow.getByRole('dialog', { name: 'Settings' })
   await chooseMotion('On')
@@ -87,7 +87,12 @@ test('Animations On: the sidebar is there and gone at once, and only the one on 
     return { names, stop: () => document.removeEventListener('animationstart', listener) }
   })
   await mainWindow.getByRole('button', { name: 'Sidebar' }).hover()
-  await expect.poll(() => recorded.evaluate(({ names }) => names)).toEqual(['sidebar-in'])
+  await expect(mainWindow.locator('#sidebar')).toHaveAttribute('data-state', 'floating')
+  // An animation says it started in the next frame.
+  await mainWindow.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  )
+  expect(await recorded.evaluate(({ names }) => names)).toEqual([])
 
   // From the page's script: Playwright's click comes back too late to see the frame after it.
   const pinned = await mainWindow.evaluate(

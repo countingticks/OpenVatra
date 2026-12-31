@@ -323,32 +323,14 @@
 /*
  * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
  * content doesn't move; the inner column, as wide as when pinned, lies over it with its own background, border and
- * shadow. Keyframes, as `closed` has no painted start for a transition. Pinned, it is `open` at once: the column stays
- * put, and the panel's own width, border and background take over.
+ * shadow. It is there and gone at once. Pinned, the column stays put, and the panel's own width, border and background
+ * take over.
  */
 @layer components {
-  .sidebar-panel:is([data-state='floating'], [data-state='leaving']) > .sidebar-column {
+  .sidebar-panel[data-state='floating'] > .sidebar-column {
     background: var(--sidebar);
     border-right: 1px solid var(--sidebar-border);
     box-shadow: 8px 0 28px -8px rgb(0 0 0 / 22%);
-  }
-  .sidebar-panel[data-state='floating'] > .sidebar-column {
-    animation: sidebar-in 200ms var(--panel-ease) both;
-  }
-  .sidebar-panel[data-state='leaving'] > .sidebar-column {
-    animation: sidebar-out 200ms var(--panel-ease) both;
-  }
-}
-
-@keyframes sidebar-in {
-  from {
-    transform: translateX(-104%);
-  }
-}
-
-@keyframes sidebar-out {
-  to {
-    transform: translateX(-104%);
   }
 }
 

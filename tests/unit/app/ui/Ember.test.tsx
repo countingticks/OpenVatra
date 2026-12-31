@@ -614,6 +614,17 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(art().parentElement!.style.transform).toBe('')
   })
 
+  it('is out of the way from the first frame, as the panel is there at once, and skids on from there', () => {
+    render(under(panel('floating')))
+
+    advance(20)
+    expect(pushed()).toBeGreaterThanOrEqual(221)
+    const first = pushed()
+
+    advance(400)
+    expect(pushed()).toBeGreaterThan(first)
+  })
+
   it('does nothing when it is clicked away from home', () => {
     const onClick = vi.fn()
     render(under(panel('floating'), { onClick }))
@@ -660,23 +671,6 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(pushed()).toBe(0)
   })
 
-  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`. The
-  // `null` that follows must not start it again.
-  it('keeps hopping home when the panel is gone after sliding out', () => {
-    const { rerender } = render(under(panel('floating')))
-    advance(700)
-
-    rerender(under(panel('leaving')))
-    advance(200)
-    rerender(under(panel(null)))
-    // 1190 ms of the way (60 + 1190 = 1250 from `leaving`): a restarted way home would be over by now.
-    advance(990)
-    expect(pushed()).toBeGreaterThan(0)
-
-    advance(200)
-    expect(art().parentElement!.style.transform).toBe('')
-  })
-
   describe('in a chat whose width changes', () => {
     /** The left of Ember's home in the window; it moves with the message box. */
     let home = 0
@@ -707,7 +701,7 @@ describe('Ember, with the sidebar floating over it', () => {
     it("isn't left under the docked sidebar when it is pinned early", () => {
       const { rerender } = renderAt(46, panel('floating', 100))
       advance(50)
-      expect(pushed()).toBe(51)
+      expect(pushed()).toBeLessThan(100)
 
       home = 270
       rerender(under(panel(null, 224)))

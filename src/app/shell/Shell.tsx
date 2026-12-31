@@ -59,11 +59,11 @@ export function Shell(): React.JSX.Element {
   }, [sidebarOpen])
 
   // Only the phase changes the value, so what reads it re-renders then and not on every shell render.
-  const phase = sidebar.state === 'open' || sidebar.state === 'closed' ? null : sidebar.state
+  const phase = sidebar.state === 'floating' ? 'floating' : null
   const floatingPanel = useMemo<FloatingPanel>(
     () => ({
       phase,
-      // The column keeps its width while the panel slides, so its right side is the edge on screen.
+      // Floating, the panel itself is 0 wide: its column's right side is the edge on screen.
       edge: () => document.getElementById(sidebarId)?.firstElementChild?.getBoundingClientRect().right ?? 0
     }),
     [phase]
@@ -73,7 +73,7 @@ export function Shell(): React.JSX.Element {
     <CommandsProvider>
       <FloatingPanelProvider value={floatingPanel}>
         <div className="flex h-full flex-col">
-          {/* Clipped, not hidden: the closed side panel and the leaving sidebar reach outside, and an element scrolled into
+          {/* Clipped, not hidden: the closed side panel reaches outside, and an element scrolled into
               view there must not scroll the whole app. */}
           <div className="relative flex min-h-0 flex-1 overflow-clip">
             <TitleBar
