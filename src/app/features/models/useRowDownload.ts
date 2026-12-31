@@ -7,6 +7,7 @@ import {
   type StartDownload
 } from '@app/core/generated'
 import { failureReason } from './modelText'
+import { useCancelQuestion, type CancelQuestion } from './useCancelQuestion'
 import type { DownloadItem } from '@app/core/types'
 
 export interface DownloadRow {
@@ -35,7 +36,11 @@ export interface RowDownload extends DownloadRow {
   notNow: () => void
   pause: () => void
   resume: () => void
+  /** Cancel was pressed: asks first when much is already on the disk. */
   cancel: () => void
+  cancelQuestion: CancelQuestion
+  /** The Cancel button, for the focus to come back to. */
+  cancelButton: React.RefObject<HTMLButtonElement | null>
   /** The Download button, for the focus to come back to. */
   downloadButton: React.RefObject<HTMLButtonElement | null>
 }
@@ -44,6 +49,7 @@ export interface RowDownload extends DownloadRow {
 export function useRowDownload(row: DownloadRow): RowDownload {
   const [problem, setProblem] = useState<string | null>(null)
   const downloadButton = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
 
   const [startDownload] = useStartDownloadMutation()
   const [pauseDownload] = usePauseDownloadMutation()
@@ -57,6 +63,9 @@ export function useRowDownload(row: DownloadRow): RowDownload {
     action().catch((error: unknown) => setProblem(failureReason(error)))
   }
   const start = (): void => act(() => startDownload({ startDownload: row.start }).unwrap())
+  const question = useCancelQuestion(item, () => {
+    if (item) act(() => cancelDownload({ id: item.id }).unwrap())
+  })
 
   return {
     ...row,
@@ -72,9 +81,20 @@ export function useRowDownload(row: DownloadRow): RowDownload {
       onAsking(false)
       downloadButton.current?.focus()
     },
-    pause: () => item && act(() => pauseDownload({ id: item.id }).unwrap()),
-    resume: () => item && act(() => resumeDownload({ id: item.id }).unwrap()),
-    cancel: () => item && act(() => cancelDownload({ id: item.id }).unwrap()),
+    pause: () => {
+      question.keep()
+      if (item) act(() => pauseDownload({ id: item.id }).unwrap())
+    },
+    resume: () => {
+      question.keep()
+      if (item) act(() => resumeDownload({ id: item.id }).unwrap())
+    },
+    cancel: () => {
+      onAsking(false)
+      question.press()
+    },
+    cancelQuestion: question,
+    cancelButton,
     downloadButton
   }
 }

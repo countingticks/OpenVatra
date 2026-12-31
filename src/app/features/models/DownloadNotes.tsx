@@ -1,14 +1,16 @@
 import { downloadText } from './hfText'
 import { formatSize } from './modelText'
+import { CancelRowQuestion } from './CancelRowQuestion'
 import { RowQuestion } from './RowQuestion'
 import type { RowDownload } from './useRowDownload'
 
 /** The lines under a row: missing space, the too big question, why an action was refused or a download stopped. */
 export function DownloadNotes({ download }: { download: RowDownload }): React.JSX.Element | null {
-  const { item, problem } = download
+  const { item, problem, cancelButton } = download
   const canStart = !item && !download.installed
   const stopped = item?.state === 'error'
-  if (!canStart && !problem && !stopped) return null
+  const { bytes: cancelBytes } = download.cancelQuestion
+  if (!canStart && !problem && !stopped && cancelBytes === null) return null
 
   const question = download.asking && canStart
   return (
@@ -28,6 +30,11 @@ export function DownloadNotes({ download }: { download: RowDownload }): React.JS
           >
             <p className="min-w-0">Too big for your PC. It may not work.</p>
           </RowQuestion>
+        </div>
+      )}
+      {cancelBytes !== null && (
+        <div className="mb-2.5">
+          <CancelRowQuestion question={download.cancelQuestion} cancelButton={cancelButton} />
         </div>
       )}
       {(problem || stopped) && (
