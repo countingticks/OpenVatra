@@ -20,10 +20,10 @@ import { welcomeDownload } from './welcomeDownload'
 import type { DownloadItem } from '@app/core/types'
 
 /**
- * Once per start: if downloads were left unfinished by the last run, offers to continue or discard them. "Left over" means
- * paused in the first non-empty queue we see. A download that pauses later in this run (lost connection) must have
- * been active before, so the queue was already non-empty and nothing is offered for it. What the welcome page shows
- * (its download and the engine, which its Resume continues too) is left out while that page is on screen.
+ * Once per start: if downloads were left unfinished by the last run, offers to continue or discard them. "Left over"
+ * means paused in the first non-empty queue we see. A download that pauses later in this run (lost connection) must
+ * have been active before, so the queue was already non-empty and nothing is offered for it. What the welcome page
+ * shows (its download and the engine, which its Resume continues too) is left out while that page is on screen.
  */
 export function ResumeDownloadsDialog(): React.JSX.Element | null {
   const ready = useCoreState()?.status === 'ready'
