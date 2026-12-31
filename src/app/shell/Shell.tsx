@@ -16,10 +16,10 @@ import { useSidebarShortcut } from './useSidebarShortcut'
 import { useSidePanelShortcut } from './useSidePanelShortcut'
 import { useZoomMessage } from './useZoomMessage'
 import { useDownloadsRunning } from '@app/features/models'
-import { panelAlone, selectChatPanel, SidePanel } from '@app/features/panel'
+import { panelAlone, selectChatPanel, sidebarWidth, SidePanel } from '@app/features/panel'
 import { useWindowWidth } from '@app/lib/useWindowWidth'
 import { useAppSelector } from '@app/store/hooks'
-import { selectRoute, selectSidebarOpen } from '@app/store/uiSlice'
+import { selectRoute, selectSidebarOpen, selectSidebarWidth } from '@app/store/uiSlice'
 import { sidebarId } from './shortcuts'
 import { CommandsProvider } from '@app/ui/commands'
 import { FloatingPanelProvider, type FloatingPanel } from '@app/ui/floatingPanel'
@@ -32,7 +32,6 @@ export function Shell(): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const route = useAppSelector(selectRoute)
   const sidebarToggle = useRef<HTMLButtonElement>(null)
-  const sidebar = useFloatingSidebar(sidebarToggle)
   const panelChat = usePanelChat()
   useSidePanelShortcut(panelChat)
   const panelToggle = useRef<HTMLButtonElement>(null)
@@ -40,6 +39,9 @@ export function Shell(): React.JSX.Element {
   const panel = useAppSelector((state) => (panelChat === null ? null : selectChatPanel(state, panelChat)))
   const alone = useWindowWidth(panelAlone)
   const panelOpen = panel?.open === true
+  const wantedWidth = useAppSelector(selectSidebarWidth)
+  const width = useWindowWidth((windowWidth) => sidebarWidth(windowWidth, panelOpen, wantedWidth))
+  const sidebar = useFloatingSidebar(sidebarToggle, width)
   // It covers the chat.
   const expanded = panelOpen && (panel.expanded || alone)
   useSidebarYields(panelOpen, route)
@@ -75,8 +77,9 @@ export function Shell(): React.JSX.Element {
               sidebar={sidebar}
               panelChat={panelChat}
               panelToggleRef={panelToggle}
+              sidebarWidth={width}
             />
-            <Sidebar state={sidebar.state} overPanel={expanded} />
+            <Sidebar state={sidebar.state} overPanel={expanded} width={width} />
             {/* The row an expanded side panel covers. No z-index: Ember, dragged away, shows over the sidebar. */}
             <div className="relative flex min-w-0 flex-1">
               {/* Expanded, the messages stand over the panel's rows: not positioned, it leaves them to the row. */}
@@ -90,7 +93,12 @@ export function Shell(): React.JSX.Element {
                 <MessageRegion expanded={expanded} />
               </div>
               {panelChat !== null && (
-                <SidePanel chat={panelChat} toggle={panelToggle} besideRing={besideRing} />
+                <SidePanel
+                  chat={panelChat}
+                  toggle={panelToggle}
+                  besideRing={besideRing}
+                  sidebarWidth={width}
+                />
               )}
             </div>
             <DialogHost />

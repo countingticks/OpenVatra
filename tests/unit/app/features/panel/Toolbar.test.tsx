@@ -20,7 +20,9 @@ type Shown = ReturnType<typeof renderWithStore>
 
 /** The panel of a chat, once core can be asked. */
 async function show(): Promise<Shown> {
-  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
+  const shown = renderWithStore(
+    <SidePanel chat={chat} toggle={createRef()} besideRing={false} sidebarWidth={224} />
+  )
   shown.coreHttp.respond('GET', '/api/attachments/a1/content', () => ({ body: 'The tower' }))
   await waitFor(() => expect(shown.store.getState().coreConnection).not.toBeNull())
   return shown

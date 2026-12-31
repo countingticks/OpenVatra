@@ -311,8 +311,8 @@
 }
 
 /*
- * Collapsible sidebar: it opens and closes at once. The closed width and border are Tailwind utilities on the element
- * (data-[state=closed]:w-0): this layer loses to utilities, so a width set here would be overridden by w-56.
+ * Collapsible sidebar: it opens and closes at once. The element is w-0 and gets an inline width only while it is open, and
+ * its border is a Tailwind utility there: a width set in this layer would lose to both.
  */
 @layer components {
   .sidebar-panel[data-state='closed'] {
@@ -322,7 +322,8 @@
 
 /*
  * Floating sidebar (the closed one, shown while the mouse rests on its button): the panel's own width stays 0, so the
- * content doesn't move; the inner column lies over it with its own background, border and shadow. Keyframes, as
+ * content doesn't move; the inner column, as wide as when pinned, lies over it with its own background, border and
+ * shadow. Keyframes, as
  * `closed` has no painted start for a transition. Pinned, it is `open` at once: the column stays put, and the panel's own
  * width, border and background take over.
  */

@@ -18,7 +18,7 @@ import {
   selectChatPanels,
   selectPanelWidth
 } from './panelSlice'
-import { panelAlone, panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
+import { panelAlone, panelWidth, yieldsSidebar } from './panelWidth'
 import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
 import { TabError } from './TabError'
@@ -40,7 +40,8 @@ const buttonsWidth = 172
 export function SidePanel({
   chat,
   toggle,
-  besideRing
+  besideRing,
+  sidebarWidth
 }: {
   /** The chat's id, newChatKey or a project page's key. */
   chat: string
@@ -48,6 +49,8 @@ export function SidePanel({
   toggle: React.RefObject<HTMLButtonElement | null>
   /** The title bar has the download ring too. */
   besideRing: boolean
+  /** The width the sidebar is shown at. */
+  sidebarWidth: number
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const panel = useAppSelector((state) => selectChatPanel(state, chat))

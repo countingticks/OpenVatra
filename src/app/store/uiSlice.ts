@@ -29,6 +29,8 @@ export interface UiState {
   sidebarOpen: boolean
   /** The side panel needs the sidebar's room: it is hidden, and `sidebarOpen` keeps what the user chose. */
   sidebarYields: boolean
+  /** The width the user wants the sidebar to have; null: the usual one. Kept in the host's storage. */
+  sidebarWidth: number | null
   /** Where Back goes, most recent last (a stack). Lives here, not in its own slice, because every move changes
    * the history and the route together. Not saved across restarts. */
   back: Route[]
@@ -55,6 +57,7 @@ export const initialUiState: UiState = {
   route: { tab: 'chat' },
   sidebarOpen: true,
   sidebarYields: false,
+  sidebarWidth: null,
   back: [],
   forward: [],
   settingsOpen: false,
@@ -174,6 +177,9 @@ export const uiSlice = createSlice({
     sidebarYieldsSet(state, action: PayloadAction<boolean>) {
       state.sidebarYields = action.payload
     },
+    sidebarResized(state, action: PayloadAction<number | null>) {
+      state.sidebarWidth = action.payload
+    },
     /** Opens on General, with Models and Prompts on their lists, unless a target says otherwise. */
     settingsOpened(state, action: PayloadAction<SettingsTarget | undefined>) {
       state.settingsOpen = true
@@ -207,6 +213,7 @@ export const uiSlice = createSlice({
     selectRoute: (state) => state.route,
     /** Whether it is shown. */
     selectSidebarOpen: (state) => state.sidebarOpen && !state.sidebarYields,
+    selectSidebarWidth: (state) => state.sidebarWidth,
     selectCanGoBack: (state) => state.back.length > 0,
     selectCanGoForward: (state) => state.forward.length > 0,
     selectSettingsOpen: (state) => state.settingsOpen,
@@ -231,6 +238,7 @@ export const {
   chatKept,
   sidebarToggled,
   sidebarYieldsSet,
+  sidebarResized,
   settingsOpened,
   settingsSectionSelected,
   settingsClosed,
@@ -242,6 +250,7 @@ export const {
 export const {
   selectRoute,
   selectSidebarOpen,
+  selectSidebarWidth,
   selectCanGoBack,
   selectCanGoForward,
   selectSettingsOpen,

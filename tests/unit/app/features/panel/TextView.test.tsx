@@ -119,7 +119,7 @@ describe('a file in the panel', () => {
   function Panel(): React.JSX.Element {
     const [shown, setShown] = useState(chat)
     setChat = setShown
-    return <SidePanel chat={shown} toggle={createRef()} besideRing={false} />
+    return <SidePanel chat={shown} toggle={createRef()} besideRing={false} sidebarWidth={224} />
   }
 
   async function show(answer: () => { status?: number; body?: unknown }): Promise<{

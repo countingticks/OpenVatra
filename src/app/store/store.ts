@@ -19,11 +19,13 @@ import type { Platform } from '@app/platform/platform'
 import { showMessage } from '@app/ui/messages'
 import { settingsChanged, settingsReplaced, settingsSlice } from './settingsSlice'
 import { parseRoute, routePath, savedRoute } from './route'
+import { parseSidebarWidth, sidebarWidthKey } from './sidebarWidth'
 import {
   chatKept,
   initialUiState,
   navigated,
   routeReplaced,
+  sidebarResized,
   sidebarToggled,
   uiSlice,
   wentBack,
@@ -104,6 +106,13 @@ export function createAppStore({ platform, initialSettings }: AppStoreOptions): 
   })
 
   listener.startListening({
+    actionCreator: sidebarResized,
+    effect: (action) => {
+      platform.storage.set(sidebarWidthKey, action.payload === null ? null : String(action.payload))
+    }
+  })
+
+  listener.startListening({
     actionCreator: settingsChanged,
     effect: async (action, api) => {
       // getOriginalState only works before the first await, so take the values to fall back to now.
@@ -129,7 +138,8 @@ export function createAppStore({ platform, initialSettings }: AppStoreOptions): 
       ui: {
         ...initialUiState,
         route,
-        sidebarOpen: startup.sidebarOpen
+        sidebarOpen: startup.sidebarOpen,
+        sidebarWidth: parseSidebarWidth(platform.storage.get(sidebarWidthKey))
       },
       settings: startup
     },

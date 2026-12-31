@@ -7,6 +7,8 @@ import {
   routeReplaced,
   selectRoute,
   selectSidebarOpen,
+  selectSidebarWidth,
+  sidebarResized,
   sidebarToggled,
   wentBack
 } from '@app/store/uiSlice'
@@ -169,6 +171,28 @@ describe('sidebar state', () => {
     await settle()
 
     expect(fake.prefs.update.mock.calls).toEqual([[{ sidebarOpen: false }], [{ sidebarOpen: true }]])
+  })
+})
+
+describe("the sidebar's width", () => {
+  it('starts with what the storage holds', () => {
+    const fake = fakePlatform({ storage: { 'sidebar.width': '300' } })
+
+    const { store } = createAppStore({ platform: fake.platform })
+
+    expect(selectSidebarWidth(store.getState())).toBe(300)
+  })
+
+  it('is written to the storage at once, not to the settings, and removed with the usual one', () => {
+    const fake = fakePlatform()
+    const { store } = createAppStore({ platform: fake.platform })
+
+    store.dispatch(sidebarResized(320))
+    expect(fake.storage.values.get('sidebar.width')).toBe('320')
+
+    store.dispatch(sidebarResized(null))
+    expect(fake.storage.values.has('sidebar.width')).toBe(false)
+    expect(fake.prefs.update).not.toHaveBeenCalled()
   })
 })
 

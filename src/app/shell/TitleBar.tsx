@@ -19,6 +19,8 @@ interface TitleBarProps {
   panelChat: string | null
   /** The side panel's button, which gets the focus when the panel closes. */
   panelToggleRef: React.Ref<HTMLButtonElement>
+  /** The width the sidebar is shown at. */
+  sidebarWidth: number
 }
 
 /**
@@ -31,7 +33,8 @@ export function TitleBar({
   toggleRef,
   sidebar,
   panelChat,
-  panelToggleRef
+  panelToggleRef,
+  sidebarWidth
 }: TitleBarProps): React.JSX.Element {
   const sidebarOpen = useAppSelector(selectSidebarOpen)
 
@@ -40,7 +43,11 @@ export function TitleBar({
       {/* Windows takes the mouse over a drag region and tells the page it left; this strip keeps the way from the
           button into the floating panel unbroken. Under the buttons (-z-10), or it would take their clicks. */}
       {sidebar.state === 'floating' && (
-        <div aria-hidden className="absolute inset-y-0 left-0 -z-10 w-56 [-webkit-app-region:no-drag]" />
+        <div
+          aria-hidden
+          style={{ width: sidebarWidth }}
+          className="absolute inset-y-0 left-0 -z-10 [-webkit-app-region:no-drag]"
+        />
       )}
       <AppMenu />
       <Hint

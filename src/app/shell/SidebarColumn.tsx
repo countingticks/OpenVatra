@@ -28,7 +28,7 @@ export const SidebarColumn = memo(function SidebarColumn(): React.JSX.Element {
 
   return (
     // Starts 52px down: the title bar (40px) lies over the top of the sidebar.
-    <div className="sidebar-column flex h-full w-56 flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
+    <div className="flex h-full flex-col gap-0.5 px-2.5 pt-[52px] pb-3">
       <nav aria-label="Main" className="flex flex-col gap-0.5 pb-[18px]">
         <Hint label="New chat" shortcut={newChatShortcut} side="right">
           <button
