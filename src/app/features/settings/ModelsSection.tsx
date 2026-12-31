@@ -93,6 +93,7 @@ export function ModelsSection(): React.JSX.Element {
     if (gone) dispatch(modelsPageOpened({ page: 'list' }))
   }, [gone, dispatch])
   const moreButton = useRef<HTMLButtonElement>(null)
+  const openButton = useRef<HTMLButtonElement>(null)
   // Back from Get more models takes its button with it; the list gives focus back to the button that opened it. Going
   // through the nav leaves focus where it is.
   useLayoutEffect(() => {
@@ -118,6 +119,29 @@ export function ModelsSection(): React.JSX.Element {
   function change(next: LlamacppChange): void {
     setProblem('idle', undefined)
     update(next).catch((error: Error) => setProblem('idle', error.message))
+  }
+
+  async function openModelsFolder(): Promise<void> {
+    setProblem('modelsDir', undefined)
+    try {
+      await files?.openFolder('models')
+    } catch {
+      setProblem('modelsDir', 'That folder could not be opened.')
+    }
+  }
+
+  function restoreDefaultFolder(): void {
+    setProblem('modelsDir', undefined)
+    // Read now: the list may be empty a moment after the folder changes.
+    const hadModels = models.length > 0
+    update({ modelsDir: null }).then(
+      () => {
+        // The pressed button is gone with the chosen folder.
+        openButton.current?.focus()
+        if (hadModels) showMessage({ text: 'Your models stay in the old folder. Nothing was moved.' })
+      },
+      (error: Error) => setProblem('modelsDir', error.message)
+    )
   }
 
   function restoreBundled(): void {
@@ -187,17 +211,36 @@ export function ModelsSection(): React.JSX.Element {
           hintId={foldersHintId}
           message={messageOf('modelsDir')}
         >
-          {files && (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Browse for Models folder"
-              aria-describedby={foldersHintId}
-              onClick={() => void pick('modelsDir')}
-            >
-              Change…
-            </Button>
-          )}
+          <div className="flex items-center gap-1">
+            {llamacpp.modelsDir !== null && (
+              <Button variant="outline" size="sm" onClick={restoreDefaultFolder}>
+                Use default
+              </Button>
+            )}
+            {files && (
+              <>
+                <Button
+                  ref={openButton}
+                  variant="outline"
+                  size="sm"
+                  aria-label="Open the models folder"
+                  aria-describedby={foldersHintId}
+                  onClick={() => void openModelsFolder()}
+                >
+                  Open folder
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Browse for Models folder"
+                  aria-describedby={foldersHintId}
+                  onClick={() => void pick('modelsDir')}
+                >
+                  Change…
+                </Button>
+              </>
+            )}
+          </div>
         </SettingRow>
         <SettingRow label="Unload idle models" labelId={idleId} message={messageOf('idle')}>
           <Dropdown

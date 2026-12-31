@@ -14,6 +14,7 @@ import {
   putValues,
   qwen,
   ready,
+  rowName,
   type Preferences
 } from '../models/openModelsSection'
 import { renderWithStore } from '../../../renderWithStore'
@@ -86,6 +87,7 @@ describe('Settings → Models', () => {
 
       expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Use my own…' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Open the models folder' })).toBeNull()
     })
 
     it('has no Restart or Open log without restart and openLog', async () => {
@@ -201,6 +203,70 @@ describe('Settings → Models', () => {
       pick.mockRejectedValueOnce(new Error('disk full'))
       fireEvent.click(screen.getByRole('button', { name: 'Browse for llama-server.exe' }))
       expect(await screen.findByRole('alert')).toHaveTextContent('That path could not be saved.')
+    })
+
+    it('opens the models folder, and says so when it cannot until the next press', async () => {
+      const { openFolder } = await openAdvanced({}, { coreState: ready })
+      openFolder.mockRejectedValueOnce(new Error('gone'))
+      const open = screen.getByRole('button', { name: 'Open the models folder' })
+
+      fireEvent.click(open)
+
+      expect(openFolder).toHaveBeenCalledWith('models')
+      expect(await screen.findByRole('alert')).toHaveTextContent('That folder could not be opened.')
+
+      fireEvent.click(open)
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(openFolder).toHaveBeenCalledTimes(2)
+    })
+
+    it('"Use default" asks core to forget the chosen folder, and the focus moves to Open folder', async () => {
+      const { coreHttp } = await openAdvanced({ modelsDir: 'D:\\models' }, { coreState: ready })
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Use default' }))
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Open the models folder' })).toHaveFocus()
+      )
+      expect(putValues(coreHttp)).toEqual([{ ...defaultLlamacppSettings, modelsDir: null }])
+      expect(screen.queryByRole('button', { name: 'Use default' })).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ['says the models stay where they were', [qwen], 1],
+      ['says nothing about models when none was installed', [], 0]
+    ])('after "Use default" %s', async (_, models, times) => {
+      await openAdvanced({ modelsDir: 'D:\\models' }, { coreState: ready, models })
+      if (models.length > 0) await screen.findByRole('button', { name: rowName(qwen) })
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Use default' }))
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Open the models folder' })).toHaveFocus()
+      )
+      expect(screen.queryAllByText('Your models stay in the old folder. Nothing was moved.')).toHaveLength(
+        times
+      )
+    })
+
+    it('has no "Use default" while no folder is chosen', async () => {
+      await openAdvanced({}, { coreState: ready })
+
+      expect(screen.queryByRole('button', { name: 'Use default' })).not.toBeInTheDocument()
+    })
+
+    it('shows core\'s message when it refuses "Use default", and keeps the button', async () => {
+      const { coreHttp } = await openAdvanced({ modelsDir: 'D:\\models' }, { coreState: ready })
+      coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+        status: 400,
+        body: { error: 'invalid_config', message: 'modelsDir cannot change now' }
+      }))
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Use default' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('modelsDir cannot change now')
+      expect(screen.getByRole('button', { name: 'Use default' })).toBeInTheDocument()
     })
   })
 
