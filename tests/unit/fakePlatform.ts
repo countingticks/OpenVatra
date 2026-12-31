@@ -19,7 +19,17 @@ export const exampleLocations: FileLocations = {
 }
 
 export type OptionalMember =
-  'window' | 'files' | 'browser' | 'data' | 'quit' | 'apiKey' | 'restart' | 'openLog' | 'openCoreLog'
+  | 'window'
+  | 'files'
+  | 'browser'
+  | 'data'
+  | 'quit'
+  | 'apiKey'
+  | 'setSummonHotkey'
+  | 'pauseSummonHotkey'
+  | 'restart'
+  | 'openLog'
+  | 'openCoreLog'
 
 export interface FakePlatformOptions {
   /** What core.state() answers; omitted: it never answers until core.answer() (store-only tests stay offline). */
@@ -106,6 +116,8 @@ export interface FakePlatform {
   }
   quit: Mock<() => Promise<void>>
   apiKey: Mock<NonNullable<Platform['apiKey']>>
+  setSummonHotkey: Mock<NonNullable<Platform['setSummonHotkey']>>
+  pauseSummonHotkey: Mock<NonNullable<Platform['pauseSummonHotkey']>>
   /** A Map-backed storage: `values` is what it holds now. */
   storage: {
     values: Map<string, string>
@@ -222,6 +234,14 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
   const quit = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   const apiKey = vi.fn<NonNullable<Platform['apiKey']>>().mockResolvedValue('ov-' + 'a'.repeat(64))
 
+  // As main: it puts the value in the settings, pushes them and answers that it works.
+  const setSummonHotkey = vi.fn<NonNullable<Platform['setSummonHotkey']>>(async (summonHotkey) => {
+    prefs.emit({ ...current, summonHotkey })
+    return true
+  })
+
+  const pauseSummonHotkey = vi.fn<NonNullable<Platform['pauseSummonHotkey']>>().mockResolvedValue(undefined)
+
   const values = new Map<string, string>(Object.entries(options.storage ?? {}))
   const storage: FakePlatform['storage'] = {
     values,
@@ -269,8 +289,23 @@ export function fakePlatform(options: FakePlatformOptions = {}): FakePlatform {
         }),
     ...(omit.has('data') ? {} : { data }),
     ...(omit.has('quit') ? {} : { quit }),
-    ...(omit.has('apiKey') ? {} : { apiKey })
+    ...(omit.has('apiKey') ? {} : { apiKey }),
+    ...(omit.has('setSummonHotkey') ? {} : { setSummonHotkey }),
+    ...(omit.has('pauseSummonHotkey') ? {} : { pauseSummonHotkey })
   }
 
-  return { platform, prefs, core, window: windowFake, files, browser, data, quit, apiKey, storage }
+  return {
+    platform,
+    prefs,
+    core,
+    window: windowFake,
+    files,
+    browser,
+    data,
+    quit,
+    apiKey,
+    setSummonHotkey,
+    pauseSummonHotkey,
+    storage
+  }
 }

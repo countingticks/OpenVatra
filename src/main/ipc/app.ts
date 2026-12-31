@@ -1,13 +1,13 @@
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
 import { apiKeyActions, ipcChannels } from '../../shared/ipc'
-import { summonHotkeys } from '../../shared/settings'
+import { isHotkey } from '../../shared/hotkey'
 import { log } from '../logger'
 import type { IpcDeps } from './index'
 import type { SenderCheck } from './sender'
 
 const apiKeyActionSchema = z.enum(apiKeyActions)
-const summonHotkeySchema = z.enum(summonHotkeys).nullable()
+const summonHotkeySchema = z.string().refine(isHotkey).nullable()
 
 export function registerAppIpc(
   { apiKey, summonHotkey }: Pick<IpcDeps, 'apiKey' | 'summonHotkey'>,
@@ -41,5 +41,11 @@ export function registerAppIpc(
       throw new Error('Unknown shortcut')
     }
     return summonHotkey.set(parsed.data)
+  })
+
+  ipcMain.handle(ipcChannels.appPauseSummonHotkey, async (event, paused: unknown): Promise<void> => {
+    sender.assertFromApp(event)
+    if (typeof paused !== 'boolean') throw new Error('Not a boolean')
+    await summonHotkey.pause(paused)
   })
 }

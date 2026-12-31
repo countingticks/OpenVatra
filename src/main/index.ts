@@ -354,6 +354,8 @@ function start(): void {
 
     core.start()
 
+    // Whatever became of a page that paused it: away from the window it has to work.
+    window.on('blur', () => void summonHotkey.pause(false))
     const savedHotkey = store.get().summonHotkey
     if (savedHotkey !== null) {
       void summonHotkey

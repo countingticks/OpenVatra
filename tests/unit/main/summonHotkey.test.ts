@@ -1,16 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSummonHotkey, type HotkeyRegistrar } from '../../../src/main/summonHotkey'
-import { defaultSettingsFile, type SummonHotkey } from '../../../src/shared/settings'
+import { defaultSettingsFile } from '../../../src/shared/settings'
 
-const first: SummonHotkey = 'Control+Alt+Space'
-const second: SummonHotkey = 'Control+Shift+Space'
+const first = 'Control+Alt+Space'
+const second = 'Control+Shift+Space'
 
 /** Shortcuts another app has. */
 let taken: Set<string>
 /** What this app holds, with what a press of each does. */
 let held: Map<string, () => void>
-let saved: SummonHotkey | null
+let saved: string | null
 let clock: number
 
 const registrar = {
@@ -19,11 +19,11 @@ const registrar = {
 }
 const store = {
   get: () => ({ ...defaultSettingsFile, summonHotkey: saved }),
-  setSummonHotkey: vi.fn<(hotkey: SummonHotkey | null) => Promise<typeof defaultSettingsFile>>()
+  setSummonHotkey: vi.fn<(hotkey: string | null) => Promise<typeof defaultSettingsFile>>()
 }
 const onPress = vi.fn()
 
-const press = (hotkey: SummonHotkey): void => held.get(hotkey)?.()
+const press = (hotkey: string): void => held.get(hotkey)?.()
 const create = (): ReturnType<typeof createSummonHotkey> =>
   createSummonHotkey({ registrar, store, onPress, now: () => clock })
 
@@ -63,6 +63,7 @@ describe('the summon hotkey', () => {
 
     expect(store.setSummonHotkey).not.toHaveBeenCalled()
     expect([...held.keys()]).toEqual([first])
+    clock = 1000
     press(first)
     expect(onPress).toHaveBeenCalledTimes(1)
   })
@@ -135,14 +136,71 @@ describe('the summon hotkey', () => {
   it('ignores the repeats of a held shortcut', async () => {
     await create().set(first)
 
-    for (const at of [0, 500, 530, 560]) {
+    for (const at of [1000, 1500, 1530, 1560]) {
       clock = at
       press(first)
     }
     expect(onPress).toHaveBeenCalledTimes(1)
 
-    clock = 1200
+    clock = 2200
     press(first)
     expect(onPress).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes the keys still held from choosing it for no press', async () => {
+    clock = 1000
+    await create().set(first)
+
+    for (const at of [1500, 1530, 1560]) {
+      clock = at
+      press(first)
+    }
+
+    expect(onPress).not.toHaveBeenCalled()
+  })
+
+  it('lets go of it while paused, and takes it again after', async () => {
+    const hotkey = create()
+    await hotkey.set(first)
+
+    await hotkey.pause(true)
+    expect(held.size).toBe(0)
+    expect(saved).toBe(first)
+
+    await hotkey.pause(false)
+    await hotkey.pause(false)
+    expect([...held.keys()]).toEqual([first])
+    expect(registrar.register).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the old one when a taken one was tried while paused', async () => {
+    const hotkey = create()
+    await hotkey.set(first)
+    taken.add(second)
+
+    await hotkey.pause(true)
+    expect(await hotkey.set(second)).toBe(false)
+    await hotkey.pause(false)
+
+    expect([...held.keys()]).toEqual([first])
+  })
+
+  it('holds only the new one when it was chosen while paused', async () => {
+    const hotkey = create()
+    await hotkey.set(first)
+
+    await hotkey.pause(true)
+    await hotkey.set(second)
+    await hotkey.pause(false)
+
+    expect([...held.keys()]).toEqual([second])
+  })
+
+  it('takes nothing after a pause when it is off', async () => {
+    const hotkey = create()
+    await hotkey.pause(true)
+    await hotkey.pause(false)
+
+    expect(registrar.register).not.toHaveBeenCalled()
   })
 })

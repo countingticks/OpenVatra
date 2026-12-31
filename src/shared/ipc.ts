@@ -3,7 +3,7 @@
 // Keep it small; every addition must be reviewed (see AGENTS.md, "Ask first").
 import type { AppShortcut, NewTab, PageRect, PageState, Viewport } from './browser'
 import type { CoreState } from './core'
-import type { Settings, SettingsPatch, SummonHotkey } from './settings'
+import type { Settings, SettingsPatch } from './settings'
 
 /** Channel names shared by the preload (sends) and main (answers), so the two can't drift apart. */
 export const ipcChannels = {
@@ -32,6 +32,7 @@ export const ipcChannels = {
   appQuit: 'app:quit',
   appApiKey: 'app:api-key',
   appSummonHotkey: 'app:summon-hotkey',
+  appPauseSummonHotkey: 'app:pause-summon-hotkey',
   coreGetState: 'core:get-state',
   /** Main → UI: sent with the new CoreState on every change. */
   coreStateChanged: 'core:state-changed',
@@ -85,7 +86,9 @@ export interface AppApi {
   /** The local API key: 'show' the current one (core makes one if none), 'new' replaces it. Rejects when core can't answer. */
   apiKey(action: ApiKeyAction): Promise<string>
   /** Tries the shortcut and keeps it when it works; null turns it off. false: another app has it, and nothing changed. Rejects when it can't be saved. */
-  setSummonHotkey(hotkey: SummonHotkey | null): Promise<boolean>
+  setSummonHotkey(hotkey: string | null): Promise<boolean>
+  /** While the user presses a new shortcut the one in use must reach the page. Main ends it by itself when the window loses the focus. */
+  pauseSummonHotkey(paused: boolean): Promise<void>
 }
 
 /** The window's own buttons, drawn by the UI because the native title bar is hidden. */

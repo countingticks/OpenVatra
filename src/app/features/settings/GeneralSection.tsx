@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { DataSettings } from './DataSettings'
 import { FileLocations } from './FileLocations'
 import { LocalApiSettings } from './LocalApiSettings'
+import { SummonHotkey } from './SummonHotkey'
 import { Dropdown } from '@app/ui/Dropdown'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow } from '@app/ui/SettingRow'
@@ -27,7 +28,7 @@ const motionOptions = [
 export function GeneralSection(): React.JSX.Element {
   const settings = useAppSelector(selectSettings)
   const dispatch = useAppDispatch()
-  const { files, data } = usePlatform()
+  const { files, data, setSummonHotkey, pauseSummonHotkey } = usePlatform()
   const change = (patch: SettingsPatch): void => {
     dispatch(settingsChanged(patch))
   }
@@ -88,6 +89,10 @@ export function GeneralSection(): React.JSX.Element {
             onCheckedChange={(checked) => change({ closeAction: checked ? 'tray' : 'quit' })}
           />
         </SettingRow>
+
+        {setSummonHotkey && pauseSummonHotkey && (
+          <SummonHotkey set={setSummonHotkey} pause={pauseSummonHotkey} />
+        )}
       </SettingGroup>
 
       <LocalApiSettings />

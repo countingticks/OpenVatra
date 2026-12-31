@@ -6,7 +6,12 @@ import { defaultSettings } from '@shared/settings'
 
 function buildApi(): Api {
   return {
-    app: { quit: vi.fn().mockResolvedValue('quit'), apiKey: vi.fn().mockResolvedValue('the-key') },
+    app: {
+      quit: vi.fn().mockResolvedValue('quit'),
+      apiKey: vi.fn().mockResolvedValue('the-key'),
+      setSummonHotkey: vi.fn().mockResolvedValue(false),
+      pauseSummonHotkey: vi.fn().mockResolvedValue('paused')
+    },
     core: {
       getState: vi.fn().mockResolvedValue('state'),
       onState: vi.fn().mockReturnValue('off-state'),
@@ -97,6 +102,12 @@ describe('desktopPlatform', () => {
 
     expect(await platform.apiKey?.('new')).toBe('the-key')
     expect(api.app.apiKey).toHaveBeenCalledWith('new')
+
+    expect(await platform.setSummonHotkey?.('Alt+Shift+O')).toBe(false)
+    expect(api.app.setSummonHotkey).toHaveBeenCalledWith('Alt+Shift+O')
+
+    expect(await platform.pauseSummonHotkey?.(true)).toBe('paused')
+    expect(api.app.pauseSummonHotkey).toHaveBeenCalledWith(true)
   })
 
   it('hands out the settings api object itself as prefs, and the browser and data ones as they are', () => {
