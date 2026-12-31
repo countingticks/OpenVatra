@@ -21,6 +21,7 @@ describe('defaultSettings', () => {
       sidebarOpen: true,
       motion: 'system',
       zoomFactor: 1,
+      summonHotkey: null,
       browser: { keepCookies: 'quit' },
       showAdvancedModels: false,
       closeToTrayNoticeShown: false
@@ -43,6 +44,7 @@ describe('settingsFileSchema', () => {
       sidebarOpen: true,
       motion: 'system',
       zoomFactor: 1,
+      summonHotkey: null,
       browser: { keepCookies: 'quit' },
       closeToTrayNoticeShown: false,
       showAdvancedModels: false
