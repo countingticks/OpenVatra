@@ -18,8 +18,8 @@ export interface FloatingSidebar {
 
 export const floatDelays = { open: 300, close: 220, slide: 200 } // ms
 
-/** The panel is 224px wide; a little more counts as still on it. */
-const panelEdge = 232
+/** This far past the panel's side still counts as on it. */
+const slack = 8 // px
 
 type Phase = 'closed' | 'floating' | 'leaving'
 
@@ -30,7 +30,11 @@ function panelInUse(): boolean {
   return active instanceof HTMLInputElement && !!document.getElementById(sidebarId)?.contains(active)
 }
 
-export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | null>): FloatingSidebar {
+export function useFloatingSidebar(
+  toggle: React.RefObject<HTMLButtonElement | null>,
+  /** The panel's width. */
+  width: number
+): FloatingSidebar {
   const dispatch = useAppDispatch()
   const sidebarOpen = useAppSelector(selectSidebarOpen)
   const reduced = useReducedMotion()
@@ -69,7 +73,7 @@ export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | n
     }
     function onMouseMove(event: MouseEvent): void {
       if (event.buttons !== 0) return
-      if (event.clientX > panelEdge) {
+      if (event.clientX > width + slack) {
         startWait()
       } else {
         window.clearTimeout(wait)
@@ -92,7 +96,7 @@ export function useFloatingSidebar(toggle: React.RefObject<HTMLButtonElement | n
       window.removeEventListener('keydown', onKeyDown)
       document.documentElement.removeEventListener('mouseleave', startWait)
     }
-  }, [floating, reduced, toggle])
+  }, [floating, reduced, toggle, width])
 
   // Leaving: slides out, then closed.
   const leaving = phase === 'leaving' && !sidebarOpen

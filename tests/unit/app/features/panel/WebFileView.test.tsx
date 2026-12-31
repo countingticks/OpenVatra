@@ -28,7 +28,15 @@ type Shown = ReturnType<typeof renderWithStore>
 
 /** The panel with a page's tab whose address answered with this file. */
 function show(name: string, content: string | number[], fragment = ''): Shown {
-  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
+  const shown = renderWithStore(
+    <SidePanel
+      chat={chat}
+      toggle={createRef()}
+      besideRing={false}
+      sidebarWidth={224}
+      sidebarResizing={false}
+    />
+  )
   shown.platform.browser.readFile.mockImplementation(async () => bytesOf(content))
   act(() => void shown.store.dispatch(pageOpened({ chat, url: `https://a.test/${name}${fragment}` })))
   say(shown, name)

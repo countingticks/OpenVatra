@@ -66,8 +66,11 @@ const transcript: Transcript = {
   }
 }
 
-function show(saved: Partial<Settings> = {}): ReturnType<typeof renderWithStore> {
-  const rendered = renderWithStore(<Shell />, { sidebarOpen: false, ...saved }, { models: [tiny] })
+function show(
+  saved: Partial<Settings> = {},
+  storage?: Record<string, string>
+): ReturnType<typeof renderWithStore> {
+  const rendered = renderWithStore(<Shell />, { sidebarOpen: false, ...saved }, { models: [tiny], storage })
   rendered.coreHttp.answer('/api/chats', { seq: 1, chats: [aChat] })
   rendered.coreHttp.answer('/api/chats/c1', { seq: 1, chat: aChat })
   rendered.coreHttp.answer('/api/chats/c1/messages', transcript)
@@ -150,6 +153,22 @@ describe('floating sidebar', () => {
       expectState('leaving', true)
       advance(1)
       expectState('closed', true)
+    })
+
+    it('counts as left 8 px past the stored width', () => {
+      fakeTimers()
+      show({}, { 'sidebar.width': '300' })
+      float()
+
+      moveTo(305)
+      advance(1000)
+      expectState('floating', false)
+
+      moveTo(309)
+      advance(219)
+      expectState('floating', false)
+      advance(1)
+      expectState('leaving', true)
     })
 
     it('stays when the mouse comes back over the panel', () => {

@@ -22,6 +22,19 @@ describe('collapsible sidebar', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it('has the stored width, and keeps it on its column alone while closed', () => {
+    renderWithStore(<Shell />, {}, { storage: { 'sidebar.width': '300' } })
+    const column = panel().firstElementChild as HTMLElement
+
+    expect(panel()).toHaveStyle({ width: '300px' })
+    expect(column).toHaveStyle({ width: '300px' })
+
+    pressCtrlB()
+
+    expect(panel().style.width).toBe('')
+    expect(column).toHaveStyle({ width: '300px' })
+  })
+
   it('opens the way it was left', () => {
     renderWithStore(<Shell />, { sidebarOpen: false })
 

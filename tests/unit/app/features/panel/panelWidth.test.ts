@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { panelAlone, panelWidth, yieldsSidebar } from '@app/features/panel/panelWidth'
+import { panelAlone, panelWidth, sidebarWidth, yieldsSidebar } from '@app/features/panel/panelWidth'
 
 describe('yieldsSidebar', () => {
   it.each([
@@ -9,6 +9,22 @@ describe('yieldsSidebar', () => {
     [624, false, false]
   ])('in a window of %i px, panel open %s: %s', (windowWidth, panelOpen, yields) => {
     expect(yieldsSidebar(windowWidth, panelOpen)).toBe(yields)
+  })
+})
+
+describe('sidebarWidth', () => {
+  it.each([
+    [1200, false, null, 224],
+    [1200, false, 400, 400],
+    [1200, true, 400, 400],
+    [1000, true, 400, 240],
+    [984, true, 400, 224],
+    [900, true, 400, 224],
+    [700, false, 400, 300],
+    [600, false, 400, 224],
+    [600, false, 200, 200]
+  ])('in a window of %i px, panel open %s, wanted %s: %i', (windowWidth, panelOpen, wanted, width) => {
+    expect(sidebarWidth(windowWidth, panelOpen, wanted)).toBe(width)
   })
 })
 

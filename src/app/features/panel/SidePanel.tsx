@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { ErrorBoundary } from '@app/ui/ErrorBoundary'
+import { ResizeEdge } from '@app/ui/ResizeEdge'
 import { useWindowWidth } from '@app/lib/useWindowWidth'
 import { selectSidebarOpen } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
@@ -17,8 +18,7 @@ import {
   selectChatPanels,
   selectPanelWidth
 } from './panelSlice'
-import { panelAlone, panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
-import { ResizeEdge } from './ResizeEdge'
+import { panelAlone, panelWidth, yieldsSidebar } from './panelWidth'
 import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
 import { TabError } from './TabError'
@@ -40,7 +40,9 @@ const buttonsWidth = 172
 export function SidePanel({
   chat,
   toggle,
-  besideRing
+  besideRing,
+  sidebarWidth,
+  sidebarResizing
 }: {
   /** The chat's id, newChatKey or a project page's key. */
   chat: string
@@ -48,6 +50,10 @@ export function SidePanel({
   toggle: React.RefObject<HTMLButtonElement | null>
   /** The title bar has the download ring too. */
   besideRing: boolean
+  /** The width the sidebar is shown at. */
+  sidebarWidth: number
+  /** The sidebar's edge is held. */
+  sidebarResizing: boolean
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const panel = useAppSelector((state) => selectChatPanel(state, chat))
@@ -135,6 +141,8 @@ export function SidePanel({
       >
         {!wide && (
           <ResizeEdge
+            label="Resize side panel"
+            side="left"
             value={shown.width}
             min={panelWidth(shown.room, 0)}
             max={panelWidth(shown.room, Infinity)}
@@ -211,7 +219,8 @@ export function SidePanel({
                     // Between two commits: the sidebar yields or comes back only in the next.
                     held={yields !== sidebarYields}
                     expanded={wide}
-                    resizing={resizing}
+                    // A web page is drawn above the app and would take the mouse from either drag.
+                    resizing={resizing || sidebarResizing}
                     viewport={tab.page.viewport}
                   />
                 )

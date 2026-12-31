@@ -45,6 +45,7 @@ describe('ui slice', () => {
       route: { tab: 'chat' },
       sidebarOpen: true,
       sidebarYields: false,
+      sidebarWidth: null,
       back: [],
       forward: [],
       settingsOpen: false,

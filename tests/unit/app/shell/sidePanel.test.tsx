@@ -48,9 +48,10 @@ const setWidth = (width: number): void => {
 async function show(
   saved: Partial<Settings> = {},
   messages = transcript,
-  omit: readonly OptionalMember[] = []
+  omit: readonly OptionalMember[] = [],
+  storage?: Record<string, string>
 ): Promise<ReturnType<typeof renderWithStore>> {
-  const shown = renderWithStore(<Shell />, saved, { models: [tiny], omit })
+  const shown = renderWithStore(<Shell />, saved, { models: [tiny], omit, storage })
   for (const id of ['c1', 'c2']) {
     shown.coreHttp.answer(`/api/chats/${id}`, {
       seq: 0,
@@ -397,6 +398,14 @@ describe('side panel', () => {
     expect(edgeValues()[0]).toBe('560')
     for (let i = 0; i < 20; i++) press('ArrowRight', {}, edge())
     expect(edgeValues()[0]).toBe('360')
+  })
+
+  it('gets the room a wider sidebar leaves', async () => {
+    await show({}, transcript, [], { 'sidebar.width': '300' })
+
+    fireEvent.click(toggle())
+
+    expect(edgeValues()).toEqual(['450', '360', '500'])
   })
 
   it('opens an empty web page from its start page, with the focus in the address', async () => {

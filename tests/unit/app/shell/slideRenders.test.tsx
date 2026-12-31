@@ -51,6 +51,15 @@ describe('what renders when a panel opens or closes', () => {
     expect(new Set(rendered)).toEqual(new Set(['Open sidebar']))
   })
 
+  it("nothing of the sidebar or the window's buttons, when the sidebar's width changes", () => {
+    const edge = screen.getByRole('separator', { name: 'Resize sidebar' })
+
+    fireEvent.keyDown(edge, { key: 'ArrowRight' })
+
+    expect(edge).toHaveAttribute('aria-valuenow', '240')
+    for (const label of ['New chat', 'Settings', 'Minimize', 'Back']) expect(rendered).not.toContain(label)
+  })
+
   it("nothing of the sidebar or the window's buttons, when the side panel opens or closes", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Side panel' }))
 

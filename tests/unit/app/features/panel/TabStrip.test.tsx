@@ -12,7 +12,15 @@ const chat = 'c1'
 
 /** The panel with a tab per name, the last one shown. */
 function show(...names: string[]): ReturnType<typeof renderWithStore> {
-  const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing={false} />)
+  const shown = renderWithStore(
+    <SidePanel
+      chat={chat}
+      toggle={createRef()}
+      besideRing={false}
+      sidebarWidth={224}
+      sidebarResizing={false}
+    />
+  )
   act(() => {
     for (const name of names) {
       shown.store.dispatch(
@@ -161,7 +169,9 @@ describe('the panel’s tabs', () => {
   })
 
   it('make room for the download ring only where they start beside the title bar’s buttons', () => {
-    const shown = renderWithStore(<SidePanel chat={chat} toggle={createRef()} besideRing />)
+    const shown = renderWithStore(
+      <SidePanel chat={chat} toggle={createRef()} besideRing sidebarWidth={224} sidebarResizing={false} />
+    )
     act(() => {
       shown.store.dispatch(
         fileShown({ chat, file: { id: 'a', name: 'a.txt', pdf: false, opened: false }, place: null })
@@ -179,7 +189,13 @@ describe('the panel’s tabs', () => {
     shown.rerender(
       <PlatformProvider platform={shown.platform.platform}>
         <Provider store={shown.store}>
-          <SidePanel chat={chat} toggle={createRef()} besideRing={false} />
+          <SidePanel
+            chat={chat}
+            toggle={createRef()}
+            besideRing={false}
+            sidebarWidth={224}
+            sidebarResizing={false}
+          />
         </Provider>
       </PlatformProvider>
     )
