@@ -69,8 +69,10 @@
   --brand: oklch(0.538 0.159 32.6); /* #B8402A */
   /* Links. Deeper than --primary, to stay readable on a lit sentence and on the focus fill. */
   --link: oklch(0.48 0.159 32.6); /* #A42D17 */
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
+  /* Keywords in code: --primary is too faint as text in dark. */
+  --code-keyword: var(--link);
+  --chart-1: oklch(0.5 0.19 264.4); /* #2A57CD */
+  --chart-2: oklch(0.47 0.08 184.7); /* #0B6960 */
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
@@ -119,7 +121,8 @@
   --ring: oklch(0.712 0.013 286.1); /* #A1A1AA */
   --brand: oklch(0.726 0.162 60.2); /* #EE8A1E */
   --link: var(--brand);
-  --chart-1: oklch(0.488 0.243 264.376);
+  --code-keyword: oklch(0.72 0.145 32.6); /* #F17F68 */
+  --chart-1: oklch(0.7 0.14 264.4); /* #729BF5 */
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
@@ -216,7 +219,7 @@
     @apply border-border outline-ring/50;
     /* Thin scrollbars in the theme's colours, instead of Windows' classic ones with arrow buttons. */
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--border-strong) transparent;
   }
   /*
    * Only controls show the keyboard's focus. The browser also focuses what scrolls (the chat, the sidebar's list, a file,
@@ -283,7 +286,7 @@
   .hljs-selector-tag,
   .hljs-built_in,
   .hljs-type {
-    color: var(--primary);
+    color: var(--code-keyword);
   }
   .hljs-string,
   .hljs-regexp,
