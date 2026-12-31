@@ -7,6 +7,8 @@ interface ErrorBoundaryProps {
   place?: unknown
   /** Shown instead of the page's message, by a part of the window that has its own. */
   fallback?: ReactNode
+  /** Called for each error caught, once it is logged. */
+  onError?: () => void
 }
 
 interface ErrorBoundaryState {
@@ -27,6 +29,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Main copies the page's console errors into main.log, so this ends up in the log file.
     console.error('A page failed to render', error, info.componentStack)
+    this.props.onError?.()
   }
 
   componentDidUpdate(previous: ErrorBoundaryProps, previousState: ErrorBoundaryState): void {

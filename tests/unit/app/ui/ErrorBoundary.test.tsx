@@ -93,6 +93,42 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByText('Own message')).not.toBeInTheDocument()
   })
 
+  it('tells onError once for each failure it catches', () => {
+    const onError = vi.fn()
+    const { rerender } = render(
+      <ErrorBoundary place="a" onError={onError}>
+        <Page />
+      </ErrorBoundary>
+    )
+    expect(onError).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ErrorBoundary place="b" onError={onError}>
+        <Page />
+      </ErrorBoundary>
+    )
+
+    expect(onError).toHaveBeenCalledTimes(2)
+  })
+
+  it('never tells onError while nothing fails', () => {
+    broken = false
+    const onError = vi.fn()
+    const { rerender } = render(
+      <ErrorBoundary place="a" onError={onError}>
+        <Page />
+      </ErrorBoundary>
+    )
+
+    rerender(
+      <ErrorBoundary place="b" onError={onError}>
+        <Page />
+      </ErrorBoundary>
+    )
+
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it('leaves a page that works as it was when the window goes elsewhere', () => {
     broken = false
     const page = <input aria-label="Draft" />

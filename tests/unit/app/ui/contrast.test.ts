@@ -127,6 +127,59 @@ it('the knob of a switch that is off can be seen in dark', () => {
 
 const sources = path.resolve(__dirname, '../../../../src/app')
 
+const stylesheet = readFileSync(path.join(sources, 'ui/styles/globals.css'), 'utf8').replace(
+  /\/\*[\s\S]*?\*\//g,
+  ''
+)
+
+/** The token each `.hljs-` rule colours its text with, by the rule's selectors. */
+const codeColours = new Map(
+  [...stylesheet.matchAll(/([^{}]*\.hljs-[^{}]*)\{([^{}]*)\}/g)].flatMap(([, selectors, body]) => {
+    const token = /(?<![\w-])color:\s*var\((--[\w-]+)\)/.exec(body)?.[1]
+    return token ? [[selectors.trim().split(/\s*,\s*/)[0], token] as const] : []
+  })
+)
+
+/** The hue as in HSL, 0 to 360. */
+function hue([red, green, blue]: Rgba): number {
+  const most = Math.max(red, green, blue)
+  const span = most - Math.min(red, green, blue)
+  const sixth =
+    most === red ? (green - blue) / span : most === green ? (blue - red) / span + 2 : (red - green) / span + 4
+  return (sixth * 60 + 360) % 360
+}
+
+describe('code colours', () => {
+  it('every kind of code text has 4.5:1 on a code block and on the page', () => {
+    expect(codeColours.size).toBeGreaterThanOrEqual(6)
+    for (const token of codeColours.values()) {
+      expectContrast(token, '--code-block', 4.5)
+      expectContrast(token, '--background', 4.5)
+    }
+  })
+
+  it.each(themes)('keywords, function names and strings are 45° of hue apart in %s', (theme) => {
+    const kinds = ['.hljs-keyword', '.hljs-title', '.hljs-string'].map((selector) => {
+      const token = codeColours.get(selector)
+      if (!token) throw new Error(`No colour for ${selector}`)
+      return { selector, hue: hue(colour(theme, token)) }
+    })
+    for (const [at, first] of kinds.entries()) {
+      for (const second of kinds.slice(at + 1)) {
+        const apart = Math.abs(first.hue - second.hue)
+        const pair = `${first.selector} and ${second.selector}`
+        expect(Math.min(apart, 360 - apart), pair).toBeGreaterThanOrEqual(45)
+      }
+    }
+  })
+})
+
+it('native scrollbars have the colour of the app’s own', () => {
+  const base = /^ {2}\* \{([^}]*)\}/m.exec(stylesheet)?.[1]
+
+  expect(base).toMatch(/scrollbar-color: var\(--border-strong\) transparent;/)
+})
+
 function matching(pattern: RegExp): string[] {
   return readdirSync(sources, { recursive: true, encoding: 'utf8' })
     .filter((file) => /\.tsx?$/.test(file))
