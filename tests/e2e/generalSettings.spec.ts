@@ -82,6 +82,20 @@ test('Settings fits the smallest window, and so does what is in it', async () =>
   await dialog.getByRole('button', { name: 'General', exact: true }).click()
 })
 
+test('a chosen shortcut is saved, and a test run takes none from the PC', async () => {
+  const field = mainWindow.getByRole('button', { name: /^Show OpenVatra/ })
+  await field.click()
+  await mainWindow.keyboard.press('Control+Shift+Space')
+
+  // The field is a button, and Space presses buttons: letting go of it must not start another recording.
+  await expect(field).toHaveText('Ctrl+Shift+Space')
+  await expect.poll(settingsOnDisk).toMatchObject({ summonHotkey: 'Control+Shift+Space' })
+  const registered = await app.evaluate(({ globalShortcut }) =>
+    globalShortcut.isRegistered('Control+Shift+Space')
+  )
+  expect(registered).toBe(false)
+})
+
 test('with "Keep running when closed" off, closing the window quits the app', async () => {
   await mainWindow.getByRole('switch', { name: 'Keep running when closed' }).click()
   await expect.poll(settingsOnDisk).toMatchObject({ closeAction: 'quit' })

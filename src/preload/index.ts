@@ -89,7 +89,9 @@ const api: Api = {
   }),
   app: Object.freeze({
     quit: () => ipcRenderer.invoke(ipcChannels.appQuit),
-    apiKey: (action) => ipcRenderer.invoke(ipcChannels.appApiKey, action)
+    apiKey: (action) => ipcRenderer.invoke(ipcChannels.appApiKey, action),
+    setSummonHotkey: (hotkey) => ipcRenderer.invoke(ipcChannels.appSummonHotkey, hotkey),
+    pauseSummonHotkey: (paused) => ipcRenderer.invoke(ipcChannels.appPauseSummonHotkey, paused)
   }),
   core: Object.freeze({
     getState: () => ipcRenderer.invoke(ipcChannels.coreGetState),

@@ -31,6 +31,8 @@ export const ipcChannels = {
   windowZoom: 'window:zoom',
   appQuit: 'app:quit',
   appApiKey: 'app:api-key',
+  appSummonHotkey: 'app:summon-hotkey',
+  appPauseSummonHotkey: 'app:pause-summon-hotkey',
   coreGetState: 'core:get-state',
   /** Main → UI: sent with the new CoreState on every change. */
   coreStateChanged: 'core:state-changed',
@@ -83,6 +85,10 @@ export interface AppApi {
   quit(): Promise<void>
   /** The local API key: 'show' the current one (core makes one if none), 'new' replaces it. Rejects when core can't answer. */
   apiKey(action: ApiKeyAction): Promise<string>
+  /** Tries the shortcut and keeps it when it works; null turns it off. false: another app has it, and nothing changed. Rejects when it can't be saved. */
+  setSummonHotkey(hotkey: string | null): Promise<boolean>
+  /** While the user presses a new shortcut the one in use must reach the page. Main ends it by itself when the window loses the focus. */
+  pauseSummonHotkey(paused: boolean): Promise<void>
 }
 
 /** The window's own buttons, drawn by the UI because the native title bar is hidden. */

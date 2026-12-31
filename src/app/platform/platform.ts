@@ -1,5 +1,13 @@
 import type { CoreState } from '@shared/core'
-import type { ApiKeyAction, AppWindowApi, BrowserApi, DataApi, FilesApi, SettingsApi } from '@shared/ipc'
+import type {
+  ApiKeyAction,
+  AppApi,
+  AppWindowApi,
+  BrowserApi,
+  DataApi,
+  FilesApi,
+  SettingsApi
+} from '@shared/ipc'
 
 /** A small string store; `set(key, null)` removes the key. */
 export interface PlatformStorage {
@@ -34,4 +42,8 @@ export interface Platform {
   quit?(): Promise<void>
   /** Desktop only. */
   apiKey?(action: ApiKeyAction): Promise<string>
+  /** Desktop only. */
+  setSummonHotkey?: AppApi['setSummonHotkey']
+  /** Desktop only. */
+  pauseSummonHotkey?: AppApi['pauseSummonHotkey']
 }

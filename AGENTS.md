@@ -167,6 +167,8 @@ By default it doesn't move. An animation needs one of these reasons:
   `connect-src 'self' http://127.0.0.1:*` is narrowed to core's port by main's request filter; core checks the
   Origin header and answers CORS only for the dev server's origin.
 - IPC is answered only for the main frame of the app's own view, compared by object, while it is at the app's URL.
+- `app:summon-hotkey` carries only a shortcut that `src/shared/hotkey.ts` allows, or null, and `app:pause-summon-hotkey` a
+  boolean; both are checked in main.
 - `window:zoom` carries only `in`, `out` or `reset`, checked in main. `files:show-export` carries nothing: main keeps the
   path of the last chat it exported and shows that file; the window never gets the path.
 - The window may write to the clipboard (`clipboard-sanitized-write`, from the app's own URL only); every other

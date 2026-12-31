@@ -42,6 +42,8 @@ export function desktopPlatform(api: Api): Platform {
     browser: api.browser,
     data: api.data,
     quit: () => api.app.quit(),
-    apiKey: (action) => api.app.apiKey(action)
+    apiKey: (action) => api.app.apiKey(action),
+    setSummonHotkey: (hotkey) => api.app.setSummonHotkey(hotkey),
+    pauseSummonHotkey: (paused) => api.app.pauseSummonHotkey(paused)
   }
 }

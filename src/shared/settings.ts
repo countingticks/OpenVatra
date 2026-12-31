@@ -3,6 +3,7 @@
 // TypeScript type from the same schema, so the check and the type can never disagree.
 import { z } from 'zod'
 import { cookieKeeping } from './browser'
+import { isHotkey } from './hotkey'
 
 /**
  * Bump when the file's shape changes in a way old files can't satisfy, and add a migration for it
@@ -61,6 +62,8 @@ const topLevelShape = {
   motion: motion.default('system'),
   /** The whole app's zoom. A wrong value in the file must not cost the other settings. */
   zoomFactor: z.number().min(0.67).max(2).default(1).catch(1),
+  /** Shows and hides the window from any app; null is off. Only main changes it: it has to work first. */
+  summonHotkey: z.string().refine(isHotkey).nullable().default(null).catch(null),
   /** The web pages of the side panel. */
   browser: z.object({ keepCookies }).default({ keepCookies: 'quit' }),
   window: windowBoundsSchema.optional(),
