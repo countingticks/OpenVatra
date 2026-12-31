@@ -16,6 +16,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var (
@@ -53,7 +54,7 @@ func newPickFixture(t *testing.T) *pickFixture {
 		serve(w, r, body, r.Header.Get("Range") == "" && f.stall.CompareAndSwap(true, false))
 	}))
 	t.Cleanup(f.srv.Close)
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

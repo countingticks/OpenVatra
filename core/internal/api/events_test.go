@@ -16,6 +16,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 const testKeepalive = 50 * time.Millisecond
@@ -29,7 +30,7 @@ func storeLog(t *testing.T) event.Log {
 // storeLogWithBuffer is storeLog with a chosen bus buffer per subscriber.
 func storeLogWithBuffer(t *testing.T, buffer int) event.Log {
 	t.Helper()
-	db, err := store.Open(t.TempDir(), event.NewBus(buffer))
+	db, err := store.Open(storetest.Dir(t), event.NewBus(buffer))
 	if err != nil {
 		t.Fatal(err)
 	}

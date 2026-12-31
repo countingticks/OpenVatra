@@ -38,6 +38,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // coreMainEnv makes the test binary act as core.exe: the launcher test starts it with --detach, and the launcher in
@@ -1218,7 +1219,7 @@ func TestSplitModelsRowsRegisterIntact(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			st, err := store.Open(t.TempDir(), event.NewBus(16))
+			st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1331,7 +1332,7 @@ func TestFallbackReason(t *testing.T) {
 }
 
 func TestNotifyOnModelSections(t *testing.T) {
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1373,7 +1374,7 @@ func TestNotifyOnModelSections(t *testing.T) {
 }
 
 func TestNotifyOnInstructions(t *testing.T) {
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1978,7 +1979,7 @@ func TestMeasuredNeedsGivesTheEstimateTheModelsArgs(t *testing.T) {
 	if err := os.WriteFile(path, make([]byte, 10), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(t.TempDir(), event.NewBus(16))
+	db, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2022,7 +2023,7 @@ type measuredFixture struct {
 
 func newMeasuredFixture(t *testing.T, estimate fit.Needs) *measuredFixture {
 	t.Helper()
-	db, err := store.Open(t.TempDir(), event.NewBus(16))
+	db, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

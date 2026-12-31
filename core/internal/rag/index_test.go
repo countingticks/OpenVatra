@@ -16,6 +16,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var ctx = context.Background()
@@ -95,7 +96,7 @@ type indexFixture struct {
 
 func newIndexFixture(t *testing.T) *indexFixture {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

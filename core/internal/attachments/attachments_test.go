@@ -19,6 +19,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/rag"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var ctx = context.Background()
@@ -46,7 +47,7 @@ func (f *fixture) projectChanged(id string) {
 // newFixture is a Service over a real store and an empty Dir; f.now is its clock, moved by the test.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

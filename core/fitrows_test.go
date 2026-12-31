@@ -13,12 +13,13 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // openFitStore is an empty store in a temporary folder, closed when the test ends.
 func openFitStore(t *testing.T) *store.Store {
 	t.Helper()
-	db, err := store.Open(t.TempDir(), event.NewBus(16))
+	db, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestFitRowsReadTheDatabaseUntilInvalidated(t *testing.T) {
 }
 
 func TestFitRowsKeepNothingAfterAReadError(t *testing.T) {
-	db, err := store.Open(t.TempDir(), event.NewBus(16))
+	db, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

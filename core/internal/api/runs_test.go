@@ -25,6 +25,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 type runsFixture struct {
@@ -60,7 +61,7 @@ func newRunsFixture(t *testing.T, list []provider.Model, turns ...providertest.T
 func newRunsFixtureWith(t *testing.T, list []provider.Model, model provider.Chat) *runsFixture {
 	t.Helper()
 	bus := event.NewBus(4096)
-	st, err := store.Open(t.TempDir(), bus)
+	st, err := store.Open(storetest.Dir(t), bus)
 	if err != nil {
 		t.Fatal(err)
 	}

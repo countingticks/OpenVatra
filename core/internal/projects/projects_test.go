@@ -10,6 +10,7 @@ import (
 
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var bg = context.Background()
@@ -60,7 +61,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), event.NewBus(256))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(256))
 	if err != nil {
 		t.Fatal(err)
 	}

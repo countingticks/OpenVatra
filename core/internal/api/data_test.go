@@ -21,6 +21,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/importer"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // dataFixture is the data routes over a real store and runner.
@@ -37,7 +38,7 @@ type dataFixture struct {
 
 func newDataFixture(t *testing.T) *dataFixture {
 	t.Helper()
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	st, err := store.Open(dir, event.NewBus(1024))
 	if err != nil {
 		t.Fatal(err)
