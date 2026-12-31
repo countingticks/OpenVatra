@@ -324,6 +324,18 @@ describe('WebSearchSettings', () => {
       expect(sent(coreHttp)).toEqual([`PUT ${path}`, 'POST /api/search/test'])
     })
 
+    it('keeps an address typed while the one before is saved', async () => {
+      const { store } = show({ provider: 'searxng', searxngUrl: 'http://localhost:8888' })
+      await testButton()
+      type(address(), 'http://localhost:1111')
+      fireEvent.keyDown(address(), { key: 'Enter' })
+      type(address(), 'http://localhost:2222')
+
+      await act(() => store.dispatch(updateSearchSettings({})))
+
+      expect(address()).toHaveValue('http://localhost:2222')
+    })
+
     it('counts the first click after a proxy is typed, and keeps the answer', async () => {
       const { coreHttp } = show()
       await testButton()

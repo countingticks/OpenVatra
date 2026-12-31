@@ -164,16 +164,18 @@ export function WebSearchSettings(): React.JSX.Element {
 
   function save(change: Partial<SearchSettings>): void {
     setFailed(false)
+    // An address typed since then stays.
+    const clearDraft = (): void => setDraft((now) => (now === draft ? null : now))
     dispatch(updateSearchSettings(change)).then(
       () => {
-        setDraft(null)
+        clearDraft()
         // Not before: the address row would go while it is saved, and Test would move from under the mouse.
         if (change.searxngUrl !== undefined) setWaiting(false)
       },
       () => {
         setFailed(true)
         setWaiting(false)
-        setDraft(null)
+        clearDraft()
       }
     )
   }
