@@ -26,7 +26,14 @@ function proxyAddress(typed: string): string | null | undefined {
 }
 
 /** The proxy web searches go through, saved on Enter and when the field is left. */
-export function ProxyRow({ proxy }: { proxy: string | null }): React.JSX.Element {
+export function ProxyRow({
+  proxy,
+  onInvalid
+}: {
+  proxy: string | null
+  /** Called at each key press with whether the text is neither empty nor an address. */
+  onInvalid: (invalid: boolean) => void
+}): React.JSX.Element {
   const dispatch = useAppDispatch()
   // The address as typed; null shows what core has.
   const [draft, setDraft] = useState<string | null>(null)
@@ -92,6 +99,7 @@ export function ProxyRow({ proxy }: { proxy: string | null }): React.JSX.Element
         aria-describedby={ids.hint}
         onChange={(event) => {
           noteUnsaved(event.target.value)
+          onInvalid(proxyAddress(event.target.value) === undefined)
           setDraft(event.target.value)
         }}
         onBlur={commit}

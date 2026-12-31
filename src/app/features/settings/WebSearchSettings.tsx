@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   useDeleteSearchKeyMutation,
   useGetConfigSearchQuery,
@@ -7,7 +7,8 @@ import {
   useTestSearchMutation,
   type SearchSettings
 } from '@app/core/generated'
-import { updateSearchSettings } from '@app/core/searchSettings'
+import { coreApi } from '@app/core/coreApi'
+import { searchSettingsSettled, updateSearchSettings } from '@app/core/searchSettings'
 import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
@@ -67,7 +68,18 @@ export function WebSearchSettings(): React.JSX.Element {
   const keySet = useGetSearchQuery().data?.keySet ?? false
   const [setKey] = useSetSearchKeyMutation()
   const [removeKey] = useDeleteSearchKeyMutation()
-  const [runTest, { isLoading: testing }] = useTestSearchMutation()
+  const [runTest] = useTestSearchMutation()
+  // A test waits for the saves or runs.
+  const [testing, setTesting] = useState(false)
+  const [proxyInvalid, setProxyInvalid] = useState(false)
+  // False once Settings closed: a test that still waits is then not sent.
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   // SearXNG chosen with no address yet: shown, but not saved until there is an address to use.
   const [waiting, setWaiting] = useState(false)
   // The address as typed; null shows what core has.
@@ -92,7 +104,15 @@ export function WebSearchSettings(): React.JSX.Element {
   const provider: Provider = waiting ? 'searxng' : (saved?.provider ?? 'duckduckgo')
   const keyed = isKeyed(provider) ? provider : null
 
-  const setup = `${saved?.provider}|${saved?.searxngUrl}|${saved?.proxy}|${keySet}|${keyChanges}`
+  // Not `keySet`: it follows the provider, and core's new answer may arrive after a test was sent.
+  const setupOf = (value: SearchSettings | undefined): string =>
+    `${value?.provider}|${value?.searxngUrl}|${value?.proxy}|${keyChanges}`
+  const setup = setupOf(saved)
+  // What is on screen can't be tested: an address that isn't one, or a key that isn't saved.
+  const untestable =
+    (provider === 'searxng' && !isWebAddress((draft ?? saved?.searxngUrl ?? '').trim())) ||
+    keyDraft.trim() !== '' ||
+    proxyInvalid
 
   function saveKey(): void {
     if (keyed === null || keyDraft.trim() === '') return
@@ -123,19 +143,33 @@ export function WebSearchSettings(): React.JSX.Element {
       )
   }
 
-  function test(): void {
-    runTest()
+  async function testSaved(): Promise<void> {
+    // Leaving a field for the button has just started its save.
+    if (!(await dispatch(searchSettingsSettled())) || !shown.current) return
+    // Read from the store, as this render's `saved` is from before those saves.
+    const sentFor = setupOf(
+      dispatch((_, getState) => coreApi.endpoints.getConfigSearch.select()(getState()).data?.value)
+    )
+    const answer = await runTest()
       .unwrap()
-      .then(
-        (answer) => setTested({ setup, ...answer }),
-        () => setTested({ setup, ok: false, message: "Couldn't reach core." })
-      )
+      .catch(() => ({ ok: false, message: "Couldn't reach core." }))
+    setTested({ setup: sentFor, ...answer })
+  }
+
+  function test(): void {
+    setTesting(true)
+    setTested(undefined)
+    void testSaved().finally(() => setTesting(false))
   }
 
   function save(change: Partial<SearchSettings>): void {
     setFailed(false)
     dispatch(updateSearchSettings(change)).then(
-      () => setDraft(null),
+      () => {
+        setDraft(null)
+        // Not before: the address row would go while it is saved, and Test would move from under the mouse.
+        if (change.searxngUrl !== undefined) setWaiting(false)
+      },
       () => {
         setFailed(true)
         setWaiting(false)
@@ -187,7 +221,6 @@ export function WebSearchSettings(): React.JSX.Element {
       setDraft(null)
       return
     }
-    setWaiting(false)
     save({ provider: 'searxng', searxngUrl: text })
   }
 
@@ -211,6 +244,9 @@ export function WebSearchSettings(): React.JSX.Element {
           aria-invalid={invalid || undefined}
           aria-describedby={waiting || invalid ? ids.addressHint : undefined}
           onChange={(event) => {
+            // Gone now and not when the field is left: the click on Test that leaves it would miss a button that moves.
+            setInvalid(false)
+            setFailed(false)
             noteAddress(event.target.value)
             setDraft(event.target.value)
           }}
@@ -295,12 +331,12 @@ export function WebSearchSettings(): React.JSX.Element {
                 : undefined
             }
           >
-            <Button variant="outline" size="sm" disabled={testing} onClick={test}>
+            <Button variant="outline" size="sm" disabled={untestable || testing} onClick={test}>
               {testing ? 'Testing…' : 'Test'}
             </Button>
           </SettingRow>
           <BlockedSites sites={saved.blockedDomains ?? []} />
-          <ProxyRow proxy={saved.proxy ?? null} />
+          <ProxyRow proxy={saved.proxy ?? null} onInvalid={setProxyInvalid} />
         </>
       )}
     </SettingGroup>
