@@ -204,7 +204,6 @@ export function Ember({
     hops.current = made
     const pushing = createPusher({
       hops: made,
-      particles,
       unit: () => latest.current.scale,
       edge: () => latest.current.edge(),
       homeLeft: () => home.current?.getBoundingClientRect().left ?? 0

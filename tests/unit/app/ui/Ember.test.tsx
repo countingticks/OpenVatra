@@ -699,13 +699,28 @@ describe('Ember, with the sidebar floating over it', () => {
       expect(art().parentElement!.style.transform).toBe('')
     })
 
-    it('leaves no dust of the push behind when the sidebar is pinned', () => {
+    // 700 ms: pushed aside. 1500 ms after the sidebar went: home, with the dust of its hops still in the air.
+    it.each([
+      ['pushed aside', 0],
+      ['home again', 1500]
+    ])('leaves no dust behind when the message box moves away, %s', (_, sinceGone) => {
       const layer = { particles: createParticles(), canvas: createRef<HTMLCanvasElement>() }
-      const { rerender } = render(under(panel('floating'), { layer }))
-      advance(100)
+      home = 46
+      const { rerender } = render(under(panel(null), { layer }))
+      const element = art().parentElement!.parentElement!
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({ left: home, top: 0 }) as DOMRect)
+      rerender(under(panel('floating'), { layer }))
+      advance(sinceGone > 0 ? 700 : 100)
+      if (sinceGone > 0) {
+        rerender(under(panel(null), { layer }))
+        advance(sinceGone)
+        expect(pushed()).toBe(0)
+      }
       expect(layer.particles.count).toBeGreaterThan(0)
 
+      home = 270
       rerender(under(panel('docked'), { layer }))
+      advance(16)
 
       expect(layer.particles.count).toBe(0)
     })

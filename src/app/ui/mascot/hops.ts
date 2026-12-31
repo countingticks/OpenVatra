@@ -53,6 +53,8 @@ export function createHops(options: {
   let moved = false
   let held = false
   let away = false
+  // Where home was on screen at the last step with particles in the air.
+  let homeWas: number | null = null
 
   const effects = createEffects({
     particles,
@@ -90,6 +92,15 @@ export function createHops(options: {
     const sx = 1 - 0.6 * body.squash
     const sy = 1 + body.squash
     element.style.transform = `translateY(${(-body.lift).toFixed(2)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
+  }
+
+  /**
+   * The chat got another width (the sidebar, the side panel, the window): the particles' canvas and Ember's home move by
+   * different amounts, so what is in the air would hang where Ember never was.
+   */
+  function clearLeftBehind(): void {
+    if (homeWas === null || options.home.getBoundingClientRect().left === homeWas) return
+    particles.clear()
   }
 
   /** Sizes the layer's canvas to what it shows (which clears it) and paints the particles on it. */
@@ -140,6 +151,7 @@ export function createHops(options: {
       runner.stop()
     },
     step(ms) {
+      clearLeftBehind()
       if (!held) fadeSquash(body, ms)
       runner.step(ms)
       if (!runner.busy) body.lift = 0
@@ -157,6 +169,7 @@ export function createHops(options: {
         const over = layer()
         if (over) paint(over)
       }
+      homeWas = particles.count > 0 ? options.home.getBoundingClientRect().left : null
       return (
         runner.busy ||
         held ||
