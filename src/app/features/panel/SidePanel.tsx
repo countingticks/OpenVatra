@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch, useAppSelector } from '@app/store/hooks'
 import { ErrorBoundary } from '@app/ui/ErrorBoundary'
+import { ResizeEdge } from '@app/ui/ResizeEdge'
 import { useWindowWidth } from '@app/lib/useWindowWidth'
 import { selectSidebarOpen } from '@app/store/uiSlice'
 import { FileView, type KeptScroll } from './FileView'
@@ -18,7 +19,6 @@ import {
   selectPanelWidth
 } from './panelSlice'
 import { panelAlone, panelWidth, sidebarWidth, yieldsSidebar } from './panelWidth'
-import { ResizeEdge } from './ResizeEdge'
 import { StartPage } from './StartPage'
 import { tabId } from './tabNames'
 import { TabError } from './TabError'
@@ -135,6 +135,8 @@ export function SidePanel({
       >
         {!wide && (
           <ResizeEdge
+            label="Resize side panel"
+            side="left"
             value={shown.width}
             min={panelWidth(shown.room, 0)}
             max={panelWidth(shown.room, Infinity)}
