@@ -59,7 +59,7 @@ export function Shell(): React.JSX.Element {
   }, [sidebarOpen])
 
   // Only the phase changes the value, so what reads it re-renders then and not on every shell render.
-  const phase = sidebar.state === 'floating' ? 'floating' : null
+  const phase = sidebar.state === 'closed' ? null : sidebar.state === 'open' ? 'docked' : 'floating'
   const floatingPanel = useMemo<FloatingPanel>(
     () => ({
       phase,

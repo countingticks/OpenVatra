@@ -3,7 +3,8 @@
 import { createContext, useContext } from 'react'
 
 export interface FloatingPanel {
-  phase: 'floating' | null
+  /** `docked`: open beside the content, over nothing. */
+  phase: 'floating' | 'docked' | null
   /** Its right edge now, in window px. */
   edge(): number
 }

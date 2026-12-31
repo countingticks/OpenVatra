@@ -1,10 +1,12 @@
-// The sidebar's push as Ember lives it: knocked out of the way as the panel shows, it skids, and hops home again after. Plain object like hops.ts; the component steps it on every screen frame, before the hops.
+// The sidebar's push as Ember lives it: knocked out of the way as the panel shows, it skids, and hops home when the panel
+// goes; when the panel is pinned instead, it is home at once. Plain object like hops.ts; the component steps it on every
+// screen frame, before the hops.
 import type { Hops } from './hops'
 import type { Look } from './animation'
 import type { Motion } from './body'
 import { hopBack, pushedBy, skid } from './push'
 
-export type PanelPhase = 'floating' | null
+export type PanelPhase = 'floating' | 'docked' | null
 
 export interface Pusher {
   /** The panel's phase; `still` puts Ember where it belongs at once, without motion. */
@@ -34,14 +36,11 @@ export function createPusher(options: {
   const random = options.random ?? Math.random
   const { body, effects } = hops
 
-  let phase: PanelPhase = null
   let still = false
   // The panel floats and hasn't pushed it yet.
   let pushWaits = false
   let sincePush = Infinity
   let backWaits = false
-  // Where home was, the last time the sidebar was over it.
-  let homeBefore = 0
   // The motion running now is ours (a skid or the hops home), so another may replace it.
   let mine: 'skid' | 'back' | null = null
   let setEyes = false
@@ -75,15 +74,15 @@ export function createPusher(options: {
     hops.run(ours('back', hopBack(body, effects, unit())))
   }
 
-  /** Pinned, the sidebar moves the message box and with it home: Ember stays where it is on screen, and goes from there. */
-  function keepPlace(): void {
-    const now = homeLeft()
-    const moved = now - homeBefore
-    homeBefore = now
-    if (body.shove === 0 || moved === 0) return
+  /** Pinned, the sidebar moves the message box out from under it: the way home would lead through the air. */
+  function putHome(): void {
     if (mine) hops.cancel()
-    // Caught on its way home, it would be left under the sidebar.
-    body.shove = Math.max(body.shove - moved, edge() - now)
+    pushWaits = false
+    backWaits = false
+    if (body.shove === 0) return
+    body.shove = 0
+    body.r = 0
+    body.shown.r = 0
     hops.step(0)
   }
 
@@ -105,7 +104,6 @@ export function createPusher(options: {
       return setEyes
     },
     set(next, nowStill) {
-      phase = next
       still = nowStill
       if (nowStill) {
         if (mine) hops.cancel()
@@ -120,22 +118,21 @@ export function createPusher(options: {
         if (mine) hops.cancel()
         backWaits = false
         pushWaits = true
-        homeBefore = homeLeft()
+      } else if (next === 'docked') {
+        putHome()
       } else {
-        keepPlace()
         goBack()
       }
     },
     frame(ms) {
       if (still) return false
-      if (phase !== null) homeBefore = homeLeft()
       sincePush += ms
       // Held or on a trip: nothing is pushed until it is home.
       if (pushWaits && !hops.away) {
         pushWaits = false
         push()
       }
-      if (backWaits && !hops.busy && phase !== 'floating') goBack()
+      if (backWaits && !hops.busy) goBack()
 
       const lookLeft = body.shove !== 0 && (mine === 'back' || sincePush < lookMs)
       if (lookLeft) {

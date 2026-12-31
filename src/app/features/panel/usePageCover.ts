@@ -29,7 +29,7 @@ export function usePageCover(
   expanded: boolean
 ): boolean {
   const [overlaid, setOverlaid] = useState(false)
-  const floating = useFloatingPanel().phase !== null
+  const floating = useFloatingPanel().phase === 'floating'
   const away = useOverPanel()
 
   useLayoutEffect(() => {

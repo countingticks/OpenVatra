@@ -683,31 +683,33 @@ describe('Ember, with the sidebar floating over it', () => {
       return rendered
     }
 
-    it('stays where it is when the sidebar is pinned, and hops to its new home', () => {
+    it.each([
+      ['as it is pushed', 50],
+      ['pushed aside', 700]
+    ])('is in its new place at once when the sidebar is pinned, %s', (_, after) => {
       const { rerender } = renderAt(46, panel('floating'))
-      advance(700)
-      const before = home + pushed()
-      expect(before).toBeGreaterThan(224)
+      advance(after)
+      expect(pushed()).toBeGreaterThan(0)
 
       home = 270
-      rerender(under(panel(null)))
-      advance(16)
-      expect(Math.abs(home + pushed() - before)).toBeLessThanOrEqual(3)
+      rerender(under(panel('docked')))
+      expect(art().parentElement!.style.transform).toBe('')
 
-      advance(2000)
+      advance(700)
       expect(art().parentElement!.style.transform).toBe('')
     })
 
-    it("isn't left under the docked sidebar when it is pinned early", () => {
-      const { rerender } = renderAt(46, panel('floating', 100))
-      advance(50)
-      expect(pushed()).toBeLessThan(100)
+    it('is in its new place at once when the sidebar is opened on its way home', () => {
+      const { rerender } = renderAt(46, panel('floating'))
+      advance(700)
+      rerender(under(panel(null)))
+      advance(300)
+      expect(pushed()).toBeGreaterThan(0)
 
       home = 270
-      rerender(under(panel(null, 224)))
-      advance(16)
+      rerender(under(panel('docked')))
 
-      expect(home + pushed()).toBeGreaterThanOrEqual(223)
+      expect(art().parentElement!.style.transform).toBe('')
     })
 
     it("starts no push when only the chat's width changes", () => {
