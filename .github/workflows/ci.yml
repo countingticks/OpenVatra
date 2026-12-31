@@ -73,6 +73,7 @@ jobs:
           go: 'true'
 
       # -count=1: every test really runs. Go would otherwise reuse a pass from the build cache.
+      # The -X: test databases don't wait for the disk (store.go says why).
       - name: Check the Go core (format, vet, tests)
         shell: bash
         working-directory: core
@@ -80,7 +81,8 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           packages=$(go list ./...)
-          go test -count=1 $(grep -v '/internal/ocr$' <<< "$packages")
+          go test -count=1 -ldflags '-X github.com/countingticks/openvatra/core/internal/store.synchronous=OFF' \
+            $(grep -v '/internal/ocr$' <<< "$packages")
 
       # Only main saves it (a pull request can read main's caches, no other branch's), and only when the code changed.
       - name: Save the Go cache

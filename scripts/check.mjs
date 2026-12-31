@@ -14,6 +14,9 @@ const e2ePaths = args.filter((arg) => arg.replaceAll('\\', '/').startsWith('test
 const withE2e = args.includes('--e2e') || e2ePaths.length > 0
 const testPaths = args.filter((arg) => arg !== '--e2e' && !e2ePaths.includes(arg))
 
+// Test databases don't wait for the disk (core/internal/store/store.go says why).
+const goTestFlags = '-ldflags "-X github.com/countingticks/openvatra/core/internal/store.synchronous=OFF"'
+
 // Step = [name, command, options]. gofmt -l exits 0 and just lists unformatted files, so any output is a failure.
 // None of these depend on each other, so they all run at once: the group takes as long as its slowest step.
 const checks = [
@@ -23,7 +26,7 @@ const checks = [
   ['lint', 'npm run lint --silent'],
   ['gofmt', 'gofmt -l core', { failsOnOutput: true }],
   ['govet', 'go vet ./...', { cwd: 'core' }],
-  ['gotest', 'go test ./...', { cwd: 'core' }],
+  ['gotest', `go test ${goTestFlags} ./...`, { cwd: 'core' }],
   ['contract', 'node scripts/genApi.mjs --check'],
   ['test', `npx vitest run --reporter=dot ${testPaths.join(' ')}`.trim()]
 ]

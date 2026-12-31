@@ -99,7 +99,8 @@ core/            Go module (`core.exe`): listens on 127.0.0.1 only, every reques
 core/internal/   engine/ and provider/ are seams with one package per implementation below them;
                  layers_test.go fails when a package imports across its layer; datajob runs the long jobs on the
                  user's data one at a time, backup writes the backup file and restores one, importer makes chats of
-                 another app's export
+                 another app's export; tests get a migrated database from store/storetest, never by running
+                 every migration
 core/cmd/        searcheval, linkseval, ocreval: dev tools behind `npm run eval:search`, `eval:links` and `eval:ocr`;
                  not bundled, CI runs only their tests
 core/testdata/   fake-server and fake-tokenize: stand-ins for llama-server and llama-tokenize the Go tests build

@@ -13,6 +13,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/config"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // testModels is a section like the model ones: path is shell-only, n must be positive.
@@ -40,7 +41,7 @@ func configStore(t *testing.T, withDB bool) *config.Store {
 	t.Helper()
 	var db config.DB
 	if withDB {
-		st, err := store.Open(t.TempDir(), event.NewBus(16))
+		st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 		if err != nil {
 			t.Fatal(err)
 		}

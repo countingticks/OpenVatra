@@ -25,6 +25,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var createdAt = time.UnixMilli(1798300800000)
@@ -43,6 +44,10 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Fill(t, dir)
 	st, err := store.Open(dir, event.NewBus(4096))
 	if err != nil {
 		t.Fatal(err)

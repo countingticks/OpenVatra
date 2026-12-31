@@ -17,6 +17,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/models"
 	"github.com/countingticks/openvatra/core/internal/provider/llamacpp"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // writeGGUF writes the smallest header Discover reads: no tensors and general.architecture = arch ("llama" is a
@@ -92,7 +93,7 @@ func TestServingEmbeddingAnswersWithoutTheDisk(t *testing.T) {
 
 func TestRefreshEmbeddingOnChange(t *testing.T) {
 	dir := embeddingFolder(t)
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

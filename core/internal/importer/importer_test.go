@@ -28,6 +28,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // indexed is an attachments.Index that records what it is asked to index.
@@ -52,7 +53,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	bus := event.NewBus(4096)
-	st, err := store.Open(t.TempDir(), bus)
+	st, err := store.Open(storetest.Dir(t), bus)
 	if err != nil {
 		t.Fatal(err)
 	}

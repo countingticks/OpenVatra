@@ -14,6 +14,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/attachments"
 	"github.com/countingticks/openvatra/core/internal/event"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 // newAttachmentsHandler is the handler with an attachments service over a real store and folder.
@@ -26,7 +27,7 @@ func newAttachmentsHandler(t *testing.T) http.Handler {
 // newAttachmentsHandlerOn is newAttachmentsHandler together with its store.
 func newAttachmentsHandlerOn(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir(), event.NewBus(16))
+	st, err := store.Open(storetest.Dir(t), event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)
 	}

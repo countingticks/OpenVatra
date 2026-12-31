@@ -160,6 +160,10 @@ const (
 	queryOnly     // a database from a newer version
 )
 
+// synchronous is NORMAL in the app. The checks link their test binaries with OFF (scripts/check.mjs, ci.yml): waiting for
+// the disk took almost half of these tests, and only a power cut could tell the difference.
+var synchronous = "NORMAL"
+
 // connect opens a pool on the file. The pragmas ride in the DSN so every new connection gets them: a pragma run once
 // with Exec would only reach the one connection that happened to serve it.
 func connect(path string, u use) (*sql.DB, error) {
@@ -172,7 +176,7 @@ func connect(path string, u use) (*sql.DB, error) {
 	} else {
 		// WAL: writes go to a side log, so readers never wait for the writer (and the writer never waits for readers).
 		q.Add("_pragma", "journal_mode(WAL)")
-		q.Add("_pragma", "synchronous(NORMAL)") // safe with WAL; a power cut can lose the last commit, never corrupt
+		q.Add("_pragma", "synchronous("+synchronous+")") // safe with WAL; a power cut can lose the last commit, never corrupt
 	}
 	if u == writing {
 		q.Add("_pragma", "secure_delete(1)") // what a delete frees is overwritten with zeros, not only marked free

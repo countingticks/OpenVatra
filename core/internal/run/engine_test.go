@@ -29,6 +29,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/provider/providertest"
 	"github.com/countingticks/openvatra/core/internal/sched"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 	"github.com/countingticks/openvatra/core/internal/web"
 )
 
@@ -560,7 +561,7 @@ func (ff *fakeFiles) ProjectFiles(_ context.Context, projectID string) ([]event.
 func newFixture(t *testing.T, turns ...providertest.Turn) *fixture {
 	t.Helper()
 	bus := event.NewBus(4096)
-	st, err := store.Open(t.TempDir(), bus)
+	st, err := store.Open(storetest.Dir(t), bus)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 
 func openConfigStore(t *testing.T) (*Store, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := migratedDir(t)
 	s, err := Open(dir, event.NewBus(16))
 	if err != nil {
 		t.Fatal(err)

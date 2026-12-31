@@ -26,6 +26,7 @@ import (
 	"github.com/countingticks/openvatra/core/internal/run"
 	"github.com/countingticks/openvatra/core/internal/sched"
 	"github.com/countingticks/openvatra/core/internal/store"
+	"github.com/countingticks/openvatra/core/internal/store/storetest"
 )
 
 var bg = context.Background()
@@ -64,7 +65,7 @@ func (f *fixture) setModels(list []provider.Model) {
 func newFixture(t *testing.T, list []provider.Model, turns ...providertest.Turn) *fixture {
 	t.Helper()
 	bus := event.NewBus(4096)
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	st, err := store.Open(dir, bus)
 	if err != nil {
 		t.Fatal(err)

@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +13,38 @@ import (
 )
 
 var ctx = context.Background()
+
+// migrated is the file of a new database, made once: running every migration for every test took most of their time.
+// Package storetest does the same for the other packages; it imports this one, so these tests can't use it.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "openvatra-store-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	s, err := Open(dir, event.NewBus(1))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(dir, FileName))
+})
+
+// migratedDir is a temporary folder with a new, empty database.
+func migratedDir(t *testing.T) string {
+	t.Helper()
+	data, err := migrated()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // newStore returns a store whose time moves forward 1 s per call, so ordering is deterministic.
 func newStore(t *testing.T) *Store {
@@ -22,7 +57,7 @@ func newStore(t *testing.T) *Store {
 func newEventStore(t *testing.T) (*Store, *event.Bus) {
 	t.Helper()
 	bus := event.NewBus(64)
-	s, err := Open(t.TempDir(), bus)
+	s, err := Open(migratedDir(t), bus)
 	if err != nil {
 		t.Fatal(err)
 	}
