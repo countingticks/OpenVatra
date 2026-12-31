@@ -1,11 +1,12 @@
-// The sidebar's push as Ember lives it: watches the panel's edge while it slides in, shoves Ember along, skids it, and
-// brings it home again. Plain object like hops.ts; the component steps it on every screen frame, before the hops.
+// The sidebar's push as Ember lives it: knocked out of the way as the panel shows, it skids, and hops home when the panel
+// goes; when the panel is pinned instead, it is home at once. Plain object like hops.ts; the component steps it on every
+// screen frame, before the hops.
 import type { Hops } from './hops'
 import type { Look } from './animation'
 import type { Motion } from './body'
 import { hopBack, pushedBy, skid } from './push'
 
-export type PanelPhase = 'floating' | 'leaving' | null
+export type PanelPhase = 'floating' | 'docked' | null
 
 export interface Pusher {
   /** The panel's phase; `still` puts Ember where it belongs at once, without motion. */
@@ -18,12 +19,8 @@ export interface Pusher {
   readonly looking: boolean
 }
 
-/** The slide takes 200 ms; the panel is watched a little longer. */
-const watchMs = 260
 /** After a push it looks at the panel this long. */
 const lookMs = 1400
-/** Leaving: the panel is gone this long before Ember starts home. */
-const leaveDelay = 60
 const toPanel: Look = [-1, 0]
 
 export function createPusher(options: {
@@ -39,17 +36,11 @@ export function createPusher(options: {
   const random = options.random ?? Math.random
   const { body, effects } = hops
 
-  let phase: PanelPhase = null
   let still = false
-  let watchLeft = 0
-  let pushedInWatch = false
-  // The first push of a stretch squashes it and raises more dust.
-  let hit = false
+  // The panel floats and hasn't pushed it yet.
+  let pushWaits = false
   let sincePush = Infinity
-  let leaveIn: number | null = null
   let backWaits = false
-  // Where home was, the last time the sidebar was over it.
-  let homeBefore = 0
   // The motion running now is ours (a skid or the hops home), so another may replace it.
   let mine: 'skid' | 'back' | null = null
   let setEyes = false
@@ -64,14 +55,12 @@ export function createPusher(options: {
   }
 
   function goBack(): void {
-    leaveIn = null
-    watchLeft = 0
-    hit = false
+    pushWaits = false
     if (body.shove === 0) {
       backWaits = false
       return
     }
-    // The way home already under way (leaving, then null) is left to finish; only a skid gives way to it.
+    // The way home already under way is left to finish; only a skid gives way to it.
     if (mine === 'back') {
       backWaits = false
       return
@@ -85,15 +74,15 @@ export function createPusher(options: {
     hops.run(ours('back', hopBack(body, effects, unit())))
   }
 
-  /** Pinned, the sidebar moves the message box and with it home: Ember stays where it is on screen, and goes from there. */
-  function keepPlace(): void {
-    const now = homeLeft()
-    const moved = now - homeBefore
-    homeBefore = now
-    if (body.shove === 0 || moved === 0) return
+  /** Pinned, the sidebar moves the message box out from under it: the way home would lead through the air. */
+  function putHome(): void {
     if (mine) hops.cancel()
-    // Pushed only a little so far, it would be left under the sidebar.
-    body.shove = Math.max(body.shove - moved, edge() - now)
+    pushWaits = false
+    backWaits = false
+    if (body.shove === 0) return
+    body.shove = 0
+    body.r = 0
+    body.shown.r = 0
     hops.step(0)
   }
 
@@ -102,14 +91,9 @@ export function createPusher(options: {
     if (need <= body.shove) return
     body.shove = need
     sincePush = 0
-    pushedInWatch = true
-    if (!hit) {
-      hit = true
-      body.squash = -0.1
-      effects.dust(420, 1)
-    } else if (random() < 0.6) {
-      effects.dust(150, 1)
-    }
+    body.squash = -0.1
+    effects.dust(420, 1)
+    if (!hops.busy) hops.run(ours('skid', skid(body, effects, unit(), random)))
   }
 
   return {
@@ -120,14 +104,11 @@ export function createPusher(options: {
       return setEyes
     },
     set(next, nowStill) {
-      phase = next
       still = nowStill
       if (nowStill) {
         if (mine) hops.cancel()
-        watchLeft = 0
-        leaveIn = null
+        pushWaits = false
         backWaits = false
-        hit = false
         body.shove = next === 'floating' ? pushedBy(edge(), homeLeft(), unit()) : 0
         hops.step(0)
         return
@@ -136,41 +117,22 @@ export function createPusher(options: {
         // Floating again in the middle of the way back: it stops there, and the push goes on from where it is.
         if (mine) hops.cancel()
         backWaits = false
-        leaveIn = null
-        watchLeft = watchMs
-        pushedInWatch = false
-        homeBefore = homeLeft()
-      } else if (next === 'leaving') {
-        watchLeft = 0
-        leaveIn = leaveDelay
+        pushWaits = true
+      } else if (next === 'docked') {
+        putHome()
       } else {
-        keepPlace()
         goBack()
       }
     },
     frame(ms) {
       if (still) return false
-      if (phase !== null) homeBefore = homeLeft()
       sincePush += ms
-      if (phase === 'floating' && watchLeft > 0) {
-        // Held or on a trip: nothing is pushed until it is home, and the watch starts then.
-        if (hops.away) {
-          watchLeft = watchMs
-        } else {
-          push()
-          watchLeft -= ms
-          if (watchLeft <= 0) {
-            watchLeft = 0
-            if (pushedInWatch && !hops.busy) hops.run(ours('skid', skid(body, effects, unit(), random)))
-            pushedInWatch = false
-          }
-        }
+      // Held or on a trip: nothing is pushed until it is home.
+      if (pushWaits && !hops.away) {
+        pushWaits = false
+        push()
       }
-      if (leaveIn !== null) {
-        leaveIn -= ms
-        if (leaveIn <= 0) goBack()
-      }
-      if (backWaits && !hops.busy && phase !== 'floating') goBack()
+      if (backWaits && !hops.busy) goBack()
 
       const lookLeft = body.shove !== 0 && (mine === 'back' || sincePush < lookMs)
       if (lookLeft) {
@@ -180,7 +142,7 @@ export function createPusher(options: {
         body.eyes = null
         setEyes = false
       }
-      return watchLeft > 0 || leaveIn !== null || backWaits || setEyes
+      return pushWaits || backWaits || setEyes
     }
   }
 }

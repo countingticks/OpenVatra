@@ -614,6 +614,17 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(art().parentElement!.style.transform).toBe('')
   })
 
+  it('is out of the way from the first frame, as the panel is there at once, and skids on from there', () => {
+    render(under(panel('floating')))
+
+    advance(20)
+    expect(pushed()).toBeGreaterThanOrEqual(221)
+    const first = pushed()
+
+    advance(400)
+    expect(pushed()).toBeGreaterThan(first)
+  })
+
   it('does nothing when it is clicked away from home', () => {
     const onClick = vi.fn()
     render(under(panel('floating'), { onClick }))
@@ -660,23 +671,6 @@ describe('Ember, with the sidebar floating over it', () => {
     expect(pushed()).toBe(0)
   })
 
-  // From 234.5 px (the push and the skid) the way home is 5 hops, 1190 ms; it starts 60 ms into `leaving`. The
-  // `null` that follows must not start it again.
-  it('keeps hopping home when the panel is gone after sliding out', () => {
-    const { rerender } = render(under(panel('floating')))
-    advance(700)
-
-    rerender(under(panel('leaving')))
-    advance(200)
-    rerender(under(panel(null)))
-    // 1190 ms of the way (60 + 1190 = 1250 from `leaving`): a restarted way home would be over by now.
-    advance(990)
-    expect(pushed()).toBeGreaterThan(0)
-
-    advance(200)
-    expect(art().parentElement!.style.transform).toBe('')
-  })
-
   describe('in a chat whose width changes', () => {
     /** The left of Ember's home in the window; it moves with the message box. */
     let home = 0
@@ -689,31 +683,59 @@ describe('Ember, with the sidebar floating over it', () => {
       return rendered
     }
 
-    it('stays where it is when the sidebar is pinned, and hops to its new home', () => {
+    it.each([
+      ['as it is pushed', 50],
+      ['pushed aside', 700]
+    ])('is in its new place at once when the sidebar is pinned, %s', (_, after) => {
       const { rerender } = renderAt(46, panel('floating'))
-      advance(700)
-      const before = home + pushed()
-      expect(before).toBeGreaterThan(224)
+      advance(after)
+      expect(pushed()).toBeGreaterThan(0)
 
       home = 270
-      rerender(under(panel(null)))
-      advance(16)
-      expect(Math.abs(home + pushed() - before)).toBeLessThanOrEqual(3)
+      rerender(under(panel('docked')))
+      expect(art().parentElement!.style.transform).toBe('')
 
-      advance(2000)
+      advance(700)
       expect(art().parentElement!.style.transform).toBe('')
     })
 
-    it("isn't left under the docked sidebar when it is pinned early", () => {
-      const { rerender } = renderAt(46, panel('floating', 100))
-      advance(50)
-      expect(pushed()).toBe(51)
+    // 700 ms: pushed aside. 1500 ms after the sidebar went: home, with the dust of its hops still in the air.
+    it.each([
+      ['pushed aside', 0],
+      ['home again', 1500]
+    ])('leaves no dust behind when the message box moves away, %s', (_, sinceGone) => {
+      const layer = { particles: createParticles(), canvas: createRef<HTMLCanvasElement>() }
+      home = 46
+      const { rerender } = render(under(panel(null), { layer }))
+      const element = art().parentElement!.parentElement!
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({ left: home, top: 0 }) as DOMRect)
+      rerender(under(panel('floating'), { layer }))
+      advance(sinceGone > 0 ? 700 : 100)
+      if (sinceGone > 0) {
+        rerender(under(panel(null), { layer }))
+        advance(sinceGone)
+        expect(pushed()).toBe(0)
+      }
+      expect(layer.particles.count).toBeGreaterThan(0)
 
       home = 270
-      rerender(under(panel(null, 224)))
+      rerender(under(panel('docked'), { layer }))
       advance(16)
 
-      expect(home + pushed()).toBeGreaterThanOrEqual(223)
+      expect(layer.particles.count).toBe(0)
+    })
+
+    it('is in its new place at once when the sidebar is opened on its way home', () => {
+      const { rerender } = renderAt(46, panel('floating'))
+      advance(700)
+      rerender(under(panel(null)))
+      advance(300)
+      expect(pushed()).toBeGreaterThan(0)
+
+      home = 270
+      rerender(under(panel('docked')))
+
+      expect(art().parentElement!.style.transform).toBe('')
     })
 
     it("starts no push when only the chat's width changes", () => {

@@ -139,15 +139,14 @@ By default it doesn't move. An animation needs one of these reasons:
 1. Ember, the mascot: freely.
 2. Work in progress: a loop, only while the work runs.
 3. New content in the chat: once, as it arrives.
-4. Something that shows without a click, as the sidebar on hover: up to 200 ms.
-5. A control's answer to the hand (hover, focus, a switch's knob, a chevron): up to 200 ms, on the control itself.
-6. A value that changes while it is watched: up to 250 ms.
-7. A scroll the app does for the user: smooth.
-8. What lies over the app and isn't a menu (dialogs, tooltips), and a short text that shows by itself: a fade only,
+4. A control's answer to the hand (hover, focus, a switch's knob, a chevron): up to 200 ms, on the control itself.
+5. A value that changes while it is watched: up to 250 ms.
+6. A scroll the app does for the user: smooth.
+7. What lies over the app and isn't a menu (dialogs, tooltips), and a short text that shows by itself: a fade only,
    up to 150 ms.
 
 - Never: menus, dropdowns, popovers and context menus; folds (only their chevron turns);
-  pages and tabs; the layout (docked sidebar, side panel).
+  pages and tabs; the layout (the sidebar, docked or shown on hover, and the side panel).
 - Always: Animations Off stops all of it, through the rule in `globals.css` and `useReducedMotion`; nothing waits for
   an animation; no animation resizes the chat.
 - A component added from shadcn/ui loses its `zoom-*` and `slide-*` classes, a menu or popover its fade too

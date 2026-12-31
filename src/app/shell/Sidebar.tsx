@@ -31,12 +31,12 @@ export function Sidebar({
   const overChat = useWindowWidth((windowWidth) => yieldsSidebar(windowWidth, false))
   return (
     // Closed, it's inert: out of the Tab order and hidden from screen readers, not just invisible. The inner column keeps
-    // its width, so opening it needn't lay the chats out again. The floating states keep the panel at width 0 and slide
-    // the column over the content (styles/globals.css).
+    // its width, so opening it needn't lay the chats out again. Floating, the panel stays 0 wide and the
+    // column lies over the content (styles/globals.css).
     <div
       id={sidebarId}
       data-state={state}
-      inert={state === 'closed' || state === 'leaving'}
+      inert={state === 'closed'}
       // An inline width beats the classes: the other states have none.
       style={state === 'open' ? { width } : undefined}
       className={cn(

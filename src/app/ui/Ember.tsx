@@ -229,7 +229,8 @@ export function Ember({
     if (hops.current) player.setFace(hops.current.body)
   }, [player, reducedMotion])
 
-  // The floating sidebar shoves a lively Ember along the box and it hops home after; still, it just stands aside.
+  // The floating sidebar shoves a lively Ember along the box and it hops home after, or is home at once when the sidebar
+  // is pinned; still, it just stands aside.
   const panelPhase = lively ? panel.phase : null
   useLayoutEffect(() => {
     pusher.current?.set(panelPhase, reducedMotion)
