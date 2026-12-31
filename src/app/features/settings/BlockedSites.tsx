@@ -1,8 +1,10 @@
 import { useId, useState } from 'react'
 import { updateSearchSettings } from '@app/core/searchSettings'
 import { siteName } from '@app/lib/siteName'
+import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
 import { useAppDispatch } from '@app/store/hooks'
 import { Label } from '@app/ui/label'
+import { showMessage } from '@app/ui/messages'
 
 const maxSites = 200
 
@@ -28,7 +30,21 @@ export function BlockedSites({ sites }: { sites: readonly string[] }): React.JSX
   // As in InstructionsField: the draft stands while the box is focused or until the saved list moves on.
   const text = draft !== null && (focused || draft.from === value) ? draft.text : value
 
+  // Taken away while edited: what leaving the box does, but the row is gone, so a refusal is a message.
+  const noteUnsaved = useCommitOnUnmount((typed) => {
+    if (typed === value) return
+    const parsed = parse(typed)
+    if ('problem' in parsed) {
+      return showMessage({ text: `Blocked sites weren't saved. ${parsed.problem}`, error: true })
+    }
+    if (parsed.list.join('\n') === value) return
+    dispatch(updateSearchSettings({ blockedDomains: parsed.list })).catch(() =>
+      showMessage({ text: "Blocked sites weren't saved.", error: true })
+    )
+  })
+
   function commit(): void {
+    noteUnsaved(null)
     if (text === value) return setDraft(null)
     const parsed = parse(text)
     if ('problem' in parsed) return setProblem(parsed.problem)
@@ -59,6 +75,7 @@ export function BlockedSites({ sites }: { sites: readonly string[] }): React.JSX
         onFocus={() => setFocused(true)}
         onChange={(event) => {
           setProblem(null)
+          noteUnsaved(event.target.value)
           setDraft({ text: event.target.value, from: value })
         }}
         onBlur={() => {

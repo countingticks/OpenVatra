@@ -1,4 +1,6 @@
 import { useId, useState } from 'react'
+import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
+import { showMessage } from '@app/ui/messages'
 import { SettingRow } from '@app/ui/SettingRow'
 import { failureReason } from './modelText'
 import { splitArgs } from '@shared/args'
@@ -13,9 +15,9 @@ interface ArgsFieldProps {
 }
 
 /**
- * A llama-server arguments box. Saved when it loses focus, so typing "-c 40" doesn't save "-c 4" first; text that
- * doesn't split (open quote, a flag OpenVatra sets itself) or that core refuses is explained in the row and the text
- * stays; the next edit clears the message.
+ * A llama-server arguments box. Saved when it loses focus, so typing "-c 40" doesn't save "-c 4" first, and when it
+ * is taken away while edited; text that doesn't split (open quote, a flag OpenVatra sets itself) or that core refuses
+ * is explained in the row and the text stays; the next edit clears the message.
  */
 export function ArgsField({ label, value, placeholder, onCommit }: ArgsFieldProps): React.JSX.Element {
   const [draft, setDraft] = useState(value)
@@ -30,7 +32,21 @@ export function ArgsField({ label, value, placeholder, onCommit }: ArgsFieldProp
   const labelId = useId()
   const messageId = useId()
 
+  // Taken away while edited: what leaving the box does, but the row is gone, so a refusal is a message.
+  const noteUnsaved = useCommitOnUnmount((typed) => {
+    const result = splitArgs(typed)
+    if (!result.ok) {
+      return showMessage({ text: `${label} weren't saved. ${result.error}`, error: true })
+    }
+    const text = typed.trim()
+    if (text === value) return
+    onCommit(text).catch((reason: unknown) =>
+      showMessage({ text: `${label} weren't saved: ${failureReason(reason)}`, error: true })
+    )
+  })
+
   function commit(): void {
+    noteUnsaved(null)
     const result = splitArgs(draft)
     setError(result.ok ? undefined : result.error)
     if (!result.ok) return
@@ -48,6 +64,7 @@ export function ArgsField({ label, value, placeholder, onCommit }: ArgsFieldProp
       <textarea
         value={draft}
         onChange={(event) => {
+          noteUnsaved(event.target.value)
           setDraft(event.target.value)
           setError(undefined)
         }}

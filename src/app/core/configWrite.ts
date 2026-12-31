@@ -69,8 +69,14 @@ async function write<V extends object, E extends ConfigEntry<V>>(
   }
 }
 
-// One promise chain per store and section, so a change is PUT with the rev the previous one got back.
-const queues = new WeakMap<AppDispatch, Map<string, Promise<void>>>()
+// One promise chain per store and section, so a change is PUT with the rev the previous one got back. It ends when
+// every write queued so far is over, with whether all of them were saved, and is dropped then.
+const queues = new WeakMap<AppDispatch, Map<string, Promise<boolean>>>()
+
+/** Resolves when the section's writes that wait or run now are over: false when one of them failed. */
+export function configWritesSettled(section: string, dispatch: AppDispatch): Promise<boolean> {
+  return queues.get(dispatch)?.get(section) ?? Promise.resolve(true)
+}
 
 export function enqueueConfigWrite<V extends object, E extends ConfigEntry<V>>(
   section: ConfigSectionWriter<V, E>,
@@ -83,12 +89,17 @@ export function enqueueConfigWrite<V extends object, E extends ConfigEntry<V>>(
     perSection = new Map()
     queues.set(dispatch, perSection)
   }
-  const previous = perSection.get(section.name) ?? Promise.resolve()
+  const previous = perSection.get(section.name) ?? Promise.resolve(true)
   const run = previous.then(() => write(section, change, dispatch, getState))
-  // A failed write must not block the next one.
-  perSection.set(
-    section.name,
-    run.catch(() => undefined)
+  // A failed write must not block the next one: the chain never rejects.
+  const saved = run.then(
+    () => true,
+    () => false
   )
+  const all: Promise<boolean> = Promise.all([previous, saved]).then(([before, last]) => {
+    if (perSection.get(section.name) === all) perSection.delete(section.name)
+    return before && last
+  })
+  perSection.set(section.name, all)
   return run
 }

@@ -1,5 +1,5 @@
 import { coreApi } from '@app/core/coreApi'
-import { enqueueConfigWrite, type ConfigSectionWriter } from '@app/core/configWrite'
+import { configWritesSettled, enqueueConfigWrite, type ConfigSectionWriter } from '@app/core/configWrite'
 import type { GetConfigSearchApiResponse, SearchSettings } from '@app/core/generated'
 import type { AppDispatch, RootState } from '@app/store/store'
 
@@ -20,4 +20,9 @@ export function updateSearchSettings(
   change: Partial<SearchSettings>
 ): (dispatch: AppDispatch, getState: () => RootState) => Promise<void> {
   return (dispatch, getState) => enqueueConfigWrite(searchSection, change, dispatch, getState)
+}
+
+/** Resolves when the saves on their way are over: false when one of them failed. */
+export function searchSettingsSettled(): (dispatch: AppDispatch) => Promise<boolean> {
+  return (dispatch) => configWritesSettled(searchSection.name, dispatch)
 }

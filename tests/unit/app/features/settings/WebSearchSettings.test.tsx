@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { updateSearchSettings } from '@app/core/searchSettings'
 import { WebSearchSettings } from '@app/features/settings/WebSearchSettings'
 import { coreWrites } from '../../../fakeCoreHttp'
 import { exampleConnection, renderWithStore } from '../../../renderWithStore'
@@ -272,6 +273,138 @@ describe('WebSearchSettings', () => {
       await choose('Tavily')
 
       expect(await screen.findByLabelText('Tavily key')).toHaveValue('')
+    })
+  })
+
+  describe('Test against what is on screen', () => {
+    const testButton = (): Promise<HTMLElement> => screen.findByRole('button', { name: 'Test' })
+    const proxy = (): HTMLElement => screen.getByRole('textbox', { name: 'Web search proxy' })
+    const type = (field: HTMLElement, value: string): void =>
+      void fireEvent.change(field, { target: { value } })
+    const sent = (http: ReturnType<typeof renderWithStore>['coreHttp']): string[] =>
+      coreWrites(http).map((write) => `${write.method} ${write.path}`)
+    const tests = (http: ReturnType<typeof renderWithStore>['coreHttp']): number =>
+      sent(http).filter((write) => write === 'POST /api/search/test').length
+
+    /** As the mouse does it: the field is left, and the same button, still enabled, is clicked. */
+    async function leaveForTest(field: HTMLElement): Promise<void> {
+      const button = await testButton()
+      fireEvent.blur(field)
+      expect(screen.getByRole('button', { name: 'Test' })).toBe(button)
+      expect(button).toBeEnabled()
+      fireEvent.click(button)
+    }
+
+    it('is disabled while the SearXNG address is not one', async () => {
+      show()
+      await choose('SearXNG')
+      const button = await testButton()
+      expect(button).toBeDisabled()
+
+      type(address(), 'http://localhost:8888')
+      expect(button).toBeEnabled()
+
+      type(address(), 'ftp://x')
+      expect(button).toBeDisabled()
+    })
+
+    it('counts the first click after an address is typed, and keeps the answer', async () => {
+      const { coreHttp } = show()
+      await choose('SearXNG')
+      type(address(), 'http://localhost:8888')
+
+      await leaveForTest(address())
+
+      // Nothing has answered yet.
+      expect(address()).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled()
+      expect(await screen.findByRole('status')).toHaveTextContent('Search works.')
+      await waitFor(() => expect(screen.queryByText('Enter your SearXNG address to turn it on.')).toBeNull())
+      expect(screen.getByRole('status')).toHaveTextContent('Search works.')
+      expect(sent(coreHttp)).toEqual([`PUT ${path}`, 'POST /api/search/test'])
+    })
+
+    it('keeps an address typed while the one before is saved', async () => {
+      const { store } = show({ provider: 'searxng', searxngUrl: 'http://localhost:8888' })
+      await testButton()
+      type(address(), 'http://localhost:1111')
+      fireEvent.keyDown(address(), { key: 'Enter' })
+      type(address(), 'http://localhost:2222')
+
+      await act(() => store.dispatch(updateSearchSettings({})))
+
+      expect(address()).toHaveValue('http://localhost:2222')
+    })
+
+    it('counts the first click after a proxy is typed, and keeps the answer', async () => {
+      const { coreHttp } = show()
+      await testButton()
+      type(proxy(), 'localhost:8080')
+
+      await leaveForTest(proxy())
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Search works.')
+      expect(proxy()).toHaveValue('http://localhost:8080')
+      expect(screen.getByRole('status')).toHaveTextContent('Search works.')
+      expect(sent(coreHttp)).toEqual([`PUT ${path}`, 'POST /api/search/test'])
+    })
+
+    it('runs no test and shows no earlier answer when the save fails', async () => {
+      const { coreHttp } = show()
+      fireEvent.click(await testButton())
+      expect(await screen.findByRole('status')).toHaveTextContent('Search works.')
+      coreHttp.respond('PUT', path, () => ({ status: 500, body: { error: 'internal', message: 'boom' } }))
+      await choose('SearXNG')
+      type(address(), 'http://localhost:8888')
+
+      await leaveForTest(address())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save. Try again.")
+      expect(await testButton()).toBeEnabled()
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(tests(coreHttp)).toBe(1)
+    })
+
+    it('sends no test once Settings closed while it waited', async () => {
+      const { coreHttp, store, unmount } = show()
+      await testButton()
+      type(proxy(), 'localhost:8080')
+      await leaveForTest(proxy())
+
+      unmount()
+
+      // Queued behind the proxy's save, so the test would have gone by now.
+      await act(() => store.dispatch(updateSearchSettings({})))
+      expect(tests(coreHttp)).toBe(0)
+    })
+
+    it('is disabled while a typed key is not saved', async () => {
+      show({ provider: 'brave', searxngUrl: null })
+      const box = await screen.findByLabelText('Brave Search key')
+      const button = await testButton()
+
+      type(box, 'BSA-secret')
+      expect(button).toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByText('Key saved')).toBeInTheDocument()
+      expect(button).toBeEnabled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+      type(screen.getByLabelText('Brave Search key'), 'BSA-other')
+      expect(button).toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(button).toBeEnabled()
+    })
+
+    it('is disabled while the proxy is not one', async () => {
+      show()
+      const button = await testButton()
+
+      type(proxy(), 'localhost')
+      expect(button).toBeDisabled()
+
+      type(proxy(), '')
+      expect(button).toBeEnabled()
     })
   })
 })

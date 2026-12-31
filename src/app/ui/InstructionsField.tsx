@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
 
 const maxLength = 4000
 // The counter appears only when the limit is near, so a short text carries no clutter.
@@ -26,19 +27,8 @@ export function InstructionsField({
   const text = draft !== null && (focused || draft.from === value) ? draft.text : value
   const counterId = `${id}-count`
 
-  // A page left by the keyboard takes the box away without a blur. Kept for the clean-up: what isn't handed over yet.
-  const unsaved = useRef<string | null>(null)
-  const commit = useRef(onCommit)
-  useEffect(() => {
-    commit.current = onCommit
-  })
-  useEffect(
-    () => () => {
-      if (unsaved.current !== null) commit.current(unsaved.current)
-      unsaved.current = null
-    },
-    []
-  )
+  // A page left by the keyboard takes the box away without a blur.
+  const noteUnsaved = useCommitOnUnmount(onCommit)
 
   return (
     <>
@@ -53,12 +43,12 @@ export function InstructionsField({
         onFocus={() => setFocused(true)}
         onChange={(event) => {
           const typed = event.target.value
-          unsaved.current = typed === value ? null : typed
+          noteUnsaved(typed === value ? null : typed)
           setDraft({ text: typed, from: value })
         }}
         onBlur={() => {
           setFocused(false)
-          unsaved.current = null
+          noteUnsaved(null)
           if (text !== value) onCommit(text)
         }}
         // No focus ring: the owner wants only the caret. It starts at 100px, grows with its text, then scrolls.
