@@ -246,3 +246,122 @@ describe('offer to resume, over a saved chat without a model', () => {
     expect(within(await dialog()).getByText('Qwen3 8B')).toBeVisible()
   })
 })
+
+describe('discarding unfinished downloads', () => {
+  const question = (): Promise<HTMLElement> =>
+    screen.findByRole('dialog', { name: /^Delete (this )?unfinished downloads?\?$/ })
+  const deletion = (id: string): { method: string; path: string; body: undefined } => ({
+    method: 'DELETE',
+    path: `/api/downloads/${id}`,
+    body: undefined
+  })
+  const press = (name: string): void => {
+    fireEvent.click(screen.getByRole('button', { name }))
+  }
+
+  it('asks first, in the one dialog, with Keep focused', async () => {
+    const { coreHttp } = start([paused('qwen3-8b')])
+    await dialog()
+
+    press('Discard')
+
+    const box = await question()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(box).toHaveAccessibleName('Delete this unfinished download?')
+    expect(within(box).getByText('Qwen3 8B: 2.1 GB already downloaded.')).toBeVisible()
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Keep' })).toHaveFocus())
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+
+  it('deletes the one download on Delete and closes', async () => {
+    const { coreHttp } = start([paused('qwen3-8b')])
+    await dialog()
+    press('Discard')
+
+    press('Delete')
+
+    await waitFor(() => expect(coreWrites(coreHttp)).toEqual([deletion('qwen3-8b')]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('discards all of two at once', async () => {
+    const { coreHttp } = start([paused('qwen3-8b'), paused('small-3b')])
+    await dialog()
+
+    press('Discard all')
+
+    const box = await question()
+    expect(box).toHaveAccessibleName('Delete unfinished downloads?')
+    expect(within(box).getByText('4.2 GB already downloaded, in 2 downloads.')).toBeVisible()
+    press('Delete')
+    await waitFor(() => expect(coreWrites(coreHttp)).toEqual([deletion('qwen3-8b'), deletion('small-3b')]))
+  })
+
+  it('goes back on Keep, with the focus on Discard', async () => {
+    const { coreHttp } = start([paused('qwen3-8b')])
+    await dialog()
+    press('Discard')
+
+    press('Keep')
+
+    const box = await dialog()
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Discard' })).toHaveFocus())
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+
+  it('deletes nothing when Escape closes the question', async () => {
+    const { coreHttp } = start([paused('qwen3-8b')])
+    await dialog()
+    press('Discard')
+    await question()
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(coreWrites(coreHttp)).toEqual([])
+  })
+
+  it('discards 50 MB at once, without a question', async () => {
+    const { coreHttp } = start([{ ...paused('qwen3-8b'), bytes: 50 * 1024 ** 2 }])
+    await dialog()
+
+    press('Discard')
+
+    await waitFor(() => expect(coreWrites(coreHttp)).toEqual([deletion('qwen3-8b')]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('leaves alone one that was resumed while the question was open', async () => {
+    const { coreHttp, setup } = start([paused('qwen3-8b'), paused('small-3b')])
+    await dialog()
+    press('Discard all')
+
+    setup.emitDownloads([{ ...paused('qwen3-8b'), state: 'downloading', speed: 1 }, paused('small-3b')])
+    await act(async () => {})
+    press('Delete')
+
+    await waitFor(() => expect(coreWrites(coreHttp)).toEqual([deletion('small-3b')]))
+  })
+
+  it.each([
+    { code: 'no_download', status: 404, shown: null },
+    { code: 'unknown_model', status: 404, shown: null },
+    { code: 'internal', status: 500, shown: 'The disk is locked' }
+  ])('answers a refusal with $code', async ({ code, status, shown }) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { coreHttp } = start([paused('qwen3-8b')])
+    coreHttp.respond('DELETE', '/api/downloads/qwen3-8b', () => ({
+      status,
+      body: { error: code, message: 'the disk is locked' }
+    }))
+    await dialog()
+    press('Discard')
+
+    press('Delete')
+
+    await waitFor(() => expect(logged).toHaveBeenCalled())
+    if (shown) expect(screen.getByRole('alert')).toHaveTextContent(shown)
+    else expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    logged.mockRestore()
+  })
+})

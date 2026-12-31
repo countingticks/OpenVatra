@@ -7,7 +7,7 @@ const text = 'text-[12.5px] tabular-nums text-muted-foreground'
 
 /** The right end of a row: Download, the progress of its download with what can be done, or Installed. */
 export function DownloadSlot({ download }: { download: RowDownload }): React.JSX.Element {
-  const { name, item, shortBytes, downloadButton } = download
+  const { name, item, shortBytes, downloadButton, cancelButton } = download
 
   if (download.installed) return <span className={text}>Installed</span>
 
@@ -27,7 +27,13 @@ export function DownloadSlot({ download }: { download: RowDownload }): React.JSX
   }
 
   const cancel = (
-    <Button variant="ghost" size="sm" aria-label={`Cancel ${name}`} onClick={() => download.cancel()}>
+    <Button
+      ref={cancelButton}
+      variant="ghost"
+      size="sm"
+      aria-label={`Cancel ${name}`}
+      onClick={() => download.cancel()}
+    >
       Cancel
     </Button>
   )

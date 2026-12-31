@@ -188,6 +188,18 @@ describe('a Hugging Face repo opened to its quants', () => {
     )
   })
 
+  it('asks before Cancel throws 1 GB away', async () => {
+    const { coreHttp, dialog, chevron } = await openRepo(listing([group()]), [
+      item({ bytes: 1 * GB, total: 4 * GB })
+    ])
+    fireEvent.click(chevron)
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancel o/r Q4_K_M' }))
+
+    expect(within(dialog).getByText('Cancel and delete the 1.0 GB already downloaded?')).toBeInTheDocument()
+    expect(writes(coreHttp)).toEqual([])
+  })
+
   it('pauses a running quant', async () => {
     const { coreHttp, dialog, chevron } = await openRepo(listing([group()]), [item()])
     fireEvent.click(chevron)

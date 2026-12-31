@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { coreWrites } from '../../../fakeCoreHttp'
+import { coreWrites, type FakeCoreHttp } from '../../../fakeCoreHttp'
 import type { DownloadItem } from '@app/core/types'
 import type { CatalogEntry, CatalogView } from '@app/features/models/catalogView'
 import { chosen, openModels, ready } from './openModelsSection'
@@ -40,6 +40,102 @@ const noCard = (): void => {
   expect(screen.queryByRole('region', { name: 'Downloading' })).not.toBeInTheDocument()
 }
 
+const deletes = (http: FakeCoreHttp): ReturnType<typeof coreWrites> =>
+  coreWrites(http).filter((write) => write.method === 'DELETE')
+
+const question = (): HTMLElement | null => screen.queryByText(/already downloaded\?$/)
+const pressCancel = async (): Promise<HTMLElement> => {
+  const region = await screen.findByRole('region', { name: 'Downloading' })
+  const button = within(region).getByRole('button', { name: 'Cancel Qwen3 8B' })
+  fireEvent.click(button)
+  return button
+}
+
+describe('Cancel in the Downloading group', () => {
+  it('cancels at once with 100 MB on the disk and asks with one byte more', async () => {
+    const atLimit = await open([item({ bytes: 100 * 1024 ** 2 })])
+    await pressCancel()
+    expect(question()).not.toBeInTheDocument()
+    await waitFor(() => expect(deletes(atLimit.coreHttp)).toHaveLength(1))
+    atLimit.unmount()
+
+    const above = await open([item({ bytes: 100 * 1024 ** 2 + 1 })])
+    await pressCancel()
+    expect(question()).toHaveTextContent('Cancel and delete the 100 MB already downloaded?')
+    expect(deletes(above.coreHttp)).toEqual([])
+  })
+
+  it.each(['queued', 'paused', 'error'] as const)('asks about a %s item of 1 GB', async (state) => {
+    const { coreHttp, setup } = await open([item({})])
+    await screen.findByRole('region', { name: 'Downloading' })
+    setup.emitDownloads([item({ state, speed: 0 })])
+
+    await pressCancel()
+
+    expect(question()).toHaveTextContent('Cancel and delete the 1.0 GB already downloaded?')
+    expect(deletes(coreHttp)).toEqual([])
+  })
+
+  it('sends nothing on Keep it and gives Cancel the focus', async () => {
+    const { coreHttp } = await open([item({})])
+    const button = await pressCancel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+
+    expect(question()).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+    expect(deletes(coreHttp)).toEqual([])
+  })
+
+  it.each(['verifying', 'done'] as const)(
+    'keeps the amount asked about, and closes for good once %s',
+    async (over) => {
+      const { coreHttp, setup } = await open([item({})])
+      await pressCancel()
+
+      setup.emitDownloads([item({ bytes: 2 * GB })])
+      expect(await screen.findByText('2.0 of 5.0 GB · 38 MB/s')).toBeInTheDocument()
+      expect(question()).toHaveTextContent('1.0 GB')
+
+      setup.emitDownloads([item({ state: over, bytes: 5 * GB })])
+      await waitFor(() => expect(question()).not.toBeInTheDocument())
+      expect(deletes(coreHttp)).toEqual([])
+
+      setup.emitDownloads([item({ state: 'error', error: 'disk full', bytes: 5 * GB })])
+      expect(await screen.findByText(/The download stopped: disk full/)).toBeInTheDocument()
+      expect(question()).not.toBeInTheDocument()
+    }
+  )
+
+  it('closes the question on Pause, which is sent', async () => {
+    const { coreHttp } = await open([item({})])
+    await pressCancel()
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Pause Qwen3 8B' }))
+
+    expect(question()).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(coreWrites(coreHttp).filter((write) => write.path.endsWith('/pause'))).toHaveLength(1)
+    )
+    expect(deletes(coreHttp)).toEqual([])
+  })
+
+  it("shows core's message in the row when the DELETE is refused", async () => {
+    const { coreHttp } = await open([item({})])
+    coreHttp.respond('DELETE', '/api/downloads/qwen3-8b', () => ({
+      status: 409,
+      body: { error: 'conflict', message: 'Cannot cancel right now.' }
+    }))
+    await pressCancel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete it' }))
+
+    const region = await screen.findByRole('region', { name: 'Downloading' })
+    expect(await within(region).findByRole('alert')).toHaveTextContent('Cannot cancel right now.')
+    expect(question()).not.toBeInTheDocument()
+  })
+})
+
 describe('the Downloading group', () => {
   it('is not there while nothing is downloading, or only the engine or finished items are', async () => {
     await open([
@@ -72,6 +168,8 @@ describe('the Downloading group', () => {
     const region = await screen.findByRole('region', { name: 'Downloading' })
     expect(within(region).getByText('o/r · Q4_K_M')).toBeInTheDocument()
     fireEvent.click(within(region).getByRole('button', { name: 'Cancel o/r · Q4_K_M' }))
+    expect(deletes(coreHttp)).toEqual([])
+    fireEvent.click(within(region).getByRole('button', { name: 'Delete it' }))
 
     await waitFor(() =>
       expect(coreWrites(coreHttp).filter((write) => write.method === 'DELETE')).toEqual([

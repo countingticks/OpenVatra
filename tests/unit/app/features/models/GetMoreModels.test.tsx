@@ -212,11 +212,26 @@ describe('Get more models', () => {
 
     expect(await within(await panel(dialog)).findByText('20%')).toBeInTheDocument()
     fireEvent.click(within(await panel(dialog)).getByRole('button', { name: 'Cancel Qwen3 8B' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete it' }))
     await waitFor(() =>
       expect(writes(coreHttp)).toEqual([
         { method: 'DELETE', path: '/api/downloads/qwen3-8b', body: undefined }
       ])
     )
+  })
+
+  it('closes an open too big question when Cancel asks on another row', async () => {
+    const { coreHttp, dialog } = await openDialog(catalog(qwen, huge), [
+      { id: qwen.id, name: 'qwen3-8b.gguf', state: 'downloading', bytes: 1 * GB, total: 5 * GB, speed: 0 }
+    ])
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Download Big 70B' }))
+    expect(within(dialog).getByText(/too big for your PC/i)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel Qwen3 8B' }))
+
+    expect(within(dialog).getByText('Cancel and delete the 1.0 GB already downloaded?')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/too big for your PC/i)).not.toBeInTheDocument()
+    expect(writes(coreHttp)).toEqual([])
   })
 
   it('resumes a download that paused in this run', async () => {
