@@ -1,9 +1,18 @@
 import { spawn } from 'child_process'
-import { readFile } from 'fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { createRequire } from 'module'
+import { tmpdir } from 'os'
 import { join } from 'path'
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { appArgs, createUserDataDir, removeUserDataDir } from './testProfile'
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page
+} from '@playwright/test'
+import { ggufHeader } from './ggufHeader'
+import { appArgs, createUserDataDir, removeUserDataDir, seedCoreModels } from './testProfile'
 
 // In Node, the 'electron' package exports the path of the Electron executable.
 const electronPath = createRequire(__filename)('electron') as string
@@ -161,4 +170,36 @@ test('the zoom survives a restart', async () => {
   await press('0')
   await expect.poll(async () => (await ratio()) / before).toBeCloseTo(1)
   await expect.poll(() => settingsOnDisk()).toMatchObject({ zoomFactor: 1 })
+})
+
+test("the sidebar's dragged width survives a restart", async () => {
+  // A chat model, so that there is a message box.
+  const modelsDir = await mkdtemp(join(tmpdir(), 'openvatra-e2e-models-'))
+  await writeFile(join(modelsDir, 'tiny.gguf'), ggufHeader('llama'))
+  await seedCoreModels(userDataDir, { modelsDir, lastModel: 'tiny' })
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(1200, 700))
+  await expect.poll(() => mainWindow.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(1100)
+  const sidebarWidth = async (): Promise<number | undefined> =>
+    (await mainWindow.locator('#sidebar').boundingBox())?.width
+  const edge = (): Locator => mainWindow.getByRole('separator', { name: 'Resize sidebar' })
+  const message = mainWindow.getByRole('textbox', { name: 'Message' })
+  await message.focus()
+  await expect.poll(sidebarWidth).toBe(224)
+
+  const box = (await edge().boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await mainWindow.mouse.move(x, y)
+  await mainWindow.mouse.down()
+  await mainWindow.mouse.move(x + 60, y, { steps: 6 })
+  await mainWindow.mouse.up()
+
+  await expect.poll(sidebarWidth).toBe(284)
+  await expect(message).toBeFocused()
+
+  await app.close()
+  await launch()
+  await expect.poll(sidebarWidth).toBe(284)
+  await edge().dblclick()
+  await expect.poll(sidebarWidth).toBe(224)
+  await rm(modelsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })

@@ -1,4 +1,10 @@
+import { yieldsSidebar } from '@app/features/panel'
+import { useWindowWidth } from '@app/lib/useWindowWidth'
 import { cn } from '@app/lib/utils'
+import { useAppDispatch } from '@app/store/hooks'
+import { sidebarMin } from '@app/store/sidebarWidth'
+import { sidebarResized } from '@app/store/uiSlice'
+import { ResizeEdge } from '@app/ui/ResizeEdge'
 import { SidebarColumn } from './SidebarColumn'
 import type { SidebarState } from './useFloatingSidebar'
 import { sidebarId } from './shortcuts'
@@ -6,14 +12,23 @@ import { sidebarId } from './shortcuts'
 export function Sidebar({
   state,
   overPanel,
-  width
+  width,
+  maxWidth,
+  onResizing
 }: {
   state: SidebarState
   /** The side panel covers the whole chat: floating, the sidebar shows over it. */
   overPanel: boolean
   /** The width it is shown at. */
   width: number
+  /** The widest a drag can make it. */
+  maxWidth: number
+  /** Its edge is held or let go; the same function on every render. */
+  onResizing: (resizing: boolean) => void
 }): React.JSX.Element {
+  const dispatch = useAppDispatch()
+  // In a window this narrow it lies over the chat: no width to share, no edge.
+  const overChat = useWindowWidth((windowWidth) => yieldsSidebar(windowWidth, false))
   return (
     // Closed, it's inert: out of the Tab order and hidden from screen readers, not just invisible. The inner column keeps
     // its width, so opening it needn't lay the chats out again. The floating states keep the panel at width 0 and slide
@@ -34,6 +49,19 @@ export function Sidebar({
       <div className="sidebar-column h-full" style={{ width }}>
         <SidebarColumn />
       </div>
+      {/* Not while it floats: the hand leaving it is what closes it. */}
+      {state === 'open' && !overChat && (
+        <ResizeEdge
+          label="Resize sidebar"
+          side="right"
+          value={width}
+          min={sidebarMin}
+          max={maxWidth}
+          onResize={(next) => dispatch(sidebarResized(next))}
+          onDragging={onResizing}
+          onReset={() => dispatch(sidebarResized(null))}
+        />
+      )}
     </div>
   )
 }

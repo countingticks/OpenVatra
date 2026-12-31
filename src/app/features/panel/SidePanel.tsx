@@ -41,7 +41,8 @@ export function SidePanel({
   chat,
   toggle,
   besideRing,
-  sidebarWidth
+  sidebarWidth,
+  sidebarResizing
 }: {
   /** The chat's id, newChatKey or a project page's key. */
   chat: string
@@ -51,6 +52,8 @@ export function SidePanel({
   besideRing: boolean
   /** The width the sidebar is shown at. */
   sidebarWidth: number
+  /** The sidebar's edge is held. */
+  sidebarResizing: boolean
 }): React.JSX.Element | null {
   const dispatch = useAppDispatch()
   const panel = useAppSelector((state) => selectChatPanel(state, chat))
@@ -216,7 +219,8 @@ export function SidePanel({
                     // Between two commits: the sidebar yields or comes back only in the next.
                     held={yields !== sidebarYields}
                     expanded={wide}
-                    resizing={resizing}
+                    // A web page is drawn above the app and would take the mouse from either drag.
+                    resizing={resizing || sidebarResizing}
                     viewport={tab.page.viewport}
                   />
                 )
