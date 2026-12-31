@@ -271,7 +271,7 @@ describe('app menu', () => {
       expect(await screen.findByRole('menu', { name: 'File' })).toBeInTheDocument()
     })
 
-    it('does nothing if another key came in between (Alt+Tab, Alt+←)', () => {
+    it('does nothing if another key came in between (Alt+←)', () => {
       renderWithStore(<Shell />)
 
       fireEvent.keyDown(window, { key: 'Alt', altKey: true })
@@ -279,6 +279,28 @@ describe('app menu', () => {
       fireEvent.keyUp(window, { key: 'Alt' })
 
       expect(screen.queryByRole('menu', { name: 'Menu' })).not.toBeInTheDocument()
+    })
+
+    it('does nothing if the window lost the focus while Alt was down (Alt+Tab)', () => {
+      renderWithStore(<Shell />)
+
+      fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+      fireEvent.blur(window)
+      fireEvent.keyUp(window, { key: 'Alt' })
+
+      expect(screen.queryByRole('menu', { name: 'Menu' })).not.toBeInTheDocument()
+    })
+
+    it('opens the menu with a new Alt after the window lost the focus', async () => {
+      renderWithStore(<Shell />)
+      fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+      fireEvent.blur(window)
+      fireEvent.keyUp(window, { key: 'Alt' })
+
+      fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+      fireEvent.keyUp(window, { key: 'Alt' })
+
+      expect(await screen.findByRole('menu', { name: 'Menu' })).toBeInTheDocument()
     })
   })
 

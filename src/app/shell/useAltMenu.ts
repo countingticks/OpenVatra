@@ -16,7 +16,8 @@ export function useAltMenu(open: (menu?: MenuName) => void): void {
   })
 
   useEffect(() => {
-    // Alt counts "on its own" only if nothing else was pressed or clicked between its press and release.
+    // Alt counts "on its own" only if nothing else was pressed or clicked between its press and release, and the
+    // window kept the focus: after Alt+Tab the release can arrive here without the Tab.
     let altAlone = false
 
     function onKeyDown(event: KeyboardEvent): void {
@@ -52,10 +53,12 @@ export function useAltMenu(open: (menu?: MenuName) => void): void {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('mousedown', interrupt)
+    window.addEventListener('blur', interrupt)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('mousedown', interrupt)
+      window.removeEventListener('blur', interrupt)
     }
   }, [])
 }
