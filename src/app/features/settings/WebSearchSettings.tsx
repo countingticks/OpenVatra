@@ -8,10 +8,12 @@ import {
   type SearchSettings
 } from '@app/core/generated'
 import { updateSearchSettings } from '@app/core/searchSettings'
+import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
 import { Button } from '@app/ui/button'
 import { Dropdown, type DropdownOption } from '@app/ui/Dropdown'
+import { showMessage } from '@app/ui/messages'
 import { SettingGroup } from '@app/ui/SettingGroup'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { BlockedSites } from './BlockedSites'
@@ -142,7 +144,22 @@ export function WebSearchSettings(): React.JSX.Element {
     )
   }
 
+  // The address row taken away while edited: what leaving it does, but a refusal is a message. It lives here, as
+  // this component outlives the row.
+  const noteAddress = useCommitOnUnmount((typed) => {
+    const text = typed.trim()
+    if (text === '' && !saved?.searxngUrl) return
+    if (!isWebAddress(text)) {
+      return showMessage({ text: `The SearXNG address wasn't saved. ${addressError}`, error: true })
+    }
+    if (text === saved?.searxngUrl && !waiting) return
+    dispatch(updateSearchSettings({ provider: 'searxng', searxngUrl: text })).catch(() =>
+      showMessage({ text: "The SearXNG address wasn't saved.", error: true })
+    )
+  })
+
   function choose(next: Provider): void {
+    noteAddress(null)
     setInvalid(false)
     // A key typed for one provider never goes to another.
     setKeyDraft('')
@@ -157,6 +174,7 @@ export function WebSearchSettings(): React.JSX.Element {
   }
 
   function commitAddress(): void {
+    noteAddress(null)
     if (draft === null) return
     const text = draft.trim()
     if (text === '' && !saved?.searxngUrl) return
@@ -192,7 +210,10 @@ export function WebSearchSettings(): React.JSX.Element {
           spellCheck={false}
           aria-invalid={invalid || undefined}
           aria-describedby={waiting || invalid ? ids.addressHint : undefined}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            noteAddress(event.target.value)
+            setDraft(event.target.value)
+          }}
           onBlur={commitAddress}
           onKeyDown={(event) => {
             if (event.key === 'Enter') commitAddress()

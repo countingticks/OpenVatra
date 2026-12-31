@@ -97,3 +97,26 @@ test('settings survive a restart', async () => {
   const settings = await mainWindow.evaluate(() => (window as WithApi).api.settings.get())
   expect(settings.theme).toBe('dark')
 })
+
+test('what was typed in the search proxy survives Esc', async () => {
+  const dialog = mainWindow.getByRole('dialog', { name: 'Settings' })
+  const proxy = dialog.getByRole('textbox', { name: 'Web search proxy' })
+  const openChatSettings = async (): Promise<void> => {
+    await mainWindow.getByRole('button', { name: 'Settings', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Chat' }).click()
+  }
+
+  // With the dialog's fade: a blur that came while it closes would deal with the text in a row nobody sees.
+  await mainWindow.emulateMedia({ reducedMotion: 'no-preference' })
+  await openChatSettings()
+  await proxy.fill('http://localhost:8080')
+  await proxy.press('Escape')
+  await expect(dialog).toBeHidden()
+  await openChatSettings()
+  await expect(proxy).toHaveValue('http://localhost:8080')
+
+  await proxy.fill('localhost')
+  await proxy.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(mainWindow.getByRole('alert')).toContainText("The web search proxy wasn't saved.")
+})

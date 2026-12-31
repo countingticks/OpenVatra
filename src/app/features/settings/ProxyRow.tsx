@@ -1,7 +1,9 @@
 import { useId, useRef, useState } from 'react'
 import { updateSearchSettings } from '@app/core/searchSettings'
+import { useCommitOnUnmount } from '@app/lib/useCommitOnUnmount'
 import { cn } from '@app/lib/utils'
 import { useAppDispatch } from '@app/store/hooks'
+import { showMessage } from '@app/ui/messages'
 import { SettingRow, type RowMessage } from '@app/ui/SettingRow'
 import { textField } from './textField'
 
@@ -33,7 +35,20 @@ export function ProxyRow({ proxy }: { proxy: string | null }): React.JSX.Element
   const sending = useRef<{ proxy: string | null } | null>(null)
   const ids = { field: useId(), hint: useId() }
 
+  // Taken away while edited: what leaving the field does, but the row is gone, so a refusal is a message.
+  const noteUnsaved = useCommitOnUnmount((typed) => {
+    const next = proxyAddress(typed)
+    if (next === undefined) {
+      return showMessage({ text: `The web search proxy wasn't saved. ${addressError}`, error: true })
+    }
+    if (next === (sending.current ? sending.current.proxy : proxy)) return
+    dispatch(updateSearchSettings({ proxy: next })).catch(() =>
+      showMessage({ text: "The web search proxy wasn't saved.", error: true })
+    )
+  })
+
   function commit(): void {
+    noteUnsaved(null)
     if (draft === null) return
     const next = proxyAddress(draft)
     if (next === undefined) return setError(addressError)
@@ -75,7 +90,10 @@ export function ProxyRow({ proxy }: { proxy: string | null }): React.JSX.Element
         spellCheck={false}
         aria-invalid={error === addressError || undefined}
         aria-describedby={ids.hint}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          noteUnsaved(event.target.value)
+          setDraft(event.target.value)
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit()
