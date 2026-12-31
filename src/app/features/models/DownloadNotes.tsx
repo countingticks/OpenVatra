@@ -1,6 +1,6 @@
 import { downloadText } from './hfText'
 import { formatSize } from './modelText'
-import { Button } from '@app/ui/button'
+import { RowQuestion } from './RowQuestion'
 import type { RowDownload } from './useRowDownload'
 
 /** The lines under a row: missing space, the too big question, why an action was refused or a download stopped. */
@@ -19,19 +19,15 @@ export function DownloadNotes({ download }: { download: RowDownload }): React.JS
         </p>
       )}
       {question && (
-        <div
-          role="alert"
-          className="mb-2.5 flex items-center justify-between gap-4 rounded-md bg-muted/50 p-3 text-sm select-none"
-        >
-          <p className="min-w-0">Too big for your PC. It may not work.</p>
-          <div className="flex shrink-0 gap-2">
-            <Button variant="destructive" size="sm" onClick={() => download.downloadAnyway()}>
-              Download anyway
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => download.notNow()}>
-              Not now
-            </Button>
-          </div>
+        <div className="mb-2.5">
+          <RowQuestion
+            yes="Download anyway"
+            no="Not now"
+            onYes={() => download.downloadAnyway()}
+            onNo={() => download.notNow()}
+          >
+            <p className="min-w-0">Too big for your PC. It may not work.</p>
+          </RowQuestion>
         </div>
       )}
       {(problem || stopped) && (
