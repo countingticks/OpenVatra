@@ -1,6 +1,7 @@
 import { registerConfigSync } from './core/configSync'
 import { registerDataSync } from './core/dataSync'
 import { followCoreState } from './core/followCoreState'
+import { followModelsFolder } from './core/modelsSync'
 import { followPrompts } from './core/promptsSync'
 import { followCoreStream } from './core/stream'
 import {
@@ -36,5 +37,6 @@ export function createApp(options: AppStoreOptions): AppStore {
   followCoreState(options.platform.core, store.dispatch)
   followPages(options.platform, store)
   followPrompts(store.dispatch)
+  followModelsFolder(store.dispatch)
   return store
 }
