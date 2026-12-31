@@ -38,11 +38,15 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
-  # Its own job: the unit tests take longer than every other check together, so they run beside them.
+  # Over three machines: the unit tests take longer than everything else. Vitest splits them by file.
   unit:
-    name: unit
+    name: unit (${{ matrix.shard }}/3)
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,10 +55,44 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Unit tests
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/3
 
   go:
     name: go
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          node: 'false'
+          go: 'true'
+
+      # -count=1: every test really runs. Go would otherwise reuse a pass from the build cache.
+      - name: Check the Go core (format, vet, tests)
+        shell: bash
+        working-directory: core
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          packages=$(go list ./...)
+          go test -count=1 $(grep -v '/internal/ocr$' <<< "$packages")
+
+      # Only main saves it (a pull request can read main's caches, no other branch's), and only when the code changed.
+      - name: Save the Go cache
+        if: github.ref == 'refs/heads/main' && steps.setup.outputs.go-cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.go-cache-paths }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+
+  # Its own job: these tests run the real Tesseract, which takes every core the other packages' tests need.
+  ocr:
+    name: ocr
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -80,13 +118,10 @@ jobs:
       - name: Fetch Tesseract
         run: node scripts/fetch-tesseract.mjs
 
-      - name: Check the Go core (format, vet, tests)
-        shell: bash
+      # -count=1: Go doesn't see a change of Tesseract's files, so a pass from the build cache could be an old one.
+      - name: Text recognition tests
         working-directory: core
-        run: |
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
+        run: go test -count=1 ./internal/ocr
 
   e2e:
     name: e2e
@@ -111,7 +146,7 @@ jobs:
       - name: Fetch llama.cpp
         run: npm run fetch:llama
 
-      # The same cache as the go job's: a scanned PDF is read with it.
+      # The same cache as the ocr job's: a scanned PDF is read with it.
       - name: Cache Tesseract
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -144,7 +179,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [checks, unit, go, e2e]
+    needs: [checks, unit, go, ocr, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

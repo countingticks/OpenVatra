@@ -10,6 +10,17 @@ inputs:
     description: Also set up Go with its module and build cache.
     default: 'false'
 
+outputs:
+  go-cache-hit:
+    description: Whether the Go cache was saved from exactly this code.
+    value: ${{ steps.go-cache.outputs.cache-hit }}
+  go-cache-key:
+    description: The key to save the Go cache under.
+    value: ${{ steps.go-cache.outputs.cache-primary-key }}
+  go-cache-paths:
+    description: The folders of the Go cache.
+    value: ${{ steps.go-paths.outputs.paths }}
+
 runs:
   using: composite
   steps:
@@ -42,7 +53,31 @@ runs:
     # go.mod is the single source of truth for the Go version, like .nvmrc for Node.
     - name: Set up Go (version from go.mod)
       if: inputs.go == 'true'
+      id: go
       uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version-file: core/go.mod
-        cache-dependency-path: core/go.sum
+        # Its own cache follows go.sum alone, so it is never saved again while the code moves on.
+        cache: false
+
+    - name: Find Go's cache folders
+      if: inputs.go == 'true'
+      id: go-paths
+      shell: bash
+      run: |
+        {
+          echo 'paths<<EOF'
+          go env GOMODCACHE GOCACHE
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+
+    # Modules and compiled packages, from the newest main with this go.sum: only what changed since is compiled.
+    # The go job of ci.yml saves it on main.
+    - name: Restore the Go cache
+      if: inputs.go == 'true'
+      id: go-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go-paths.outputs.paths }}
+        key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('core/go.sum') }}-${{ hashFiles('core/**/*.go') }}
+        restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('core/go.sum') }}-
