@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, shell } from 'electron'
-import { access, mkdir, writeFile } from 'fs/promises'
+import { access, mkdir, stat, writeFile } from 'fs/promises'
 import { dirname, extname, join } from 'path'
 import { z } from 'zod'
 import { attachableExtensions, opensInOwnApp } from '../../shared/fileTypes'
@@ -45,10 +45,29 @@ export function registerFilesIpc(
   }: Pick<IpcDeps, 'locations' | 'promptsFolder' | 'config' | 'chats' | 'sources'>,
   sender: SenderCheck
 ): void {
-  const folders: Record<AppFolder, string> = {
+  // The models folder isn't here: the user can change it, so core is asked at each call.
+  const folders: Record<Exclude<AppFolder, 'models'>, string> = {
     settings: dirname(locations.settingsFile),
     logs: locations.logsFolder,
     prompts: promptsFolder
+  }
+
+  /** Why it failed, for the log: a code or a name, since the message may hold the path. */
+  async function openModelsFolder(): Promise<string | undefined> {
+    try {
+      const { value, effective } = await config.getLlamacpp()
+      const path = effective.modelsDir
+      // The default one is made so that models can be put in it. A chosen one that is gone (a drive that isn't
+      // there) is not.
+      if (value.modelsDir === null) await mkdir(path, { recursive: true })
+      // openPath would start a file.
+      if (!(await stat(path)).isDirectory()) return 'ENOTDIR'
+      // openPath's text can hold the path, so only that it failed is kept.
+      return (await shell.openPath(path)) ? 'openPath' : undefined
+    } catch (error) {
+      const { code, name } = error as NodeJS.ErrnoException
+      return code ?? name
+    }
   }
 
   ipcMain.handle(ipcChannels.filesLocations, (event): FileLocations => {
@@ -211,6 +230,14 @@ export function registerFilesIpc(
     if (!parsed.success) {
       log.warn('Refused to open an unknown folder', folder)
       throw new Error('Unknown folder')
+    }
+    if (parsed.data === 'models') {
+      const reason = await openModelsFolder()
+      if (reason !== undefined) {
+        log.warn(`Could not open the models folder: ${reason}`)
+        throw new Error('The folder could not be opened')
+      }
+      return
     }
     // Core makes this one with the first prompt, and there is nothing to open before that.
     if (parsed.data === 'prompts') {
