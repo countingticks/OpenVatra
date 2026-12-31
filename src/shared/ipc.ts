@@ -102,7 +102,7 @@ export interface AppWindowApi {
 }
 
 /** The folders the UI may ask to open, by name. The UI never sends a path; main decides where each one is. */
-export const appFolders = ['settings', 'logs', 'prompts'] as const
+export const appFolders = ['settings', 'logs', 'prompts', 'models'] as const
 export type AppFolder = (typeof appFolders)[number]
 
 export interface FileLocations {

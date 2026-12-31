@@ -2,29 +2,43 @@
 import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatExport } from '../../../src/main/core/chatExport'
+import type { ConfigClient, LlamacppEntry } from '../../../src/main/core/configClient'
 import { registerFilesIpc } from '../../../src/main/ipc/files'
 import { createSenderCheck } from '../../../src/main/ipc/sender'
 import type { AppWindow } from '../../../src/main/window'
 import { ipcChannels } from '../../../src/shared/ipc'
 
-const { handlers, openPath, showItemInFolder, access, mkdir, writeFile, showSaveDialog, log, calls } =
-  vi.hoisted(() => ({
-    handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
-    openPath: vi.fn<(path: string) => Promise<string>>(),
-    showItemInFolder: vi.fn<(path: string) => void>(),
-    access: vi.fn<(path: string) => Promise<void>>(),
-    log: { warn: vi.fn<(...args: unknown[]) => void>(), info: vi.fn<(...args: unknown[]) => void>() },
-    mkdir: vi.fn<(path: string, options: { recursive: boolean }) => Promise<void>>(),
-    writeFile: vi.fn<(path: string, text: string, encoding: string) => Promise<void>>(),
-    showSaveDialog:
-      vi.fn<
-        (
-          window: unknown,
-          options: { defaultPath: string; filters: unknown[] }
-        ) => Promise<{ canceled: boolean; filePath: string }>
-      >(),
-    calls: [] as string[]
-  }))
+const {
+  handlers,
+  openPath,
+  showItemInFolder,
+  access,
+  mkdir,
+  stat,
+  writeFile,
+  showSaveDialog,
+  log,
+  getLlamacpp,
+  calls
+} = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  openPath: vi.fn<(path: string) => Promise<string>>(),
+  showItemInFolder: vi.fn<(path: string) => void>(),
+  access: vi.fn<(path: string) => Promise<void>>(),
+  log: { warn: vi.fn<(...args: unknown[]) => void>(), info: vi.fn<(...args: unknown[]) => void>() },
+  mkdir: vi.fn<(path: string, options: { recursive: boolean }) => Promise<void>>(),
+  stat: vi.fn<(path: string) => Promise<{ isDirectory(): boolean }>>(),
+  getLlamacpp: vi.fn<ConfigClient['getLlamacpp']>(),
+  writeFile: vi.fn<(path: string, text: string, encoding: string) => Promise<void>>(),
+  showSaveDialog:
+    vi.fn<
+      (
+        window: unknown,
+        options: { defaultPath: string; filters: unknown[] }
+      ) => Promise<{ canceled: boolean; filePath: string }>
+    >(),
+  calls: [] as string[]
+}))
 // Electron isn't there in a unit test, and electron-log needs it.
 vi.mock('electron', () => ({
   ipcMain: {
@@ -35,7 +49,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => 'C:\\Users\\ana\\Documents' },
   dialog: { showSaveDialog }
 }))
-vi.mock('fs/promises', () => ({ access, mkdir, writeFile }))
+vi.mock('fs/promises', () => ({ access, mkdir, stat, writeFile }))
 vi.mock('../../../src/main/logger', () => ({ log }))
 vi.mock('../../../src/main/window', () => ({ isE2eRun: () => false }))
 
@@ -62,7 +76,7 @@ beforeEach(() => {
     {
       locations: { settingsFile: 'C:\\Users\\ana\\settings.json', logsFolder: 'C:\\Users\\ana\\logs' },
       promptsFolder,
-      config: {} as never,
+      config: { getLlamacpp } as unknown as ConfigClient,
       chats,
       sources: {} as never
     },
@@ -93,6 +107,77 @@ describe('opening a folder', () => {
     await expect(openFolder('prompts')).rejects.toThrow('The folder could not be opened')
 
     expect(openPath).not.toHaveBeenCalled()
+  })
+
+  describe('the models folder', () => {
+    const path = 'E:\\my models'
+    const entry = (modelsDir: string | null): LlamacppEntry =>
+      ({ rev: 1, value: { modelsDir, options: {} }, effective: { modelsDir: path } }) as LlamacppEntry
+    const directory = (yes: boolean): void => {
+      stat.mockResolvedValue({ isDirectory: () => yes })
+    }
+    const fsError = (code: string): Error =>
+      Object.assign(new Error(`${code}: cannot open '${path}'`), { code })
+
+    beforeEach(() => {
+      getLlamacpp.mockReset().mockResolvedValue(entry(path))
+      stat.mockReset()
+      directory(true)
+      log.warn.mockReset()
+    })
+
+    it('makes the default one when none is chosen, then opens it', async () => {
+      getLlamacpp.mockResolvedValue(entry(null))
+
+      await openFolder('models')
+
+      expect(mkdir).toHaveBeenCalledWith(path, { recursive: true })
+      expect(calls).toEqual([`make ${path}`, `open ${path}`])
+    })
+
+    it('opens a chosen folder without making it', async () => {
+      await openFolder('models')
+
+      expect(mkdir).not.toHaveBeenCalled()
+      expect(calls).toEqual([`open ${path}`])
+    })
+
+    it('neither makes nor opens a chosen folder that is missing', async () => {
+      stat.mockRejectedValue(fsError('ENOENT'))
+
+      await expect(openFolder('models')).rejects.toThrow('The folder could not be opened')
+
+      expect(mkdir).not.toHaveBeenCalled()
+      expect(openPath).not.toHaveBeenCalled()
+      expect(log.warn.mock.calls).toEqual([['Could not open the models folder: ENOENT']])
+    })
+
+    it('does not open a chosen path that is a file', async () => {
+      directory(false)
+
+      await expect(openFolder('models')).rejects.toThrow('The folder could not be opened')
+
+      expect(openPath).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['core cannot be read', () => getLlamacpp.mockRejectedValue(new Error('core is gone'))],
+      [
+        'the folder cannot be made',
+        () => {
+          getLlamacpp.mockResolvedValue(entry(null))
+          mkdir.mockRejectedValue(fsError('EPERM'))
+        }
+      ],
+      ['Windows cannot open it', () => openPath.mockResolvedValue(`Failed to open ${path}`)]
+    ])('says it could not be opened when %s, and logs no path', async (_, fail) => {
+      fail()
+
+      await expect(openFolder('models')).rejects.toThrow(/^The folder could not be opened$/)
+
+      expect(log.warn).toHaveBeenCalledTimes(1)
+      expect(String(log.warn.mock.calls.flat())).not.toContain(path)
+    })
   })
 })
 
