@@ -222,7 +222,7 @@ By default it doesn't move. An animation needs one of these reasons:
 - `main` is protected: changes land through pull requests with passing checks.
 - Branch names: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`, `ci/<topic>`.
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint and format check, unit tests (split over three machines), the Go
-  checks, the `ocr` package's tests, and build (incl. `core.exe`) plus e2e tests as parallel Windows jobs (shared setup in
+  checks, the `ocr` package's tests, and build (incl. `core.exe`) plus e2e tests (over two) as parallel Windows jobs (shared setup in
   `.github/actions/setup`; the `ci` job is the required check; `go` saves the Go cache on `main`) for every
   pull request and push to `main`. Actions are pinned to commit SHAs with the release in a comment.
 - Dependency install scripts need approval (`allowScripts` in `package.json`); review any new prompt from
