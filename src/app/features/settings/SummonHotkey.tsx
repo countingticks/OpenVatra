@@ -125,36 +125,19 @@ export function SummonHotkey({
   return (
     <SettingRow
       label="Show OpenVatra"
-      hint={
-        recording ? 'For example Ctrl+Alt+Space. Esc cancels.' : 'Works from any app. Press it again to hide.'
-      }
+      hint="Shows or hides the window from any app"
       labelId={ids.label}
       hintId={ids.hint}
       message={message}
     >
-      <div className="flex items-center gap-1">
-        {saved !== null && !recording && (
-          <Hint label="Turn off">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Turn off the shortcut"
-              onClick={() => {
-                // This button goes with the shortcut.
-                button.current?.focus()
-                setMessage(undefined)
-                attempt(null)
-              }}
-            >
-              <X aria-hidden className="size-3.5" />
-            </Button>
-          </Hint>
-        )}
+      {/* The box is one control to the eye; the two buttons lie side by side in it, as one can't hold the other. */}
+      <div className="flex h-7 items-center overflow-hidden rounded-[min(var(--radius-md),12px)] border border-border bg-background dark:bg-border/30">
         <Button
           ref={button}
           id={ids.button}
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="h-full rounded-none border-0"
           aria-labelledby={`${ids.label} ${ids.button}`}
           aria-describedby={ids.hint}
           onClick={() => {
@@ -172,6 +155,24 @@ export function SummonHotkey({
               ? shortcutLabel(saved)
               : 'Set shortcut'}
         </Button>
+        {saved !== null && !recording && (
+          <Hint label="Turn off">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="h-full rounded-none border-0"
+              aria-label="Turn off the shortcut"
+              onClick={() => {
+                // This button goes with the shortcut.
+                button.current?.focus()
+                setMessage(undefined)
+                attempt(null)
+              }}
+            >
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          </Hint>
+        )}
       </div>
     </SettingRow>
   )

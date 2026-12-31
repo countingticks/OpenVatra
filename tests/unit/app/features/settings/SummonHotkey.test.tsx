@@ -26,10 +26,10 @@ describe('Settings › General › Show OpenVatra', () => {
     const { platform } = renderWithStore(<Shell />)
     await openSettings()
     expect(field()).toHaveTextContent('Set shortcut')
-    expect(within(dialog()).getByText('Works from any app. Press it again to hide.')).toBeInTheDocument()
+    expect(within(dialog()).getByText('Shows or hides the window from any app')).toBeInTheDocument()
 
     record()
-    expect(within(dialog()).getByText('For example Ctrl+Alt+Space. Esc cancels.')).toBeInTheDocument()
+    expect(within(dialog()).getByText('Shows or hides the window from any app')).toBeInTheDocument()
     fireEvent.keyDown(field(), { ...ctrlAlt, key: 'Alt', code: 'AltLeft' })
     expect(field()).toHaveTextContent('Ctrl+Alt+…')
     fireEvent.keyDown(field(), ctrlAltSpace)
@@ -149,11 +149,30 @@ describe('Settings › General › Show OpenVatra', () => {
     const { platform } = renderWithStore(<Shell />, { summonHotkey: 'Alt+Shift+O' })
     await openSettings()
 
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Turn off the shortcut' }))
+    const turnOff = within(dialog()).getByRole('button', { name: 'Turn off the shortcut' })
+    fireEvent.click(turnOff)
+
+    // Beside the field in the same box, but its click records nothing.
+    expect(platform.pauseSummonHotkey).not.toHaveBeenCalled()
 
     expect(platform.setSummonHotkey).toHaveBeenLastCalledWith(null)
     await waitFor(() => expect(field()).toHaveTextContent('Set shortcut'))
     expect(field()).toHaveFocus()
+  })
+
+  it('has nothing to turn off while it records or when nothing is set', async () => {
+    renderWithStore(<Shell />, { summonHotkey: 'Alt+Shift+O' })
+    await openSettings()
+    const turnOff = (): HTMLElement | null =>
+      within(dialog()).queryByRole('button', { name: 'Turn off the shortcut' })
+
+    record()
+    expect(turnOff()).toBeNull()
+    fireEvent.keyDown(field(), { key: 'Escape', code: 'Escape' })
+    fireEvent.click(turnOff() as HTMLElement)
+
+    await waitFor(() => expect(field()).toHaveTextContent('Set shortcut'))
+    expect(turnOff()).toBeNull()
   })
 
   it('says when the choice could not be saved', async () => {
