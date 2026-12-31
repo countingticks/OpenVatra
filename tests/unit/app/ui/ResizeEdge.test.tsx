@@ -71,6 +71,18 @@ describe('ResizeEdge', () => {
     expect(onResize).toHaveBeenCalledExactlyOnceWith(width)
   })
 
+  it('says nothing while the width stays the one it has', () => {
+    const { edge, onResize } = show('right', 300, 200, 300)
+
+    press(edge, 300)
+    move(edge, 300)
+    move(edge, 340)
+    release(edge)
+    fireEvent.keyDown(edge, { key: 'ArrowRight' })
+
+    expect(onResize).not.toHaveBeenCalled()
+  })
+
   it.each(['ArrowRight', 'ArrowLeft'])('leaves %s with Ctrl alone', (key) => {
     const { edge, onResize } = show('right', 224, 200, 400)
 

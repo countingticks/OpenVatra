@@ -35,7 +35,11 @@ export function ResizeEdge({
     onDragging(true)
     return () => onDragging(false)
   }, [dragging, onDragging])
-  const resize = (width: number): void => onResize(Math.max(min, Math.min(max, Math.round(width))))
+  // Not for the width it has: what is kept may be more than there is room for, and a touch must not replace that.
+  const resize = (wanted: number): void => {
+    const width = Math.max(min, Math.min(max, Math.round(wanted)))
+    if (width !== value) onResize(width)
+  }
   /** Moving the edge this way widens the part: to the left for its left edge, to the right for its right one. */
   const outward = side === 'left' ? -1 : 1
 
