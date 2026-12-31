@@ -699,6 +699,17 @@ describe('Ember, with the sidebar floating over it', () => {
       expect(art().parentElement!.style.transform).toBe('')
     })
 
+    it('leaves no dust of the push behind when the sidebar is pinned', () => {
+      const layer = { particles: createParticles(), canvas: createRef<HTMLCanvasElement>() }
+      const { rerender } = render(under(panel('floating'), { layer }))
+      advance(100)
+      expect(layer.particles.count).toBeGreaterThan(0)
+
+      rerender(under(panel('docked'), { layer }))
+
+      expect(layer.particles.count).toBe(0)
+    })
+
     it('is in its new place at once when the sidebar is opened on its way home', () => {
       const { rerender } = renderAt(46, panel('floating'))
       advance(700)

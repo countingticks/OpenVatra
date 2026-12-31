@@ -3,6 +3,7 @@
 // screen frame, before the hops.
 import type { Hops } from './hops'
 import type { Look } from './animation'
+import type { Particles } from './effects'
 import type { Motion } from './body'
 import { hopBack, pushedBy, skid } from './push'
 
@@ -25,6 +26,7 @@ const toPanel: Look = [-1, 0]
 
 export function createPusher(options: {
   hops: Hops
+  particles: Particles
   unit(): number
   /** The panel's right edge in window px, now. */
   edge(): number
@@ -32,7 +34,7 @@ export function createPusher(options: {
   homeLeft(): number
   random?: () => number
 }): Pusher {
-  const { hops, unit, edge, homeLeft } = options
+  const { hops, particles, unit, edge, homeLeft } = options
   const random = options.random ?? Math.random
   const { body, effects } = hops
 
@@ -83,6 +85,8 @@ export function createPusher(options: {
     body.shove = 0
     body.r = 0
     body.shown.r = 0
+    // Their canvas moves with the message box: the dust of the push would hang where Ember never was.
+    particles.clear()
     hops.step(0)
   }
 
