@@ -68,6 +68,27 @@ describe('loadSettings', () => {
     expect(await readdir(dir)).toEqual(['settings.json'])
   })
 
+  it('loads a version-10 file without summonHotkey with null and keeps the rest', async () => {
+    const { summonHotkey, ...older } = saved
+    expect(summonHotkey).toBeNull()
+    await writeFile(filePath, JSON.stringify(older))
+
+    expect(await loadSettings(filePath)).toEqual({ settings: saved, outcome: { kind: 'loaded' } })
+  })
+
+  it.each(['Alt+Space', 3])(
+    'takes null for a summonHotkey of %j and keeps the rest',
+    async (summonHotkey) => {
+      await writeFile(filePath, JSON.stringify({ ...saved, summonHotkey }))
+
+      const { settings, outcome } = await loadSettings(filePath)
+
+      expect(settings).toEqual({ ...saved, summonHotkey: null })
+      expect(outcome).toEqual({ kind: 'loaded' })
+      expect(await readdir(dir)).toEqual(['settings.json'])
+    }
+  )
+
   it('returns a copy of the defaults that callers may change', async () => {
     const { settings } = await loadSettings(filePath)
     settings.theme = 'light'

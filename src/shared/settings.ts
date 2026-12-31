@@ -26,6 +26,16 @@ export const closeActions = ['tray', 'quit'] as const
 /** Animations: follow Windows' reduced-motion setting, or always / never animate. */
 export const motions = ['system', 'on', 'off'] as const
 
+/** What may call the window from anywhere, in Electron's names. Not Alt+Space: Windows uses it. */
+export const summonHotkeys = [
+  'Control+Alt+Space',
+  'Control+Shift+Space',
+  'Alt+Shift+Space',
+  'Control+Alt+Shift+Space',
+  'Alt+Shift+O'
+] as const
+export type SummonHotkey = (typeof summonHotkeys)[number]
+
 const theme = z.enum(themes)
 const startWithWindows = z.boolean()
 /** A route path (src/app/store/route.ts); the app falls back to Chat when it names nothing. */
@@ -61,6 +71,8 @@ const topLevelShape = {
   motion: motion.default('system'),
   /** The whole app's zoom. A wrong value in the file must not cost the other settings. */
   zoomFactor: z.number().min(0.67).max(2).default(1).catch(1),
+  /** Shows and hides the window from any app; null is off. Only main changes it: it has to work first. */
+  summonHotkey: z.enum(summonHotkeys).nullable().default(null).catch(null),
   /** The web pages of the side panel. */
   browser: z.object({ keepCookies }).default({ keepCookies: 'quit' }),
   window: windowBoundsSchema.optional(),

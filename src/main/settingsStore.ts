@@ -3,7 +3,7 @@
 // The model settings core owns are not here (src/main/settingsService.ts composes them in).
 // No Electron imports, so it's unit-testable.
 import type { ZoomAction } from '../shared/ipc'
-import { type SettingsFile, windowBoundsSchema } from '../shared/settings'
+import { type SettingsFile, type SummonHotkey, windowBoundsSchema } from '../shared/settings'
 import { saveSettings } from './settings'
 import { zoomed } from './zoom'
 
@@ -30,6 +30,8 @@ export interface SettingsStore {
   setWindowBounds(bounds: unknown): Promise<SettingsFile>
   /** Main process only: one step of the app's zoom, counted from the value the changes before it leave. */
   zoom(action: ZoomAction): Promise<SettingsFile>
+  /** Main process only: saved once the shortcut is known to work (src/main/summonHotkey.ts). */
+  setSummonHotkey(hotkey: SummonHotkey | null): Promise<SettingsFile>
   /** Main process only: the one-time close-to-tray notice has been shown. */
   markCloseToTrayNoticeShown(): Promise<SettingsFile>
   /** Resolves once every save asked for so far has finished, so quitting doesn't cut one off. */
@@ -85,6 +87,7 @@ export function createSettingsStore(
     setWindowBounds,
     zoom: (action) =>
       enqueue((settings) => ({ ...settings, zoomFactor: zoomed(settings.zoomFactor, action) })),
+    setSummonHotkey: (summonHotkey) => enqueue((settings) => ({ ...settings, summonHotkey })),
     markCloseToTrayNoticeShown: () => enqueue((settings) => ({ ...settings, closeToTrayNoticeShown: true })),
     whenIdle: () => queue.then(() => undefined),
     onChange: (listener) => {

@@ -1,13 +1,18 @@
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
 import { apiKeyActions, ipcChannels } from '../../shared/ipc'
+import { summonHotkeys } from '../../shared/settings'
 import { log } from '../logger'
 import type { IpcDeps } from './index'
 import type { SenderCheck } from './sender'
 
 const apiKeyActionSchema = z.enum(apiKeyActions)
+const summonHotkeySchema = z.enum(summonHotkeys).nullable()
 
-export function registerAppIpc({ apiKey }: Pick<IpcDeps, 'apiKey'>, sender: SenderCheck): void {
+export function registerAppIpc(
+  { apiKey, summonHotkey }: Pick<IpcDeps, 'apiKey' | 'summonHotkey'>,
+  sender: SenderCheck
+): void {
   ipcMain.handle(ipcChannels.appQuit, (event) => {
     sender.assertFromApp(event)
     app.quit()
@@ -26,5 +31,15 @@ export function registerAppIpc({ apiKey }: Pick<IpcDeps, 'apiKey'>, sender: Send
     } catch (error) {
       throw new Error(error instanceof Error ? error.message : 'Could not reach core', { cause: error })
     }
+  })
+
+  ipcMain.handle(ipcChannels.appSummonHotkey, async (event, hotkey: unknown): Promise<boolean> => {
+    sender.assertFromApp(event)
+    const parsed = summonHotkeySchema.safeParse(hotkey)
+    if (!parsed.success) {
+      log.warn('Refused an unknown shortcut', hotkey)
+      throw new Error('Unknown shortcut')
+    }
+    return summonHotkey.set(parsed.data)
   })
 }

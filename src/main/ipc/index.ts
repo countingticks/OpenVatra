@@ -7,6 +7,7 @@ import type { DataClient } from '../core/dataClient'
 import type { LocalApiKey } from '../core/localApiKey'
 import type { Sources } from '../core/sources'
 import type { SettingsService } from '../settingsService'
+import type { createSummonHotkey } from '../summonHotkey'
 import type { AppWindow } from '../window'
 import { registerAppIpc } from './app'
 import { registerBrowserIpc } from './browser'
@@ -32,6 +33,7 @@ export interface IpcDeps {
   core: CoreControl
   chats: ChatExport
   apiKey: LocalApiKey
+  summonHotkey: ReturnType<typeof createSummonHotkey>
   sources: Sources
   data: DataClient
   /** The web pages; a function for the same reason as `appWindow`. */

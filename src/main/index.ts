@@ -1,4 +1,4 @@
-import { app, Menu, net, session, WebContentsView } from 'electron'
+import { app, globalShortcut, Menu, net, session, WebContentsView } from 'electron'
 import { rm } from 'fs/promises'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
@@ -23,6 +23,7 @@ import { applySecurityPolicy } from './security'
 import { loadSettings, logLoadOutcome } from './settings'
 import { createSettingsService } from './settingsService'
 import { createSettingsStore } from './settingsStore'
+import { createSummonHotkey, type HotkeyRegistrar } from './summonHotkey'
 import { applyTheme } from './theme'
 import { type AppTray, createTray } from './tray'
 import { devServerOrigin, isAppUrl } from './urlPolicy'
@@ -153,6 +154,18 @@ function focusMainWindow(): void {
   contents.focus()
 }
 
+/** A press of the summon hotkey: hides the window that has the focus, brings it to the front otherwise. */
+function summonOrHide(): void {
+  if (!mainWindow) return
+  if (mainWindow.window.isFocused()) mainWindow.window.hide()
+  else focusMainWindow()
+}
+
+/** A test run takes no shortcut of the developer's PC, and nothing takes the focus. */
+function hotkeyRegistrar(): HotkeyRegistrar {
+  return isE2eRun() ? { register: () => true, unregister: () => undefined } : globalShortcut
+}
+
 /** Settings are read before the first window, which will need them (theme, size). */
 async function loadSettingsAtStartup(filePath: string): Promise<SettingsFile> {
   try {
@@ -255,6 +268,7 @@ function start(): void {
       },
       log
     })
+    const summonHotkey = createSummonHotkey({ registrar: hotkeyRegistrar(), store, onPress: summonOrHide })
     // Before the window, so the UI's first request always finds a handler.
     registerIpc({
       settings,
@@ -268,6 +282,7 @@ function start(): void {
       core: { state: core.state, restart: core.restart },
       chats: createChatExport(request),
       apiKey: createLocalApiKey(request),
+      summonHotkey,
       sources: createSources(request),
       data: createDataClient(request),
       browser: () => pages
@@ -338,6 +353,16 @@ function start(): void {
     })
 
     core.start()
+
+    const savedHotkey = store.get().summonHotkey
+    if (savedHotkey !== null) {
+      void summonHotkey
+        .set(savedHotkey)
+        .then((works) => {
+          if (!works) log.warn(`Another app has the shortcut ${savedHotkey}`)
+        })
+        .catch((error: unknown) => log.warn('The shortcut could not be set', error))
+    }
 
     tray = createTray({ open: focusMainWindow, quit: () => app.quit() })
     hideOnClose(
