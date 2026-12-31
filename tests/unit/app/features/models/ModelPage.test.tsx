@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelInfo } from '@app/core/types'
+import { updateLlamacpp } from '@app/features/models/modelSettings'
 import { coreWrites, fitQueries } from '../../../fakeCoreHttp'
 import {
   choice,
@@ -487,6 +488,85 @@ describe('a model’s page', () => {
 
       await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
       expect(putValues(coreHttp)[0]?.options).toEqual({})
+    })
+
+    describe('when Settings closes on the box', () => {
+      async function typed(
+        text: string,
+        options: Parameters<typeof openModelPage>[1] = {}
+      ): Promise<Awaited<ReturnType<typeof openModelPage>> & { args: HTMLElement }> {
+        const page = await openModelPage(qwen, options)
+        const args = within(page.group).getByLabelText('Extra arguments')
+        fireEvent.change(args, { target: { value: text } })
+        return { ...page, args }
+      }
+
+      async function escape(args: HTMLElement): Promise<void> {
+        fireEvent.keyDown(args, { key: 'Escape' })
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      }
+
+      it('saves what was typed, keeping other models’ options', async () => {
+        const { coreHttp, args } = await typed('--temp 0.7', { 'nomic-embed': { args: '--jinja' } })
+
+        await escape(args)
+
+        await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+        expect(putValues(coreHttp)[0]?.options).toEqual({
+          'nomic-embed': { args: '--jinja' },
+          [qwen.id]: { args: '--temp 0.7' }
+        })
+      })
+
+      it('says why refused arguments were not saved', async () => {
+        const { coreHttp, args } = await typed('--port 9000')
+
+        await escape(args)
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          "Extra arguments weren't saved. --port is set by OpenVatra and can't be changed."
+        )
+        expect(putValues(coreHttp)).toEqual([])
+      })
+
+      it('says what core answered when it refuses the save', async () => {
+        const { coreHttp, args } = await typed('--temp 0.7')
+        coreHttp.respond('PUT', '/api/config/provider.llamacpp', () => ({
+          status: 400,
+          body: { error: 'invalid_config', message: 'those arguments are refused' }
+        }))
+
+        await escape(args)
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          "Extra arguments weren't saved: those arguments are refused"
+        )
+      })
+
+      it('saves nothing more after the box was left', async () => {
+        const { coreHttp, store, args } = await typed('--temp 0.7')
+
+        fireEvent.blur(args)
+        await escape(args)
+
+        // Writes are queued: a second one of the box's would be before this one.
+        await act(() => store.dispatch(updateLlamacpp({})))
+        expect(putValues(coreHttp)).toHaveLength(2)
+      })
+
+      it('leaves Reset to defaults as the last write', async () => {
+        const { coreHttp, store, args } = await typed('--temp 0.7')
+
+        fireEvent.blur(args)
+        await waitFor(() => expect(putValues(coreHttp)).toHaveLength(1))
+        const reset = screen.getByRole('button', { name: 'Reset to defaults' })
+        await waitFor(() => expect(reset).toBeEnabled())
+        fireEvent.click(reset)
+
+        await act(() => store.dispatch(updateLlamacpp({})))
+        expect(putValues(coreHttp)).toHaveLength(3)
+        expect(putValues(coreHttp).at(-1)?.options).toEqual({})
+      })
     })
   })
 
