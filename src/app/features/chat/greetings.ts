@@ -34,7 +34,7 @@ function pick<T>(items: T[], random: () => number): T {
   return items[Math.min(items.length - 1, Math.floor(random() * items.length))]
 }
 
-/** One line for a new chat: the first chat and a long absence win, then special days share the odds with the hour. */
+/** One line for a new chat: the first chat, a long absence, then 1 January win; other special rows share the odds with the hour. */
 export function pickGreeting(context: GreetingContext): string {
   const { now, lastChatAt, online, previous, random } = context
   const day = now.getDay()
@@ -42,11 +42,9 @@ export function pickGreeting(context: GreetingContext): string {
   let row: string[]
   if (lastChatAt === null) row = noChats
   else if (lastChatAt !== undefined && now.getTime() - lastChatAt >= week) row = away
+  else if (now.getMonth() === 0 && now.getDate() === 1) row = newYear
   else {
     const special: string[][] = []
-    if ((now.getMonth() === 11 && now.getDate() === 31) || (now.getMonth() === 0 && now.getDate() === 1)) {
-      special.push(newYear)
-    }
     if (lastChatAt !== undefined && now.getTime() - lastChatAt < 10 * minute) special.push(justNow)
     if (!online) special.push(offline)
     if (day === 1 && hour >= 5 && hour < 12) special.push(monday)
