@@ -37,7 +37,7 @@ const saturday = (h: number, min = 0): Date => new Date(2026, 11, 19, h, min)
 
 describe('pickGreeting', () => {
   it('lets the first chat win over New Year and being offline', () => {
-    const line = greet(new Date(2026, 11, 31, 10), {
+    const line = greet(new Date(2027, 0, 1, 10), {
       lastChatAt: null,
       online: false,
       random: values(0.1, 0.99)
@@ -81,11 +81,25 @@ describe('pickGreeting', () => {
     ['Saturday at 22:59', saturday(22, 59), 'No rush today'],
     ['Saturday at 7:59', saturday(7, 59), 'Good morning'],
     ['Saturday at 23:00', saturday(23), 'Still up?'],
-    ['31 December', new Date(2026, 11, 31, 10), 'Happy New Year'],
-    ['1 January', new Date(2026, 0, 1, 10), 'Happy New Year'],
+    ['31 December', new Date(2026, 11, 31, 10), 'Good morning'],
     ['2 January', new Date(2026, 0, 2, 10), 'Good morning']
   ])('%s: the special row only where it applies', (_name, now, line) => {
     expect(greet(now, { random: values(0.1, 0, 0) })).toBe(line)
+  })
+
+  it('always greets the New Year on 1 January, whatever else applies', () => {
+    // A Friday afternoon, offline, right after another chat.
+    const now = new Date(2027, 0, 1, 14)
+    for (const random of [0, 0.49, 0.5, 0.99]) {
+      const line = greet(now, { lastChatAt: now.getTime() - minute, online: false, random: values(random) })
+      expect(['Happy New Year', 'New year, new fire']).toContain(line)
+    }
+    expect(greet(now, { previous: 'Happy New Year' })).toBe('New year, new fire')
+  })
+
+  it('lets a long absence win over New Year', () => {
+    const now = new Date(2027, 0, 1, 10)
+    expect(greet(now, { lastChatAt: now.getTime() - week })).toBe('Good to see you again')
   })
 
   it('counts 9 min 59 s as just now and 10 min as not', () => {
